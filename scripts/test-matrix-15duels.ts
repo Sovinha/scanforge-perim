@@ -55,7 +55,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Mono-White Angels',
     colorTag: 'W',
     aiProfile: 'RAMP',
-    commanderId: 'gideon-blackblade',
+    commanderId: 'lyra-dawnbringer',
     cards: expand([
       ['plains', 16],
       ['swords-to-plowshares', 4],
@@ -74,7 +74,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Mono-Blue Tempo',
     colorTag: 'U',
     aiProfile: 'CONTROL',
-    commanderId: 'jace-wielder-of-mysteries',
+    commanderId: 'god-eternal-kefnet',
     cards: expand([
       ['island', 16],
       ['brainstorm', 4],
@@ -113,7 +113,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Mono-Red Burn',
     colorTag: 'R',
     aiProfile: 'AGGRO',
-    commanderId: 'chandra-fire-artisan',
+    commanderId: 'ragavan-nimble-pilferer',
     cards: expand([
       ['mountain', 15],
       ['goblin-guide', 4],
@@ -170,7 +170,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Azorius Control',
     colorTag: 'WU',
     aiProfile: 'CONTROL',
-    commanderId: 'dovin-hand-of-control',
+    commanderId: 'azorius-sky-judge',
     cards: expand([
       ['plains', 8],
       ['island', 8],
@@ -190,7 +190,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Rakdos Aggro',
     colorTag: 'BR',
     aiProfile: 'AGGRO',
-    commanderId: 'dreadhorde-butcher',
+    commanderId: 'kroxa-flame-titan',
     cards: expand([
       ['swamp', 7],
       ['mountain', 7],
@@ -211,7 +211,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Gruul Stompy',
     colorTag: 'RG',
     aiProfile: 'AGGRO',
-    commanderId: 'domri-anarch-of-bolas',
+    commanderId: 'questing-beast-perim',
     cards: expand([
       ['forest', 8],
       ['mountain', 6],
@@ -233,7 +233,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Boros Burn',
     colorTag: 'WR',
     aiProfile: 'AGGRO',
-    commanderId: 'gideon-blackblade',
+    commanderId: 'boros-aurelia-vanguard',
     cards: expand([
       ['plains', 8],
       ['mountain', 8],
@@ -253,7 +253,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Dimir Control',
     colorTag: 'UB',
     aiProfile: 'CONTROL',
-    commanderId: 'nicol-bolas-dragon-god',
+    commanderId: 'god-eternal-kefnet',
     cards: expand([
       ['island', 8],
       ['swamp', 8],
@@ -296,7 +296,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Simic Value',
     colorTag: 'UG',
     aiProfile: 'RAMP',
-    commanderId: 'primeval-titan',
+    commanderId: 'simic-bio-leviathan',
     cards: expand([
       ['island', 8],
       ['forest', 8],
@@ -316,7 +316,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Orzhov Drain',
     colorTag: 'WB',
     aiProfile: 'RAMP',
-    commanderId: 'liliana-dreadhorde-general',
+    commanderId: 'orzhov-pontiff-knight',
     cards: expand([
       ['plains', 8],
       ['swamp', 8],
@@ -337,7 +337,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Izzet Spells',
     colorTag: 'UR',
     aiProfile: 'COMBO',
-    commanderId: 'chandra-fire-artisan',
+    commanderId: 'god-eternal-kefnet',
     cards: expand([
       ['island', 8],
       ['mountain', 8],
@@ -355,7 +355,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Selesnya Midrange',
     colorTag: 'WG',
     aiProfile: 'RAMP',
-    commanderId: 'gideon-blackblade',
+    commanderId: 'thalia-guardian',
     cards: expand([
       ['plains', 8],
       ['forest', 8],
@@ -376,7 +376,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: 'Grixis Bolas',
     colorTag: 'UBR',
     aiProfile: 'CONTROL',
-    commanderId: 'nicol-bolas-dragon-god',
+    commanderId: 'kroxa-flame-titan',
     cards: expand([
       ['island', 5],
       ['swamp', 5],
@@ -398,7 +398,7 @@ const DECKS: Record<string, DeckTemplate> = {
     name: '5-Color Goodstuff',
     colorTag: 'WUBRG',
     aiProfile: 'RAMP',
-    commanderId: 'nicol-bolas-dragon-god',
+    commanderId: 'sheoldred-apocalypse',
     cards: expand([
       ['plains', 3],
       ['island', 3],
@@ -611,6 +611,8 @@ interface MatchAuditResult {
   friendlyFire: number;
   illegalAbradeFace: number;
   wastedRemovals: number;
+  strictRuleViolations: string[];
+  hpReconciled: boolean;
   finalHpSummary: string;
   log: string[];
 }
@@ -628,24 +630,26 @@ function runSingleMatch(spec: MatchSpec): MatchAuditResult {
       format: '1V1',
       difficulty: spec.difficulty,
       startingLifeMode: spec.startingLifeMode,
+      rulesMode: 'OFFICIAL_MTG',
       playerCommanderId: s0.commanderId,
       playerDeckCardIds: s0.cards,
       primaryOpponent: { ...SEED_NPCS[0], name: `${s1.name} [${s1.colorTag}]`, aiProfile: s1.aiProfile },
-      activeLocation: loc,
+      activeLocation: null,
       customOpponents: [toStoryChar(s1, 1)],
     });
     state.seats.PLAYER.name = `${s0.name} [${s0.colorTag}]`;
     state.seats.PLAYER.isHuman = false;
   } else if (spec.format === '2V2') {
-    // Seat order in 2V2: PLAYER (Team A), AI_1 (Team B), AI_ALLY (Team A), AI_2 (Team B)
     state = createArenaDuel({
       format: '2V2',
       difficulty: spec.difficulty,
       startingLifeMode: spec.startingLifeMode,
+      rulesMode: 'OFFICIAL_MTG',
+      twoHeadedGiant: Boolean(spec.twoHeadedGiant),
       playerCommanderId: s0.commanderId,
       playerDeckCardIds: s0.cards,
       primaryOpponent: { ...SEED_NPCS[0], name: `${s1.name} [${s1.colorTag}]`, aiProfile: s1.aiProfile },
-      activeLocation: loc,
+      activeLocation: null,
       customAlly: toStoryChar(s2, 2),
       customOpponents: [toStoryChar(s1, 1), toStoryChar(s3, 3)],
     });
@@ -658,21 +662,16 @@ function runSingleMatch(spec: MatchSpec): MatchAuditResult {
     if (state.seats.AI_2) {
       state.seats.AI_2.name = `${s3.name} [${s3.colorTag}] (Time B)`;
     }
-    if (spec.twoHeadedGiant) {
-      state.twoHeadedGiant = true;
-      for (const sid of state.seatOrder) {
-        state.seats[sid].life = 30;
-      }
-    }
   } else {
     state = createArenaDuel({
       format: 'FFA4',
       difficulty: spec.difficulty,
       startingLifeMode: spec.startingLifeMode,
+      rulesMode: 'OFFICIAL_MTG',
       playerCommanderId: s0.commanderId,
       playerDeckCardIds: s0.cards,
       primaryOpponent: { ...SEED_NPCS[0], name: `${s1.name} [${s1.colorTag}]`, aiProfile: s1.aiProfile },
-      activeLocation: loc,
+      activeLocation: null,
       customOpponents: [toStoryChar(s1, 1), toStoryChar(s2, 2), toStoryChar(s3, 3)],
     });
     state.seats.PLAYER.name = `${s0.name} [${s0.colorTag}]`;
@@ -681,6 +680,7 @@ function runSingleMatch(spec: MatchSpec): MatchAuditResult {
     if (state.seats.AI_2) state.seats.AI_2.name = `${s2.name} [${s2.colorTag}]`;
     if (state.seats.AI_3) state.seats.AI_3.name = `${s3.name} [${s3.colorTag}]`;
   }
+  void loc;
 
   state.phase = 'MAIN_1';
   state.activeSeatId = state.seatOrder[0];
@@ -751,6 +751,93 @@ function runSingleMatch(spec: MatchSpec): MatchAuditResult {
     .map((sid: SeatId) => `${state.seats[sid].name}: ${state.seats[sid].life} HP`)
     .join(' | ');
 
+  // Strict 10-Invariant MTG 2026 Auditor
+  const strictRuleViolations: string[] = [];
+
+  // Invariant 1: HP_START declared in log
+  if (!log.some((l) => l.includes('[HP_START]'))) {
+    strictRuleViolations.push('HP_START ausente no cabeçalho do log');
+  }
+
+  // Invariant 2: Zero Mugic or Chaotic Location effects in OFFICIAL_MTG
+  if (log.some((l) => l.includes('[Mugic'))) {
+    strictRuleViolations.push('Mugic acionado em modo OFFICIAL_MTG');
+  }
+
+  // Invariant 3: No illegal Abrade or Torch the Tower damage to players
+  const illegalTorchFace = log.filter(
+    (l) => l.includes('🔥 Torch the Tower causou') && seatNames.some((n) => l.includes(`em ${n}!`))
+  ).length;
+  if (illegalAbradeFace > 0) strictRuleViolations.push(`Abrade ilegal em jogador (${illegalAbradeFace}x)`);
+  if (illegalTorchFace > 0) strictRuleViolations.push(`Torch the Tower ilegal em jogador (${illegalTorchFace}x)`);
+
+  // Invariant 4: No fake Lifelink on Sheoldred or Titã de Sol
+  if (log.some((l) => l.includes('[Vínculo com a Vida]') && (l.includes('Sheoldred') || l.includes('Titã de Sol')))) {
+    strictRuleViolations.push('Lifelink indevido em Sheoldred ou Titã de Sol');
+  }
+
+  // Invariant 5: No commander cast bypassing the stack
+  if (log.some((l) => l.includes('conjurou seu Comandante') && l.includes('direto da Zona de Comando'))) {
+    strictRuleViolations.push('Comandante conjurado fora da Pilha');
+  }
+
+  // Invariant 6: Zero duplicate Legendaries remaining on any battlefield (704.5j)
+  for (const sid of state.seatOrder) {
+    const legCounts = new Map<string, number>();
+    for (const p of state.seats[sid].battlefield) {
+      if (p.isToken) continue;
+      if (p.cardId === 'sheoldred-apocalypse' || p.cardId === 'questing-beast-perim' || p.cardId === 'jace-wielder-of-mysteries' || p.cardId === 'nicol-bolas-dragon-god' || p.cardId === 'gideon-blackblade' || p.cardId === 'liliana-dreadhorde-general' || p.cardId === 'chandra-fire-artisan' || p.cardId === 'dovin-hand-of-control' || p.cardId === 'domri-anarch-of-bolas' || p.cardId === 'mox-opal' || p.cardId === 'thalia-guardian') {
+        legCounts.set(p.cardId, (legCounts.get(p.cardId) ?? 0) + 1);
+      }
+    }
+    for (const [cid, cnt] of legCounts.entries()) {
+      if (cnt > 1) strictRuleViolations.push(`Regra das Lendas 704.5j violada: ${cnt}x ${cid} em ${state.seats[sid].name}`);
+    }
+  }
+
+  // Invariant 7: Zero token displayName collisions (tokens must use token-* cardIds)
+  for (const sid of state.seatOrder) {
+    for (const p of state.seats[sid].battlefield) {
+      if (p.isToken && !p.cardId.startsWith('token-')) {
+        strictRuleViolations.push(`Token com cardId de carta real: ${p.cardId}`);
+      }
+    }
+  }
+
+  // Invariant 8: Zero Friendly Fire in 2v2 / 2HG
+  if (friendlyFire > 0) strictRuleViolations.push(`Fogo amigo em 2v2 (${friendlyFire}x)`);
+
+  // Invariant 9: Zero-tolerance HP Delta Reconciliation
+  let hpReconciled = true;
+  if (state.twoHeadedGiant) {
+    for (const teamId of ['A', 'B'] as const) {
+      const teamSeats = state.seatOrder.filter((sid) => state.seats[sid].teamId === teamId);
+      const startHp = state.startingHpBySeat?.[teamSeats[0]] ?? 30;
+      const sumDelta = state.hpHistory
+        .filter((h) => teamSeats.includes(h.targetSeatId as SeatId))
+        .reduce((acc, h) => acc + h.delta, 0);
+      const expected = Math.max(0, startHp + sumDelta);
+      const actual = state.seats[teamSeats[0]].life;
+      if (actual !== expected) {
+        hpReconciled = false;
+        strictRuleViolations.push(`HP divergente Time ${teamId}: esperado ${expected}, real ${actual}`);
+      }
+    }
+  } else {
+    for (const sid of state.seatOrder) {
+      const startHp = state.startingHpBySeat?.[sid] ?? 20;
+      const sumDelta = state.hpHistory
+        .filter((h) => h.targetSeatId === sid)
+        .reduce((acc, h) => acc + h.delta, 0);
+      const expected = Math.max(0, startHp + sumDelta);
+      const actual = state.seats[sid].life;
+      if (actual !== expected) {
+        hpReconciled = false;
+        strictRuleViolations.push(`HP divergente ${state.seats[sid].name}: esperado ${expected}, real ${actual}`);
+      }
+    }
+  }
+
   return {
     id: spec.id,
     title: spec.title,
@@ -770,6 +857,8 @@ function runSingleMatch(spec: MatchSpec): MatchAuditResult {
     friendlyFire,
     illegalAbradeFace,
     wastedRemovals,
+    strictRuleViolations,
+    hpReconciled,
     finalHpSummary,
     log,
   };
@@ -780,7 +869,7 @@ for (const spec of MATRIX) {
   const res = runSingleMatch(spec);
   results.push(res);
   console.log(
-    `✔ [${res.id}] T${res.turns} (${res.steps} passos) | Vencedor: ${res.winner} | Pilha=${res.stackPushes} Anul=${res.counters} Prow=${res.prowess} Conn=${res.connive} PW=${res.loyalty} FF=${res.friendlyFire} AbradeErr=${res.illegalAbradeFace}`
+    `${res.strictRuleViolations.length === 0 ? '✔' : '❌'} [${res.id}] T${res.turns} | Vencedor: ${res.winner} | Pilha=${res.stackPushes} Anul=${res.counters} Prow=${res.prowess} Conn=${res.connive} PW=${res.loyalty} HP_OK=${res.hpReconciled} Erros=${res.strictRuleViolations.length}${res.strictRuleViolations.length > 0 ? ' -> ' + res.strictRuleViolations.join('; ') : ''}`
   );
 }
 

@@ -21,7 +21,7 @@
   },
   {
     "id": "thalia-guardian",
-    "name": "Thalia, Guardiã Solar",
+    "name": "Thalia, Guardiã de Thraben",
     "colors": [
       "W"
     ],
@@ -59,7 +59,7 @@
   },
   {
     "id": "sun-titan-warden",
-    "name": "Titã da Alvorada",
+    "name": "Titã de Sol",
     "colors": [
       "W"
     ],
@@ -69,8 +69,7 @@
     "power": 6,
     "toughness": 6,
     "keywords": [
-      "Vigilance",
-      "Lifelink"
+      "Vigilance"
     ],
     "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 42,
@@ -265,8 +264,7 @@
     "power": 4,
     "toughness": 5,
     "keywords": [
-      "Deathtouch",
-      "Lifelink"
+      "Deathtouch"
     ],
     "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 480,
@@ -276,7 +274,7 @@
   },
   {
     "id": "gravecrawler-ghoul",
-    "name": "Rastejador da Cripta",
+    "name": "Rastejador de Tumba",
     "colors": [
       "B"
     ],
@@ -476,7 +474,7 @@
   },
   {
     "id": "scavenging-ooze",
-    "name": "Limo Necrófago",
+    "name": "Lodo Necrófago",
     "colors": [
       "G"
     ],
@@ -485,9 +483,7 @@
     "type": "CREATURE",
     "power": 2,
     "toughness": 2,
-    "keywords": [
-      "Lifelink"
-    ],
+    "keywords": [],
     "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 11,
     "goldPrice": 11,
@@ -819,8 +815,8 @@
     "manaCost": "{2}",
     "cmc": 2,
     "type": "CREATURE",
-    "power": 2,
-    "toughness": 2,
+    "power": 1,
+    "toughness": 1,
     "keywords": [
       "Artifact"
     ],
@@ -1229,7 +1225,7 @@
   },
   {
     "id": "nicol-bolas-dragon-god",
-    "name": "Nicol Bolas, Deus-Dragão",
+    "name": "Nicol Bolas, Dragão-deus",
     "colors": [
       "U",
       "B",
@@ -1315,7 +1311,7 @@
   },
   {
     "id": "jace-wielder-of-mysteries",
-    "name": "Jace, Portador de Mistérios",
+    "name": "Jace, Manipulador de Mistérios",
     "colors": [
       "U"
     ],

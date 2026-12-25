@@ -32,8 +32,10 @@ import {
   arenaTapMana,
   getEnemySeatIds,
   isLegalRemovalTarget,
+  isPermanentCurrentlyCreature,
   type ArenaTarget,
 } from './arenaDuel';
+import { isPlaneswalkerCard } from './officialMtgRules';
 import type { CardDef, ManaColor } from './types';
 
 export type CombatEventType =
@@ -330,30 +332,49 @@ export function arenaExecuteSingleAiStep(
         const allEnemyCreatures = enemies.flatMap((eid) =>
           tapped.seats[eid].battlefield
             .filter(
-              (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+              (p) =>
+                isPermanentCurrentlyCreature(tapped, p) ||
+                isPlaneswalkerCard(CARDS_BY_ID.get(extractCardId(p.cardId))) ||
+                CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'ARTIFACT'
             )
             .map((perm) => ({ seatId: eid, perm }))
         );
 
-        const isCreatureOnlyRemoval = (rulesId: string) =>
+        const isCreatureOnlyRemoval = (rulesId: string, cardId?: string) =>
           rulesId === 'EXILE_CREATURE_GAIN_POWER_LIFE' ||
           rulesId === 'DESTROY_CREATURE_CMC_2_OR_4' ||
           rulesId === 'DESTROY_TARGET_CREATURE' ||
           rulesId === 'BITTER_TRIUMPH_DESTROY' ||
-          rulesId === 'DAMAGE_3_CREATURE_OR_ARTIFACT';
+          rulesId === 'DAMAGE_3_CREATURE_OR_ARTIFACT' ||
+          (tapped.rulesMode === 'OFFICIAL_MTG' && cardId === 'torch-the-tower');
 
         const castableCandidates = tapped.seats[seatId].hand.filter((hid) => {
           const c = CARDS_BY_ID.get(extractCardId(hid));
           if (!c || c.type === 'LAND') return false;
-          // Don't waste Counterspell on an empty stack
           if (c.rulesId === 'COUNTER_TARGET_SPELL' && tapped.stack.length === 0) {
             return false;
           }
-          // Don't waste creature removal unless at least one opponent creature is a LEGAL target!
-          if (isCreatureOnlyRemoval(c.rulesId)) {
+          // Non-suicidal AI: never pay 3 life for Bitter Triumph if life <= 3!
+          if (c.rulesId === 'BITTER_TRIUMPH_DESTROY' && tapped.seats[seatId].life <= 3) {
+            return false;
+          }
+          // Deadly Precision mandatory additional cost: requires creature/artifact to sacrifice in OFFICIAL_MTG
+          if (c.id === 'deadly-precision' && tapped.rulesMode === 'OFFICIAL_MTG') {
+            const hasSac = tapped.seats[seatId].battlefield.some((p) => {
+              const d = CARDS_BY_ID.get(extractCardId(p.cardId));
+              return d?.type === 'ARTIFACT' || isPermanentCurrentlyCreature(tapped, p);
+            });
+            if (!hasSac) return false;
+          }
+          if (isCreatureOnlyRemoval(c.rulesId, c.id)) {
             const hasLegal = allEnemyCreatures.some(({ perm }) => {
               const tDef = CARDS_BY_ID.get(extractCardId(perm.cardId));
-              return tDef ? isLegalRemovalTarget(c, tDef) : false;
+              if (!tDef) return false;
+              return isLegalRemovalTarget(c, tDef, {
+                revoltActive: Boolean(tapped.turnFlags.revoltActiveThisTurn),
+                targetIsCurrentlyCreature: isPermanentCurrentlyCreature(tapped, perm),
+                targetIsPlaneswalker: isPlaneswalkerCard(tDef),
+              });
             });
             if (!hasLegal) return false;
           }
@@ -401,10 +422,15 @@ export function arenaExecuteSingleAiStep(
           const cardId = extractCardId(castable);
           const card = CARDS_BY_ID.get(cardId)!;
           // Pick the highest-threat enemy creature across ALL opponents for targeted removal
-          const legalTargetsForCard = isCreatureOnlyRemoval(card.rulesId)
+          const legalTargetsForCard = isCreatureOnlyRemoval(card.rulesId, card.id)
             ? allEnemyCreatures.filter(({ perm }) => {
                 const tDef = CARDS_BY_ID.get(extractCardId(perm.cardId));
-                return tDef ? isLegalRemovalTarget(card, tDef) : false;
+                if (!tDef) return false;
+                return isLegalRemovalTarget(card, tDef, {
+                  revoltActive: Boolean(tapped.turnFlags.revoltActiveThisTurn),
+                  targetIsCurrentlyCreature: isPermanentCurrentlyCreature(tapped, perm),
+                  targetIsPlaneswalker: isPlaneswalkerCard(tDef),
+                });
               })
             : allEnemyCreatures;
           const bestEnemyTarget =
@@ -428,7 +454,7 @@ export function arenaExecuteSingleAiStep(
                   );
                 })[0]
               : undefined;
-          const needsCreatureTarget = isCreatureOnlyRemoval(card.rulesId);
+          const needsCreatureTarget = isCreatureOnlyRemoval(card.rulesId, card.id);
           const updated = arenaPushSpellToStack(tapped, seatId, castable, {
             seatId:
               needsCreatureTarget && bestEnemyTarget
@@ -493,7 +519,12 @@ export function arenaExecuteSingleAiStep(
     }
 
     const enemiesNow = getEnemySeatIds(state, seatId);
-    if (seat.mugicCharges > 0 && enemiesNow.length > 0 && state.difficulty >= 2) {
+    if (
+      state.rulesMode !== 'OFFICIAL_MTG' &&
+      seat.mugicCharges > 0 &&
+      enemiesNow.length > 0 &&
+      state.difficulty >= 2
+    ) {
       const lowTarget = [...enemiesNow].sort(
         (a, b) => state.seats[a].life - state.seats[b].life
       )[0];
@@ -560,7 +591,7 @@ export function arenaExecuteSingleAiStep(
       )[0];
       const readyPerms = seat.battlefield.filter(
         (p) =>
-          arenaCanAttack(p) && arenaGetEffectiveStats(state, p).power > 0
+          arenaCanAttack(p, state) && arenaGetEffectiveStats(state, p).power > 0
       );
       const readyAttackers = readyPerms.map((p) => p.instanceId);
 
