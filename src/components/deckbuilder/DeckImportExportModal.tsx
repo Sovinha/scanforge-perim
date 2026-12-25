@@ -1,0 +1,374 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Download,
+  FileText,
+  Plus,
+  RefreshCw,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  SAMPLE_DECKLIST_TEXT,
+  exportDecklistText,
+  parseDecklistText,
+} from '@/engine/decklistParser';
+import { playSfx } from '@/engine/sfx';
+import type { DeckArchetype, ManaColor } from '@/engine/types';
+import { CARDS_BY_ID } from '@/engine/catalog';
+import { GameButton } from '@/components/ui/GameControls';
+
+interface DeckImportExportModalProps {
+  activeDeck: DeckArchetype | null;
+  onClose: () => void;
+  onImportDeck: (deck: DeckArchetype, mode: 'NEW' | 'REPLACE') => void;
+}
+
+export function DeckImportExportModal({
+  activeDeck,
+  onClose,
+  onImportDeck,
+}: DeckImportExportModalProps) {
+  const [mode, setMode] = useState<'IMPORT' | 'EXPORT'>('IMPORT');
+  const [rawText, setRawText] = useState('');
+  const [deckName, setDeckName] = useState('Deck Importado');
+  const [importTarget, setImportTarget] = useState<'NEW' | 'REPLACE'>('NEW');
+  const [copied, setCopied] = useState(false);
+
+  const parsed = useMemo(() => parseDecklistText(rawText), [rawText]);
+  const exportedText = useMemo(
+    () => (activeDeck ? exportDecklistText(activeDeck) : ''),
+    [activeDeck]
+  );
+
+  const canImport =
+    parsed.totalMainQty > 0 &&
+    (parsed.matchedMainEntries.length > 0 || parsed.externalMainRefs.length > 0);
+
+  const handleConfirmImport = () => {
+    if (!canImport) return;
+    playSfx('QUEST_CLAIM');
+
+    const inferredColors = new Set<ManaColor>();
+    for (const entry of parsed.matchedMainEntries) {
+      const c = CARDS_BY_ID.get(entry.cardId);
+      if (c) {
+        for (const col of c.colors) inferredColors.add(col);
+      }
+    }
+
+    const baseId =
+      importTarget === 'REPLACE' && activeDeck
+        ? activeDeck.id
+        : `deck_import_${Date.now().toString(36)}`;
+
+    const builtDeck: DeckArchetype = {
+      id: baseId,
+      name:
+        importTarget === 'REPLACE' && activeDeck
+          ? activeDeck.name
+          : deckName.trim() || 'Deck Importado',
+      format: 'Importado (MTGA)',
+      era: 'Custom',
+      tier: 'Custom',
+      npcId: 'player',
+      colors: Array.from(inferredColors),
+      entries: parsed.matchedMainEntries,
+      externalRefs:
+        parsed.externalMainRefs.length > 0 ? parsed.externalMainRefs : undefined,
+      sideboard:
+        parsed.sideboardEntries.length > 0 ? parsed.sideboardEntries : undefined,
+      commanderCardId:
+        parsed.commanderCardId ??
+        (importTarget === 'REPLACE' ? activeDeck?.commanderCardId : undefined),
+      locationId: activeDeck?.locationId ?? 'loc-ancient-forest',
+      gearId: activeDeck?.gearId ?? 'gear-mugic-conduit',
+      mugicFocus: activeDeck?.mugicFocus ?? 'PUMP',
+    };
+
+    onImportDeck(builtDeck, importTarget);
+  };
+
+  const handleCopyExport = async () => {
+    try {
+      await navigator.clipboard.writeText(exportedText);
+      playSfx('CLICK');
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard fallback ignored cleanly
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-3 backdrop-blur-sm sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="game-surface-gold flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-[9px]"
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 border-b border-[#c99a45]/35 bg-black/35 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <FileText className="h-4.5 w-4.5 text-[#f2cf84]" />
+            <div>
+              <h2 className="font-display text-sm font-extrabold text-[#f6e4ba]">
+                Importar / Exportar Deck (Formato MTG Arena)
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Suporta seções <code className="text-[#5ec2e6]">Deck</code>,{' '}
+                <code className="text-[#5ec2e6]">Sideboard</code> e{' '}
+                <code className="text-[#5ec2e6]">Commander</code>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-slate-400 hover:bg-white/5 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Mode Switcher */}
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] bg-black/25 px-4 py-2">
+          <div className="flex items-center gap-1.5">
+            <GameButton
+              variant={mode === 'IMPORT' ? 'primary' : 'ghost'}
+              size="sm"
+              onClick={() => setMode('IMPORT')}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Importar Lista
+            </GameButton>
+            <GameButton
+              variant={mode === 'EXPORT' ? 'arcane' : 'ghost'}
+              size="sm"
+              disabled={!activeDeck}
+              onClick={() => setMode('EXPORT')}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Exportar Ativo
+            </GameButton>
+          </div>
+
+          {mode === 'IMPORT' && (
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('CLICK');
+                setRawText(SAMPLE_DECKLIST_TEXT);
+                setDeckName('Rakdos/Jund Sacrifício (Importado)');
+              }}
+              className="text-[11px] font-semibold text-[#5ec2e6] underline-offset-2 hover:underline"
+            >
+              Colar exemplo
+            </button>
+          )}
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-4">
+          {mode === 'IMPORT' ? (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {/* Left: Input Textarea */}
+              <div className="flex flex-col gap-2.5">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setImportTarget('NEW')}
+                    className={`flex-1 rounded-[5px] border px-2.5 py-1.5 font-display text-[11px] font-bold transition ${
+                      importTarget === 'NEW'
+                        ? 'border-[#e8be6c] bg-[#2a2112] text-[#f6e4ba]'
+                        : 'border-white/10 bg-black/40 text-slate-400'
+                    }`}
+                  >
+                    + Criar Novo Deck
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!activeDeck}
+                    onClick={() => setImportTarget('REPLACE')}
+                    className={`flex-1 rounded-[5px] border px-2.5 py-1.5 font-display text-[11px] font-bold transition disabled:opacity-40 ${
+                      importTarget === 'REPLACE'
+                        ? 'border-[#e8be6c] bg-[#2a2112] text-[#f6e4ba]'
+                        : 'border-white/10 bg-black/40 text-slate-400'
+                    }`}
+                  >
+                    <RefreshCw className="mr-1 inline h-3 w-3" />
+                    Substituir Ativo
+                  </button>
+                </div>
+
+                {importTarget === 'NEW' && (
+                  <input
+                    type="text"
+                    value={deckName}
+                    onChange={(e) => setDeckName(e.target.value)}
+                    placeholder="Nome do novo deck..."
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#c99a45] focus:outline-none"
+                  />
+                )}
+
+                <textarea
+                  value={rawText}
+                  onChange={(e) => setRawText(e.target.value)}
+                  rows={14}
+                  spellCheck={false}
+                  placeholder={`Deck\n4 Lightning Bolt\n4 Llanowar Elves\n1 Swamp\n1 Forest\n...\n\nSideboard\n4 Duress\n1 Bitter Triumph`}
+                  className="w-full flex-1 rounded-[6px] border border-[#6f5322]/70 bg-[#080b11] p-3 font-mono text-[11px] leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-[#c99a45] focus:outline-none"
+                />
+              </div>
+
+              {/* Right: Live Parse Summary */}
+              <div className="game-parchment-dark flex flex-col gap-3 rounded-[7px] p-3">
+                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-[#f2cf84]">
+                  Prévia da Importação
+                </h3>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-[5px] border border-emerald-500/35 bg-emerald-950/35 p-2">
+                    <p className="font-display text-base font-extrabold text-emerald-300">
+                      {parsed.totalMatchedMainQty}
+                    </p>
+                    <p className="font-mono text-[9.5px] text-emerald-200/80">
+                      Jogáveis
+                    </p>
+                  </div>
+                  <div className="rounded-[5px] border border-amber-500/35 bg-amber-950/35 p-2">
+                    <p className="font-display text-base font-extrabold text-amber-300">
+                      {parsed.totalUnmatchedMainQty}
+                    </p>
+                    <p className="font-mono text-[9.5px] text-amber-200/80">
+                      Referência
+                    </p>
+                  </div>
+                  <div className="rounded-[5px] border border-sky-500/35 bg-sky-950/35 p-2">
+                    <p className="font-display text-base font-extrabold text-sky-300">
+                      {parsed.totalSideboardQty}
+                    </p>
+                    <p className="font-mono text-[9.5px] text-sky-200/80">
+                      Sideboard
+                    </p>
+                  </div>
+                </div>
+
+                {parsed.mainLines.length === 0 &&
+                  parsed.sideboardLines.length === 0 && (
+                    <p className="py-6 text-center text-xs text-slate-400">
+                      Cole sua lista no formato{' '}
+                      <code className="text-[#f2cf84]">Qtd Nome da Carta</code>{' '}
+                      ou clique em <strong>Colar exemplo</strong>.
+                    </p>
+                  )}
+
+                {parsed.matchedMainEntries.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-display text-[10.5px] font-bold uppercase text-emerald-300">
+                      Reconhecidas no Motor ({parsed.totalMatchedMainQty})
+                    </p>
+                    <div className="max-h-24 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-emerald-200">
+                      {parsed.matchedMainEntries.map((e) => (
+                        <div key={e.cardId}>
+                          {e.qty}× {CARDS_BY_ID.get(e.cardId)?.name ?? e.cardId}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {parsed.externalMainRefs.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="inline-flex items-center gap-1 font-display text-[10.5px] font-bold uppercase text-amber-300">
+                      <AlertCircle className="h-3 w-3" />
+                      Salvas como Referência ({parsed.totalUnmatchedMainQty})
+                    </p>
+                    <div className="max-h-28 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-amber-100/85">
+                      {parsed.externalMainRefs.map((ref) => (
+                        <div key={ref.name}>
+                          {ref.qty}× {ref.name}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {parsed.sideboardEntries.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-display text-[10.5px] font-bold uppercase text-sky-300">
+                      Sideboard ({parsed.totalSideboardQty})
+                    </p>
+                    <div className="max-h-24 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-sky-200">
+                      {parsed.sideboardEntries.map((sb) => (
+                        <div key={sb.name}>
+                          {sb.qty}× {sb.name}
+                          {sb.cardId ? ' ✓' : ''}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {parsed.totalMainQty > 0 && parsed.totalUnmatchedMainQty > 0 && (
+                  <p className="rounded border border-amber-500/30 bg-amber-950/25 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-200/90">
+                    Cartas ainda fora do motor local (98 cartas jogáveis) ficam
+                    salvas no deck como referência visual e no Sideboard para
+                    exportação futura.
+                  </p>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <textarea
+                readOnly
+                value={exportedText}
+                rows={15}
+                className="w-full rounded-[6px] border border-[#6f5322]/70 bg-[#080b11] p-3 font-mono text-xs leading-relaxed text-slate-100 focus:outline-none"
+              />
+              <div className="flex justify-end">
+                <GameButton variant="arcane" size="md" onClick={handleCopyExport}>
+                  {copied ? (
+                    <Check className="h-4 w-4" />
+                  ) : (
+                    <Copy className="h-4 w-4" />
+                  )}
+                  {copied ? 'Copiado!' : 'Copiar Lista'}
+                </GameButton>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex items-center justify-end gap-2 border-t border-[#c99a45]/30 bg-black/35 px-4 py-3">
+          <GameButton variant="ghost" size="sm" onClick={onClose}>
+            Cancelar
+          </GameButton>
+          {mode === 'IMPORT' && (
+            <GameButton
+              variant="primary"
+              size="md"
+              disabled={!canImport}
+              onClick={handleConfirmImport}
+            >
+              <Plus className="h-4 w-4" />
+              {importTarget === 'REPLACE'
+                ? 'Substituir Deck Ativo'
+                : 'Importar Deck'}
+            </GameButton>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

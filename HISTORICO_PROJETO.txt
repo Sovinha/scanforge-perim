@@ -1,0 +1,332 @@
+================================================================================
+SCANFORGE: PLANESWALKER'S PERIM — HISTÓRICO COMPLETO DO PROJETO
+================================================================================
+Diretório do Projeto: C:\Users\Admin\.gemini\antigravity\scratch\scanforge-perim
+Stack Principal: Next.js 15 (App Router) + TypeScript + Tailwind CSS + Zustand
+Persistência: localStorage (chave: scanforge-perim-save-v2) + Export/Import JSON
+Arquitetura: Motor de regras, economia, campanha e IA 100% desacoplado em src/engine/
+
+================================================================================
+1. VISÃO GERAL DO JOGO
+================================================================================
+"ScanForge: Planeswalker's Perim" combina:
+- Exploração RPG 2D top-down (estilo Pokémon GBA/DS) com regiões, portais e NPCs;
+- Mecânicas de Chaotic (Scanner com qualidade STANDARD/ENHANCED/PRISMATIC, risco
+  real de falha/emboscada, Locais dinâmicos alterando a arena, BattleGear e Mugic);
+- Combate completo de Magic: The Gathering inspirado no modelo leve de mesa do
+  EDHPlay/MTG Arena (1v1, 2v2 em duplas e 1v1v1v1 de 4 jogadores, cartas originais
+  oficiais via Scryfall, Zona de Comando COM, Exílio, 40 HP Commander, Cara ou
+  Coroa, marcadores e triggers automáticos);
+- Modo História separado baseado em expansões oficiais de Magic — começando com
+  "A Guerra da Centelha (War of the Spark — Ravnica)" em 7 capítulos progressivos.
+
+================================================================================
+2. LINHA DO TEMPO — TUDO QUE FOI FEITO DO COMEÇO ATÉ AGORA
+================================================================================
+
+[ETAPA 1] SPRINT 1 — FUNDAÇÃO, TIPOS, ECONOMIA, SCANNER & STORE
+--------------------------------------------------------------------------------
+- Criada a base Next.js App Router + TypeScript + Tailwind CSS + Zustand.
+- Definidos os tipos centrais em src/engine/types.ts:
+  * CardDef, ScanInstance, LocationDef, GearDef, DeckArchetype, NpcDef.
+- Implementada a economia desacoplada em src/engine/economy.ts:
+  * convertBrlToGold(brl):
+    - Até R$ 15: proporção 1:1 (ex.: R$ 10 -> 10 Gold)
+    - De R$ 15 a R$ 150: Math.round(15 + 0.35 * (brl - 15))
+    - De R$ 150 a R$ 1.500: compressão logarítmica suave (teto ~220 a 450 Gold)
+    - Acima de R$ 1.500: soft-cap máximo em 1.200 Gold (Relíquia / Mythic Scan)
+  * Recompra de venda: getSellPrice = 45% do valor em Gold.
+  * Taxa do Mercado Negro: MARKET_FEE_RATE = 5%.
+- Implementado o Scanner em src/engine/scanner.ts:
+  * rollScan(card, biome): gera ScanInstance com código único, qualidade
+    STANDARD / ENHANCED / PRISMATIC e bônus de bioma.
+  * calculateScanRisk(riskLevel): simula Sucesso, Falha Parcial (gera Scan Shards)
+    ou Alerta/Emboscada.
+- Criados os dados iniciais (seeds) em src/data/:
+  * cards.seed.json (25 cartas iniciais sincronizadas com convertBrlToGold)
+  * locations.json (4 Locais iniciais de Perim/Magic)
+  * gear.json (4 BattleGear equipáveis pré-duelo)
+  * npcs.seed.json (4 NPCs clássicos: Aggro, Control, Ramp e Affinity)
+- Criado o Zustand store com persistência em localStorage em src/store/useGameStore.ts:
+  * Jogador inicia com 150 Gold, 30 Scan Shards, 1 deck inicial salvo e coleção base.
+  * Proteção SSR (noopStorage) garantindo zero warnings no Next.js/Node 26.
+
+[ETAPA 2] ESTÉTICA INICIAL & COMPONENTES VISUAIS
+--------------------------------------------------------------------------------
+- Criados PixelFrame.tsx, PixelArtBadge.tsx, cardArtCache.ts (cache em memória
+  com lazy loading por cardId) e cardRules.ts (textos completos de regras em PT-BR).
+- Estruturada a barra superior TopNav.tsx com indicadores de Gold, Shards e navegação.
+
+[ETAPA 3] MOTOR DE DUELO 1v1 COMPLETO + IA + LOCAIS DE CHAOTIC
+--------------------------------------------------------------------------------
+- Criado o motor clássico puro em src/engine/:
+  * duelTypes.ts: fases completas do turno (UNTAP, UPKEEP, DRAW, MAIN_1,
+    COMBAT_DECLARE_ATTACKERS, COMBAT_DECLARE_BLOCKERS, COMBAT_DAMAGE, MAIN_2, END).
+  * modifiers.ts: cálculo de poder/resistência efetivo somando base + buffs +
+    efeito global do Local ativo + BattleGear equipado.
+  * rules.ts: jogar terrenos, gerar mana, conjurar criaturas/artefatos/mágicas,
+    Mugic (PUMP / HEAL / PING), combate com palavras-chave (Voar, Atropelar,
+    Iniciativa, Vínculo com a Vida, Toque Mortífero, Vigilância, Ímpeto, Alcance),
+    habilidades ativadas (ex.: Shivan Dragon {R}: +1/+0), Auto-Tap e Mulligan T1.
+  * ai.ts: tomada de decisão por perfil (AGGRO, CONTROL, RAMP, COMBO).
+
+[ETAPA 4] EXECUÇÃO AUTÔNOMA — ESCALA MASSIVA (TOP 200, 14 REGIÕES, LOJA & MAPA)
+--------------------------------------------------------------------------------
+- Catálogo expandido em src/data/cards.expanded.json (+60 cartas cobrindo 5 Cores,
+  5 Guildas — Azorius, Orzhov, Rakdos, Simic, Boros —, Artefatos/Relíquias e
+  3 Fendas de Expansão: Heróis Reunidos, Esgoto dos Mutantes e Zona Supersônica).
+- Locais expandidos para 9 arenas em src/data/locations.json.
+- Criado src/data/regions.json com 14 Regiões navegáveis:
+  * 1 Hub (Nexus Central)
+  * 5 Regiões de Cores (Planície, Ilha, Pântano, Montanha, Floresta)
+  * 5 Regiões de Guildas (Azorius, Orzhov, Rakdos, Simic, Boros)
+  * 3 Fendas de Expansão Temáticas
+- Criado gerador determinístico src/engine/archetypeGenerator.ts e o banco
+  src/data/archetypes.top200.json com 200 arquétipos únicos (40 ou 60 cartas cada).
+- Criado loader unificado src/engine/catalog.ts com Rival Adaptativo (Rival Kaelen
+  escalando do Nv.1 ao Nv.7 conforme vitórias) e motor de Auto-Substituição de cartas.
+- Mercado completo (/shop) com 3 abas:
+  * 1. Balcão Fixo + Abertura de Boosters (Clássico, Guildas, Fendas) + BattleGear;
+  * 2. Mercado Negro Rotativo por ciclo de dias com desconto + taxa de 5%;
+  * 3. Troca de Scans (vender por 45% Gold, fragmentar em Shards, evoluir qualidade
+       STANDARD -> ENHANCED -> PRISMATIC, reciclar duplicatas em lote e forjar cartas).
+- Deckbuilder completo (/deckbuilder) com navegador dos Top 200, barra de completude,
+  clonagem e Auto-Sub, curva de mana, validador de Loadout (Local + Gear + Mugic)
+  e Codex colecionável de cartas.
+- Overworld 2D (/play) com caminhada por teclado (WASD/Setas), clique no mapa (BFS
+  contornando obstáculos) e Scanner de risco real com emboscadas e drop de BattleGear.
+- Criada suíte de testes automatizados em src/engine/__tests__/smoke.ts.
+- Resolvida a instalação do Node.js LTS no Windows para rodar npm/Next.js localmente.
+
+[ETAPA 5] POLIMENTO v1.0 & v1.1 — SUAVIZAÇÃO VISUAL, ÁUDIO, MISSÕES & COPAS
+--------------------------------------------------------------------------------
+- Suavizado o visual pixelado pesado para estética moderna e legível (fontes Oxanium
+  e Inter, anti-aliasing suave, animações 60fps no Overworld).
+- Criado motor de áudio sintetizado via Web Audio API em src/engine/sfx.ts (zero
+  arquivos externos, controle de mudo na TopNav).
+- Criado sistema de XP, Níveis/Ranks de Planeswalker e 8 Missões de Perim em
+  src/engine/quests.ts.
+- Criado modo Torneio "Copa de Perim" em src/engine/tournament.ts:
+  * 3 Copas eliminatórias de 3 rodadas (Cores, Guildas e Fendas) com prêmio final
+    incluindo Scan PRISMATIC garantido.
+- Adicionado Exportar e Importar Save (.json) no Nexus Central (/).
+
+[ETAPA 6] ARENA MULTIPLAYER (1v1 / 2v2 / 4P), DIFICULDADE 1★–6★ & MODELO EDHPLAY
+--------------------------------------------------------------------------------
+- Criado novo motor multiplayer completo em src/engine/arenaDuel.ts suportando:
+  * Formatos: 1v1, 2v2 (Você + Aliado IA vs Dupla IA) e 1v1v1v1 (4 jogadores FFA).
+  * Níveis de dificuldade de 1★ até 5★ + Nível Secreto 6★ (Eclipse Ômega):
+    desbloqueado ao vencer 5★ ou quebrando o selo secreto (???), com oponentes
+    iniciando com 36+ HP, Sol Ring, terrenos extras, Aura +1/+1 e compra dupla.
+- Integração com imagens oficiais reais de cartas de Magic via Scryfall em
+  src/engine/scryfallArt.ts e src/components/duel/RealMtgCard.tsx (leves, com
+  lazy loading e fallback vertical para cartas exclusivas de Perim/Fendas).
+- Interface do duelo reestruturada no modelo do EDHPlay:
+  * Grade 2x2 para 4 jogadores e 1x2 para 1v1;
+  * Zona de Comando (COM) real e jogável com escolha de Comandante no Deckbuilder,
+    Taxa de Comandante (+2) e retorno automático à COM ao morrer;
+  * Dock de 4 zonas: GRIM (Grimório), CEM (Cemitério clicável), EXÍLIO (clicável)
+    e COM (Zona de Comando);
+  * Modo 40 HP Commander EDH ou 20 HP Clássico;
+  * Zoom em tamanho real no canto inferior esquerdo ao passar o mouse sobre cartas;
+  * Atalhos de teclado: [Espaço] Fase, [A] Auto-Tap, [C] Comandante, [P] Passar, [L] Log.
+- Mapa de Scans em /play atualizado para gerar Anomalias de Scan aleatórias em cada
+  região, com Radar lateral, recalibração em 1 clique e recompensas aleatórias.
+
+[ETAPA 7] REFINAMENTO ESTÉTICO FULL-VIEWPORT (DESKTOP + CELULAR)
+--------------------------------------------------------------------------------
+- Removido o aspecto genérico de caixas neon empilhadas em todo o site, adotando
+  uma direção visual sóbria de estúdio: obsidiana (#0a0d13 / #111620), ouro quente
+  (#d6a954) e azul gelo (#5ec2e6), com aproveitamento máximo da largura (1680px).
+- Mesa de Duelo responsiva para celular: barra seletora de oponentes/aliado no topo,
+  barra fixa de ações na base e modal de inspeção de carta ao toque.
+- Deckbuilder redesenhado como bancada full-screen estilo Moxfield/MTG Arena com
+  painel dividido rolável no desktop e alternador "Meu Deck / Adicionar Cartas" no celular.
+- Mapa de Exploração (/play) refeito com terreno orgânico ilustrado em Canvas
+  (contornos naturais de bioma, trilhas curvas conectando portais/NPCs ao centro,
+  árvores/rochas/monólitos orgânicos na borda, vinheta atmosférica) + Console de
+  Scanner unificado em 3 abas (Radar, Duelos, Portais) e D-pad apenas no celular.
+
+[ETAPA 8] MESA AMPLIADA, CARA OU COROA, MARCADORES/TRIGGERS & MODO HISTÓRIA
+          "A GUERRA DA CENTELHA" (VERSÃO ATUAL)
+--------------------------------------------------------------------------------
+- Corrigido o bug dos tapetes pretos em PlaymatBackdrop.tsx (causado por colisão de
+  IDs SVG entre DOM oculto mobile e desktop): agora cada tapete usa useId() único
+  e carrega artes oficiais de terrenos/cenários de Magic via Scryfall (Arid Mesa,
+  Glacial Fortress, Breeding Pool, Snow-Covered Island, Command Tower, Bolas's Citadel).
+- Cartas ampliadas drasticamente na mesa de duelo (/duel):
+  * Linha do jogador ocupa 58%–62% da altura da tela no desktop;
+  * Mão do jogador ampliada para 96px–126px (quase 2x maior);
+  * Permanentes em campo ampliadas para 78px–110px e dock GRIM/CEM/EXÍLIO/COM maior;
+  * Retratos oficiais dos Planeswalkers/personagens em todos os assentos da mesa.
+- Regras oficiais, Cara ou Coroa, Marcadores e Triggers automáticos em arenaDuel.ts:
+  * Início de partida no Cara ou Coroa interativo com escolha entre Jogar 1º
+    (pula compra do T1 em 1v1) ou Comprar 1º;
+  * Marcadores visíveis sobre as cartas no campo: +1/+1, -1/-1 (com cancelamento
+    automático), Escudo (absorve destruição automaticamente), Lealdade e Carga;
+  * Rastreamento automático de Dano de Comandante (21 elimina) e Veneno (10 elimina);
+  * Triggers automáticos (ETB, UPKEEP, CAST, ATTACK, COMBAT_DMG, DEATH, SHIELD,
+    AMASS/Arregimentar e COMMANDER) com banner flutuante ao vivo e log detalhado.
+- Adicionadas 13 cartas oficiais de "A Guerra da Centelha" (War of the Spark),
+  elevando o catálogo total para 98 cartas únicas:
+  * Nicol Bolas, Deus-Dragão; Gideon Lâmina Negra; Liliana, General da Horda Medonha;
+    Chandra, Artesã do Fogo; Jace, Portador de Mistérios; Tezzeret, Mestre da Ponte;
+    Domri, Anarca de Bolas; Dovin, Mão do Controle; Deus-Eterno Kefnet; Deusa-Eterna
+    Bontu; Invasão da Horda Medonha; Açougueiro da Horda Medonha; Duplo de Centelha.
+- Criado o Modo História separado em /story (src/engine/storyCampaign.ts +
+  src/components/story/StoryMapView.tsx):
+  * Mapa interativo de Ravnica com ícones de marcos, rotas de batalha, fotos oficiais
+    dos personagens e 7 capítulos cronológicos com dificuldade crescente (1★ -> 6★):
+    1. O Farol Interplanar — 1v1 (1★) vs Tezzeret, Mestre da Ponte
+    2. Ruas de Ravnica em Chamas — 2v2 (2★) Você + Chandra vs Domri & Dovin
+    3. A Marcha da Horda Medonha — 1v1 (3★) vs Liliana, General da Horda Medonha
+    4. Caos no Salão das Guildas — 1v1v1v1 (3★) vs Ral, Kaya e Vraska
+    5. O Escudo de Gideon — 2v2 (4★) Você + Gideon vs Neheb & Deus-Eterno Kefnet
+    6. O Trono da Cidadela de Bolas — 1v1 (5★) vs Nicol Bolas, Deus-Dragão
+    7. A Queda do Deus-Dragão (Secreto) — 2v2 (6★) Você + Jace/Liliana vs Bolas & Bontu
+  * Arquitetura preparada para futuras expansões (Marcha das Máquinas, Guerra dos Irmãos).
+  * Duelo de História totalmente separado do Duelo Livre contra NPCs normais, com
+    briefing narrativo, epílogo e cartas exclusivas de recompensa salvas no store.
+- Mapa de Exploração (/play) atualizado com fotos dos personagens nos NPCs e botões
+  diretos para iniciar duelos em 1v1, 2v2 ou 4P (1v1v1v1).
+
+================================================================================
+3. NÚMEROS ATUAIS DO PROJETO
+================================================================================
+- Rotas da Aplicação (6 páginas principais):
+  * /            -> Nexus Central (Perfil, XP, Portais, Copas, Missões, Backup Save)
+  * /story       -> Modo História: Mapa Interativo de A Guerra da Centelha (Ravnica)
+  * /play        -> Overworld 2D de Perim + Scanner Aleatório + Desafios 1v1/2v2/4P
+  * /duel        -> Mesa de Duelo EDHPlay/MTG (Modo História ou Duelo Livre)
+  * /deckbuilder -> Bancada Full-Screen, Top 200 Arquétipos, Curva de Mana & Codex
+  * /shop        -> Balcão Fixo, Boosters, BattleGear, Mercado Negro & Forja de Shards
+- Catálogo de Cartas: 98 cartas únicas (25 seed + 60 expanded + 13 War of the Spark)
+- Arquétipos Indexados: 200 listas jogáveis (archetypes.top200.json)
+- Regiões de Exploração: 14 regiões (1 Hub + 5 Cores + 5 Guildas + 3 Fendas)
+- Capítulos de História: 7 capítulos completos da Guerra da Centelha (1★ até 6★)
+- Locais de Arena: 9 | BattleGear: 4 | Copas de Perim: 3 | Missões: 8
+- Testes Automatizados: 9/9 suítes de smoke test passando, 0 erros TypeScript,
+  build Next.js limpo com 0 warnings de SSR.
+
+================================================================================
+4. MAPA DE ARQUIVOS DO CÓDIGO-FONTE (src/)
+================================================================================
+src/app/
+  - globals.css              Estilos globais, paleta obsidiana/ouro e animações
+  - layout.tsx               Layout raiz com fontes Oxanium/Inter e TopNav
+  - page.tsx                 Nexus Central (Dashboard principal)
+  - story/page.tsx           Página do Modo História (Guerra da Centelha)
+  - play/page.tsx            Página do Overworld & Scanner
+  - duel/page.tsx            Página da Mesa de Duelo (Suspense wrapper)
+  - deckbuilder/page.tsx     Editor de Decks, Top 200, Loadout e Codex
+  - shop/page.tsx            Mercado Fixo, Boosters, Mercado Negro e Shards
+
+src/components/
+  - TopNav.tsx               Barra superior compacta com áudio e economia
+  - duel/DuelBoard.tsx       Mesa EDHPlay ampliada, Cara ou Coroa, triggers e HUD
+  - duel/PlaymatBackdrop.tsx Tapetes oficiais Scryfall com fallback SVG seguro
+  - duel/RealMtgCard.tsx     Renderizador de cartas oficiais MTG + fallback local
+  - overworld/OverworldCanvas.tsx Mapa orgânico 2D em Canvas + Console de Scanner
+  - story/StoryMapView.tsx   Mapa interativo de Ravnica (Guerra da Centelha)
+  - pixel/PixelFrame.tsx     Container temático escuro
+  - pixel/PixelArtBadge.tsx  Ícones vetoriais (mana, estrelas, qualidade, locais)
+  - pixel/cardArtCache.ts    Gerador/cache de ilustrações HD para cartas custom
+
+src/engine/ (Lógica 100% desacoplada da UI React)
+  - types.ts                 Contratos TypeScript do jogo
+  - economy.ts               Conversão BRL -> Gold, venda 45% e taxa 5%
+  - scanner.ts               Rolagem de Scans e cálculo de risco/emboscada
+  - catalog.ts               Loader unificado, Rival Adaptativo e Auto-Sub
+  - archetypeGenerator.ts    Gerador determinístico dos Top 200 arquétipos
+  - cardRules.ts             Textos completos das regras em português
+  - duelTypes.ts             Tipos do motor de duelo
+  - modifiers.ts             Modificadores de Locais e BattleGear
+  - rules.ts                 Regras puras do duelo clássico 1v1
+  - ai.ts                    IA tática 1v1
+  - arenaDuel.ts             Motor multiplayer (1v1/2v2/4P), 1★-6★, Cara ou Coroa,
+                             Zona COM, Exílio, marcadores e triggers automáticos
+  - storyCampaign.ts         Campanha A Guerra da Centelha (7 capítulos e decks)
+  - scryfallArt.ts           Mapeamento de cartas, retratos e tapetes Scryfall
+  - quests.ts                Sistema de XP, Níveis e 8 Missões de Perim
+  - tournament.ts            3 Copas de Perim (3 rodadas cada)
+  - sfx.ts                   Efeitos sonoros sintetizados via Web Audio API
+  - __tests__/smoke.ts       Suíte automatizada de 9 blocos de teste
+
+src/data/
+  - cards.seed.json          25 cartas base
+  - cards.expanded.json      73 cartas extras (Cores, Guildas, Fendas, Guerra da Centelha)
+  - archetypes.top200.json   200 arquétipos estruturados
+  - regions.json             14 regiões de Perim
+  - locations.json           9 locais de arena
+  - gear.json                4 BattleGear
+  - npcs.seed.json           4 NPCs clássicos
+
+src/store/
+  - useGameStore.ts          Estado global Zustand com persistência em localStorage
+
+================================================================================
+5. COMANDOS PARA RODAR E VALIDAR NO WINDOWS (POWERSHELL)
+================================================================================
+cd C:\Users\Admin\.gemini\antigravity\scratch\scanforge-perim
+npm run dev          # Inicia o servidor local em http://localhost:3000
+npm run test:smoke   # Executa os 9 blocos de testes automatizados do motor
+npm run typecheck    # Verifica tipos TypeScript (tsc --noEmit)
+npm run build        # Gera o build otimizado de produção
+================================================================================
+
+[ETAPA 9] FLUXO DE COMBATE FLUIDO & AUTOMAÇÃO ESTILO MTG ARENA
+--------------------------------------------------------------------------------
+- Motor de Automação & Fila de Eventos (src/engine/arenaAutomation.ts + arenaDuel.ts):
+  * Eventos tipados (TAP_LAND, CAST_SPELL, SUMMON_COMMANDER, DECLARE_ATTACKERS,
+    DECLARE_BLOCKERS, STRIKE_DAMAGE em 2 etapas Iniciativa -> Normal, TRIGGER_FIRED,
+    COUNTER_CHANGED, SHIELD_ABSORB, LIFE_CHANGE, CMD_DAMAGE, POISON_TICK, ZONE_MOVE,
+    ELIMINATION, PHASE_CHANGE).
+  * Smart Auto-Tap em 1 clique (planSmartAutoTap / arenaCastSpellSmart /
+    arenaCastCommanderSmart): vira apenas o mínimo de terrenos preservando cores
+    necessárias para o restante da mão e sem sacrificar Black Lotus automaticamente.
+  * Auto-Pass / Smart Priority com toggles no HUD ("Auto-Pass Turno", "Resolver Tudo"
+    e "Segurar Prioridade") e garantia de ausência de loop infinito.
+  * Prévia de Combate em 2 etapas (Iniciativa -> Normal) exibindo badges "Sobrevive",
+    "Troca", "Fatal", "Morre" e "Escudo" antes de confirmar ataques.
+- Camada de Animação Fluida (src/components/duel/CombatStageFx.tsx + DuelBoard.tsx):
+  * Arcos/feixes SVG animados entre cartas e assentos reais, popups flutuantes
+    (-X HP, ESCUDO!, CMD, KO!), micro-shake em impactos pesados, ticker central
+    sincronizado (evento atual + histórico curto de 3 linhas), seletor de velocidade
+    (1x / 1.5x / Turbo), botão "Pular" e resumo de destaques no HUD e fim de duelo.
+- Nova suíte de testes dedicada: npm run test:arena (arenaAutomation.test.ts).
+================================================================================
+
+[ETAPA 12] REGRAS OFICIAIS DE TORNEIO (BLOQUEIO MANUAL, INSTANTANEAS NA PILHA) & MAO INICIAL LIMPA
+- Prioridade oficial no turno do oponente: ao declarar atacantes contra o jogador, a IA pausa automaticamente sempre que voce tiver bloqueadores desvirados legais (respeitando Voar/Alcance) ou Magicas Instantaneas conjuraveis.
+- Bloqueio interativo no campo: criaturas aptas destacam em esmeralda ("Bloquear"), conectando arcos esmeralda do bloqueador ao atacante (com suporte a multi-bloqueio, preview Troca/Sobrevive/Escudo e botoes "Confirmar Bloqueios" / "Nao Bloquear").
+- Resposta com Instantaneas e Counterspell: magias da IA passam pela Pilha (LIFO), pausando automaticamente quando voce tem Instantanea conjuravel; matar um atacante com Raio/Swords antes do dano remove o atacante do combate.
+- Nova tela de Mao Inicial e Cara ou Coroa no estilo MTG Arena: visual translucido sobre o tabuleiro, sem badges tecnicos nem paragrafos roboticos.
+- Validacao 100%: test:arena (6/6), test:smoke (9/9), typecheck (0 erros) e build (4.4s).
+
+[ETAPA 13] MODO HISTORIA CRONOLOGICO (ERA I: ANTIQUITIES 1994), DIALOGOS RPG & REFINOS DE AUTOMACAO
+- Nova expansao inicial jogavel: Era I - A Guerra dos Irmaos: Origens (Antiquities - 1994) em Dominaria/Terisiare, com 6 capitulos cronologicos (1* a 5*, 1v1 / 2v2 com Urza / FFA4 em Argoth / Sylex de Golgotha).
+- Evolucao completa de StoryExpansionDef/StoryChapterDef com eraOrder, eraLabel, expansionMasteryReward, StoryDialogueLine, loreSummary, preDuelDialogue, postDuelDialogue e linha do tempo STORY_TIMELINE_INDEX (1993-2026).
+- Novo componente StoryDialogueModal (estilo RPG/Visual Novel) + seletor cronologico em StoryMapView.tsx + 6 novos retratos Scryfall (Urza, Mishra, Ashnod, Tawnos, Titania, Tocasia).
+- Helper previewCombatOutcome(state) e interrupcao automatica de Auto-Pass em ataque letal (isIncomingAttackLethal) em arenaAutomation.ts.
+- Validacao 100%: test:smoke (11/11), test:arena (6/6), typecheck (0 erros) e build (4.3s, 9/9 rotas sem warnings).
+
+[ETAPA 14] REDESIGN DO TABULEIRO DE DUELO NO PADRAO VISUAL DO MTG ARENA
+- Permanentes no campo agora usam tiles quadrados de arte (ArenaPermanentTile): nome no topo, arte full-bleed sem micro-texto, caixa P/T nitida (branco/azul-buff/vermelho-dano), icones SVG de keywords, circulo de marcadores e estado virado com inclinacao sutil + seta curva (sem sobrepor cartas!).
+- Organizacao fiel ao MTG Arena: Terrenos empilhados a esquerda, Artefatos a direita, Criaturas frente a frente no centro, Retrato+Vida centralizados com losangos de fase e Comandante brilhando ao lado da mao em leque.
+- Inspecao estilo Arena (ArenaInspectOverlay + keywordGlossary.ts): carta grande + cartoes escuros explicando Voar, Alcance, Atropelar, Iniciativa, Vigilancia, Toque Mortifero, Escudo etc. em portugues.
+- Pilha brilhante na borda direita com texto de regras, banner central "Escolha bloqueadores." e botao "Sem bloqueios / Para o dano".
+- Validacao 100%: test:smoke (11/11), test:arena (6/6), typecheck (0 erros) e build (2.5s).
+
+[ETAPA 13] MODO HISTORIA CRONOLOGICO (ERA I: ANTIQUITIES 1994), DIALOGOS RPG & REFINOS DE AUTOMACAO
+- Nova expansao inicial jogavel: Era I - A Guerra dos Irmaos: Origens (Antiquities - 1994) em Dominaria/Terisiare, com 6 capitulos cronologicos (1* a 5*, 1v1 / 2v2 com Urza / FFA4 em Argoth / Sylex de Golgotha).
+- Evolucao completa de StoryExpansionDef/StoryChapterDef com eraOrder, eraLabel, expansionMasteryReward, StoryDialogueLine, loreSummary, preDuelDialogue, postDuelDialogue e linha do tempo STORY_TIMELINE_INDEX (1993-2026).
+- Novo componente StoryDialogueModal (estilo RPG/Visual Novel) + seletor cronologico em StoryMapView.tsx + 6 novos retratos Scryfall (Urza, Mishra, Ashnod, Tawnos, Titania, Tocasia).
+- Helper previewCombatOutcome(state) e interrupcao automatica de Auto-Pass em ataque letal (isIncomingAttackLethal) em arenaAutomation.ts.
+- Validacao 100%: test:smoke (11/11), test:arena (6/6), typecheck (0 erros) e build (4.3s, 9/9 rotas sem warnings).
+
+[ETAPA 14] REDESIGN DO TABULEIRO DE DUELO NO PADRAO VISUAL DO MTG ARENA
+- Permanentes no campo agora usam tiles quadrados de arte (ArenaPermanentTile): nome no topo, arte full-bleed sem micro-texto, caixa P/T nitida (branco/azul-buff/vermelho-dano), icones SVG de keywords, circulo de marcadores e estado virado com inclinacao sutil + seta curva (sem sobrepor cartas!).
+- Organizacao fiel ao MTG Arena: Terrenos empilhados a esquerda, Artefatos a direita, Criaturas frente a frente no centro, Retrato+Vida centralizados com losangos de fase e Comandante brilhando ao lado da mao em leque.
+- Inspecao estilo Arena (ArenaInspectOverlay + keywordGlossary.ts): carta grande + cartoes escuros explicando Voar, Alcance, Atropelar, Iniciativa, Vigilancia, Toque Mortifero, Escudo etc. em portugues.
+- Pilha brilhante na borda direita com texto de regras, banner central "Escolha bloqueadores." e botao "Sem bloqueios / Para o dano".
+- Validacao 100%: test:smoke (11/11), test:arena (6/6), typecheck (0 erros) e build (2.5s).

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "gear-mugic-conduit",
+    "name": "Condutor de Mugic Prismatico",
+    "slot": "AVATAR",
+    "bonusDescription": "Seu Planeswalker inicia o duelo com +1 contador de Mugic e reduz o custo da primeira habilidade de Local em 1.",
+    "rulesId": "GEAR_START_EXTRA_MUGIC",
+    "goldPrice": 45,
+    "riskLevel": "LOW"
+  },
+  {
+    "id": "gear-perim-blade",
+    "name": "Lâmina de Aço de Perim",
+    "slot": "CREATURE",
+    "bonusDescription": "A primeira criatura equipada no turno recebe +2/+0 e Iniciativa até o final do combate.",
+    "rulesId": "GEAR_CREATURE_PLUS_2_0_FIRST_STRIKE",
+    "goldPrice": 60,
+    "riskLevel": "MEDIUM"
+  },
+  {
+    "id": "gear-citadel-aegis",
+    "name": "Égide da Cidadela Celeste",
+    "slot": "CREATURE",
+    "bonusDescription": "Concede +0/+3 e Proteção contra 1 ponto de dano de feitiço à criatura guardiã equipada.",
+    "rulesId": "GEAR_CREATURE_PLUS_0_3_WARD",
+    "goldPrice": 75,
+    "riskLevel": "HIGH"
+  },
+  {
+    "id": "gear-aether-core",
+    "name": "Núcleo de Éter Volátil",
+    "slot": "AVATAR",
+    "bonusDescription": "No turno 2, gera {C}{C} adicionais em sua reserva de mana, mas aumenta em 1 o dano sofrido por efeitos de Local.",
+    "rulesId": "GEAR_AVATAR_TURN2_MANA_BURST",
+    "goldPrice": 110,
+    "riskLevel": "EXTREME"
+  }
+]

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "loc-ancient-forest",
+    "name": "Floresta Ancestral",
+    "biome": "FOREST",
+    "globalRuleId": "RULE_FOREST_OVERGROWTH",
+    "description": "Criaturas verdes entram com +0/+1 de vigor natural e terrenos básicos geram ressonância extra para Scans silvestres.",
+    "scanSource": "Bosques de OverWorld / Clareira de Llanowar"
+  },
+  {
+    "id": "loc-shadow-swamp",
+    "name": "Pântano Sombrio",
+    "biome": "SWAMP",
+    "globalRuleId": "RULE_SWAMP_MIASMA",
+    "description": "Sempre que uma criatura morre nesta arena, o controlador perde 1 de vida e acumula 1 carga de Mugic Sombrio.",
+    "scanSource": "Pântanos de UnderWorld / Cripta de Urborg"
+  },
+  {
+    "id": "loc-sky-citadel",
+    "name": "Cidadela Celeste",
+    "biome": "SKY_CITADEL",
+    "globalRuleId": "RULE_SKY_AEGIS",
+    "description": "Criaturas com Voar recebem +1/+0 e a primeira mágica instantânea de cada turno custa {1} genérico a menos.",
+    "scanSource": "Torre dos Ventos / Santuário de Serra"
+  },
+  {
+    "id": "loc-magma-peaks",
+    "name": "Picos de Magma",
+    "biome": "MAGMA_PEAKS",
+    "globalRuleId": "RULE_MAGMA_SURGE",
+    "description": "Mágicas de dano direto causam +1 de dano adicional e criaturas atacantes ganham bônus térmico no primeiro combate.",
+    "scanSource": "Caldeira de Mount Pillar / Cordilheira de Shiv"
+  },
+  {
+    "id": "loc-nexus-arena",
+    "name": "Nexus Central de Perim",
+    "biome": "NEUTRAL",
+    "globalRuleId": "RULE_SKY_AEGIS",
+    "description": "Câmara de convergência dimensional onde Planeswalkers treinam com fluxo de Mugic estabilizado e bônus para voadores.",
+    "scanSource": "Coração do Nexus Central"
+  },
+  {
+    "id": "loc-tidal-archipelago",
+    "name": "Arquipélago das Marés",
+    "biome": "SKY_CITADEL",
+    "globalRuleId": "RULE_SKY_AEGIS",
+    "description": "Correntes arcanas aceleram mágicas instantâneas (-{1} na 1ª do turno) e fortalecem criaturas aéreas.",
+    "scanSource": "Ilhas de Tolaria / Baía de Perim"
+  },
+  {
+    "id": "loc-hero-helicarrier",
+    "name": "Porta-Aeronave dos Heróis",
+    "biome": "SKY_CITADEL",
+    "globalRuleId": "RULE_SKY_AEGIS",
+    "description": "Fenda de Heróis Reunidos: unidades aéreas ganham +1/+0 e protocolos táticos instantâneos custam {1} a menos.",
+    "scanSource": "Fenda Heróis Reunidos · Torre Vanguarda"
+  },
+  {
+    "id": "loc-mutant-sewer",
+    "name": "Câmara Subterrânea Mutante",
+    "biome": "SWAMP",
+    "globalRuleId": "RULE_SWAMP_MIASMA",
+    "description": "Fenda Esgoto dos Mutantes: vapor mutagênico converte quedas em combate em cargas extras de Mugic.",
+    "scanSource": "Fenda Esgoto dos Mutantes · Dojo Subterrâneo"
+  },
+  {
+    "id": "loc-supersonic-loop",
+    "name": "Loop da Zona Supersônica",
+    "biome": "MAGMA_PEAKS",
+    "globalRuleId": "RULE_MAGMA_SURGE",
+    "description": "Fenda Zona Supersônica: energia cinética amplifica dano direto em +1 e acelera atacantes em combate.",
+    "scanSource": "Fenda Zona Supersônica · Colina Esmeralda"
+  }
+]

@@ -1,0 +1,110 @@
+{
+  "npcs": [
+    {
+      "id": "npc-ignis-kael",
+      "name": "Kael dos Picos",
+      "title": "Piromante de Shiv",
+      "deckId": "deck-npc-burn",
+      "aiProfile": "AGGRO",
+      "bountyGearId": "gear-perim-blade",
+      "rewardGold": 45
+    },
+    {
+      "id": "npc-lyra-voss",
+      "name": "Magistra Lyra",
+      "title": "Sentinela da Cidadela",
+      "deckId": "deck-npc-control",
+      "aiProfile": "CONTROL",
+      "bountyGearId": "gear-citadel-aegis",
+      "rewardGold": 60
+    },
+    {
+      "id": "npc-thorne-silva",
+      "name": "Guardião Thorne",
+      "title": "Ancião da Floresta",
+      "deckId": "deck-npc-ramp",
+      "aiProfile": "RAMP",
+      "bountyGearId": "gear-mugic-conduit",
+      "rewardGold": 55
+    },
+    {
+      "id": "npc-vex-automaton",
+      "name": "Artífice Vex",
+      "title": "Mestre da Forja de Éter",
+      "deckId": "deck-npc-affinity",
+      "aiProfile": "COMBO",
+      "bountyGearId": "gear-aether-core",
+      "rewardGold": 80
+    }
+  ],
+  "archetypes": [
+    {
+      "id": "deck-npc-burn",
+      "name": "Fúria de Magma (Burn/Aggro)",
+      "format": "Perim Constructed",
+      "era": "Clássico",
+      "tier": "Tier 2",
+      "npcId": "npc-ignis-kael",
+      "entries": [
+        { "cardId": "mountain", "qty": 10 },
+        { "cardId": "lightning-bolt", "qty": 4 },
+        { "cardId": "goblin-guide", "qty": 4 },
+        { "cardId": "ragavan-nimble-pilferer", "qty": 2 },
+        { "cardId": "shivan-dragon", "qty": 2 }
+      ]
+    },
+    {
+      "id": "deck-npc-control",
+      "name": "Bastilha Celeste (Esper Control)",
+      "format": "Perim Constructed",
+      "era": "Clássico",
+      "tier": "Tier 1",
+      "npcId": "npc-lyra-voss",
+      "entries": [
+        { "cardId": "island", "qty": 6 },
+        { "cardId": "plains", "qty": 4 },
+        { "cardId": "swamp", "qty": 2 },
+        { "cardId": "counterspell", "qty": 3 },
+        { "cardId": "brainstorm", "qty": 3 },
+        { "cardId": "swords-to-plowshares", "qty": 2 },
+        { "cardId": "fatal-push", "qty": 2 },
+        { "cardId": "snapcaster-mage", "qty": 2 },
+        { "cardId": "serra-angel", "qty": 2 }
+      ]
+    },
+    {
+      "id": "deck-npc-ramp",
+      "name": "Colossos de Llanowar (Ramp Verde)",
+      "format": "Perim Constructed",
+      "era": "Clássico",
+      "tier": "Tier 2",
+      "npcId": "npc-thorne-silva",
+      "entries": [
+        { "cardId": "forest", "qty": 10 },
+        { "cardId": "llanowar-elves", "qty": 4 },
+        { "cardId": "cultivate", "qty": 3 },
+        { "cardId": "tarmogoyf", "qty": 2 },
+        { "cardId": "primeval-titan", "qty": 2 },
+        { "cardId": "sol-ring", "qty": 1 }
+      ]
+    },
+    {
+      "id": "deck-npc-affinity",
+      "name": "Enxame de Cromo (Affinity/Artefatos)",
+      "format": "Perim Constructed",
+      "era": "Moderno",
+      "tier": "Tier 1",
+      "npcId": "npc-vex-automaton",
+      "entries": [
+        { "cardId": "island", "qty": 5 },
+        { "cardId": "swamp", "qty": 4 },
+        { "cardId": "ornithopter", "qty": 4 },
+        { "cardId": "cranial-plating", "qty": 3 },
+        { "cardId": "sol-ring", "qty": 2 },
+        { "cardId": "mox-opal", "qty": 2 },
+        { "cardId": "dark-ritual", "qty": 2 },
+        { "cardId": "brainstorm", "qty": 2 }
+      ]
+    }
+  ]
+}

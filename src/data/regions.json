@@ -1,0 +1,621 @@
+[
+  {
+    "id": "reg-nexus-hub",
+    "name": "Nexus Central de Perim",
+    "category": "HUB",
+    "biome": "NEUTRAL",
+    "defaultLocationId": "loc-nexus-arena",
+    "recommendedLevel": 1,
+    "unlockWinsRequired": 0,
+    "description": "Hub central dos Planeswalkers. Portais estáveis conectam as 5 Regiões de Cores, as 5 Guildas e as 3 Fendas de Expansão.",
+    "accentColor": "#22d3ee",
+    "palette": {
+      "floorA": "#152038",
+      "floorB": "#1a2845",
+      "wall": "#0b1224",
+      "accent": "#22d3ee"
+    },
+    "portals": [
+      { "id": "p-hub-plains", "label": "Planícies (W)", "targetRegionId": "reg-color-plains", "gridX": 2, "gridY": 2, "colorTint": "#fde047" },
+      { "id": "p-hub-island", "label": "Ilhas (U)", "targetRegionId": "reg-color-island", "gridX": 5, "gridY": 2, "colorTint": "#38bdf8" },
+      { "id": "p-hub-swamp", "label": "Pântano (B)", "targetRegionId": "reg-color-swamp", "gridX": 8, "gridY": 2, "colorTint": "#a855f7" },
+      { "id": "p-hub-mountain", "label": "Magma (R)", "targetRegionId": "reg-color-mountain", "gridX": 11, "gridY": 2, "colorTint": "#f97316" },
+      { "id": "p-hub-forest", "label": "Floresta (G)", "targetRegionId": "reg-color-forest", "gridX": 14, "gridY": 2, "colorTint": "#4ade80" },
+      { "id": "p-hub-azorius", "label": "Azorius (WU)", "targetRegionId": "reg-guild-azorius", "gridX": 2, "gridY": 9, "colorTint": "#60a5fa" },
+      { "id": "p-hub-orzhov", "label": "Orzhov (WB)", "targetRegionId": "reg-guild-orzhov", "gridX": 5, "gridY": 9, "colorTint": "#e2e8f0" },
+      { "id": "p-hub-rakdos", "label": "Rakdos (BR)", "targetRegionId": "reg-guild-rakdos", "gridX": 8, "gridY": 9, "colorTint": "#ef4444" },
+      { "id": "p-hub-simic", "label": "Simic (GU)", "targetRegionId": "reg-guild-simic", "gridX": 11, "gridY": 9, "colorTint": "#2dd4bf" },
+      { "id": "p-hub-boros", "label": "Boros (RW)", "targetRegionId": "reg-guild-boros", "gridX": 14, "gridY": 9, "colorTint": "#fb923c" },
+      { "id": "p-hub-heroes", "label": "Fenda: Heróis", "targetRegionId": "reg-rift-heroes", "gridX": 4, "gridY": 6, "colorTint": "#facc15" },
+      { "id": "p-hub-mutants", "label": "Fenda: Mutantes", "targetRegionId": "reg-rift-mutants", "gridX": 8, "gridY": 6, "colorTint": "#84cc16" },
+      { "id": "p-hub-supersonic", "label": "Fenda: Sônica", "targetRegionId": "reg-rift-supersonic", "gridX": 12, "gridY": 6, "colorTint": "#3b82f6" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-rival-kaelen",
+        "name": "Rival Kaelen",
+        "title": "Planeswalker Adaptativo",
+        "archetypeId": "arch-001",
+        "aiProfile": "AGGRO",
+        "rewardGold": 65,
+        "bountyGearId": "gear-mugic-conduit",
+        "isRival": true,
+        "spriteTint": "#f43f5e",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Meu deck evolui a cada vitória sua no Nexus. Pronto para testar seu Scanner?"
+      },
+      {
+        "id": "npc-archivist-mira",
+        "name": "Arquivista Mira",
+        "title": "Instrutora do Nexus",
+        "archetypeId": "arch-050",
+        "aiProfile": "COMBO",
+        "rewardGold": 40,
+        "bountyGearId": "gear-perim-blade",
+        "spriteTint": "#38bdf8",
+        "gridX": 12,
+        "gridY": 4,
+        "dialogue": "Os 200 arquétipos históricos estão indexados. Use artefatos rápidos para acelerar sua curva!"
+      }
+    ],
+    "scanZones": [
+      {
+        "id": "sz-nexus-core",
+        "label": "Obelisco de Éter",
+        "gridX": 3,
+        "gridY": 4,
+        "riskLevel": "LOW",
+        "targetTypes": ["LAND", "ARTIFACT"],
+        "canDropGear": true,
+        "biome": "NEUTRAL"
+      },
+      {
+        "id": "sz-nexus-vault",
+        "label": "Cofre de Relíquias",
+        "gridX": 13,
+        "gridY": 7,
+        "riskLevel": "HIGH",
+        "targetTypes": ["ARTIFACT", "CREATURE"],
+        "canDropGear": true,
+        "biome": "NEUTRAL"
+      }
+    ]
+  },
+  {
+    "id": "reg-color-plains",
+    "name": "Planícies Solares",
+    "category": "COLOR",
+    "biome": "SKY_CITADEL",
+    "defaultLocationId": "loc-sky-citadel",
+    "recommendedLevel": 1,
+    "unlockWinsRequired": 0,
+    "description": "Cidadela dourada de mana Branco. Especializada em Iniciativa, Voar, Vigilância e exílio limpo.",
+    "accentColor": "#fef08a",
+    "palette": { "floorA": "#262319", "floorB": "#2e2a1e", "wall": "#14120c", "accent": "#fde047" },
+    "portals": [
+      { "id": "p-plains-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-plains-seraph",
+        "name": "Paladina Helia",
+        "title": "Guardiã da Alvorada",
+        "archetypeId": "arch-002",
+        "aiProfile": "AGGRO",
+        "rewardGold": 45,
+        "bountyGearId": "gear-citadel-aegis",
+        "spriteTint": "#fde047",
+        "gridX": 7,
+        "gridY": 4,
+        "dialogue": "White Weenie puro: disciplina, Iniciativa e exílio contra gigantes."
+      },
+      {
+        "id": "npc-plains-marshal",
+        "name": "Marechal Solis",
+        "title": "Comandante de Serra",
+        "archetypeId": "arch-012",
+        "aiProfile": "CONTROL",
+        "rewardGold": 55,
+        "spriteTint": "#fef08a",
+        "gridX": 12,
+        "gridY": 6,
+        "dialogue": "Nossos anjos dominam os céus da Cidadela Celeste."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-plains-altar", "label": "Altar de Planície", "gridX": 4, "gridY": 3, "riskLevel": "LOW", "targetTypes": ["LAND", "CREATURE"], "biome": "SKY_CITADEL" },
+      { "id": "sz-plains-armory", "label": "Arsenal Celestial", "gridX": 12, "gridY": 3, "riskLevel": "MEDIUM", "targetTypes": ["INSTANT", "ARTIFACT"], "canDropGear": true, "biome": "SKY_CITADEL" }
+    ]
+  },
+  {
+    "id": "reg-color-island",
+    "name": "Arquipélago das Marés",
+    "category": "COLOR",
+    "biome": "SKY_CITADEL",
+    "defaultLocationId": "loc-tidal-archipelago",
+    "recommendedLevel": 1,
+    "unlockWinsRequired": 0,
+    "description": "Ilhas arcanas de mana Azul. Domínio de tempo, cantrips, anulações e criaturas voadoras.",
+    "accentColor": "#38bdf8",
+    "palette": { "floorA": "#0e1e36", "floorB": "#132744", "wall": "#081224", "accent": "#38bdf8" },
+    "portals": [
+      { "id": "p-island-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-island-lyra",
+        "name": "Magistra Lyra",
+        "title": "Sentinela das Marés",
+        "archetypeId": "arch-018",
+        "aiProfile": "CONTROL",
+        "rewardGold": 60,
+        "bountyGearId": "gear-citadel-aegis",
+        "spriteTint": "#38bdf8",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Cada mágica sua já foi prevista nos meus cantrips."
+      },
+      {
+        "id": "npc-island-delver",
+        "name": "Sondador Talis",
+        "title": "Mestre do Tempo Azul",
+        "archetypeId": "arch-024",
+        "aiProfile": "AGGRO",
+        "rewardGold": 55,
+        "spriteTint": "#7dd3fc",
+        "gridX": 12,
+        "gridY": 7,
+        "dialogue": "Sondador no turno 1, pressão aérea e Counterspell na retaguarda."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-island-spire", "label": "Torre de Tolaria", "gridX": 5, "gridY": 3, "riskLevel": "LOW", "targetTypes": ["LAND", "INSTANT"], "biome": "SKY_CITADEL" },
+      { "id": "sz-island-rift", "label": "Vórtice Arcano", "gridX": 13, "gridY": 3, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "INSTANT"], "canDropGear": true, "biome": "SKY_CITADEL" }
+    ]
+  },
+  {
+    "id": "reg-color-swamp",
+    "name": "Pântano Sombrio",
+    "category": "COLOR",
+    "biome": "SWAMP",
+    "defaultLocationId": "loc-shadow-swamp",
+    "recommendedLevel": 2,
+    "unlockWinsRequired": 0,
+    "description": "Território sombrio de mana Preto. Remoção cirúrgica, Toque Mortífero, sacrifícios e drenagem de Mugic.",
+    "accentColor": "#a855f7",
+    "palette": { "floorA": "#1b122b", "floorB": "#231738", "wall": "#0e081a", "accent": "#c084fc" },
+    "portals": [
+      { "id": "p-swamp-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-swamp-malakor",
+        "name": "Lorde Malakor",
+        "title": "Necromante de Urborg",
+        "archetypeId": "arch-035",
+        "aiProfile": "CONTROL",
+        "rewardGold": 65,
+        "bountyGearId": "gear-aether-core",
+        "spriteTint": "#c084fc",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "No Pântano Sombrio, toda morte alimenta meu Mugic."
+      },
+      {
+        "id": "npc-swamp-sable",
+        "name": "Sable da Cripta",
+        "title": "Assassina do Ritual",
+        "archetypeId": "arch-041",
+        "aiProfile": "COMBO",
+        "rewardGold": 60,
+        "spriteTint": "#e879f9",
+        "gridX": 12,
+        "gridY": 7,
+        "dialogue": "Dark Ritual no turno 1 muda o ritmo inteiro do duelo."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-swamp-bog", "label": "Brejo Necrótico", "gridX": 4, "gridY": 3, "riskLevel": "MEDIUM", "targetTypes": ["LAND", "INSTANT"], "biome": "SWAMP" },
+      { "id": "sz-swamp-crypt", "label": "Cripta de Sheoldred", "gridX": 13, "gridY": 3, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "SORCERY"], "canDropGear": true, "biome": "SWAMP" }
+    ]
+  },
+  {
+    "id": "reg-color-mountain",
+    "name": "Picos de Magma",
+    "category": "COLOR",
+    "biome": "MAGMA_PEAKS",
+    "defaultLocationId": "loc-magma-peaks",
+    "recommendedLevel": 1,
+    "unlockWinsRequired": 0,
+    "description": "Cordilheira vulcânica de mana Vermelho. Burn explosivo, Ímpeto e dano direto amplificado.",
+    "accentColor": "#f97316",
+    "palette": { "floorA": "#2a1215", "floorB": "#36181c", "wall": "#17090b", "accent": "#f97316" },
+    "portals": [
+      { "id": "p-mountain-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-ignis-kael",
+        "name": "Kael dos Picos",
+        "title": "Piromante de Shiv",
+        "archetypeId": "arch-048",
+        "aiProfile": "AGGRO",
+        "rewardGold": 50,
+        "bountyGearId": "gear-perim-blade",
+        "spriteTint": "#fb923c",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Três raios e um Goblin Guide — você não sobrevive ao turno 4!"
+      },
+      {
+        "id": "npc-mountain-ash",
+        "name": "Forjadora Ashra",
+        "title": "Domadora de Dragões",
+        "archetypeId": "arch-055",
+        "aiProfile": "AGGRO",
+        "rewardGold": 60,
+        "spriteTint": "#ef4444",
+        "gridX": 12,
+        "gridY": 7,
+        "dialogue": "O calor dos Picos de Magma transforma cada faísca em incêndio."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-magma-vent", "label": "Fissura de Magma", "gridX": 4, "gridY": 3, "riskLevel": "LOW", "targetTypes": ["LAND", "INSTANT"], "biome": "MAGMA_PEAKS" },
+      { "id": "sz-magma-forge", "label": "Forja de Shiv", "gridX": 13, "gridY": 3, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "ARTIFACT"], "canDropGear": true, "biome": "MAGMA_PEAKS" }
+    ]
+  },
+  {
+    "id": "reg-color-forest",
+    "name": "Floresta Ancestral",
+    "category": "COLOR",
+    "biome": "FOREST",
+    "defaultLocationId": "loc-ancient-forest",
+    "recommendedLevel": 1,
+    "unlockWinsRequired": 0,
+    "description": "Bosque primordial de mana Verde. Aceleração de mana, Titãs com Atropelar e vigor silvestre.",
+    "accentColor": "#4ade80",
+    "palette": { "floorA": "#0e2419", "floorB": "#143123", "wall": "#07140d", "accent": "#4ade80" },
+    "portals": [
+      { "id": "p-forest-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-thorne-silva",
+        "name": "Guardião Thorne",
+        "title": "Ancião de Llanowar",
+        "archetypeId": "arch-065",
+        "aiProfile": "RAMP",
+        "rewardGold": 55,
+        "bountyGearId": "gear-mugic-conduit",
+        "spriteTint": "#4ade80",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "A floresta cresce mais rápido do que seus feitiços conseguem deter."
+      },
+      {
+        "id": "npc-forest-sylva",
+        "name": "Caçadora Sylva",
+        "title": "Domadora de Behemoths",
+        "archetypeId": "arch-072",
+        "aiProfile": "RAMP",
+        "rewardGold": 65,
+        "spriteTint": "#86efac",
+        "gridX": 12,
+        "gridY": 7,
+        "dialogue": "Quando o Titã Primevo pisa em campo, o jogo já acabou."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-forest-glade", "label": "Clareira dos Elfos", "gridX": 4, "gridY": 3, "riskLevel": "LOW", "targetTypes": ["LAND", "CREATURE"], "biome": "FOREST" },
+      { "id": "sz-forest-heart", "label": "Coração do Bosque", "gridX": 13, "gridY": 3, "riskLevel": "MEDIUM", "targetTypes": ["CREATURE", "SORCERY"], "canDropGear": true, "biome": "FOREST" }
+    ]
+  },
+  {
+    "id": "reg-guild-azorius",
+    "name": "Senado Azorius (W/U)",
+    "category": "GUILD",
+    "biome": "SKY_CITADEL",
+    "defaultLocationId": "loc-sky-citadel",
+    "recommendedLevel": 3,
+    "unlockWinsRequired": 1,
+    "description": "Guilda da Lei Celeste. Controle absoluto com anulações, exílio e juízes voadores.",
+    "accentColor": "#60a5fa",
+    "palette": { "floorA": "#122038", "floorB": "#1a2d4c", "wall": "#0a1324", "accent": "#60a5fa" },
+    "portals": [
+      { "id": "p-azorius-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-guild-azorius-1",
+        "name": "Arbítrio Veren",
+        "title": "Juiz do Senado Azorius",
+        "archetypeId": "arch-085",
+        "aiProfile": "CONTROL",
+        "rewardGold": 75,
+        "bountyGearId": "gear-citadel-aegis",
+        "spriteTint": "#93c5fd",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Decreto nº 402: suas criaturas não têm permissão para atacar."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-azorius-court", "label": "Tribunal Celeste", "gridX": 12, "gridY": 4, "riskLevel": "MEDIUM", "targetTypes": ["INSTANT", "CREATURE"], "canDropGear": true, "biome": "SKY_CITADEL" }
+    ]
+  },
+  {
+    "id": "reg-guild-orzhov",
+    "name": "Catedral Orzhov (W/B)",
+    "category": "GUILD",
+    "biome": "SWAMP",
+    "defaultLocationId": "loc-shadow-swamp",
+    "recommendedLevel": 3,
+    "unlockWinsRequired": 1,
+    "description": "Guilda do Sindicato Dourado. Vínculo com a Vida, remoção implacável e contratos sombrios.",
+    "accentColor": "#e2e8f0",
+    "palette": { "floorA": "#211d29", "floorB": "#2b2536", "wall": "#120f17", "accent": "#f8fafc" },
+    "portals": [
+      { "id": "p-orzhov-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-guild-orzhov-1",
+        "name": "Pontífice Vesper",
+        "title": "Cobrador do Sindicato",
+        "archetypeId": "arch-100",
+        "aiProfile": "CONTROL",
+        "rewardGold": 75,
+        "bountyGearId": "gear-aether-core",
+        "spriteTint": "#e2e8f0",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Cada ponto de vida perdido aqui é um investimento com juros."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-orzhov-vault", "label": "Cofre do Dízimo", "gridX": 12, "gridY": 4, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "SORCERY"], "canDropGear": true, "biome": "SWAMP" }
+    ]
+  },
+  {
+    "id": "reg-guild-rakdos",
+    "name": "Arena Rakdos (B/R)",
+    "category": "GUILD",
+    "biome": "MAGMA_PEAKS",
+    "defaultLocationId": "loc-magma-peaks",
+    "recommendedLevel": 3,
+    "unlockWinsRequired": 1,
+    "description": "Guilda do Espetáculo Ígneo. Agressividade máxima, Ímpeto, remoção e explosões de dano.",
+    "accentColor": "#ef4444",
+    "palette": { "floorA": "#2b1018", "floorB": "#381520", "wall": "#17070c", "accent": "#f43f5e" },
+    "portals": [
+      { "id": "p-rakdos-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-guild-rakdos-1",
+        "name": "Maestro Skarr",
+        "title": "Anfitrião das Chamas",
+        "archetypeId": "arch-115",
+        "aiProfile": "AGGRO",
+        "rewardGold": 80,
+        "bountyGearId": "gear-perim-blade",
+        "spriteTint": "#f43f5e",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "O show só termina quando o contador de vida chega a zero!"
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-rakdos-stage", "label": "Palco de Cinzas", "gridX": 12, "gridY": 4, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "INSTANT"], "canDropGear": true, "biome": "MAGMA_PEAKS" }
+    ]
+  },
+  {
+    "id": "reg-guild-simic",
+    "name": "Biolab Simic (G/U)",
+    "category": "GUILD",
+    "biome": "FOREST",
+    "defaultLocationId": "loc-ancient-forest",
+    "recommendedLevel": 3,
+    "unlockWinsRequired": 1,
+    "description": "Guilda da Evolução Arcana. Ramp acelerado, compra de cartas e monstros adaptativos.",
+    "accentColor": "#2dd4bf",
+    "palette": { "floorA": "#0d2629", "floorB": "#13353a", "wall": "#071517", "accent": "#2dd4bf" },
+    "portals": [
+      { "id": "p-simic-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-guild-simic-1",
+        "name": "Biomante Zora",
+        "title": "Curadora de Krasis",
+        "archetypeId": "arch-130",
+        "aiProfile": "RAMP",
+        "rewardGold": 80,
+        "bountyGearId": "gear-mugic-conduit",
+        "spriteTint": "#2dd4bf",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Mana ilimitada + compra constante = evolução inevitável."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-simic-tank", "label": "Tanque de Mutação", "gridX": 12, "gridY": 4, "riskLevel": "MEDIUM", "targetTypes": ["CREATURE", "INSTANT"], "canDropGear": true, "biome": "FOREST" }
+    ]
+  },
+  {
+    "id": "reg-guild-boros",
+    "name": "Fortaleza Boros (R/W)",
+    "category": "GUILD",
+    "biome": "MAGMA_PEAKS",
+    "defaultLocationId": "loc-magma-peaks",
+    "recommendedLevel": 3,
+    "unlockWinsRequired": 1,
+    "description": "Guilda da Legião Solar. Ataques coordenados, Iniciativa, Hélice de Raios e pressão implacável.",
+    "accentColor": "#fb923c",
+    "palette": { "floorA": "#2e1b14", "floorB": "#3b2219", "wall": "#1a0e0a", "accent": "#fb923c" },
+    "portals": [
+      { "id": "p-boros-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-guild-boros-1",
+        "name": "Comandante Aurex",
+        "title": "Lâmina da Legião",
+        "archetypeId": "arch-145",
+        "aiProfile": "AGGRO",
+        "rewardGold": 80,
+        "bountyGearId": "gear-perim-blade",
+        "spriteTint": "#fb923c",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Vanguarda Boros em formação! Nenhuma linha defensiva resiste."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-boros-barracks", "label": "Quartel da Forja", "gridX": 12, "gridY": 4, "riskLevel": "MEDIUM", "targetTypes": ["CREATURE", "INSTANT"], "canDropGear": true, "biome": "MAGMA_PEAKS" }
+    ]
+  },
+  {
+    "id": "reg-rift-heroes",
+    "name": "Fenda: Setor Heróis Reunidos",
+    "category": "RIFT",
+    "biome": "SKY_CITADEL",
+    "defaultLocationId": "loc-hero-helicarrier",
+    "recommendedLevel": 5,
+    "unlockWinsRequired": 2,
+    "description": "Fenda de Expansão inspirada em esquadrões de super-heróis. Escudos estelares, armaduras de arco, colossos gama e relíquias cósmicas.",
+    "accentColor": "#facc15",
+    "palette": { "floorA": "#141d33", "floorB": "#1d2947", "wall": "#0a1021", "accent": "#facc15" },
+    "portals": [
+      { "id": "p-heroes-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-rift-heroes-1",
+        "name": "Comandante Aegis",
+        "title": "Líder da Vanguarda Estelar",
+        "archetypeId": "arch-160",
+        "aiProfile": "COMBO",
+        "rewardGold": 95,
+        "bountyGearId": "gear-citadel-aegis",
+        "spriteTint": "#facc15",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Protocolo Vanguarda ativado! Mostre se seu deck aguenta nossa equipe reunida."
+      },
+      {
+        "id": "npc-rift-heroes-2",
+        "name": "Engenheiro Starkos",
+        "title": "Piloto do Reator de Arco",
+        "archetypeId": "arch-168",
+        "aiProfile": "AGGRO",
+        "rewardGold": 100,
+        "bountyGearId": "gear-aether-core",
+        "spriteTint": "#ef4444",
+        "gridX": 12,
+        "gridY": 6,
+        "dialogue": "Armadura calibrada em 400%. Escaneie minhas peças se conseguir me vencer!"
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-heroes-hangar", "label": "Hangar do Reator", "gridX": 4, "gridY": 3, "riskLevel": "HIGH", "targetTypes": ["ARTIFACT", "CREATURE"], "canDropGear": true, "biome": "SKY_CITADEL" },
+      { "id": "sz-heroes-vault", "label": "Relicário Cósmico", "gridX": 13, "gridY": 3, "riskLevel": "EXTREME", "targetTypes": ["ARTIFACT", "INSTANT"], "canDropGear": true, "biome": "SKY_CITADEL" }
+    ]
+  },
+  {
+    "id": "reg-rift-mutants",
+    "name": "Fenda: Esgoto dos Mutantes",
+    "category": "RIFT",
+    "biome": "SWAMP",
+    "defaultLocationId": "loc-mutant-sewer",
+    "recommendedLevel": 5,
+    "unlockWinsRequired": 2,
+    "description": "Fenda de Expansão subterrânea com artes marciais mutantes, frascos de mutagênico neon e emboscadas ninja.",
+    "accentColor": "#84cc16",
+    "palette": { "floorA": "#122117", "floorB": "#1a2e20", "wall": "#09120c", "accent": "#84cc16" },
+    "portals": [
+      { "id": "p-mutants-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-rift-mutants-1",
+        "name": "Mestre Casco-Azul",
+        "title": "Estrategista da Katana",
+        "archetypeId": "arch-175",
+        "aiProfile": "CONTROL",
+        "rewardGold": 95,
+        "bountyGearId": "gear-perim-blade",
+        "spriteTint": "#84cc16",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Disciplina do dojo subterrâneo: cada bloqueio e contra-ataque conta."
+      },
+      {
+        "id": "npc-rift-mutants-2",
+        "name": "Sensei das Sombras",
+        "title": "Grão-Mestre do Esgoto",
+        "archetypeId": "arch-182",
+        "aiProfile": "RAMP",
+        "rewardGold": 105,
+        "bountyGearId": "gear-mugic-conduit",
+        "spriteTint": "#a3e635",
+        "gridX": 12,
+        "gridY": 6,
+        "dialogue": "O mutagênico acelera o campo, mas só a técnica vence o duelo."
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-mutants-ooze", "label": "Duto de Mutagênico", "gridX": 4, "gridY": 3, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "INSTANT"], "canDropGear": true, "biome": "SWAMP" },
+      { "id": "sz-mutants-dojo", "label": "Dojo Oculto", "gridX": 13, "gridY": 3, "riskLevel": "EXTREME", "targetTypes": ["CREATURE", "ARTIFACT"], "canDropGear": true, "biome": "SWAMP" }
+    ]
+  },
+  {
+    "id": "reg-rift-supersonic",
+    "name": "Fenda: Zona Supersônica",
+    "category": "RIFT",
+    "biome": "MAGMA_PEAKS",
+    "defaultLocationId": "loc-supersonic-loop",
+    "recommendedLevel": 5,
+    "unlockWinsRequired": 2,
+    "description": "Fenda de Expansão em alta velocidade com loops dourados, corredores supersônicos, engenhocas aéreas e Esmeraldas Prisma.",
+    "accentColor": "#3b82f6",
+    "palette": { "floorA": "#0f1e3a", "floorB": "#162b52", "wall": "#081024", "accent": "#60a5fa" },
+    "portals": [
+      { "id": "p-supersonic-hub", "label": "Nexus Central", "targetRegionId": "reg-nexus-hub", "gridX": 2, "gridY": 9, "colorTint": "#22d3ee" }
+    ],
+    "npcs": [
+      {
+        "id": "npc-rift-supersonic-1",
+        "name": "Corredor Cobalto",
+        "title": "Relâmpago da Colina",
+        "archetypeId": "arch-190",
+        "aiProfile": "AGGRO",
+        "rewardGold": 100,
+        "bountyGearId": "gear-perim-blade",
+        "spriteTint": "#3b82f6",
+        "gridX": 8,
+        "gridY": 4,
+        "dialogue": "Rápido demais para você acompanhar! Vamos ver se aguenta o Spin Dash!"
+      },
+      {
+        "id": "npc-rift-supersonic-2",
+        "name": "Dr. Eggforge",
+        "title": "Arquiteto das Máquinas",
+        "archetypeId": "arch-198",
+        "aiProfile": "COMBO",
+        "rewardGold": 115,
+        "bountyGearId": "gear-aether-core",
+        "spriteTint": "#f97316",
+        "gridX": 12,
+        "gridY": 6,
+        "dialogue": "Minhas relíquias e esmeraldas prismáticas gerarão mana infinita!"
+      }
+    ],
+    "scanZones": [
+      { "id": "sz-sonic-loop", "label": "Loop de Anéis", "gridX": 4, "gridY": 3, "riskLevel": "HIGH", "targetTypes": ["CREATURE", "INSTANT"], "canDropGear": true, "biome": "MAGMA_PEAKS" },
+      { "id": "sz-sonic-prism", "label": "Altar das Esmeraldas", "gridX": 13, "gridY": 3, "riskLevel": "EXTREME", "targetTypes": ["ARTIFACT", "CREATURE"], "canDropGear": true, "biome": "MAGMA_PEAKS" }
+    ]
+  }
+]

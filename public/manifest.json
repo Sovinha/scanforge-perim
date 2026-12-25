@@ -1,0 +1,18 @@
+{
+  "name": "ScanForge: Planeswalker's Perim",
+  "short_name": "ScanForge",
+  "description": "RPG Card Battler de Magic: The Gathering — Arena 1v1/2v2/4P, Draft & Selado, Torre 100 Andares, 9 Eras de História e IA DeepSeek.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0d13",
+  "theme_color": "#0a0d13",
+  "icons": [
+    {
+      "src": "/icon-perim.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

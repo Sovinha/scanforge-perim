@@ -1,0 +1,601 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #080a0f;
+  --bg-obsidian: #0f131b;
+  --bg-obsidian-hi: #181f2b;
+  --bg-panel: #111620;
+  --bg-panel-hover: #171e2c;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(201, 154, 69, 0.35);
+  --gold-bright: #f2cf84;
+  --gold-mid: #c99a45;
+  --gold-deep: #6f5322;
+  --gold-shadow: #3d2c10;
+  --accent-gold: #d6a954;
+  --accent-ice: #5ec2e6;
+  --arcane-mid: #2f9ec9;
+  --arcane-deep: #154e6b;
+  --text-primary: #eef2f6;
+  --text-muted: #8b97ab;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--bg-canvas);
+    background-image:
+      radial-gradient(ellipse 90% 55% at 50% -10%, rgba(201, 154, 69, 0.09), transparent 62%),
+      radial-gradient(ellipse 70% 45% at 88% 105%, rgba(47, 158, 201, 0.07), transparent 58%),
+      repeating-linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.011) 0px,
+        rgba(255, 255, 255, 0.011) 1px,
+        transparent 1px,
+        transparent 5px
+      );
+    background-attachment: fixed;
+    color: var(--text-primary);
+    font-family: var(--font-readable), ui-sans-serif, system-ui, -apple-system,
+      sans-serif;
+    overflow-x: hidden;
+  }
+
+  /* Refined metallic dark scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: rgba(8, 10, 15, 0.65);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: linear-gradient(180deg, #6f5322, #3d2c10);
+    border-radius: 4px;
+    border: 1px solid rgba(201, 154, 69, 0.25);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: linear-gradient(180deg, #c99a45, #6f5322);
+  }
+}
+
+.font-pixel,
+.font-display {
+  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: 0.02em;
+}
+
+.font-readable {
+  font-family: var(--font-readable), ui-sans-serif, system-ui, -apple-system,
+    sans-serif;
+}
+
+.pixelated {
+  image-rendering: auto;
+}
+
+/* ============================================================================
+ * GAME SURFACE MATERIALS: Brushed Obsidian, Beveled Bronze/Gold & Vignette
+ * ============================================================================ */
+
+.game-surface {
+  background:
+    linear-gradient(180deg, rgba(28, 34, 48, 0.96) 0%, rgba(13, 17, 25, 0.97) 58%, rgba(9, 12, 18, 0.99) 100%);
+  border: 1px solid var(--gold-deep);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.2),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65),
+    0 10px 28px -8px rgba(0, 0, 0, 0.85);
+}
+
+.game-surface-gold {
+  background:
+    radial-gradient(ellipse 100% 60% at 50% 0%, rgba(201, 154, 69, 0.14), transparent 70%),
+    linear-gradient(180deg, rgba(26, 29, 39, 0.97) 0%, rgba(11, 14, 21, 0.98) 100%);
+  border: 1px solid var(--gold-mid);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.35),
+    inset 0 -1px 0 rgba(61, 44, 16, 0.8),
+    0 12px 32px -6px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(0, 0, 0, 0.75);
+}
+
+.game-hud-glass {
+  background:
+    linear-gradient(180deg, rgba(16, 21, 31, 0.88) 0%, rgba(9, 12, 18, 0.92) 100%);
+  border: 1px solid rgba(201, 154, 69, 0.52);
+  backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.7),
+    0 10px 26px -6px rgba(0, 0, 0, 0.82);
+}
+
+.game-parchment-dark {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 232, 184, 0.014) 0px,
+      rgba(255, 232, 184, 0.014) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    linear-gradient(180deg, #161412 0%, #0d0c0b 100%);
+  border: 1px solid rgba(201, 154, 69, 0.4);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.16),
+    inset 0 0 24px rgba(0, 0, 0, 0.65),
+    0 10px 24px -6px rgba(0, 0, 0, 0.85);
+}
+
+.game-vignette {
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 90px rgba(0, 0, 0, 0.78),
+    inset 0 0 36px rgba(0, 0, 0, 0.62);
+}
+
+.game-chamfer {
+  clip-path: polygon(
+    10px 0%,
+    calc(100% - 10px) 0%,
+    100% 10px,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    10px 100%,
+    0% calc(100% - 10px),
+    0% 10px
+  );
+}
+
+.game-chamfer-sm {
+  clip-path: polygon(
+    6px 0%,
+    calc(100% - 6px) 0%,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0% calc(100% - 6px),
+    0% 6px
+  );
+}
+
+.game-medallion {
+  background: linear-gradient(180deg, #212734 0%, #10141c 100%);
+  border: 1px solid rgba(201, 154, 69, 0.52);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.28),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.72),
+    0 3px 8px rgba(0, 0, 0, 0.55);
+}
+
+/* Tactile 3D beveled button base */
+.game-btn-bevel {
+  position: relative;
+  border-style: solid;
+  border-width: 1px;
+  transition:
+    transform 90ms ease,
+    box-shadow 120ms ease,
+    filter 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.game-btn-bevel:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.game-btn-bevel:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+/* Legacy helpers upgraded to match the RPG bevel aesthetic */
+.pixel-chamfer {
+  border-radius: 6px;
+}
+
+.pixel-chamfer-sm {
+  border-radius: 4px;
+}
+
+.pixel-shadow {
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.14),
+    0 10px 26px -6px rgba(0, 0, 0, 0.78);
+}
+
+.pixel-shadow-sm {
+  box-shadow:
+    inset 0 1px 0 rgba(242, 207, 132, 0.1),
+    0 4px 12px -2px rgba(0, 0, 0, 0.6);
+}
+
+.pixel-btn {
+  border-width: 1px;
+  border-style: solid;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  transition:
+    transform 90ms ease,
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    filter 140ms ease;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+.pixel-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 1px;
+}
+
+@keyframes prismaticSheen {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.prismatic-glow {
+  background-image: linear-gradient(
+    125deg,
+    rgba(214, 169, 84, 0.16),
+    rgba(94, 194, 230, 0.15),
+    rgba(192, 132, 252, 0.18),
+    rgba(214, 169, 84, 0.16)
+  );
+  background-size: 220% 220%;
+  animation: prismaticSheen 6s ease infinite;
+}
+
+@keyframes arenaMicroShake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-4px, 2px, 0);
+  }
+  40% {
+    transform: translate3d(4px, -2px, 0);
+  }
+  60% {
+    transform: translate3d(-3px, -1px, 0);
+  }
+  80% {
+    transform: translate3d(2px, 1px, 0);
+  }
+}
+
+.arena-shake {
+  animation: arenaMicroShake 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes fxFloatUp {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.06);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -22px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -32px) scale(0.95);
+  }
+}
+
+.fx-float-up {
+  animation: fxFloatUp 620ms ease-out forwards;
+}
+
+@keyframes fxBeamDash {
+  0% {
+    stroke-dashoffset: 36;
+    opacity: 0.4;
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+.fx-beam-line {
+  stroke-dasharray: 10 6;
+  animation: fxBeamDash 520ms ease-out forwards;
+}
+
+@keyframes warpFlash {
+  0% {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  30% {
+    opacity: 0.92;
+    transform: scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+.region-warp-flash {
+  animation: warpFlash 420ms ease-out forwards;
+}
+
+@keyframes slowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes gentleFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes ctaShimmer {
+  0% {
+    transform: translateX(-120%) skewX(-20deg);
+  }
+  100% {
+    transform: translateX(240%) skewX(-20deg);
+  }
+}
+
+.arena-rune-spin {
+  animation: slowSpin 26s linear infinite;
+}
+
+.arena-float {
+  animation: gentleFloat 4.2s ease-in-out infinite;
+}
+
+.arena-cta-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.arena-cta-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 250, 224, 0.35),
+    transparent
+  );
+  animation: ctaShimmer 3.2s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes emberRise {
+  0% {
+    transform: translateY(20px) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.75;
+  }
+  80% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateY(-180px) scale(0.4);
+    opacity: 0;
+  }
+}
+
+.arena-ember {
+  position: absolute;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: emberRise linear infinite;
+}
+
+/* ============================================================================
+ * BOOSTER PACK OPENING ANIMATIONS (3D Flip, Shake & Rare/Mythic Burst)
+ * ============================================================================ */
+
+@keyframes packRipShake {
+  0%,
+  100% {
+    transform: rotate(0deg) scale(1);
+  }
+  20% {
+    transform: rotate(-3.5deg) scale(1.04);
+  }
+  40% {
+    transform: rotate(3.5deg) scale(1.07);
+  }
+  60% {
+    transform: rotate(-2.5deg) scale(1.09);
+  }
+  80% {
+    transform: rotate(2.5deg) scale(1.11);
+  }
+}
+
+.booster-pack-shake {
+  animation: packRipShake 650ms ease-in-out infinite;
+}
+
+@keyframes boosterCardDeal {
+  0% {
+    opacity: 0;
+    transform: translateY(22px) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.booster-card-deal {
+  animation: boosterCardDeal 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.booster-flip-scene {
+  perspective: 900px;
+}
+
+.booster-flip-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.booster-flip-inner.is-open {
+  transform: rotateY(180deg);
+}
+
+.booster-flip-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.booster-flip-front {
+  transform: rotateY(180deg);
+}
+
+@keyframes mythicBurstPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 18px rgba(251, 146, 60, 0.55);
+  }
+  50% {
+    box-shadow: 0 0 34px rgba(251, 191, 36, 0.9);
+  }
+}
+
+.booster-mythic-burst {
+  animation: mythicBurstPulse 1.8s ease-in-out infinite;
+}
+
+/* ============================================================================
+   GLOBAL RPG MOTION SYSTEM & TRANSITIONS
+   ============================================================================ */
+
+@keyframes pageEnterFade {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: pageEnterFade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes modalPopIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-pop {
+  animation: modalPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-hover-lift {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease,
+    border-color 200ms ease;
+}
+
+.card-hover-lift::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(240, 203, 127, 0.08) 48%,
+    rgba(255, 255, 255, 0.04) 52%,
+    transparent 78%
+  );
+  transform: translateX(-110%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.card-hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), 0 0 16px rgba(214, 169, 84, 0.14);
+}
+
+.card-hover-lift:hover::after {
+  transform: translateX(110%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .modal-pop,
+  .arena-rune-spin,
+  .arena-float,
+  .arena-ember,
+  .booster-pack-shake,
+  .booster-card-deal,
+  .booster-mythic-burst {
+    animation: none !important;
+  }
+  .card-hover-lift,
+  .card-hover-lift::after {
+    transition: none !important;
+  }
+}

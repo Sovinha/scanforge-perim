@@ -1,0 +1,439 @@
+'use client';
+
+import { memo, useState } from 'react';
+import {
+  Crosshair,
+  Eye,
+  Flame,
+  Heart,
+  RotateCw,
+  Shield,
+  Skull,
+  Sparkles,
+  Swords,
+  Wind,
+  Zap,
+} from 'lucide-react';
+import type { AttackerMatchupPreview } from '@/engine/arenaAutomation';
+import type { ArenaPermanent } from '@/engine/arenaDuel';
+import {
+  resolveCardKeywordEntries,
+  type KeywordIconId,
+} from '@/engine/keywordGlossary';
+import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
+import type { CardDef } from '@/engine/types';
+
+export function KeywordSvgIcon({
+  id,
+  className = 'h-3 w-3',
+}: {
+  id: KeywordIconId;
+  className?: string;
+}) {
+  switch (id) {
+    case 'FLYING':
+      return <Wind className={className} />;
+    case 'REACH':
+      return <Crosshair className={className} />;
+    case 'TRAMPLE':
+      return <Swords className={className} />;
+    case 'FIRST_STRIKE':
+      return <Zap className={className} />;
+    case 'VIGILANCE':
+      return <Eye className={className} />;
+    case 'DEATHTOUCH':
+      return <Skull className={className} />;
+    case 'LIFELINK':
+      return <Heart className={className} />;
+    case 'HASTE':
+      return <Flame className={className} />;
+    case 'SHIELD':
+    case 'INDESTRUCTIBLE':
+    case 'DEFENDER':
+      return <Shield className={className} />;
+    default:
+      return <Sparkles className={className} />;
+  }
+}
+
+function getArenaFrameGradient(card: CardDef): string {
+  if (card.type === 'LAND') {
+    if (card.rulesId === 'LAND_ADD_W') return 'from-[#ebe3cf] to-[#b5a789] border-[#e8dec5]';
+    if (card.rulesId === 'LAND_ADD_U') return 'from-[#367cb8] to-[#1a4369] border-[#5aa7e3]';
+    if (card.rulesId === 'LAND_ADD_B') return 'from-[#4c4654] to-[#231f28] border-[#786e85]';
+    if (card.rulesId === 'LAND_ADD_R') return 'from-[#b5472f] to-[#6e2415] border-[#df6e52]';
+    if (card.rulesId === 'LAND_ADD_G') return 'from-[#2e7c4d] to-[#18472b] border-[#4eb876]';
+    return 'from-[#8a7c68] to-[#4d453a] border-[#b5a68e]';
+  }
+  if (card.type === 'ARTIFACT') {
+    return 'from-[#7f8c9a] to-[#3f4854] border-[#a8b6c4]';
+  }
+  if (card.colors.length >= 2) {
+    return 'from-[#c9a34c] to-[#7a5d1f] border-[#e6c46e]';
+  }
+  switch (card.colors[0]) {
+    case 'W':
+      return 'from-[#e8e1cc] to-[#b5aa8d] border-[#f2ecd9]';
+    case 'U':
+      return 'from-[#2c79b8] to-[#163f66] border-[#58aef0]';
+    case 'B':
+      return 'from-[#4b4354] to-[#1f1b24] border-[#7d718c]';
+    case 'R':
+      return 'from-[#bf462a] to-[#6e2112] border-[#ec6c4e]';
+    case 'G':
+      return 'from-[#2c7a48] to-[#164527] border-[#4bb572]';
+    default:
+      return 'from-[#7d8896] to-[#3c434f] border-[#a4b0bf]';
+  }
+}
+
+export interface ArenaPermanentTileProps {
+  perm: ArenaPermanent;
+  card: CardDef;
+  stats?: { power: number; toughness: number };
+  compact?: boolean;
+  stackCount?: number;
+  isAttacking?: boolean;
+  isEnemy?: boolean;
+  canTapMana?: boolean;
+  canBlockNow?: boolean;
+  isAssignedBlocker?: boolean;
+  isSelectedBlocker?: boolean;
+  isBlockableEnemyAttacker?: boolean;
+  blockersOnThisAttacker?: number;
+  isValidSpellTarget?: boolean;
+  isFxHighlighted?: boolean;
+  matchupPreview?: AttackerMatchupPreview;
+  abilityPill?: { text: string; tone: string } | null;
+  onClick?: () => void;
+  onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
+  onMouseEnter?: () => void;
+  onMouseLeave?: () => void;
+}
+
+/**
+ * Authentic MTG Arena Battlefield Permanent Tile:
+ * - Square/landscape art-crop focus (zero cramped micro-text!)
+ * - Crisp top title strip, bottom-right bold P/T box, bottom-left keyword icons
+ * - Subtle Arena tapped angle (~9 deg) + curved tap arrow (never ugly 90 deg overlap!)
+ * - Glowing cyan blocker aura, fiery attack chevron, circular counter badge & tight land stack
+ */
+export const ArenaPermanentTile = memo(function ArenaPermanentTile({
+  perm,
+  card,
+  stats,
+  compact = false,
+  stackCount = 1,
+  isAttacking = false,
+  isEnemy = false,
+  canTapMana = false,
+  canBlockNow = false,
+  isAssignedBlocker = false,
+  isSelectedBlocker = false,
+  isBlockableEnemyAttacker = false,
+  blockersOnThisAttacker = 0,
+  isValidSpellTarget = false,
+  isFxHighlighted = false,
+  matchupPreview,
+  abilityPill = null,
+  onClick,
+  onPointerDown,
+  onMouseEnter,
+  onMouseLeave,
+}: ArenaPermanentTileProps) {
+  const [imgFailed, setImgFailed] = useState(false);
+  const artUrl = !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
+  const isLand = card.type === 'LAND';
+  const isArtifact = card.type === 'ARTIFACT';
+  const isCreature = card.type === 'CREATURE';
+  const frameCls = getArenaFrameGradient(card);
+
+  const kwEntries = resolveCardKeywordEntries(card.keywords, {
+    hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
+    rulesId: card.rulesId,
+  });
+
+  const baseP = card.power ?? 0;
+  const baseT = card.toughness ?? 0;
+  const effP = stats?.power ?? baseP;
+  const effT = stats?.toughness ?? baseT;
+  const isBuffed = isCreature && (effP > baseP || effT > baseT);
+  const isDamaged = isCreature && effT < baseT;
+
+  const plusCounters = perm.counters?.plusOne ?? 0;
+  const minusCounters = perm.counters?.minusOne ?? 0;
+  const shieldCounters = perm.counters?.shield ?? 0;
+  const loyaltyCounters = perm.counters?.loyalty ?? 0;
+
+  // Compact MTG Arena square proportions: creatures larger in front, lands/artifacts neat in back!
+  const sizeClass = isLand
+    ? compact
+      ? 'w-[66px] h-[54px] sm:w-[74px] sm:h-[60px]'
+      : 'w-[76px] h-[62px] sm:w-[88px] sm:h-[70px]'
+    : isArtifact
+      ? compact
+        ? 'w-[68px] h-[56px] sm:w-[76px] sm:h-[62px]'
+        : 'w-[78px] h-[64px] sm:w-[90px] sm:h-[72px]'
+      : compact
+        ? 'w-[84px] h-[74px] sm:w-[96px] sm:h-[84px]'
+        : 'w-[98px] h-[86px] sm:w-[114px] sm:h-[98px] lg:w-[122px] lg:h-[104px]';
+
+  // Visual ring / aura priority (exact MTG Arena visual cues)
+  const auraClass = isValidSpellTarget
+    ? 'ring-2 ring-rose-400 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
+    : isBlockableEnemyAttacker
+      ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] animate-pulse'
+      : isSelectedBlocker
+        ? 'ring-2 ring-[#38bdf8] shadow-[0_0_24px_rgba(56,189,248,0.95)] -translate-y-2'
+        : isAssignedBlocker
+          ? 'ring-2 ring-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.8)]'
+          : canBlockNow
+            ? 'ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.8)]'
+            : isAttacking
+              ? 'ring-2 ring-orange-400 shadow-[0_0_20px_rgba(251,146,60,0.8)]'
+              : isFxHighlighted
+                ? 'ring-2 ring-[#d6a954] shadow-[0_0_20px_rgba(214,169,84,0.85)]'
+                : abilityPill
+                  ? 'ring-2 ring-[#5ec2e6] shadow-[0_0_14px_rgba(94,194,230,0.65)]'
+                  : canTapMana && !isLand
+                    ? 'ring-1 ring-[#5ec2e6]/80'
+                    : '';
+
+  return (
+    <div
+      data-perm-id={perm.instanceId}
+      onClick={onClick}
+      onPointerDown={onPointerDown}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      className={`group relative select-none cursor-pointer touch-none transition-all duration-200 ${sizeClass} ${
+        perm.tapped
+          ? 'rotate-[8deg] translate-y-0.5'
+          : 'hover:-translate-y-1.5 hover:z-20'
+      }`}
+    >
+      {/* Fanned back layers for stacked identical lands (like Floresta x3 in MTG Arena) */}
+      {stackCount >= 3 && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -left-2 -top-1 h-full w-full rounded-[8px] border bg-gradient-to-b ${frameCls} opacity-70 shadow`}
+        />
+      )}
+      {stackCount >= 2 && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute -left-1 -top-0.5 h-full w-full rounded-[8px] border bg-gradient-to-b ${frameCls} opacity-85 shadow`}
+        />
+      )}
+
+      {/* Main MTG Arena Permanent Tile Frame */}
+      <div
+        className={`relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] shadow-[0_8px_18px_rgba(0,0,0,0.82)] ${frameCls} ${auraClass}`}
+      >
+        {/* Inner Black Bezel + Full-Bleed Art */}
+        <div className="relative flex-1 overflow-hidden rounded-[5px] bg-[#0b0f17]">
+          {artUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={artUrl}
+              alt={card.name}
+              loading="lazy"
+              onError={() => setImgFailed(true)}
+              className={`h-full w-full object-cover object-center transition-opacity ${
+                perm.tapped ? 'opacity-45 saturate-50' : 'opacity-100'
+              }`}
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1b2333] to-[#0a0d13] px-1 text-center font-display text-[10px] font-bold text-slate-300">
+              {card.name}
+            </div>
+          )}
+
+          {/* Top Crisp Nameplate (MTG Arena style) */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/65 to-transparent px-1.5 pb-2 pt-0.5">
+            <p className="truncate font-display text-[9px] sm:text-[10px] font-bold leading-tight text-white drop-shadow">
+              {card.name}
+            </p>
+          </div>
+
+          {/* Authentic MTG Arena Curved Tap Arrow Overlay when Tapped */}
+          {perm.tapped && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white/80 backdrop-blur-[1px]">
+                <RotateCw className="h-5 w-5 stroke-[2.6]" />
+              </div>
+            </div>
+          )}
+
+          {/* Summoning Sickness subtle mist indicator */}
+          {!perm.tapped && perm.summoningSickness && isCreature && (
+            <span className="pointer-events-none absolute right-1 top-4 rounded bg-black/80 px-1 py-0.5 font-mono text-[8px] font-bold text-slate-300">
+              ZZZ
+            </span>
+          )}
+
+          {/* Bottom-Left Keyword Icon Strip (MTG Arena style) */}
+          <div className="pointer-events-none absolute bottom-1 left-1 flex items-center gap-0.5">
+            {canTapMana && !isLand && (
+              <span className="flex h-4 w-4 items-center justify-center rounded bg-black/85 text-slate-100 border border-white/25">
+                <RotateCw className="h-2.5 w-2.5" />
+              </span>
+            )}
+            {kwEntries.slice(0, 3).map((kw) => (
+              <span
+                key={kw.id}
+                title={kw.labelPt}
+                className="flex h-4 w-4 items-center justify-center rounded bg-black/85 text-white border border-white/25 shadow"
+              >
+                <KeywordSvgIcon id={kw.id} className="h-2.5 w-2.5" />
+              </span>
+            ))}
+          </div>
+
+          {/* Bottom-Right Large Crisp P/T Box (Exact MTG Arena style!) */}
+          {isCreature && (
+            <div
+              className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none shadow-md ${
+                isDamaged
+                  ? 'border-rose-400 bg-rose-950/95 text-rose-200'
+                  : isBuffed
+                    ? 'border-[#38bdf8] bg-[#0b2740]/95 text-[#7dd3fc]'
+                    : 'border-white/30 bg-[#10151f]/95 text-white'
+              }`}
+            >
+              {effP}/{effT}
+            </div>
+          )}
+
+          {/* Stacked Land Counter Badge (×N) */}
+          {stackCount > 1 && (
+            <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border border-[#d6a954] bg-[#0a0d13]/95 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-[#f0cb7f] shadow">
+              ×{stackCount}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Top-Right Circular Counter Badges (like MTG Arena's blue (1)/(2) orb!) */}
+      {(plusCounters > 0 ||
+        minusCounters > 0 ||
+        shieldCounters > 0 ||
+        loyaltyCounters > 0) && (
+        <div className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex flex-col gap-0.5">
+          {plusCounters > 0 && (
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full border border-sky-200 bg-[#1d6fd6] px-1 font-mono text-[10px] font-black text-white shadow-lg">
+              {plusCounters}
+            </span>
+          )}
+          {minusCounters > 0 && (
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full border border-purple-200 bg-purple-700 px-1 font-mono text-[10px] font-black text-white shadow-lg">
+              -{minusCounters}
+            </span>
+          )}
+          {shieldCounters > 0 && (
+            <span
+              title="Escudo"
+              className="flex h-5 min-w-5 items-center justify-center rounded-full border border-amber-100 bg-[#d6a954] px-1 font-mono text-[9px] font-black text-[#0a0d13] shadow-lg"
+            >
+              🛡️{shieldCounters}
+            </span>
+          )}
+          {loyaltyCounters > 0 && (
+            <span
+              title="Lealdade"
+              className="flex h-5 min-w-5 items-center justify-center rounded-full border border-rose-200 bg-rose-700 px-1 font-mono text-[9px] font-black text-white shadow-lg"
+            >
+              ◈{loyaltyCounters}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Attacking Combat Chevron (Orange arrow pointing toward defender, just like MTG Arena!) */}
+      {isAttacking && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 ${
+            isEnemy ? '-bottom-2.5' : '-top-2.5'
+          }`}
+        >
+          <div
+            className={`h-0 w-0 border-x-[8px] border-x-transparent drop-shadow-[0_0_8px_rgba(251,146,60,0.95)] ${
+              isEnemy
+                ? 'border-t-[9px] border-t-orange-400'
+                : 'border-b-[9px] border-b-orange-400'
+            }`}
+          />
+        </div>
+      )}
+
+      {/* Combat Matchup Outcome Badge (Sobrevive / Troca / Morre / Fatal / Escudo) */}
+      {matchupPreview && (
+        <span
+          className={`pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg ${
+            matchupPreview.outcome === 'LETHAL'
+              ? 'bg-rose-600 text-white'
+              : matchupPreview.outcome === 'TRADE'
+                ? 'bg-amber-500 text-[#0a0d13]'
+                : matchupPreview.outcome === 'DIES'
+                  ? 'bg-rose-950 text-rose-200 border border-rose-500/60'
+                  : matchupPreview.outcome === 'SHIELD_SAVED'
+                    ? 'bg-[#d6a954] text-[#0a0d13]'
+                    : 'bg-emerald-500 text-[#041811]'
+          }`}
+        >
+          {matchupPreview.firstStrikeKill && '⚡ '}
+          {matchupPreview.outcome === 'LETHAL'
+            ? 'Fatal'
+            : matchupPreview.outcome === 'TRADE'
+              ? 'Troca'
+              : matchupPreview.outcome === 'DIES'
+                ? 'Morre'
+                : matchupPreview.outcome === 'SHIELD_SAVED'
+                  ? 'Escudo'
+                  : 'Sobrevive'}
+        </span>
+      )}
+
+      {/* Blocker Status / Prompt Pill */}
+      {canBlockNow && (
+        <span
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg ${
+            isAssignedBlocker
+              ? 'bg-emerald-400 text-[#041811]'
+              : isSelectedBlocker
+                ? 'bg-[#38bdf8] text-[#0a0d13]'
+                : 'bg-[#0b2740]/95 text-[#bae6fd] border border-[#38bdf8]/80'
+          }`}
+        >
+          {isAssignedBlocker
+            ? 'Bloqueando'
+            : isSelectedBlocker
+              ? 'Escolha alvo'
+              : 'Bloquear'}
+        </span>
+      )}
+
+      {isBlockableEnemyAttacker && (
+        <span className="pointer-events-none absolute -bottom-3 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-400 px-2 py-0.5 font-mono text-[8px] font-black uppercase text-[#041811] shadow-lg">
+          Bloquear este
+        </span>
+      )}
+
+      {!isBlockableEnemyAttacker && blockersOnThisAttacker > 0 && (
+        <span className="pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 font-mono text-[8px] font-black text-[#041811] shadow-lg">
+          🛡️ ×{blockersOnThisAttacker}
+        </span>
+      )}
+
+      {/* Activated Ability Action Pill */}
+      {abilityPill && !matchupPreview && !canBlockNow && !isAttacking && (
+        <span
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black shadow-lg ${abilityPill.tone}`}
+        >
+          {abilityPill.text}
+        </span>
+      )}
+    </div>
+  );
+});

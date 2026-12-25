@@ -1,0 +1,105 @@
+import type { CardDef } from './types';
+
+/**
+ * Decoupled full rules text lookup by rulesId for the DuelBoard inspection panel
+ * and Deckbuilder. Keeps rules copy inside src/engine/ separate from React UI.
+ */
+const RULES_TEXT_BY_ID: Record<string, string> = {
+  LAND_ADD_W: '{T}: Adicione {W} à sua reserva de mana. Terreno básico de Planície.',
+  LAND_ADD_U: '{T}: Adicione {U} à sua reserva de mana. Terreno básico de Ilha.',
+  LAND_ADD_B: '{T}: Adicione {B} à sua reserva de mana. Terreno básico de Pântano.',
+  LAND_ADD_R: '{T}: Adicione {R} à sua reserva de mana. Terreno básico de Montanha.',
+  LAND_ADD_G: '{T}: Adicione {G} à sua reserva de mana. Terreno básico de Floresta.',
+  TAP_ADD_G: '{T}: Adicione {G}. Acelera sua curva de mana a partir do turno 2.',
+  DEAL_3_ANY_TARGET:
+    'Causa 3 pontos de dano a qualquer alvo (criatura ou Planeswalker).',
+  COUNTER_TARGET_SPELL:
+    'Anule a mágica alvo na pilha ou compre 2 cards de resposta tática.',
+  EXILE_CREATURE_GAIN_POWER_LIFE:
+    'Exile a criatura alvo. O controlador dela ganha pontos de vida iguais ao poder dela.',
+  ADD_BBB: 'Adicione {B}{B}{B} à sua reserva de mana até o final da fase atual.',
+  SEARCH_TWO_BASIC_LANDS:
+    'Procure até dois cards de terreno básico no seu grimório e coloque-os no campo de batalha virados.',
+  DRAW_3_PUT_2_TOP:
+    'Compre cards de vantagem tática para filtrar sua mão.',
+  DESTROY_CREATURE_CMC_2_OR_4:
+    'Destrua a criatura alvo. Ignora resistência normal (mas marcadores de Escudo ainda protegem!).',
+  ATTACK_REVEAL_OPPONENT_TOP_LAND:
+    'Ímpeto. Trigger de Ataque: pressiona desde o Turno 1 revelando informação do topo do grimório.',
+  VANILLA_KEYWORDS:
+    'Voar, Vigilância. Não vira ao atacar e só pode ser bloqueada por criaturas com Voar ou Alcance.',
+  PAY_R_PLUS_1_0:
+    'Voar. {R}: Shivan Dragon recebe +1/+0 até o final do turno.',
+  ARTIFACT_CREATURE_FLYER:
+    'Voar. Criatura artefato de custo {0}, ideal para ativar Metalcraft e sinergias de Affinity.',
+  EQUIPPED_PLUS_X_0_PER_ARTIFACT:
+    'A criatura equipada recebe +1/+0 para cada artefato que você controla.',
+  TAP_ADD_CC: '{T}: Adicione {C}{C} à sua reserva de mana.',
+  ETB_OR_ATTACK_TUTOR_2_LANDS:
+    'Atropelar. Trigger ETB e Ataque: busca terrenos básicos direto para o campo virados.',
+  ETB_GRANT_FLASHBACK_GRAVEYARD:
+    'Lampejo. Trigger ETB: compra 1 card de vantagem instantânea ao entrar no campo.',
+  CDA_CARD_TYPES_IN_GRAVEYARDS:
+    'O poder de Tarmogoyf é igual ao número de tipos de card entre todos os cemitérios, e sua resistência é igual a esse número mais 1.',
+  COMBAT_DAMAGE_TREASURE_AND_EXILE_PLAY:
+    'Ímpeto. Trigger de Dano de Combate: gera {R} de Tesouro e coloca 1 marcador de Carga em Ragavan.',
+  METALCRAFT_TAP_ADD_ANY_COLOR:
+    'Metalurgia — {T}: Adicione mana se você controlar três ou mais artefatos.',
+  SACRIFICE_ADD_THREE_ANY_COLOR:
+    'Relíquia de Perim. {T}, Sacrifique Black Lotus: Adicione {R}{R}{R} à sua reserva.',
+
+  // War of the Spark (A Guerra da Centelha) Automatic Triggers & Counters
+  WOTS_BOLAS_DRAGON_GOD:
+    'Voar. Entra com 4 marcadores de Lealdade. Trigger ETB: drena 2 HP de cada inimigo e compra 1 carta. Trigger de Manutenção: ganha +1 Lealdade e drena 1 HP de cada inimigo.',
+  WOTS_GIDEON_BLACKBLADE:
+    'Vigilância. Entra com 1 marcador de Escudo (impede a próxima destruição!) e 4 Lealdade. Trigger de Ataque: coloca um marcador +1/+1 em uma criatura atacante.',
+  WOTS_LILIANA_DREADHORDE:
+    'Entra com 6 Lealdade. Trigger ETB: Arregimenta 2 (cria/fortalece Exército de Zumbis). Trigger de Morte: sempre que uma criatura sua morrer, compre 1 carta.',
+  WOTS_CHANDRA_FIRE_ARTISAN:
+    'Ímpeto. Entra com 4 Lealdade. Trigger de Conjuração: toda vez que você conjurar uma Instantânea ou Feitiço, Chandra ganha +1 Lealdade e causa 1 de dano ao inimigo.',
+  WOTS_JACE_MYSTERIES:
+    'Entra com 4 Lealdade. Trigger ETB: compre 2 cartas. Trigger de Manutenção: ganha +1 Lealdade e filtra 1 carta extra.',
+  WOTS_TEZZERET_BRIDGE:
+    'Entra com 5 Lealdade. Trigger ETB: causa dano igual ao número de artefatos que você controla (mín. 2) a cada oponente e você ganha essa quantidade de vida.',
+  WOTS_DOMRI_ANARCH:
+    'Ímpeto. Entra com 3 Lealdade. Trigger ETB: coloca um marcador +1/+1 em cada criatura que você controla.',
+  WOTS_DOVIN_CONTROL:
+    'Voar. Entra com 1 marcador de Escudo e 5 Lealdade. Trigger ETB: compre 1 carta e ganhe +2 de vida.',
+  WOTS_KEFNET_ETERNAL:
+    'Voar. Trigger de Conjuração: sempre que você conjurar uma Instantânea ou Feitiço, coloque um marcador +1/+1 em Kefnet.',
+  WOTS_BONTU_ETERNAL:
+    'Toque Mortífero. Trigger ETB: drena 2 de vida de um oponente e compre 1 carta.',
+  WOTS_DREADHORDE_INVASION:
+    'Artefato Encantado da Horda. Trigger de Manutenção: perca 1 de vida e Arregimente 1 (invoca ou coloca +1/+1 no seu Exército de Zumbis).',
+  WOTS_DREADHORDE_BUTCHER:
+    'Ímpeto. Trigger de Dano de Combate: ganha um marcador +1/+1. Trigger de Morte: causa dano igual ao seu poder ao oponente!',
+  WOTS_SPARK_DOUBLE:
+    'Voar. Entra no campo de batalha com um marcador +1/+1 adicional (cópia aprimorada de centelha).',
+
+  // Popular Staple Cards (Standard / Pauper / Modern / Commander)
+  DURESS_DISCARD_NONCREATURE:
+    'O oponente alvo revela a mão. Você escolhe um card não-criatura e não-terreno e o descarta.',
+  TORCH_DEAL_2_OR_3:
+    'Causa 2 de dano à criatura ou alvo escolhido (ou 3 de dano se você controlar um artefato).',
+  BITTER_TRIUMPH_DESTROY:
+    'Pague 3 pontos de vida: destrua a criatura alvo.',
+  DESTROY_TARGET_CREATURE:
+    'Destrua a criatura alvo.',
+  TAP_ADD_ANY_COLOR:
+    '{T}: Adicione um mana de qualquer cor à sua reserva.',
+  SHOCK_LAND_BR:
+    'Terreno Duplo (Pântano / Montanha). {T}: Adicione {B} ou {R}.',
+  SHOCK_LAND_BG:
+    'Terreno Duplo (Pântano / Floresta). {T}: Adicione {B} ou {G}.',
+  SHOCK_LAND_RG:
+    'Terreno Duplo (Montanha / Floresta). {T}: Adicione {R} ou {G}.',
+  FAST_LAND_BG:
+    'Terreno Duplo (Pântano / Floresta). {T}: Adicione {B} ou {G}.',
+};
+
+export function getCardRulesText(card: CardDef): string {
+  return (
+    RULES_TEXT_BY_ID[card.rulesId] ??
+    `Efeito de regra (${card.rulesId}). Palavras-chave: ${card.keywords.join(', ') || 'Nenhuma'}.`
+  );
+}

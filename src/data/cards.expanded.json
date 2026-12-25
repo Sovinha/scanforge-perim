@@ -1,0 +1,1648 @@
+[
+  {
+    "id": "savannah-lions",
+    "name": "Savannah Lions",
+    "colors": [
+      "W"
+    ],
+    "manaCost": "{W}",
+    "cmc": 1,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 1,
+    "keywords": [
+      "First Strike"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 6,
+    "goldPrice": 6,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-plains"
+  },
+  {
+    "id": "thalia-guardian",
+    "name": "Thalia, Guardiã Solar",
+    "colors": [
+      "W"
+    ],
+    "manaCost": "{1}{W}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 1,
+    "keywords": [
+      "First Strike"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 35,
+    "goldPrice": 22,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-color-plains"
+  },
+  {
+    "id": "banishing-light",
+    "name": "Luz Banidora",
+    "colors": [
+      "W"
+    ],
+    "manaCost": "{2}{W}",
+    "cmc": 3,
+    "type": "SORCERY",
+    "keywords": [
+      "Exile Removal"
+    ],
+    "rulesId": "EXILE_CREATURE_GAIN_POWER_LIFE",
+    "realBrlRef": 5,
+    "goldPrice": 5,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-plains"
+  },
+  {
+    "id": "sun-titan-warden",
+    "name": "Titã da Alvorada",
+    "colors": [
+      "W"
+    ],
+    "manaCost": "{4}{W}{W}",
+    "cmc": 6,
+    "type": "CREATURE",
+    "power": 6,
+    "toughness": 6,
+    "keywords": [
+      "Vigilance",
+      "Lifelink"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 42,
+    "goldPrice": 24,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-plains"
+  },
+  {
+    "id": "path-to-exile",
+    "name": "Caminho para o Exílio",
+    "colors": [
+      "W"
+    ],
+    "manaCost": "{W}",
+    "cmc": 1,
+    "type": "INSTANT",
+    "keywords": [
+      "Exile Removal"
+    ],
+    "rulesId": "EXILE_CREATURE_GAIN_POWER_LIFE",
+    "realBrlRef": 18,
+    "goldPrice": 16,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-color-plains"
+  },
+  {
+    "id": "delver-of-secrets",
+    "name": "Sondador de Segredos",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{U}",
+    "cmc": 1,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 2,
+    "keywords": [
+      "Flying"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 12,
+    "goldPrice": 12,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "ponder-scroll",
+    "name": "Ponderar",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{U}",
+    "cmc": 1,
+    "type": "SORCERY",
+    "keywords": [
+      "Cantrip"
+    ],
+    "rulesId": "DRAW_3_PUT_2_TOP",
+    "realBrlRef": 15,
+    "goldPrice": 15,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "force-of-will-echo",
+    "name": "Força de Vontade",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{3}{U}{U}",
+    "cmc": 5,
+    "type": "INSTANT",
+    "keywords": [
+      "Counter"
+    ],
+    "rulesId": "COUNTER_TARGET_SPELL",
+    "realBrlRef": 420,
+    "goldPrice": 204,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "vendilion-clique-scout",
+    "name": "Bando Vendilion",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{1}{U}{U}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 1,
+    "keywords": [
+      "Flash",
+      "Flying"
+    ],
+    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "realBrlRef": 65,
+    "goldPrice": 33,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "murktide-regent-perim",
+    "name": "Regente da Maré Turva",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{4}{U}{U}",
+    "cmc": 6,
+    "type": "CREATURE",
+    "power": 6,
+    "toughness": 6,
+    "keywords": [
+      "Flying"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 120,
+    "goldPrice": 52,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "dark-confidant",
+    "name": "Confidente Sombrio",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{1}{B}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 1,
+    "keywords": [
+      "Card Advantage"
+    ],
+    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "realBrlRef": 140,
+    "goldPrice": 59,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "thoughtseize-echo",
+    "name": "Capturar Pensamento",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{B}",
+    "cmc": 1,
+    "type": "SORCERY",
+    "keywords": [
+      "Disruption"
+    ],
+    "rulesId": "COUNTER_TARGET_SPELL",
+    "realBrlRef": 95,
+    "goldPrice": 43,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "vampire-nighthawk",
+    "name": "Falcão Noturno Vampiro",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{1}{B}{B}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 3,
+    "keywords": [
+      "Flying",
+      "Deathtouch",
+      "Lifelink"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 7,
+    "goldPrice": 7,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "sheoldred-apocalypse",
+    "name": "Sheoldred do Apocalipse",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{2}{B}{B}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 5,
+    "keywords": [
+      "Deathtouch",
+      "Lifelink"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 480,
+    "goldPrice": 223,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "gravecrawler-ghoul",
+    "name": "Rastejador da Cripta",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{B}",
+    "cmc": 1,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 1,
+    "keywords": [
+      "Zombie"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 28,
+    "goldPrice": 20,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "monastery-swiftspear",
+    "name": "Lança Veloz do Monastério",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{R}",
+    "cmc": 1,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 2,
+    "keywords": [
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 8,
+    "goldPrice": 8,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "lava-spike",
+    "name": "Espigão de Lava",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{R}",
+    "cmc": 1,
+    "type": "SORCERY",
+    "keywords": [
+      "Direct Damage"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 10,
+    "goldPrice": 10,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "eidolon-great-revel",
+    "name": "Eidolon da Grande Festa",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{R}{R}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 2,
+    "keywords": [
+      "First Strike"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 32,
+    "goldPrice": 21,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "fury-incarnation",
+    "name": "Encarnação da Fúria",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{3}{R}{R}",
+    "cmc": 5,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "First Strike",
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 110,
+    "goldPrice": 48,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "chain-lightning",
+    "name": "Raio em Cadeia",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{R}",
+    "cmc": 1,
+    "type": "SORCERY",
+    "keywords": [
+      "Direct Damage"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 14,
+    "goldPrice": 14,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "birds-of-paradise",
+    "name": "Aves do Paraíso",
+    "colors": [
+      "G"
+    ],
+    "manaCost": "{G}",
+    "cmc": 1,
+    "type": "CREATURE",
+    "power": 0,
+    "toughness": 1,
+    "keywords": [
+      "Flying",
+      "Mana Dork"
+    ],
+    "rulesId": "TAP_ADD_G",
+    "realBrlRef": 48,
+    "goldPrice": 27,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "rampant-growth",
+    "name": "Crescimento Exuberante",
+    "colors": [
+      "G"
+    ],
+    "manaCost": "{1}{G}",
+    "cmc": 2,
+    "type": "SORCERY",
+    "keywords": [
+      "Ramp"
+    ],
+    "rulesId": "SEARCH_TWO_BASIC_LANDS",
+    "realBrlRef": 3,
+    "goldPrice": 3,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "questing-beast-perim",
+    "name": "Fera em Busca",
+    "colors": [
+      "G"
+    ],
+    "manaCost": "{2}{G}{G}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Vigilance",
+      "Deathtouch",
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 75,
+    "goldPrice": 36,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "craterhoof-behemoth",
+    "name": "Behemoth Cratera-Casco",
+    "colors": [
+      "G"
+    ],
+    "manaCost": "{5}{G}{G}",
+    "cmc": 7,
+    "type": "CREATURE",
+    "power": 7,
+    "toughness": 7,
+    "keywords": [
+      "Haste",
+      "Trample"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 210,
+    "goldPrice": 109,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "scavenging-ooze",
+    "name": "Limo Necrófago",
+    "colors": [
+      "G"
+    ],
+    "manaCost": "{1}{G}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 2,
+    "keywords": [
+      "Lifelink"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 11,
+    "goldPrice": 11,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "azorius-sky-judge",
+    "name": "Juiz Celeste Azorius",
+    "colors": [
+      "W",
+      "U"
+    ],
+    "manaCost": "{1}{W}{U}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 3,
+    "keywords": [
+      "Flying",
+      "Vigilance"
+    ],
+    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "realBrlRef": 24,
+    "goldPrice": 18,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-azorius"
+  },
+  {
+    "id": "supreme-decree-azorius",
+    "name": "Decreto do Senado Celeste",
+    "colors": [
+      "W",
+      "U"
+    ],
+    "manaCost": "{1}{W}{U}",
+    "cmc": 3,
+    "type": "INSTANT",
+    "keywords": [
+      "Counter",
+      "Control"
+    ],
+    "rulesId": "COUNTER_TARGET_SPELL",
+    "realBrlRef": 19,
+    "goldPrice": 16,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-azorius"
+  },
+  {
+    "id": "sphinx-revelation-echo",
+    "name": "Revelação da Esfinge",
+    "colors": [
+      "W",
+      "U"
+    ],
+    "manaCost": "{2}{W}{U}",
+    "cmc": 4,
+    "type": "INSTANT",
+    "keywords": [
+      "Draw",
+      "Control"
+    ],
+    "rulesId": "DRAW_3_PUT_2_TOP",
+    "realBrlRef": 22,
+    "goldPrice": 17,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-azorius"
+  },
+  {
+    "id": "orzhov-pontiff-knight",
+    "name": "Cavaleiro do Sindicato Dourado",
+    "colors": [
+      "W",
+      "B"
+    ],
+    "manaCost": "{1}{W}{B}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 3,
+    "keywords": [
+      "Lifelink",
+      "Deathtouch"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 26,
+    "goldPrice": 19,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-orzhov"
+  },
+  {
+    "id": "vindicate-decree",
+    "name": "Vindicar do Sindicato",
+    "colors": [
+      "W",
+      "B"
+    ],
+    "manaCost": "{1}{W}{B}",
+    "cmc": 3,
+    "type": "SORCERY",
+    "keywords": [
+      "Removal"
+    ],
+    "rulesId": "EXILE_CREATURE_GAIN_POWER_LIFE",
+    "realBrlRef": 15,
+    "goldPrice": 15,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-orzhov"
+  },
+  {
+    "id": "orzhov-vault-angel",
+    "name": "Anjo do Cofre Orzhov",
+    "colors": [
+      "W",
+      "B"
+    ],
+    "manaCost": "{3}{W}{B}",
+    "cmc": 5,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 5,
+    "keywords": [
+      "Flying",
+      "Lifelink"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 44,
+    "goldPrice": 25,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-orzhov"
+  },
+  {
+    "id": "rakdos-cackler-blade",
+    "name": "Lâmina Risada Rakdos",
+    "colors": [
+      "B",
+      "R"
+    ],
+    "manaCost": "{B}{R}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 2,
+    "keywords": [
+      "Haste",
+      "First Strike"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 13,
+    "goldPrice": 13,
+    "tierCap": "COMMON",
+    "regionTag": "reg-guild-rakdos"
+  },
+  {
+    "id": "kolaghan-command-echo",
+    "name": "Comando das Chamas Sombrias",
+    "colors": [
+      "B",
+      "R"
+    ],
+    "manaCost": "{1}{B}{R}",
+    "cmc": 3,
+    "type": "INSTANT",
+    "keywords": [
+      "Direct Damage",
+      "Removal"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 34,
+    "goldPrice": 22,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-rakdos"
+  },
+  {
+    "id": "kroxa-flame-titan",
+    "name": "Titã das Cinzas Rakdos",
+    "colors": [
+      "B",
+      "R"
+    ],
+    "manaCost": "{2}{B}{R}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 5,
+    "toughness": 4,
+    "keywords": [
+      "Trample",
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 58,
+    "goldPrice": 30,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-guild-rakdos"
+  },
+  {
+    "id": "simic-growth-spiral",
+    "name": "Espiral de Evolução Simic",
+    "colors": [
+      "G",
+      "U"
+    ],
+    "manaCost": "{G}{U}",
+    "cmc": 2,
+    "type": "INSTANT",
+    "keywords": [
+      "Ramp",
+      "Cantrip"
+    ],
+    "rulesId": "DRAW_3_PUT_2_TOP",
+    "realBrlRef": 6,
+    "goldPrice": 6,
+    "tierCap": "COMMON",
+    "regionTag": "reg-guild-simic"
+  },
+  {
+    "id": "simic-hydroid-krasis",
+    "name": "Krasis Hidroide Simic",
+    "colors": [
+      "G",
+      "U"
+    ],
+    "manaCost": "{2}{G}{U}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Flying",
+      "Trample"
+    ],
+    "rulesId": "ETB_OR_ATTACK_TUTOR_2_LANDS",
+    "realBrlRef": 38,
+    "goldPrice": 23,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-simic"
+  },
+  {
+    "id": "simic-bio-leviathan",
+    "name": "Leviatã Biomante",
+    "colors": [
+      "G",
+      "U"
+    ],
+    "manaCost": "{3}{G}{U}",
+    "cmc": 5,
+    "type": "CREATURE",
+    "power": 5,
+    "toughness": 6,
+    "keywords": [
+      "Trample",
+      "Reach"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 21,
+    "goldPrice": 17,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-simic"
+  },
+  {
+    "id": "boros-charm-flare",
+    "name": "Amuleto da Legião Boros",
+    "colors": [
+      "R",
+      "W"
+    ],
+    "manaCost": "{R}{W}",
+    "cmc": 2,
+    "type": "INSTANT",
+    "keywords": [
+      "Direct Damage",
+      "Burn"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 16,
+    "goldPrice": 15,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-boros"
+  },
+  {
+    "id": "boros-aurelia-vanguard",
+    "name": "Vanguarda Solar Boros",
+    "colors": [
+      "R",
+      "W"
+    ],
+    "manaCost": "{2}{R}{W}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Flying",
+      "Vigilance",
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 46,
+    "goldPrice": 26,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-boros"
+  },
+  {
+    "id": "boros-lightning-helix",
+    "name": "Hélice de Raios Boros",
+    "colors": [
+      "R",
+      "W"
+    ],
+    "manaCost": "{R}{W}",
+    "cmc": 2,
+    "type": "INSTANT",
+    "keywords": [
+      "Direct Damage",
+      "Lifelink"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 10,
+    "goldPrice": 10,
+    "tierCap": "COMMON",
+    "regionTag": "reg-guild-boros"
+  },
+  {
+    "id": "steel-overseer-bot",
+    "name": "Supervisor de Aço",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{2}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 2,
+    "keywords": [
+      "Artifact"
+    ],
+    "rulesId": "ARTIFACT_CREATURE_FLYER",
+    "realBrlRef": 15,
+    "goldPrice": 15,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "myr-enforcer-perim",
+    "name": "Executor Myr de Perim",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{4}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Artifact",
+      "Affinity"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 6,
+    "goldPrice": 6,
+    "tierCap": "COMMON",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "wurmcoil-engine-perim",
+    "name": "Motor Espiral de Vorme",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{6}",
+    "cmc": 6,
+    "type": "CREATURE",
+    "power": 6,
+    "toughness": 6,
+    "keywords": [
+      "Artifact",
+      "Deathtouch",
+      "Lifelink"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 85,
+    "goldPrice": 40,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "aether-vial-scanner",
+    "name": "Frasco de Éter do Scanner",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{1}",
+    "cmc": 1,
+    "type": "ARTIFACT",
+    "keywords": [
+      "Fast Mana",
+      "Artifact"
+    ],
+    "rulesId": "TAP_ADD_CC",
+    "realBrlRef": 95,
+    "goldPrice": 43,
+    "tierCap": "RARE",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "mana-crypt-relic",
+    "name": "Cripta de Mana (Relíquia)",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{0}",
+    "cmc": 0,
+    "type": "ARTIFACT",
+    "keywords": [
+      "Relic",
+      "Fast Mana"
+    ],
+    "rulesId": "TAP_ADD_CC",
+    "realBrlRef": 2400,
+    "goldPrice": 517,
+    "tierCap": "RELIC",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "vanguard-shield-captain",
+    "name": "Capitão do Escudo Estelar",
+    "colors": [
+      "W",
+      "U"
+    ],
+    "manaCost": "{1}{W}{U}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 4,
+    "keywords": [
+      "First Strike",
+      "Vigilance"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 42,
+    "goldPrice": 24,
+    "tierCap": "RARE",
+    "regionTag": "reg-rift-heroes"
+  },
+  {
+    "id": "arc-reactor-armor",
+    "name": "Armadura Reator de Arco",
+    "colors": [
+      "R",
+      "U"
+    ],
+    "manaCost": "{2}{R}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 3,
+    "keywords": [
+      "Artifact",
+      "Flying",
+      "First Strike"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 68,
+    "goldPrice": 34,
+    "tierCap": "RARE",
+    "regionTag": "reg-rift-heroes"
+  },
+  {
+    "id": "thunder-hammer-strike",
+    "name": "Golpe do Martelo Trovejante",
+    "colors": [
+      "R",
+      "W"
+    ],
+    "manaCost": "{1}{R}",
+    "cmc": 2,
+    "type": "INSTANT",
+    "keywords": [
+      "Direct Damage",
+      "Rift"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 24,
+    "goldPrice": 18,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-rift-heroes"
+  },
+  {
+    "id": "gamma-titan-rage",
+    "name": "Colosso Gama Furioso",
+    "colors": [
+      "G"
+    ],
+    "manaCost": "{3}{G}{G}",
+    "cmc": 5,
+    "type": "CREATURE",
+    "power": 6,
+    "toughness": 6,
+    "keywords": [
+      "Trample",
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 55,
+    "goldPrice": 29,
+    "tierCap": "RARE",
+    "regionTag": "reg-rift-heroes"
+  },
+  {
+    "id": "chrono-gauntlet-relic",
+    "name": "Manopla do Infinito de Perim",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{0}",
+    "cmc": 0,
+    "type": "ARTIFACT",
+    "keywords": [
+      "Relic",
+      "Mythic Scan"
+    ],
+    "rulesId": "SACRIFICE_ADD_THREE_ANY_COLOR",
+    "realBrlRef": 4500,
+    "goldPrice": 708,
+    "tierCap": "RELIC",
+    "regionTag": "reg-rift-heroes"
+  },
+  {
+    "id": "katana-shell-leader",
+    "name": "Líder Casco de Katana",
+    "colors": [
+      "U",
+      "W"
+    ],
+    "manaCost": "{1}{U}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 3,
+    "keywords": [
+      "First Strike",
+      "Vigilance"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 34,
+    "goldPrice": 22,
+    "tierCap": "RARE",
+    "regionTag": "reg-rift-mutants"
+  },
+  {
+    "id": "sai-fury-brawler",
+    "name": "Lutador Casco de Sai",
+    "colors": [
+      "R",
+      "B"
+    ],
+    "manaCost": "{1}{R}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 2,
+    "keywords": [
+      "Haste",
+      "Deathtouch"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 29,
+    "goldPrice": 20,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-rift-mutants"
+  },
+  {
+    "id": "bo-staff-technician",
+    "name": "Inventor Casco de Bastão",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{2}{U}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 4,
+    "keywords": [
+      "Flash",
+      "Artifact"
+    ],
+    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "realBrlRef": 26,
+    "goldPrice": 19,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-rift-mutants"
+  },
+  {
+    "id": "sensei-shadow-mentor",
+    "name": "Sensei das Sombras do Esgoto",
+    "colors": [
+      "B",
+      "G"
+    ],
+    "manaCost": "{2}{B}{G}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Deathtouch",
+      "First Strike"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 78,
+    "goldPrice": 37,
+    "tierCap": "RARE",
+    "regionTag": "reg-rift-mutants"
+  },
+  {
+    "id": "ooze-mutagen-vial",
+    "name": "Frasco de Mutagênico Neon",
+    "colors": [
+      "G",
+      "B"
+    ],
+    "manaCost": "{1}{G}",
+    "cmc": 2,
+    "type": "INSTANT",
+    "keywords": [
+      "Ramp",
+      "Rift"
+    ],
+    "rulesId": "SEARCH_TWO_BASIC_LANDS",
+    "realBrlRef": 18,
+    "goldPrice": 16,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-rift-mutants"
+  },
+  {
+    "id": "cobalt-speed-runner",
+    "name": "Corredor Cobalto Supersônico",
+    "colors": [
+      "U",
+      "R"
+    ],
+    "manaCost": "{1}{R}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 2,
+    "keywords": [
+      "Haste",
+      "First Strike"
+    ],
+    "rulesId": "COMBAT_DAMAGE_TREASURE_AND_EXILE_PLAY",
+    "realBrlRef": 90,
+    "goldPrice": 41,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-rift-supersonic"
+  },
+  {
+    "id": "twin-tail-mechanic",
+    "name": "Piloto das Caudas Gêmeas",
+    "colors": [
+      "U",
+      "W"
+    ],
+    "manaCost": "{1}{U}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 2,
+    "keywords": [
+      "Flying",
+      "Artifact"
+    ],
+    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "realBrlRef": 25,
+    "goldPrice": 19,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-rift-supersonic"
+  },
+  {
+    "id": "crimson-knuckle-guardian",
+    "name": "Guardião dos Punhos Rubro",
+    "colors": [
+      "R",
+      "G"
+    ],
+    "manaCost": "{2}{R}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 3,
+    "keywords": [
+      "Trample",
+      "Haste"
+    ],
+    "rulesId": "VANILLA_KEYWORDS",
+    "realBrlRef": 30,
+    "goldPrice": 20,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-rift-supersonic"
+  },
+  {
+    "id": "spin-dash-blitz",
+    "name": "Arrancada Espiral Sônica",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{R}",
+    "cmc": 1,
+    "type": "INSTANT",
+    "keywords": [
+      "Direct Damage",
+      "Rift"
+    ],
+    "rulesId": "DEAL_3_ANY_TARGET",
+    "realBrlRef": 12,
+    "goldPrice": 12,
+    "tierCap": "COMMON",
+    "regionTag": "reg-rift-supersonic"
+  },
+  {
+    "id": "chaos-prism-emerald",
+    "name": "Esmeralda Prisma do Caos",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{0}",
+    "cmc": 0,
+    "type": "ARTIFACT",
+    "keywords": [
+      "Relic",
+      "Fast Mana"
+    ],
+    "rulesId": "METALCRAFT_TAP_ADD_ANY_COLOR",
+    "realBrlRef": 3200,
+    "goldPrice": 605,
+    "tierCap": "RELIC",
+    "regionTag": "reg-rift-supersonic"
+  },
+  {
+    "id": "nicol-bolas-dragon-god",
+    "name": "Nicol Bolas, Deus-Dragão",
+    "colors": [
+      "U",
+      "B",
+      "R"
+    ],
+    "manaCost": "{U}{B}{B}{B}{R}",
+    "cmc": 5,
+    "type": "CREATURE",
+    "power": 6,
+    "toughness": 6,
+    "keywords": [
+      "Flying",
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_BOLAS_DRAGON_GOD",
+    "realBrlRef": 140,
+    "goldPrice": 59,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-guild-rakdos"
+  },
+  {
+    "id": "gideon-blackblade",
+    "name": "Gideon Lâmina Negra",
+    "colors": [
+      "W"
+    ],
+    "manaCost": "{1}{W}{W}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Vigilance",
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_GIDEON_BLACKBLADE",
+    "realBrlRef": 45,
+    "goldPrice": 26,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-plains"
+  },
+  {
+    "id": "liliana-dreadhorde-general",
+    "name": "Liliana, General da Horda Medonha",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{4}{B}{B}",
+    "cmc": 6,
+    "type": "CREATURE",
+    "power": 5,
+    "toughness": 5,
+    "keywords": [
+      "Planeswalker",
+      "Amass"
+    ],
+    "rulesId": "WOTS_LILIANA_DREADHORDE",
+    "realBrlRef": 120,
+    "goldPrice": 52,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "chandra-fire-artisan",
+    "name": "Chandra, Artesã do Fogo",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{2}{R}{R}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 4,
+    "keywords": [
+      "Haste",
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_CHANDRA_FIRE_ARTISAN",
+    "realBrlRef": 30,
+    "goldPrice": 20,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "jace-wielder-of-mysteries",
+    "name": "Jace, Portador de Mistérios",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{1}{U}{U}{U}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 5,
+    "keywords": [
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_JACE_MYSTERIES",
+    "realBrlRef": 40,
+    "goldPrice": 24,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "tezzeret-master-of-the-bridge",
+    "name": "Tezzeret, Mestre da Ponte",
+    "colors": [
+      "U",
+      "B"
+    ],
+    "manaCost": "{4}{U}{B}",
+    "cmc": 6,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 5,
+    "keywords": [
+      "Artifact",
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_TEZZERET_BRIDGE",
+    "realBrlRef": 75,
+    "goldPrice": 36,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "domri-anarch-of-bolas",
+    "name": "Domri, Anarca de Bolas",
+    "colors": [
+      "R",
+      "G"
+    ],
+    "manaCost": "{1}{R}{G}",
+    "cmc": 3,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 3,
+    "keywords": [
+      "Haste",
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_DOMRI_ANARCH",
+    "realBrlRef": 25,
+    "goldPrice": 19,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "dovin-hand-of-control",
+    "name": "Dovin, Mão do Controle",
+    "colors": [
+      "W",
+      "U"
+    ],
+    "manaCost": "{2}{W}{U}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 2,
+    "toughness": 4,
+    "keywords": [
+      "Flying",
+      "Planeswalker"
+    ],
+    "rulesId": "WOTS_DOVIN_CONTROL",
+    "realBrlRef": 10,
+    "goldPrice": 10,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-guild-azorius"
+  },
+  {
+    "id": "god-eternal-kefnet",
+    "name": "Deus-Eterno Kefnet",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{2}{U}{U}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 4,
+    "toughness": 5,
+    "keywords": [
+      "Flying"
+    ],
+    "rulesId": "WOTS_KEFNET_ETERNAL",
+    "realBrlRef": 60,
+    "goldPrice": 31,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "god-eternal-bontu",
+    "name": "Deusa-Eterna Bontu",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{3}{B}{B}",
+    "cmc": 5,
+    "type": "CREATURE",
+    "power": 5,
+    "toughness": 6,
+    "keywords": [
+      "Deathtouch"
+    ],
+    "rulesId": "WOTS_BONTU_ETERNAL",
+    "realBrlRef": 45,
+    "goldPrice": 26,
+    "tierCap": "MYTHIC",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "dreadhorde-invasion",
+    "name": "Invasão da Horda Medonha",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{1}{B}",
+    "cmc": 2,
+    "type": "ARTIFACT",
+    "keywords": [
+      "Amass"
+    ],
+    "rulesId": "WOTS_DREADHORDE_INVASION",
+    "realBrlRef": 25,
+    "goldPrice": 19,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "dreadhorde-butcher",
+    "name": "Açougueiro da Horda Medonha",
+    "colors": [
+      "B",
+      "R"
+    ],
+    "manaCost": "{B}{R}",
+    "cmc": 2,
+    "type": "CREATURE",
+    "power": 1,
+    "toughness": 1,
+    "keywords": [
+      "Haste"
+    ],
+    "rulesId": "WOTS_DREADHORDE_BUTCHER",
+    "realBrlRef": 14,
+    "goldPrice": 14,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-rakdos"
+  },
+  {
+    "id": "spark-double",
+    "name": "Duplo de Centelha",
+    "colors": [
+      "U"
+    ],
+    "manaCost": "{3}{U}",
+    "cmc": 4,
+    "type": "CREATURE",
+    "power": 3,
+    "toughness": 3,
+    "keywords": [
+      "Flying"
+    ],
+    "rulesId": "WOTS_SPARK_DOUBLE",
+    "realBrlRef": 40,
+    "goldPrice": 24,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-island"
+  },
+  {
+    "id": "duress",
+    "name": "Duress",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{B}",
+    "cmc": 1,
+    "type": "SORCERY",
+    "keywords": [],
+    "rulesId": "DURESS_DISCARD_NONCREATURE",
+    "realBrlRef": 2,
+    "goldPrice": 2,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "torch-the-tower",
+    "name": "Torch the Tower",
+    "colors": [
+      "R"
+    ],
+    "manaCost": "{R}",
+    "cmc": 1,
+    "type": "INSTANT",
+    "keywords": [],
+    "rulesId": "TORCH_DEAL_2_OR_3",
+    "realBrlRef": 4,
+    "goldPrice": 4,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "bitter-triumph",
+    "name": "Bitter Triumph",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{1}{B}",
+    "cmc": 2,
+    "type": "INSTANT",
+    "keywords": [],
+    "rulesId": "BITTER_TRIUMPH_DESTROY",
+    "realBrlRef": 12,
+    "goldPrice": 12,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "deadly-precision",
+    "name": "Deadly Precision",
+    "colors": [
+      "B"
+    ],
+    "manaCost": "{1}{B}",
+    "cmc": 2,
+    "type": "SORCERY",
+    "keywords": [],
+    "rulesId": "DESTROY_TARGET_CREATURE",
+    "realBrlRef": 3,
+    "goldPrice": 3,
+    "tierCap": "COMMON",
+    "regionTag": "reg-color-swamp"
+  },
+  {
+    "id": "springleaf-drum",
+    "name": "Springleaf Drum",
+    "colors": [
+      "C"
+    ],
+    "manaCost": "{1}",
+    "cmc": 1,
+    "type": "ARTIFACT",
+    "keywords": [],
+    "rulesId": "TAP_ADD_ANY_COLOR",
+    "realBrlRef": 10,
+    "goldPrice": 10,
+    "tierCap": "UNCOMMON",
+    "regionTag": "reg-nexus-hub"
+  },
+  {
+    "id": "blood-crypt",
+    "name": "Blood Crypt",
+    "colors": [
+      "B",
+      "R"
+    ],
+    "manaCost": "",
+    "cmc": 0,
+    "type": "LAND",
+    "keywords": [],
+    "rulesId": "SHOCK_LAND_BR",
+    "realBrlRef": 90,
+    "goldPrice": 41,
+    "tierCap": "RARE",
+    "regionTag": "reg-guild-rakdos"
+  },
+  {
+    "id": "overgrown-tomb",
+    "name": "Overgrown Tomb",
+    "colors": [
+      "B",
+      "G"
+    ],
+    "manaCost": "",
+    "cmc": 0,
+    "type": "LAND",
+    "keywords": [],
+    "rulesId": "SHOCK_LAND_BG",
+    "realBrlRef": 85,
+    "goldPrice": 40,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-forest"
+  },
+  {
+    "id": "stomping-ground",
+    "name": "Stomping Ground",
+    "colors": [
+      "R",
+      "G"
+    ],
+    "manaCost": "",
+    "cmc": 0,
+    "type": "LAND",
+    "keywords": [],
+    "rulesId": "SHOCK_LAND_RG",
+    "realBrlRef": 80,
+    "goldPrice": 38,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-mountain"
+  },
+  {
+    "id": "blooming-marsh",
+    "name": "Blooming Marsh",
+    "colors": [
+      "B",
+      "G"
+    ],
+    "manaCost": "",
+    "cmc": 0,
+    "type": "LAND",
+    "keywords": [],
+    "rulesId": "FAST_LAND_BG",
+    "realBrlRef": 45,
+    "goldPrice": 26,
+    "tierCap": "RARE",
+    "regionTag": "reg-color-swamp"
+  }
+]

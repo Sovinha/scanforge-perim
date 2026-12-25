@@ -1,0 +1,1457 @@
+import { CARDS_BY_ID } from './catalog';
+import { extractCardId } from './duelTypes';
+import type {
+  ArenaDuelState,
+  ArenaPermanent,
+  SeatId,
+} from './arenaDuel';
+import {
+  arenaActivateLoyalty,
+  arenaAdvanceUntilPlayerTurn,
+  arenaAssignBlockers,
+  arenaAutoTapAll,
+  arenaCanAttack,
+  arenaCanBlock,
+  arenaCanCastCommander,
+  arenaCanPayMana,
+  arenaCanTapMana,
+  arenaCastCommander,
+  arenaCastSpell,
+  arenaCheckAiStackResponses,
+  arenaChooseSmartBlockers,
+  arenaCountArtifacts,
+  arenaDeclareAttackers,
+  arenaGetEffectiveStats,
+  arenaHasKeyword,
+  arenaPassTurn,
+  arenaPlayLand,
+  arenaPushSpellToStack,
+  arenaResolveCombat,
+  arenaResolveTopOfStack,
+  arenaSpendMugic,
+  arenaTapMana,
+  getEnemySeatIds,
+  isLegalRemovalTarget,
+  type ArenaTarget,
+} from './arenaDuel';
+import type { CardDef, ManaColor } from './types';
+
+export type CombatEventType =
+  | 'TAP_LAND'
+  | 'CAST_SPELL'
+  | 'SUMMON_COMMANDER'
+  | 'DECLARE_ATTACKERS'
+  | 'DECLARE_BLOCKERS'
+  | 'STRIKE_DAMAGE'
+  | 'TRIGGER_FIRED'
+  | 'COUNTER_CHANGED'
+  | 'SHIELD_ABSORB'
+  | 'LIFE_CHANGE'
+  | 'CMD_DAMAGE'
+  | 'POISON_TICK'
+  | 'ZONE_MOVE'
+  | 'ELIMINATION'
+  | 'PHASE_CHANGE';
+
+export interface CombatEvent {
+  id: string;
+  type: CombatEventType;
+  seatId?: SeatId;
+  targetSeatId?: SeatId;
+  sourcePermId?: string;
+  targetPermId?: string;
+  cardId?: string;
+  label: string;
+  popupText?: string;
+  value?: number;
+  manaColor?: ManaColor;
+  manaAmount?: number;
+  phaseStep?: 'FIRST_STRIKE' | 'NORMAL';
+  heavy?: boolean;
+}
+
+export type AnimationSpeed = '0.75x' | '1x' | '1.5x' | 'TURBO';
+
+export interface AutomationPrefs {
+  autoPassTurn: boolean;
+  resolveAll: boolean;
+  holdPriority: boolean;
+  speed: AnimationSpeed;
+}
+
+export const DEFAULT_AUTOMATION_PREFS: AutomationPrefs = {
+  autoPassTurn: false,
+  resolveAll: false,
+  holdPriority: false,
+  speed: '1x',
+};
+
+export interface MatchHighlights {
+  damageDealtByPlayer: number;
+  damageTakenByPlayer: number;
+  triggersFired: number;
+  eliminations: number;
+  spellsCastByPlayer: number;
+  commandersCast: number;
+  shieldsAbsorbed: number;
+  lastRoundSummary: {
+    turn: number;
+    damageDealt: number;
+    triggersFired: number;
+    eliminations: number;
+  } | null;
+}
+
+export function createInitialMatchHighlights(): MatchHighlights {
+  return {
+    damageDealtByPlayer: 0,
+    damageTakenByPlayer: 0,
+    triggersFired: 0,
+    eliminations: 0,
+    spellsCastByPlayer: 0,
+    commandersCast: 0,
+    shieldsAbsorbed: 0,
+    lastRoundSummary: null,
+  };
+}
+
+/**
+ * Computes comfortable, readable animation duration for FX popups & ticker:
+ * - 0.75x (Lento): ~850–1450ms (maximum readability)
+ * - 1x (Normal): ~550–1050ms (smooth MTG Arena feel)
+ * - 1.5x (Rápido): ~360–680ms
+ * - TURBO: ~110–190ms
+ */
+export function getEventDurationMs(
+  event: CombatEvent,
+  speed: AnimationSpeed
+): number {
+  let base = 680;
+  switch (event.type) {
+    case 'TAP_LAND':
+      base = 420;
+      break;
+    case 'PHASE_CHANGE':
+      base = 540;
+      break;
+    case 'DECLARE_ATTACKERS':
+    case 'DECLARE_BLOCKERS':
+      base = 860;
+      break;
+    case 'STRIKE_DAMAGE':
+      base = event.heavy ? 980 : 780;
+      break;
+    case 'SHIELD_ABSORB':
+    case 'CMD_DAMAGE':
+    case 'TRIGGER_FIRED':
+      base = 880;
+      break;
+    case 'ELIMINATION':
+    case 'SUMMON_COMMANDER':
+      base = 1050;
+      break;
+    default:
+      base = 660;
+  }
+
+  if (speed === 'TURBO') return Math.max(110, Math.round(base * 0.22));
+  if (speed === '1.5x') return Math.max(260, Math.round(base * 0.65));
+  if (speed === '0.75x') return Math.round(base * 1.38);
+  return base;
+}
+
+export type AiTurnStage =
+  | 'LAND'
+  | 'CAST'
+  | 'MUGIC'
+  | 'DECLARE_ATTACK'
+  | 'RESOLVE_COMBAT'
+  | 'END_TURN';
+
+export interface AiStepResult {
+  nextState: ArenaDuelState;
+  nextStage: AiTurnStage;
+  castsDone: number;
+  acted: boolean;
+  actionLabel: string | null;
+  spotlightCardId?: string;
+  actorSeatId: SeatId;
+  delayMs: number;
+  waitingForPlayer?: boolean;
+}
+
+export function getAiStepDelayMs(
+  stage: AiTurnStage,
+  speed: AnimationSpeed
+): number {
+  const baseByStage: Record<AiTurnStage, number> = {
+    LAND: 680,
+    CAST: 1120,
+    MUGIC: 920,
+    DECLARE_ATTACK: 1180,
+    RESOLVE_COMBAT: 1080,
+    END_TURN: 620,
+  };
+  const base = baseByStage[stage];
+  if (speed === 'TURBO') return 110;
+  if (speed === '1.5x') return Math.round(base * 0.65);
+  if (speed === '0.75x') return Math.round(base * 1.4);
+  return base;
+}
+
+export interface LlmTurnGuidance {
+  actionHint?:
+    | 'AGGRESSIVE'
+    | 'DEFENSIVE'
+    | 'TEMPO'
+    | 'HOLD_INTERACTION'
+    | 'PASS';
+  preferredCardName?: string;
+  attackPlan?: 'ALL_IN' | 'SAFE_ONLY' | 'HOLD_BLOCKERS';
+}
+
+/**
+ * Executes ONE visible, readable step of the active AI seat's turn so the player
+ * can clearly watch every land drop, spell cast, Mugic, attack declaration, and
+ * combat resolution — pausing automatically for official MTG Arena priority windows
+ * (Declaring Blockers & casting Instant responses on A Pilha or during Combat).
+ */
+export function arenaExecuteSingleAiStep(
+  state: ArenaDuelState,
+  stage: AiTurnStage,
+  castsDone: number,
+  speed: AnimationSpeed = '1x',
+  holdPriority = false,
+  llmGuidance?: LlmTurnGuidance | null
+): AiStepResult {
+  const seatId = state.activeSeatId;
+  const seat = state.seats[seatId];
+
+  if (state.winnerTeam || !seat || seat.isHuman || seat.eliminated) {
+    return {
+      nextState: state,
+      nextStage: 'LAND',
+      castsDone: 0,
+      acted: false,
+      actionLabel: null,
+      actorSeatId: seatId,
+      delayMs: 0,
+    };
+  }
+
+  // Official MTG Rule: Wait until A Pilha (The Stack) is empty before acting further!
+  if (state.stack.length > 0) {
+    return {
+      nextState: state,
+      nextStage: stage,
+      castsDone,
+      acted: false,
+      actionLabel: null,
+      actorSeatId: seatId,
+      delayMs: 0,
+      waitingForPlayer: true,
+    };
+  }
+
+  // Stage 1: Play 1 Land
+  if (stage === 'LAND') {
+    const land = seat.hand.find(
+      (id) => CARDS_BY_ID.get(extractCardId(id))?.type === 'LAND'
+    );
+    if (land) {
+      const cardId = extractCardId(land);
+      const card = CARDS_BY_ID.get(cardId);
+      const next = arenaPlayLand(state, seatId, land);
+      return {
+        nextState: next,
+        nextStage: 'CAST',
+        castsDone: 0,
+        acted: true,
+        actionLabel: `${seat.name} baixou ${card?.name ?? 'Terreno'}`,
+        spotlightCardId: cardId,
+        actorSeatId: seatId,
+        delayMs: getAiStepDelayMs('LAND', speed),
+      };
+    }
+    return arenaExecuteSingleAiStep(
+      state,
+      'CAST',
+      0,
+      speed,
+      holdPriority,
+      llmGuidance
+    );
+  }
+
+  // Stage 2: Cast ONE Commander or Spell per step (pushed onto A Pilha for real Instant responses!)
+  if (stage === 'CAST') {
+    const maxCasts = state.difficulty === 1 ? 1 : state.difficulty <= 3 ? 2 : 5;
+    if (castsDone < maxCasts) {
+      const tapped = arenaAutoTapAll(state, seatId);
+
+      // 2a. Cast Commander from COM if affordable
+      if (arenaCanCastCommander(tapped, seatId)) {
+        const cmdId = tapped.seats[seatId].commanderCardId ?? undefined;
+        const cmdCard = cmdId ? CARDS_BY_ID.get(cmdId) : undefined;
+        const next = arenaCastCommander(tapped, seatId);
+        return {
+          nextState: next,
+          nextStage: 'CAST',
+          castsDone: castsDone + 1,
+          acted: true,
+          actionLabel: `👑 ${seat.name} conjurou Comandante ${cmdCard?.name ?? ''}!`,
+          spotlightCardId: cmdId,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('CAST', speed),
+        };
+      }
+
+      // 2b. Cast ONE affordable spell from hand onto A Pilha (Stack)
+      const enemies = getEnemySeatIds(tapped, seatId);
+      if (enemies.length > 0) {
+        const primaryTargetSeat = [...enemies].sort(
+          (a, b) => tapped.seats[a].life - tapped.seats[b].life
+        )[0];
+
+        const allEnemyCreatures = enemies.flatMap((eid) =>
+          tapped.seats[eid].battlefield
+            .filter(
+              (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+            )
+            .map((perm) => ({ seatId: eid, perm }))
+        );
+
+        const isCreatureOnlyRemoval = (rulesId: string) =>
+          rulesId === 'EXILE_CREATURE_GAIN_POWER_LIFE' ||
+          rulesId === 'DESTROY_CREATURE_CMC_2_OR_4' ||
+          rulesId === 'DESTROY_TARGET_CREATURE' ||
+          rulesId === 'BITTER_TRIUMPH_DESTROY';
+
+        const castableCandidates = tapped.seats[seatId].hand.filter((hid) => {
+          const c = CARDS_BY_ID.get(extractCardId(hid));
+          if (!c || c.type === 'LAND') return false;
+          // Don't waste Counterspell on an empty stack
+          if (c.rulesId === 'COUNTER_TARGET_SPELL' && tapped.stack.length === 0) {
+            return false;
+          }
+          // Don't waste creature removal unless at least one opponent creature is a LEGAL target!
+          if (isCreatureOnlyRemoval(c.rulesId)) {
+            const hasLegal = allEnemyCreatures.some(({ perm }) => {
+              const tDef = CARDS_BY_ID.get(extractCardId(perm.cardId));
+              return tDef ? isLegalRemovalTarget(c, tDef) : false;
+            });
+            if (!hasLegal) return false;
+          }
+          return arenaCanPayMana(tapped.seats[seatId].manaPool, c, tapped) !== null;
+        });
+
+        let castable: string | undefined;
+        if (castableCandidates.length > 0) {
+          // 1. Follow DeepSeek / LLM preferred card choice when legal & affordable
+          if (llmGuidance?.preferredCardName) {
+            const targetName = llmGuidance.preferredCardName.toLowerCase();
+            castable = castableCandidates.find((hid) => {
+              const c = CARDS_BY_ID.get(extractCardId(hid));
+              return c?.name.toLowerCase() === targetName;
+            });
+          }
+
+          // 2. If holding interaction (4★+), prefer casting permanents/sorceries over holding instants
+          if (
+            !castable &&
+            llmGuidance?.actionHint === 'HOLD_INTERACTION' &&
+            state.difficulty >= 4
+          ) {
+            castable = castableCandidates.find((hid) => {
+              const c = CARDS_BY_ID.get(extractCardId(hid));
+              return c && c.type !== 'INSTANT';
+            });
+          }
+
+          // 3. Otherwise, at 3★+, play highest-impact / highest-CMC card on curve
+          if (!castable) {
+            if (state.difficulty >= 3) {
+              castable = [...castableCandidates].sort((a, b) => {
+                const ca = CARDS_BY_ID.get(extractCardId(a));
+                const cb = CARDS_BY_ID.get(extractCardId(b));
+                return (cb?.cmc ?? 0) - (ca?.cmc ?? 0);
+              })[0];
+            } else {
+              castable = castableCandidates[0];
+            }
+          }
+        }
+
+        if (castable) {
+          const cardId = extractCardId(castable);
+          const card = CARDS_BY_ID.get(cardId)!;
+          // Pick the highest-threat enemy creature across ALL opponents for targeted removal
+          const legalTargetsForCard = isCreatureOnlyRemoval(card.rulesId)
+            ? allEnemyCreatures.filter(({ perm }) => {
+                const tDef = CARDS_BY_ID.get(extractCardId(perm.cardId));
+                return tDef ? isLegalRemovalTarget(card, tDef) : false;
+              })
+            : allEnemyCreatures;
+          const bestEnemyTarget =
+            legalTargetsForCard.length > 0
+              ? [...legalTargetsForCard].sort((x, y) => {
+                  const sa = arenaGetEffectiveStats(tapped, x.perm);
+                  const sb = arenaGetEffectiveStats(tapped, y.perm);
+                  const bonusA =
+                    (arenaHasKeyword(x.perm, 'FLYING') ? 2 : 0) +
+                    (arenaHasKeyword(x.perm, 'DEATHTOUCH') ? 2 : 0) +
+                    (arenaHasKeyword(x.perm, 'LIFELINK') ? 1 : 0);
+                  const bonusB =
+                    (arenaHasKeyword(y.perm, 'FLYING') ? 2 : 0) +
+                    (arenaHasKeyword(y.perm, 'DEATHTOUCH') ? 2 : 0) +
+                    (arenaHasKeyword(y.perm, 'LIFELINK') ? 1 : 0);
+                  return (
+                    sb.power * 2 +
+                    sb.toughness +
+                    bonusB -
+                    (sa.power * 2 + sa.toughness + bonusA)
+                  );
+                })[0]
+              : undefined;
+          const needsCreatureTarget = isCreatureOnlyRemoval(card.rulesId);
+          const updated = arenaPushSpellToStack(tapped, seatId, castable, {
+            seatId:
+              needsCreatureTarget && bestEnemyTarget
+                ? bestEnemyTarget.seatId
+                : primaryTargetSeat,
+            permanentId: needsCreatureTarget
+              ? bestEnemyTarget?.perm.instanceId
+              : undefined,
+          });
+          if (updated !== tapped) {
+            const withResponses = arenaCheckAiStackResponses(updated);
+            return {
+              nextState: withResponses,
+              nextStage: 'CAST',
+              castsDone: castsDone + 1,
+              acted: true,
+              actionLabel: `${seat.name} conjurou ${card.name}!`,
+              spotlightCardId: cardId,
+              actorSeatId: seatId,
+              delayMs: getAiStepDelayMs('CAST', speed),
+            };
+          }
+        }
+      }
+    }
+    return arenaExecuteSingleAiStep(
+      state,
+      'MUGIC',
+      castsDone,
+      speed,
+      holdPriority,
+      llmGuidance
+    );
+  }
+
+  // Stage 3: Planeswalker Loyalty & Tactical Mugic
+  if (stage === 'MUGIC') {
+    // Official MTG Planeswalker Loyalty activation (once per turn in Main Phase)
+    const readyPw = seat.battlefield.find(
+      (p) =>
+        (p.counters?.loyalty ?? 0) > 0 &&
+        p.loyaltyActivatedTurn !== state.turn
+    );
+    if (readyPw) {
+      const mode: 'PLUS_1' | 'MINUS_2' =
+        (readyPw.counters?.loyalty ?? 0) >= 3 ? 'MINUS_2' : 'PLUS_1';
+      const activated = arenaActivateLoyalty(state, seatId, readyPw.instanceId, mode);
+      if (activated !== state) {
+        const pwName =
+          CARDS_BY_ID.get(extractCardId(readyPw.cardId))?.name ?? 'Planeswalker';
+        return {
+          nextState: activated,
+          nextStage: 'MUGIC',
+          castsDone,
+          acted: true,
+          actionLabel: `🌟 ${seat.name} ativou ${mode === 'PLUS_1' ? '+1' : '-2'} de ${pwName}!`,
+          spotlightCardId: readyPw.cardId,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('MUGIC', speed),
+        };
+      }
+    }
+
+    const enemiesNow = getEnemySeatIds(state, seatId);
+    if (seat.mugicCharges > 0 && enemiesNow.length > 0 && state.difficulty >= 2) {
+      const lowTarget = [...enemiesNow].sort(
+        (a, b) => state.seats[a].life - state.seats[b].life
+      )[0];
+      if (state.seats[lowTarget].life <= 2) {
+        return {
+          nextState: arenaSpendMugic(state, seatId, 'PING', { seatId: lowTarget }),
+          nextStage: 'DECLARE_ATTACK',
+          castsDone,
+          acted: true,
+          actionLabel: `🎵 ${seat.name} usou Mugic PING em ${state.seats[lowTarget].name}!`,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('MUGIC', speed),
+        };
+      }
+      if (seat.life <= 10) {
+        return {
+          nextState: arenaSpendMugic(state, seatId, 'HEAL'),
+          nextStage: 'DECLARE_ATTACK',
+          castsDone,
+          acted: true,
+          actionLabel: `🎵 ${seat.name} usou Mugic HEAL (+3 HP)!`,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('MUGIC', speed),
+        };
+      }
+      if (
+        seat.battlefield.some((p) => arenaCanAttack(p)) &&
+        seat.mugicCharges >= 2
+      ) {
+        const atkHost = seat.battlefield.find((p) => arenaCanAttack(p));
+        if (atkHost) {
+          return {
+            nextState: arenaSpendMugic(state, seatId, 'PUMP', {
+              seatId,
+              permanentId: atkHost.instanceId,
+            }),
+            nextStage: 'DECLARE_ATTACK',
+            castsDone,
+            acted: true,
+            actionLabel: `🎵 ${seat.name} fortaleceu criatura (+2/+2)!`,
+            spotlightCardId: atkHost.cardId,
+            actorSeatId: seatId,
+            delayMs: getAiStepDelayMs('MUGIC', speed),
+          };
+        }
+      }
+    }
+    return arenaExecuteSingleAiStep(
+      state,
+      'DECLARE_ATTACK',
+      castsDone,
+      speed,
+      holdPriority,
+      llmGuidance
+    );
+  }
+
+  // Stage 4: Declare Attackers (visible pause BEFORE combat damage resolves!)
+  if (stage === 'DECLARE_ATTACK') {
+    const enemiesCombat = getEnemySeatIds(state, seatId);
+    if (enemiesCombat.length > 0) {
+      const targetDefSeat = [...enemiesCombat].sort(
+        (a, b) => state.seats[a].life - state.seats[b].life
+      )[0];
+      const readyPerms = seat.battlefield.filter(
+        (p) =>
+          arenaCanAttack(p) && arenaGetEffectiveStats(state, p).power > 0
+      );
+      const readyAttackers = readyPerms.map((p) => p.instanceId);
+
+      // Smart MTG combat math guided by difficulty + DeepSeek attackPlan
+      const defSeat = state.seats[targetDefSeat];
+      const defUntappedBlockers = defSeat.battlefield.filter(
+        (p) =>
+          !p.tapped &&
+          CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+      );
+
+      const effectivePlan =
+        llmGuidance?.attackPlan ??
+        (llmGuidance?.actionHint === 'DEFENSIVE' && seat.life <= 10
+          ? 'HOLD_BLOCKERS'
+          : state.difficulty >= 3
+            ? 'SAFE_ONLY'
+            : 'ALL_IN');
+
+      // Check for guaranteed lethal (e.g. unblocked power >= defender life)
+      const totalReadyPower = readyPerms.reduce(
+        (sum, p) => sum + arenaGetEffectiveStats(state, p).power,
+        0
+      );
+      const maxBlockableCount = defUntappedBlockers.length;
+      const isLikelyLethal =
+        maxBlockableCount === 0
+          ? totalReadyPower >= defSeat.life
+          : readyPerms.length > maxBlockableCount &&
+            totalReadyPower - maxBlockableCount * 3 >= defSeat.life;
+
+      let chosenAttackers: string[];
+      if (state.difficulty === 1) {
+        chosenAttackers = readyAttackers.slice(0, 1);
+      } else if (isLikelyLethal || effectivePlan === 'ALL_IN') {
+        chosenAttackers = readyAttackers;
+      } else if (effectivePlan === 'HOLD_BLOCKERS') {
+        // Only send Vigilance or unblockable/evasive attackers; keep blockers home
+        chosenAttackers = readyPerms
+          .filter((atk) => {
+            if (arenaHasKeyword(atk, 'VIGILANCE')) return true;
+            const legalBlockers = defUntappedBlockers.filter((blk) =>
+              arenaCanBlock(blk, atk)
+            );
+            return legalBlockers.length === 0;
+          })
+          .map((p) => p.instanceId);
+      } else {
+        // SAFE_ONLY: attack when unblockable, Vigilance, Deathtouch, or favorable trade
+        chosenAttackers = readyPerms
+          .filter((atk) => {
+            if (arenaHasKeyword(atk, 'VIGILANCE')) return true;
+            const legalBlockers = defUntappedBlockers.filter((blk) =>
+              arenaCanBlock(blk, atk)
+            );
+            if (legalBlockers.length === 0) return true;
+            if (arenaHasKeyword(atk, 'DEATHTOUCH')) return true;
+            const atkStats = arenaGetEffectiveStats(state, atk);
+            const biggestBlockerPower = Math.max(
+              ...legalBlockers.map(
+                (b) => arenaGetEffectiveStats(state, b).power
+              )
+            );
+            const biggestBlockerTough = Math.max(
+              ...legalBlockers.map(
+                (b) => arenaGetEffectiveStats(state, b).toughness
+              )
+            );
+            // Safe if attacker survives biggest blocker OR trades up / kills it
+            return (
+              atkStats.toughness > biggestBlockerPower ||
+              atkStats.power >= biggestBlockerTough
+            );
+          })
+          .map((p) => p.instanceId);
+      }
+
+      if (chosenAttackers.length > 0) {
+        const declared = arenaDeclareAttackers(
+          state,
+          chosenAttackers,
+          targetDefSeat
+        );
+        const firstAtkPerm = seat.battlefield.find(
+          (p) => p.instanceId === chosenAttackers[0]
+        );
+        const needsPlayerBlock =
+          Boolean(declared.seats[targetDefSeat]?.isHuman) &&
+          playerNeedsCombatResponse(declared, holdPriority);
+        return {
+          nextState: declared,
+          nextStage: 'RESOLVE_COMBAT',
+          castsDone,
+          acted: true,
+          waitingForPlayer: needsPlayerBlock,
+          actionLabel: needsPlayerBlock
+            ? `🛡️ ${seat.name} atacou você com ${chosenAttackers.length} criatura(s) — declare bloqueadores ou jogue Instantânea!`
+            : `⚔️ ${seat.name} atacou ${state.seats[targetDefSeat].name} com ${chosenAttackers.length} criatura(s)!`,
+          spotlightCardId: firstAtkPerm?.cardId,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('DECLARE_ATTACK', speed),
+        };
+      }
+    }
+    return arenaExecuteSingleAiStep(
+      state,
+      'END_TURN',
+      castsDone,
+      speed,
+      holdPriority
+    );
+  }
+
+  // Stage 5: Official MTG Priority Check for Player Blocking, else AI Smart Blockers & Resolve Combat
+  if (stage === 'RESOLVE_COMBAT') {
+    const defSeatId = state.combat.defenderSeatId;
+    if (
+      defSeatId &&
+      state.seats[defSeatId]?.isHuman &&
+      state.combat.attackers.length > 0 &&
+      state.phase === 'COMBAT_DECLARE_BLOCKERS' &&
+      playerNeedsCombatResponse(state, holdPriority)
+    ) {
+      return {
+        nextState: state,
+        nextStage: 'RESOLVE_COMBAT',
+        castsDone,
+        acted: false,
+        waitingForPlayer: true,
+        actionLabel:
+          '🛡️ Declare seus bloqueadores ou jogue uma Mágica Instantânea!',
+        actorSeatId: seatId,
+        delayMs: 0,
+      };
+    }
+
+    let next = state;
+    if (defSeatId && state.combat.attackers.length > 0) {
+      if (state.phase === 'COMBAT_DECLARE_BLOCKERS') {
+        const blockers = state.seats[defSeatId]?.isHuman
+          ? []
+          : arenaChooseSmartBlockers(state, defSeatId);
+        next = arenaAssignBlockers(state, blockers);
+      }
+      next = arenaResolveCombat(next);
+    }
+    return {
+      nextState: next,
+      nextStage: 'END_TURN',
+      castsDone,
+      acted: true,
+      actionLabel: `💥 Dano de combate resolvido!`,
+      actorSeatId: seatId,
+      delayMs: getAiStepDelayMs('RESOLVE_COMBAT', speed),
+    };
+  }
+
+  // Stage 6: End Turn & Pass to Next Seat
+  const passed = arenaPassTurn(state);
+  return {
+    nextState: passed,
+    nextStage: 'LAND',
+    castsDone: 0,
+    acted: true,
+    actionLabel: `Turno ${passed.turn} · Vez de ${passed.seats[passed.activeSeatId]?.name}`,
+    actorSeatId: seatId,
+    delayMs: getAiStepDelayMs('END_TURN', speed),
+  };
+}
+
+const ALL_MANA: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
+
+interface ManaSourceCandidate {
+  permId: string;
+  color: ManaColor;
+  amount: number;
+  isCreature: boolean;
+  preciousScore: number;
+}
+
+function parseManaCost(
+  card: CardDef,
+  state: ArenaDuelState,
+  extraGeneric = 0
+): { colored: Record<ManaColor, number>; generic: number } {
+  const discount =
+    state.activeLocation?.globalRuleId === 'RULE_SKY_AEGIS' &&
+    card.type === 'INSTANT' &&
+    !state.turnFlags.firstInstantCast
+      ? 1
+      : 0;
+
+  const colored: Record<ManaColor, number> = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+  let generic = extraGeneric;
+
+  for (const raw of card.manaCost.match(/\{([^}]+)\}/g) ?? []) {
+    const sym = raw.slice(1, -1).toUpperCase();
+    if (/^\d+$/.test(sym)) {
+      generic += Number.parseInt(sym, 10);
+    } else if (ALL_MANA.includes(sym as ManaColor)) {
+      colored[sym as ManaColor] += 1;
+    }
+  }
+
+  return { colored, generic: Math.max(0, generic - discount) };
+}
+
+function getPermanentManaOutput(
+  state: ArenaDuelState,
+  perm: ArenaPermanent
+): { color: ManaColor; amount: number; isCreature: boolean } | null {
+  if (!arenaCanTapMana(state, perm)) return null;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card) return null;
+
+  // Never auto-sacrifice Black Lotus during Smart Auto-Tap
+  if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return null;
+
+  switch (card.rulesId) {
+    case 'LAND_ADD_W':
+      return { color: 'W', amount: 1, isCreature: false };
+    case 'LAND_ADD_U':
+      return { color: 'U', amount: 1, isCreature: false };
+    case 'LAND_ADD_B':
+      return { color: 'B', amount: 1, isCreature: false };
+    case 'LAND_ADD_R':
+      return { color: 'R', amount: 1, isCreature: false };
+    case 'LAND_ADD_G':
+      return { color: 'G', amount: 1, isCreature: false };
+    case 'TAP_ADD_G':
+      return { color: 'G', amount: 1, isCreature: true };
+    case 'TAP_ADD_CC':
+      return { color: 'C', amount: 2, isCreature: false };
+    case 'METALCRAFT_TAP_ADD_ANY_COLOR':
+      return arenaCountArtifacts(state, perm.controller) >= 3
+        ? { color: 'U', amount: 1, isCreature: false }
+        : null;
+    default:
+      return null;
+  }
+}
+
+export interface SmartAutoTapPlan {
+  canAfford: boolean;
+  tapPermanentIds: string[];
+}
+
+/**
+ * Smart Auto-Tap / Mana Resolver (MTG Arena style):
+ * Calculates the exact minimal set of untapped lands/artifacts/dorks needed to cast `card`,
+ * prioritizing leaving colors open that are needed by OTHER cards in hand or the Commander.
+ */
+export function planSmartAutoTap(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  options?: { extraGeneric?: number; excludeHandInstanceId?: string }
+): SmartAutoTapPlan {
+  const seat = state.seats[seatId];
+  if (!seat) return { canAfford: false, tapPermanentIds: [] };
+
+  const extraGeneric = options?.extraGeneric ?? 0;
+
+  // Already payable with floating mana alone
+  if (arenaCanPayMana(seat.manaPool, card, state, extraGeneric) !== null) {
+    return { canAfford: true, tapPermanentIds: [] };
+  }
+
+  // Compute how heavily each color is needed by OTHER cards in hand & Commander
+  const handColorDemand: Record<ManaColor, number> = {
+    W: 0,
+    U: 0,
+    B: 0,
+    R: 0,
+    G: 0,
+    C: 0,
+  };
+  for (const hid of seat.hand) {
+    if (hid === options?.excludeHandInstanceId) continue;
+    const other = CARDS_BY_ID.get(extractCardId(hid));
+    if (!other || other.type === 'LAND') continue;
+    for (const raw of other.manaCost.match(/\{([^}]+)\}/g) ?? []) {
+      const sym = raw.slice(1, -1).toUpperCase() as ManaColor;
+      if (ALL_MANA.includes(sym)) handColorDemand[sym] += 1;
+    }
+  }
+  if (seat.commanderInZone && seat.commanderCardId && seat.commanderCardId !== card.id) {
+    const cmd = CARDS_BY_ID.get(seat.commanderCardId);
+    if (cmd) {
+      for (const raw of cmd.manaCost.match(/\{([^}]+)\}/g) ?? []) {
+        const sym = raw.slice(1, -1).toUpperCase() as ManaColor;
+        if (ALL_MANA.includes(sym)) handColorDemand[sym] += 0.6;
+      }
+    }
+  }
+
+  // Count how many untapped sources of each color exist (scarcity metric)
+  const colorSupply: Record<ManaColor, number> = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+  const rawSources: ManaSourceCandidate[] = [];
+  for (const perm of seat.battlefield) {
+    const out = getPermanentManaOutput(state, perm);
+    if (!out) continue;
+    colorSupply[out.color] += out.amount;
+    rawSources.push({
+      permId: perm.instanceId,
+      color: out.color,
+      amount: out.amount,
+      isCreature: out.isCreature,
+      preciousScore: 0,
+    });
+  }
+
+  // Score each source: lower score = tap first!
+  // Colorless (Sol Ring) is cheapest to use for generic; scarce colors needed by hand are most precious.
+  for (const src of rawSources) {
+    const scarcity =
+      src.color === 'C'
+        ? 0
+        : handColorDemand[src.color] / Math.max(1, colorSupply[src.color]);
+    // Prefer tapping lands over mana dorks (so Llanowar Elves can still attack/block when lands suffice)
+    const creaturePenalty = src.isCreature ? 2.5 : 0;
+    src.preciousScore = scarcity * 10 + creaturePenalty;
+  }
+
+  const { colored, generic } = parseManaCost(card, state, extraGeneric);
+  const simPool: Record<ManaColor, number> = { ...seat.manaPool };
+  const chosenIds: string[] = [];
+  const used = new Set<string>();
+
+  // Phase 1: Satisfy colored mana requirements first
+  for (const color of ALL_MANA) {
+    const needed = colored[color];
+    if (needed <= 0) continue;
+
+    while (simPool[color] < needed) {
+      const candidate = rawSources
+        .filter((s) => !used.has(s.permId) && s.color === color)
+        .sort((a, b) => a.preciousScore - b.preciousScore || a.amount - b.amount)[0];
+
+      if (!candidate) {
+        return { canAfford: false, tapPermanentIds: [] };
+      }
+      used.add(candidate.permId);
+      chosenIds.push(candidate.permId);
+      simPool[candidate.color] += candidate.amount;
+    }
+  }
+
+  // Phase 2: Check remaining generic deficit after paying colored costs
+  let remainingGeneric = generic;
+  const leftoverPool = { ...simPool };
+  for (const c of ALL_MANA) {
+    leftoverPool[c] = Math.max(0, leftoverPool[c] - colored[c]);
+  }
+  const availableForGeneric = ALL_MANA.reduce((sum, c) => sum + leftoverPool[c], 0);
+  remainingGeneric = Math.max(0, remainingGeneric - availableForGeneric);
+
+  // Tap least-precious remaining sources (preferring exact amount / colorless first)
+  while (remainingGeneric > 0) {
+    const candidates = rawSources
+      .filter((s) => !used.has(s.permId))
+      .sort((a, b) => {
+        // Avoid wasting Sol Ring (2 mana) when only 1 generic is needed and a 1-mana non-precious land exists
+        const wasteA = a.amount > remainingGeneric ? 4 : 0;
+        const wasteB = b.amount > remainingGeneric ? 4 : 0;
+        return a.preciousScore + wasteA - (b.preciousScore + wasteB);
+      });
+
+    const pick = candidates[0];
+    if (!pick) {
+      return { canAfford: false, tapPermanentIds: [] };
+    }
+    used.add(pick.permId);
+    chosenIds.push(pick.permId);
+    simPool[pick.color] += pick.amount;
+    remainingGeneric = Math.max(0, remainingGeneric - pick.amount);
+  }
+
+  // Final authoritative verification against arenaCanPayMana
+  const verified = arenaCanPayMana(simPool, card, state, extraGeneric) !== null;
+  return {
+    canAfford: verified,
+    tapPermanentIds: verified ? chosenIds : [],
+  };
+}
+
+export function arenaCanAffordWithAutoTap(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  options?: { extraGeneric?: number; excludeHandInstanceId?: string }
+): boolean {
+  return planSmartAutoTap(state, seatId, card, options).canAfford;
+}
+
+/**
+ * Checks whether the human PLAYER currently has any meaningful action in their turn/phase.
+ * Used by Smart Priority / Auto-Pass to skip empty windows without missing real plays.
+ */
+export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
+  if (
+    state.winnerTeam ||
+    state.coinFlip.status !== 'DONE' ||
+    state.mulligan.status !== 'DONE'
+  ) {
+    return false;
+  }
+  if (state.activeSeatId !== 'PLAYER') return false;
+  const p = state.seats.PLAYER;
+  if (!p || p.eliminated) return false;
+
+  if (state.phase === 'COMBAT_DECLARE_ATTACKERS') {
+    return p.battlefield.some((perm) => arenaCanAttack(perm));
+  }
+
+  if (state.phase === 'COMBAT_DAMAGE') {
+    return true;
+  }
+
+  if (state.phase === 'MAIN_1' || state.phase === 'MAIN_2') {
+    // Can drop a land?
+    if (
+      p.landsPlayedThisTurn < 1 &&
+      p.hand.some((h) => CARDS_BY_ID.get(extractCardId(h))?.type === 'LAND')
+    ) {
+      return true;
+    }
+    // Can cast any spell in hand with Smart Auto-Tap?
+    for (const h of p.hand) {
+      const c = CARDS_BY_ID.get(extractCardId(h));
+      if (!c || c.type === 'LAND') continue;
+      if (arenaCanAffordWithAutoTap(state, 'PLAYER', c, { excludeHandInstanceId: h })) {
+        return true;
+      }
+    }
+    // Can cast Commander from COM with Smart Auto-Tap?
+    if (p.commanderInZone && p.commanderCardId) {
+      const cmd = CARDS_BY_ID.get(p.commanderCardId);
+      if (
+        cmd &&
+        (arenaCanCastCommander(state, 'PLAYER') ||
+          arenaCanAffordWithAutoTap(state, 'PLAYER', cmd, {
+            extraGeneric: p.commanderTax,
+          }))
+      ) {
+        return true;
+      }
+    }
+    // In MAIN_1, having ready attackers is a useful action (entering Combat)
+    if (state.phase === 'MAIN_1' && p.battlefield.some((perm) => arenaCanAttack(perm))) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export type CombatOutcomeBadge =
+  | 'SURVIVES'
+  | 'TRADE'
+  | 'DIES'
+  | 'LETHAL'
+  | 'SHIELD_SAVED';
+
+export interface AttackerMatchupPreview {
+  attackerId: string;
+  attackerName: string;
+  power: number;
+  toughness: number;
+  hasFirstStrike: boolean;
+  outcome: CombatOutcomeBadge;
+  blockerIds: string[];
+  projectedPlayerDamage: number;
+  isCommander: boolean;
+  firstStrikeKill: boolean;
+}
+
+/**
+ * 2-Step Combat Lethality Preview (Step 1: First Strike -> Step 2: Normal Damage):
+ * Gives players instant MTG Arena style badges ("Sobrevive", "Troca", "Fatal", "Escudo")
+ * before confirming attacks or resolving combat damage.
+ */
+export function previewCombatMatchups(
+  state: ArenaDuelState,
+  attackerIds: string[],
+  defenderSeatId: SeatId,
+  assignedBlockers?: Array<{ attackerId: string; blockerId: string }>
+): AttackerMatchupPreview[] {
+  const atkSeat = state.seats[state.activeSeatId];
+  const defSeat = state.seats[defenderSeatId];
+  if (!atkSeat || !defSeat || defSeat.eliminated) return [];
+
+  const blockersList = assignedBlockers ?? state.combat.blockers;
+  const results: AttackerMatchupPreview[] = [];
+
+  for (const aid of attackerIds) {
+    const atk = atkSeat.battlefield.find((p) => p.instanceId === aid);
+    if (!atk) continue;
+    const card = CARDS_BY_ID.get(extractCardId(atk.cardId));
+    const aSt = arenaGetEffectiveStats(state, atk);
+    const aFirst = arenaHasKeyword(atk, 'first strike');
+    const aTrample = arenaHasKeyword(atk, 'trample');
+    const aDeathtouch = arenaHasKeyword(atk, 'deathtouch');
+    const isCommander =
+      atkSeat.commanderCardId !== null &&
+      extractCardId(atk.cardId) === atkSeat.commanderCardId;
+
+    const myBlockers = blockersList
+      .filter((b) => b.attackerId === aid)
+      .map((b) => defSeat.battlefield.find((p) => p.instanceId === b.blockerId))
+      .filter((p): p is ArenaPermanent => Boolean(p));
+
+    if (myBlockers.length === 0) {
+      const lethalToDef = aSt.power >= defSeat.life;
+      results.push({
+        attackerId: aid,
+        attackerName: card?.name ?? atk.cardId,
+        power: aSt.power,
+        toughness: aSt.toughness,
+        hasFirstStrike: aFirst,
+        outcome: lethalToDef ? 'LETHAL' : 'SURVIVES',
+        blockerIds: [],
+        projectedPlayerDamage: aSt.power,
+        isCommander,
+        firstStrikeKill: false,
+      });
+      continue;
+    }
+
+    let remDmg = aSt.power;
+    let dmgBack = 0;
+    let hitByDeathtouch = false;
+    let anyBlockerDies = false;
+    let firstStrikeKill = false;
+
+    for (const blk of myBlockers) {
+      const bSt = arenaGetEffectiveStats(state, blk);
+      const bFirst = arenaHasKeyword(blk, 'first strike');
+      const bDeathtouch = arenaHasKeyword(blk, 'deathtouch');
+
+      const needed = aDeathtouch ? 1 : bSt.toughness;
+      const dealt = Math.min(remDmg, needed);
+      remDmg -= dealt;
+
+      const blkFatal = dealt > 0 && (aDeathtouch || dealt >= bSt.toughness);
+      const blkShieldSaved = blkFatal && (blk.counters?.shield ?? 0) > 0;
+      const blkDies = blkFatal && !blkShieldSaved;
+
+      if (blkDies) {
+        anyBlockerDies = true;
+        if (aFirst && !bFirst) firstStrikeKill = true;
+      }
+
+      const strikesBack = !(aFirst && !bFirst && blkDies);
+      if (strikesBack) {
+        dmgBack += bSt.power;
+        if (bDeathtouch && bSt.power > 0) hitByDeathtouch = true;
+      }
+    }
+
+    const atkFatal = dmgBack > 0 && (hitByDeathtouch || dmgBack >= aSt.toughness);
+    const atkShieldSaved = atkFatal && (atk.counters?.shield ?? 0) > 0;
+    const atkDies = atkFatal && !atkShieldSaved;
+    const trampleDmg = aTrample ? Math.max(0, remDmg) : 0;
+
+    let outcome: CombatOutcomeBadge = 'SURVIVES';
+    if (trampleDmg >= defSeat.life) {
+      outcome = 'LETHAL';
+    } else if (atkShieldSaved) {
+      outcome = 'SHIELD_SAVED';
+    } else if (atkDies && anyBlockerDies) {
+      outcome = 'TRADE';
+    } else if (atkDies) {
+      outcome = 'DIES';
+    } else {
+      outcome = 'SURVIVES';
+    }
+
+    results.push({
+      attackerId: aid,
+      attackerName: card?.name ?? atk.cardId,
+      power: aSt.power,
+      toughness: aSt.toughness,
+      hasFirstStrike: aFirst,
+      outcome,
+      blockerIds: myBlockers.map((b) => b.instanceId),
+      projectedPlayerDamage: trampleDmg,
+      isCommander,
+      firstStrikeKill,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * 1-Click MTG Arena Smart Spell Cast:
+ * Runs Smart Auto-Tap to tap only the minimal required mana sources, then casts & resolves the spell.
+ */
+export function arenaCastSpellSmart(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  cardInstanceId: string,
+  target?: ArenaTarget
+): ArenaDuelState {
+  const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
+  if (!card || card.type === 'LAND') return state;
+  const plan = planSmartAutoTap(state, seatId, card, {
+    excludeHandInstanceId: cardInstanceId,
+  });
+  if (!plan.canAfford) return state;
+
+  let next = state;
+  for (const pid of plan.tapPermanentIds) {
+    next = arenaTapMana(next, seatId, pid);
+  }
+  return arenaCastSpell(next, seatId, cardInstanceId, target);
+}
+
+/**
+ * 1-Click MTG Arena Stack Cast (for interactive visual Stack LIFO resolution):
+ * Automatically taps minimal mana and puts the spell on `state.stack` so the player
+ * sees it enter A Pilha (allowing Instant/Counterspell responses or automatic LIFO resolution).
+ */
+export function arenaPushSpellToStackSmart(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  cardInstanceId: string,
+  target?: ArenaTarget
+): ArenaDuelState {
+  const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
+  if (!card || card.type === 'LAND') return state;
+  const plan = planSmartAutoTap(state, seatId, card, {
+    excludeHandInstanceId: cardInstanceId,
+  });
+  if (!plan.canAfford) return state;
+
+  let next = state;
+  for (const pid of plan.tapPermanentIds) {
+    next = arenaTapMana(next, seatId, pid);
+  }
+  return arenaPushSpellToStack(next, seatId, cardInstanceId, target);
+}
+
+/**
+ * Checks whether PLAYER has at least one untapped creature that can legally block
+ * at least one declared attacker (respecting Flying / Reach via `arenaCanBlock`).
+ */
+export function playerHasLegalBlocker(state: ArenaDuelState): boolean {
+  if (
+    state.winnerTeam ||
+    state.phase !== 'COMBAT_DECLARE_BLOCKERS' ||
+    state.combat.defenderSeatId !== 'PLAYER' ||
+    state.combat.attackers.length === 0
+  ) {
+    return false;
+  }
+  const player = state.seats.PLAYER;
+  const attackerSeat = state.seats[state.activeSeatId];
+  if (!player || player.eliminated || !attackerSeat) return false;
+
+  const attackers = state.combat.attackers
+    .map((aid) => attackerSeat.battlefield.find((p) => p.instanceId === aid))
+    .filter((p): p is ArenaPermanent => Boolean(p));
+
+  if (attackers.length === 0) return false;
+
+  return player.battlefield.some((blk) =>
+    attackers.some((atk) => arenaCanBlock(blk, atk))
+  );
+}
+
+/**
+ * Checks whether PLAYER has a castable Instant in hand right now (via floating mana
+ * or Smart Auto-Tap). Smartly ignores Counterspell when the Stack is empty so it
+ * doesn't create false pauses during combat with an empty stack.
+ */
+export function playerHasCastableInstant(state: ArenaDuelState): boolean {
+  if (
+    state.winnerTeam ||
+    state.coinFlip.status !== 'DONE' ||
+    state.mulligan.status !== 'DONE'
+  ) {
+    return false;
+  }
+  const p = state.seats.PLAYER;
+  if (!p || p.eliminated) return false;
+
+  const hasEnemySpellOnStack = state.stack.some(
+    (s) => s.controller !== 'PLAYER' && !s.countered
+  );
+
+  for (const hid of p.hand) {
+    const c = CARDS_BY_ID.get(extractCardId(hid));
+    if (!c || c.type !== 'INSTANT') continue;
+    if (c.rulesId === 'COUNTER_TARGET_SPELL' && !hasEnemySpellOnStack) {
+      continue;
+    }
+    if (
+      arenaCanAffordWithAutoTap(state, 'PLAYER', c, {
+        excludeHandInstanceId: hid,
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type SimpleCombatOutcome =
+  | 'LETHAL'
+  | 'TRADE'
+  | 'SURVIVES'
+  | 'BLOCKED_BAD';
+
+export interface CombatOutcomeEntry {
+  attackerId: string;
+  attackerName: string;
+  outcome: SimpleCombatOutcome;
+  projectedPlayerDamage: number;
+}
+
+/**
+ * Pure combat outcome helper returning standardized MTG Arena outcome badges
+ * ('LETHAL' | 'TRADE' | 'SURVIVES' | 'BLOCKED_BAD') for every declared attacker.
+ */
+export function previewCombatOutcome(
+  state: ArenaDuelState,
+  attackerIds?: string[],
+  defenderSeatId?: SeatId,
+  assignedBlockers?: Array<{ attackerId: string; blockerId: string }>
+): Record<string, CombatOutcomeEntry> {
+  const defId = defenderSeatId ?? state.combat.defenderSeatId;
+  const atks = attackerIds ?? state.combat.attackers;
+  if (!defId || atks.length === 0) return {};
+
+  const matchups = previewCombatMatchups(state, atks, defId, assignedBlockers);
+  const out: Record<string, CombatOutcomeEntry> = {};
+  for (const m of matchups) {
+    const mapped: SimpleCombatOutcome =
+      m.outcome === 'LETHAL'
+        ? 'LETHAL'
+        : m.outcome === 'TRADE'
+          ? 'TRADE'
+          : m.outcome === 'DIES'
+            ? 'BLOCKED_BAD'
+            : 'SURVIVES';
+    out[m.attackerId] = {
+      attackerId: m.attackerId,
+      attackerName: m.attackerName,
+      outcome: mapped,
+      projectedPlayerDamage: m.projectedPlayerDamage,
+    };
+  }
+  return out;
+}
+
+/**
+ * Returns true if the active opponent's declared attackers deal lethal damage
+ * (total power >= PLAYER's current life) — used to interrupt Auto-Pass immediately.
+ */
+export function isIncomingAttackLethal(state: ArenaDuelState): boolean {
+  if (
+    state.winnerTeam ||
+    state.combat.defenderSeatId !== 'PLAYER' ||
+    state.combat.attackers.length === 0
+  ) {
+    return false;
+  }
+  const atkSeat = state.seats[state.activeSeatId];
+  const player = state.seats.PLAYER;
+  if (!atkSeat || !player || player.eliminated) return false;
+
+  const totalIncoming = state.combat.attackers.reduce((sum, aid) => {
+    const p = atkSeat.battlefield.find((x) => x.instanceId === aid);
+    return sum + (p ? arenaGetEffectiveStats(state, p).power : 0);
+  }, 0);
+
+  return totalIncoming >= player.life;
+}
+
+/**
+ * Returns true when an AI attack against PLAYER must pause for human priority
+ * (declaring blockers, casting combat Instants, lethal incoming attack, or Hold Priority).
+ */
+export function playerNeedsCombatResponse(
+  state: ArenaDuelState,
+  holdPriority = false
+): boolean {
+  if (
+    state.winnerTeam ||
+    state.phase !== 'COMBAT_DECLARE_BLOCKERS' ||
+    state.combat.defenderSeatId !== 'PLAYER' ||
+    state.combat.attackers.length === 0
+  ) {
+    return false;
+  }
+  return (
+    holdPriority ||
+    isIncomingAttackLethal(state) ||
+    playerHasLegalBlocker(state) ||
+    playerHasCastableInstant(state)
+  );
+}
+
+/**
+ * Checks whether PLAYER has a castable Instant response while an enemy spell is on A Pilha.
+ */
+export function playerHasInstantResponse(state: ArenaDuelState): boolean {
+  if (state.winnerTeam || state.stack.length === 0) return false;
+  if (!state.stack.some((s) => s.controller !== 'PLAYER' && !s.countered)) {
+    return false;
+  }
+  return playerHasCastableInstant(state);
+}
+
+export { arenaResolveTopOfStack };
+
+/**
+ * 1-Click MTG Arena Smart Commander Cast:
+ * Automatically taps the minimal mana needed (including cumulative Commander Tax) and casts from COM.
+ */
+export function arenaCastCommanderSmart(
+  state: ArenaDuelState,
+  seatId: SeatId
+): ArenaDuelState {
+  const seat = state.seats[seatId];
+  if (!seat?.commanderInZone || !seat.commanderCardId) return state;
+  const cmd = CARDS_BY_ID.get(seat.commanderCardId);
+  if (!cmd) return state;
+
+  const plan = planSmartAutoTap(state, seatId, cmd, {
+    extraGeneric: seat.commanderTax,
+  });
+  if (!plan.canAfford) return state;
+
+  let next = state;
+  for (const pid of plan.tapPermanentIds) {
+    next = arenaTapMana(next, seatId, pid);
+  }
+  return arenaCastCommander(next, seatId);
+}
+
+/**
+ * Safe, bounded Smart Priority / Auto-Pass step:
+ * - Never runs when holdPriority is active, coinFlip is pending, or match ended.
+ * - Skips COMBAT_DECLARE_ATTACKERS automatically if player has 0 legal attackers.
+ * - Resolves COMBAT_DAMAGE immediately when resolveAll is enabled.
+ * - Passes empty MAIN phases automatically when autoPassTurn is enabled, bounded
+ *   to at most 1 full turn cycle so infinite loops are mathematically impossible.
+ */
+export function arenaSmartAutoStep(
+  state: ArenaDuelState,
+  prefs: AutomationPrefs
+): ArenaDuelState {
+  if (
+    prefs.holdPriority ||
+    isIncomingAttackLethal(state) ||
+    state.winnerTeam ||
+    state.coinFlip.status !== 'DONE' ||
+    state.mulligan.status !== 'DONE'
+  ) {
+    return state;
+  }
+
+  let next = state;
+  let guard = 0;
+  let fullPasses = 0;
+
+  while (guard < 6 && !next.winnerTeam && next.activeSeatId === 'PLAYER') {
+    guard += 1;
+
+    // 1. Auto-skip combat if player has 0 legal attackers
+    if (
+      next.phase === 'COMBAT_DECLARE_ATTACKERS' &&
+      !next.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p))
+    ) {
+      next = {
+        ...next,
+        phase: 'MAIN_2',
+        log: [...next.log, '⚡ [Smart Priority] Sem atacantes aptos — avançado para Main 2.'],
+      };
+      continue;
+    }
+
+    // 2. Auto-resolve combat damage when "Resolver Tudo" is ON
+    if (next.phase === 'COMBAT_DAMAGE' && prefs.resolveAll) {
+      next = arenaResolveCombat(next);
+      continue;
+    }
+
+    // 3. Auto-Pass Turn when player has no useful legal actions (bounded to 1 rotation!)
+    if (
+      prefs.autoPassTurn &&
+      fullPasses < 1 &&
+      (next.phase === 'MAIN_1' || next.phase === 'MAIN_2') &&
+      !hasUsefulPlayerAction(next)
+    ) {
+      fullPasses += 1;
+      next = arenaAdvanceUntilPlayerTurn(arenaPassTurn(next));
+      continue;
+    }
+
+    break;
+  }
+
+  return next;
+}
+
