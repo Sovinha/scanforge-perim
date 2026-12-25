@@ -1930,8 +1930,8 @@ export function DuelBoard() {
         data-seat-id={seatId}
         className={`relative flex h-full flex-col justify-between overflow-hidden border transition-colors ${
           arena.format === '1V1'
-            ? 'min-h-[320px] md:min-h-0'
-            : 'min-h-[300px] md:min-h-0'
+            ? 'min-h-[215px] sm:min-h-[300px] md:min-h-0'
+            : 'min-h-[255px] sm:min-h-[310px] md:min-h-0'
         } ${
           seat.eliminated
             ? 'border-black/80 opacity-45 grayscale'
@@ -2171,9 +2171,9 @@ export function DuelBoard() {
                 </button>
               </div>
 
-              {/* Center: Classic MTG Arena Fanned Hand */}
-              <div className="flex min-w-0 flex-1 items-end justify-center overflow-x-auto overflow-y-visible px-2 pb-1 pt-4">
-                <div className="flex items-end px-2">
+              {/* Center: Classic MTG Arena Fanned Hand (touch-friendly horizontal scroll on mobile) */}
+              <div className="flex min-w-0 flex-1 items-end justify-start overflow-x-auto overflow-y-visible px-1.5 pb-1 pt-2.5 sm:justify-center sm:px-2 sm:pt-4 [scrollbar-width:none]">
+                <div className="flex items-end gap-1 px-1 sm:gap-0 sm:px-2">
                   {seat.hand.map((handId, idx) => {
                     const card = CARDS_BY_ID.get(extractCardId(handId));
                     if (!card) return null;
@@ -2248,10 +2248,10 @@ export function DuelBoard() {
                                 ? -14
                                 : -26,
                         }}
-                        className={`relative shrink-0 cursor-pointer transition-all duration-150 hover:-translate-y-6 hover:z-40 hover:scale-105 ${
+                        className={`relative shrink-0 cursor-pointer transition-all duration-150 active:scale-95 hover:-translate-y-4 sm:hover:-translate-y-6 hover:z-40 hover:scale-105 ${
                           arena.format === '1V1'
-                            ? 'w-[82px] sm:w-[96px] lg:w-[108px]'
-                            : 'w-[68px] sm:w-[76px] lg:w-[82px]'
+                            ? 'w-[74px] sm:w-[96px] lg:w-[108px]'
+                            : 'w-[66px] sm:w-[76px] lg:w-[82px]'
                         } ${
                           canDrop || canCast
                             ? '-translate-y-2 ring-2 ring-[#38bdf8] rounded-[7px] shadow-[0_0_18px_rgba(56,189,248,0.75)]'
@@ -3606,10 +3606,10 @@ export function DuelBoard() {
             </div>
           )}
 
-          {/* UNIFIED ERGONOMIC MTG ARENA COMMAND BAR (Desktop + Mobile, replaces cramped vertical pill!) */}
-          <div className="sticky bottom-1 z-40 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/12 bg-[#0c1018]/96 px-3 py-2 shadow-2xl backdrop-blur-md">
+          {/* UNIFIED ERGONOMIC MTG ARENA COMMAND BAR (Desktop + Mobile touch-friendly) */}
+          <div className="sticky bottom-0 z-40 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-white/15 bg-[#0c1018]/98 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-2xl backdrop-blur-md sm:bottom-1 sm:gap-2 sm:px-3">
             {/* Left Group: Menu + Log + Turn & Phase Stepper */}
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={() => setShowConfigDrawer((v) => !v)}
@@ -3632,6 +3632,18 @@ export function DuelBoard() {
                   {arena.log.length}
                 </span>
               </button>
+
+              {/* Compact Mobile Turn & Phase Pill */}
+              <span className="inline-flex items-center gap-1 rounded-lg border border-[#d6a954]/35 bg-[#19140b] px-2 py-1 font-mono text-[10px] font-bold text-[#f0cb7f] lg:hidden">
+                T{arena.turn} ·{' '}
+                {arena.activeSeatId === 'PLAYER'
+                  ? arena.phase === 'MAIN_1'
+                    ? 'MAIN 1'
+                    : arena.phase === 'MAIN_2'
+                      ? 'MAIN 2'
+                      : 'COMBATE'
+                  : 'IA'}
+              </span>
 
               {/* Turn & Phase Progress Breadcrumb */}
               <div className="hidden items-center gap-1 rounded-lg border border-white/[0.07] bg-[#0a0d13] px-2.5 py-1.5 lg:flex">

@@ -660,7 +660,7 @@ function PvpArenaContent() {
             Sua Mão ({me.hand.length}) — clique para baixar terreno ou conjurar
             na Pilha
           </p>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-nowrap gap-2 overflow-x-auto pb-2 sm:flex-wrap sm:overflow-visible [scrollbar-width:none]">
             {me.hand.map((hid) => {
               const card = CARDS_BY_ID.get(extractCardId(hid));
               if (!card) return null;
@@ -677,7 +677,7 @@ function PvpArenaContent() {
                       targetPermId: selectedTargetPermId ?? undefined,
                     })
                   }
-                  className="w-[108px] text-left transition hover:-translate-y-1.5"
+                  className="w-[88px] shrink-0 text-left transition active:scale-95 hover:-translate-y-1.5 sm:w-[108px]"
                 >
                   <RealMtgCard card={card} />
                 </button>

@@ -45,9 +45,7 @@ export function DeckImportExportModal({
     [activeDeck]
   );
 
-  const canImport =
-    parsed.totalMainQty > 0 &&
-    (parsed.matchedMainEntries.length > 0 || parsed.externalMainRefs.length > 0);
+  const canImport = parsed.matchedMainEntries.length > 0;
 
   const handleConfirmImport = () => {
     if (!canImport) return;
@@ -78,10 +76,8 @@ export function DeckImportExportModal({
       npcId: 'player',
       colors: Array.from(inferredColors),
       entries: parsed.matchedMainEntries,
-      externalRefs:
-        parsed.externalMainRefs.length > 0 ? parsed.externalMainRefs : undefined,
-      sideboard:
-        parsed.sideboardEntries.length > 0 ? parsed.sideboardEntries : undefined,
+      externalRefs: undefined,
+      sideboard: parsed.sideboardEntries.filter((sb) => Boolean(sb.cardId)),
       commanderCardId:
         parsed.commanderCardId ??
         (importTarget === 'REPLACE' ? activeDeck?.commanderCardId : undefined),
@@ -249,7 +245,7 @@ export function DeckImportExportModal({
                       {parsed.totalUnmatchedMainQty}
                     </p>
                     <p className="font-mono text-[9.5px] text-amber-200/80">
-                      Referência
+                      Fora Catálogo
                     </p>
                   </div>
                   <div className="rounded-[5px] border border-sky-500/35 bg-sky-950/35 p-2">
@@ -290,7 +286,7 @@ export function DeckImportExportModal({
                   <div className="space-y-1">
                     <p className="inline-flex items-center gap-1 font-display text-[10.5px] font-bold uppercase text-amber-300">
                       <AlertCircle className="h-3 w-3" />
-                      Salvas como Referência ({parsed.totalUnmatchedMainQty})
+                      Ignoradas — Fora do Catálogo Oficial ({parsed.totalUnmatchedMainQty})
                     </p>
                     <div className="max-h-28 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-amber-100/85">
                       {parsed.externalMainRefs.map((ref) => (
@@ -320,9 +316,10 @@ export function DeckImportExportModal({
 
                 {parsed.totalMainQty > 0 && parsed.totalUnmatchedMainQty > 0 && (
                   <p className="rounded border border-amber-500/30 bg-amber-950/25 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-200/90">
-                    Cartas ainda fora do motor local (98 cartas jogáveis) ficam
-                    salvas no deck como referência visual e no Sideboard para
-                    exportação futura.
+                    Apenas cartas oficiais presentes no catálogo real do jogo
+                    (152 cartas MTG com regras e arte Scryfall) são importadas.
+                    Cartas fora do catálogo são ignoradas sem gerar substitutas
+                    genéricas.
                   </p>
                 )}
               </div>

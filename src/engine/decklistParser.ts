@@ -1,4 +1,8 @@
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
+import {
+  isOfficialMtgCard,
+  SCRYFALL_EXACT_NAME_BY_ID,
+} from './scryfallArt';
 import type { CardDef, DeckArchetype, DeckEntry, SideboardEntry } from './types';
 
 export type DecklistSection = 'MAIN' | 'SIDEBOARD' | 'COMMANDER' | 'COMPANION';
@@ -54,10 +58,16 @@ const BASIC_LAND_ALIASES: Record<string, string> = {
   florestas: 'forest',
 };
 
+// Strictly index ONLY authentic official MTG cards (English Scryfall name + Portuguese name + ID)
 const CARDS_BY_NORMALIZED_NAME = new Map<string, CardDef>();
 for (const card of ALL_CARDS) {
+  if (!isOfficialMtgCard(card.id)) continue;
   CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(card.name), card);
   CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(card.id), card);
+  const scryfallName = SCRYFALL_EXACT_NAME_BY_ID[card.id];
+  if (scryfallName) {
+    CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(scryfallName), card);
+  }
 }
 
 function resolveLocalCard(rawName: string): CardDef | undefined {
@@ -93,41 +103,27 @@ const SECTION_HEADER_MAP: Record<string, DecklistSection> = {
 const CARD_LINE_REGEX = /^(\d+)\s*[xX]?\s+(.+?)(?:\s+\(([A-Za-z0-9]{2,6})\)(?:\s+([A-Za-z0-9-]+))?)?$/;
 
 export const SAMPLE_DECKLIST_TEXT = `Deck
-4 Greedy Freebooter
-4 Gene Pollinator
-3 Umbral Collar Zealot
-4 The Sackville-Bagginses
-4 Biotech Specialist
-1 Smaug the Magnificent
-1 Q, Stacking the Deck
-2 Springleaf Drum
-4 Torch the Tower
-1 Bitter Triumph
-1 Witherbloom Charm
-4 Lively Dirge
-1 Deadly Precision
-4 Obsessive Pursuit
-1 Swamp
-1 Forest
+4 Monastery Swiftspear
+4 Goblin Guide
+4 Lightning Bolt
+3 Abrade
+3 Torch the Tower
+4 Dreadhorde Butcher
+3 Fatal Push
+2 Bitter Triumph
+2 Murderous Rider
+3 Ravenous Chupacabra
+2 Sheoldred, the Apocalypse
+2 Glorybringer
 4 Blood Crypt
-1 Wastewood Verge
-4 Starting Town
-1 Overgrown Tomb
-4 Stomping Ground
-1 Blazemire Verge
-1 Mountain
-4 Blooming Marsh
+10 Mountain
+10 Swamp
 
 Sideboard
-2 Strategic Betrayal
-1 Wolverine, Fierce Fighter
 4 Duress
-2 Fire Magic
-1 Bitter Triumph
-1 Storm, Windrider
-1 Leatherhead, Swamp Stalker
-2 The Ooze
-1 Guerrilla Gorilla`;
+2 Deadly Precision
+2 Grave Titan
+2 Liliana, Dreadhorde General`;
 
 /**
  * Parses MTG Arena / MTGO plain-text decklists (`Deck` / `Sideboard` format).
@@ -258,9 +254,11 @@ export function exportDecklistText(deck: DeckArchetype): string {
   const lines: string[] = ['Deck'];
 
   for (const entry of deck.entries) {
+    if (!isOfficialMtgCard(entry.cardId)) continue;
     const card = CARDS_BY_ID.get(entry.cardId);
-    const name = card?.name ?? entry.cardId;
-    lines.push(`${entry.qty} ${name}`);
+    const officialName =
+      SCRYFALL_EXACT_NAME_BY_ID[entry.cardId] ?? card?.name ?? entry.cardId;
+    lines.push(`${entry.qty} ${officialName}`);
   }
 
   if (deck.externalRefs && deck.externalRefs.length > 0) {

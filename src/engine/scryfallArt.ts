@@ -6,7 +6,7 @@ import { LIMITED_SCRYFALL_NAME_BY_ID } from './limitedPool';
  * on Scryfall's free public image API (the same lightweight image source used by EDHPlay).
  * Custom Rift / Perim-exclusive cards intentionally return null and render with our HD frame.
  */
-const SCRYFALL_EXACT_NAME_BY_ID: Record<string, string> = {
+export const SCRYFALL_EXACT_NAME_BY_ID: Record<string, string> = {
   // Seed 25
   plains: 'Plains',
   island: 'Island',
