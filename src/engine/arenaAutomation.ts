@@ -227,7 +227,7 @@ export function arenaExecuteSingleAiStep(
   const seatId = state.activeSeatId;
   const seat = state.seats[seatId];
 
-  if (state.winnerTeam || !seat || seat.isHuman || seat.eliminated) {
+  if (state.winnerTeam || !seat || seat.isHuman) {
     return {
       nextState: state,
       nextStage: 'LAND',
@@ -236,6 +236,20 @@ export function arenaExecuteSingleAiStep(
       actionLabel: null,
       actorSeatId: seatId,
       delayMs: 0,
+    };
+  }
+
+  // If the active seat was eliminated on its own draw/upkeep step (e.g. Sheoldred), pass immediately!
+  if (seat.eliminated) {
+    const passed = arenaPassTurn(state);
+    return {
+      nextState: passed,
+      nextStage: 'LAND',
+      castsDone: 0,
+      acted: true,
+      actionLabel: `Turno ${passed.turn} · Vez de ${passed.seats[passed.activeSeatId]?.name}`,
+      actorSeatId: passed.activeSeatId,
+      delayMs: getAiStepDelayMs('END_TURN', speed),
     };
   }
 

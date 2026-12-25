@@ -1,5 +1,5 @@
-const CACHE_NAME = 'scanforge-perim-pwa-v1';
-const STATIC_ASSETS = ['/', '/manifest.json', '/icon-perim.svg'];
+const CACHE_NAME = 'scanforge-perim-pwa-v2';
+const STATIC_ASSETS = ['/manifest.json', '/icon-perim.svg'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -19,7 +19,15 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  if (req.method !== 'GET' || req.url.includes('/api/')) return;
+  // Never intercept API, navigation HTML, or Next.js static chunks so deploys never go stale
+  if (
+    req.method !== 'GET' ||
+    req.mode === 'navigate' ||
+    req.url.includes('/api/') ||
+    req.url.includes('/_next/')
+  ) {
+    return;
+  }
   event.respondWith(
     fetch(req).catch(() => caches.match(req))
   );

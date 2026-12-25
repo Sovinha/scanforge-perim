@@ -4252,7 +4252,12 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
     }
   );
 
-  return checkArenaWinner(applyUpkeepTriggers(turnedState, nextSeatId));
+  const afterUpkeep = checkArenaWinner(applyUpkeepTriggers(turnedState, nextSeatId));
+  // If the newly active seat died on its own draw/upkeep step (e.g. Sheoldred) and game continues, advance!
+  if (!afterUpkeep.winnerTeam && afterUpkeep.seats[nextSeatId]?.eliminated) {
+    return arenaPassTurn(afterUpkeep);
+  }
+  return afterUpkeep;
 }
 
 export function arenaRunAiSeatTurn(state: ArenaDuelState): ArenaDuelState {

@@ -50,7 +50,7 @@ const DEFAULT_DECK = [
   'swords-to-plowshares', 'swords-to-plowshares', 'abrade', 'abrade',
   'counterspell', 'counterspell', 'brainstorm', 'brainstorm',
   'serra-angel', 'serra-angel', 'baneslayer-angel', 'glorybringer',
-  'sol-ring', 'shivan-dragon', 'sun-titan',
+  'sol-ring', 'shivan-dragon', 'sun-titan-warden',
 ];
 
 function sanitizeDeck(raw?: string[]): string[] {
@@ -234,7 +234,7 @@ export async function POST(req: Request) {
           scryfallPortraitName: 'Jace, the Mind Sculptor',
           aiProfile: 'CONTROL',
           avatarTint: '#38bdf8',
-          commanderCardId: 'sun-titan',
+          commanderCardId: 'sun-titan-warden',
           deckCardIds: room.guestDeck,
         },
       ],
