@@ -19,7 +19,14 @@ if [ -z "$REPO_URL" ]; then
   exit 1
 fi
 
-echo "==> [1/6] Atualizando pacotes e instalando dependencias base..."
+echo "==> [1/6] Atualizando pacotes, garantindo swap 2GB (para VPS 2GB RAM) e dependencias base..."
+if [ "$(swapon --show | wc -l)" -eq 0 ] && [ ! -f /swapfile ]; then
+  sudo fallocate -l 2G /swapfile || sudo dd if=/dev/zero of=/swapfile bs=1M count=2048
+  sudo chmod 600 /swapfile
+  sudo mkswap /swapfile
+  sudo swapon /swapfile
+  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab >/dev/null
+fi
 sudo apt-get update -y
 sudo apt-get install -y curl git build-essential nginx
 
@@ -49,7 +56,7 @@ fi
 
 echo "==> [5/6] Instalando pacotes e gerando build de producao Next.js..."
 npm ci
-npm run build
+NODE_OPTIONS="--max-old-space-size=1536" npm run build
 
 echo "==> [6/6] Subindo aplicacao com PM2..."
 if pm2 describe "$APP_NAME" >/dev/null 2>&1; then
