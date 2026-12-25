@@ -94,7 +94,17 @@ const RULES_TEXT_BY_ID: Record<string, string> = {
   SHOCK_LAND_RG:
     'Terreno Duplo (Montanha / Floresta). {T}: Adicione {R} ou {G}.',
   FAST_LAND_BG:
-    'Terreno Duplo (Pântano / Floresta). {T}: Adicione {B} ou {G}.',
+    'Terreno Duplo (Pântano / Floresta). Entra virado a menos que você controle dois ou menos outros terrenos. {T}: Adicione {B} ou {G}.',
+  DAMAGE_3_CREATURE_OR_ARTIFACT:
+    'Escolha um — Abrade causa 3 pontos de dano à criatura alvo; ou destrua o artefato alvo.',
+  ETB_CREATE_TWO_ZOMBIES:
+    'Toque Mortífero. Quando Grave Titan entra no campo de batalha ou ataca, crie duas fichas de criatura preta 2/2 do tipo Zumbi.',
+  ETB_DESTROY_ARTIFACT_OR_LAND:
+    'Toque Mortífero. Quando Acidic Slime entra no campo de batalha, destrua o artefato, encantamento ou terreno alvo.',
+  ETB_GAIN_5_LIFE:
+    'Quando Thragtusk entra no campo de batalha, você ganha 5 pontos de vida.',
+  ETB_GAIN_7_LIFE:
+    'Atropelar. Quando Pelakka Wurm entra no campo de batalha, você ganha 7 pontos de vida.',
 };
 
 export function getCardRulesText(card: CardDef): string {

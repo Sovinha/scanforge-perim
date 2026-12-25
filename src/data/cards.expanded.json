@@ -303,10 +303,11 @@
     "manaCost": "{R}",
     "cmc": 1,
     "type": "CREATURE",
-    "power": 2,
+    "power": 1,
     "toughness": 2,
     "keywords": [
-      "Haste"
+      "Haste",
+      "Prowess"
     ],
     "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 8,

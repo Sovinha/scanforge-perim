@@ -247,6 +247,7 @@ function runArenaAutomationTests(): void {
             tempPowerMod: 0,
             tempToughnessMod: 0,
             counters: { ...emptyCounters(), shield: 1, loyalty: 4 },
+            isCommander: true,
           },
         ],
       },

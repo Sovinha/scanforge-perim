@@ -259,6 +259,7 @@ export interface ArenaPermanent {
   loyaltyActivatedTurn?: number;
   counters: PermanentCounters;
   isArmy?: boolean;
+  isCommander?: boolean;
 }
 
 export interface ArenaSeatState {
@@ -897,10 +898,7 @@ function killArenaCreature(
   }
 
   const statsBeforeDeath = arenaGetEffectiveStats(state, perm);
-  const isCommander =
-    seat.commanderCardId !== null &&
-    extractCardId(perm.cardId) === seat.commanderCardId &&
-    !seat.commanderInZone;
+  const isCommander = Boolean(perm.isCommander);
 
   let life = seat.life;
   let mugic = seat.mugicCharges;
@@ -1032,8 +1030,82 @@ function applyEtbTriggers(
 
   switch (card.rulesId) {
     case 'ETB_OR_ATTACK_TUTOR_2_LANDS': {
-      next = arenaTutorBasicLands(next, seatId, 2);
-      next = pushTrigger(next, 'ETB', card.name, seat.name, 'Buscou 2 terrenos básicos para o campo!');
+      next = arenaTutorBasicLands(next, seatId, 2, false);
+      next = pushTrigger(next, 'ETB', card.name, seat.name, 'Buscou 2 terrenos para o campo!');
+      break;
+    }
+    case 'ETB_CREATE_TWO_ZOMBIES': {
+      next = arenaCreateToken(next, seatId, 'ZOMBIE');
+      next = arenaCreateToken(next, seatId, 'ZOMBIE');
+      next = pushTrigger(next, 'ETB', card.name, seat.name, 'Criou 2 fichas de Zumbi 2/2!');
+      break;
+    }
+    case 'ETB_DESTROY_ARTIFACT_OR_LAND': {
+      let target: { enemyId: SeatId; perm: ArenaPermanent; name: string } | null = null;
+      for (const eid of enemies) {
+        const opp = next.seats[eid];
+        if (!opp) continue;
+        const art = opp.battlefield.find(
+          (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'ARTIFACT'
+        );
+        if (art) {
+          target = {
+            enemyId: eid,
+            perm: art,
+            name: CARDS_BY_ID.get(extractCardId(art.cardId))?.name ?? 'artefato',
+          };
+          break;
+        }
+        const land = opp.battlefield.find(
+          (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+        );
+        if (land) {
+          target = {
+            enemyId: eid,
+            perm: land,
+            name: CARDS_BY_ID.get(extractCardId(land.cardId))?.name ?? 'terreno',
+          };
+          break;
+        }
+      }
+      if (target) {
+        const oppSeat = next.seats[target.enemyId];
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [target.enemyId]: {
+              ...oppSeat,
+              battlefield: oppSeat.battlefield.filter((p) => p.instanceId !== target!.perm.instanceId),
+              graveyard: [...oppSeat.graveyard, target.perm.cardId],
+            },
+          },
+          log: [
+            ...next.log,
+            `🧪 ${card.name} destruiu ${target.name} de ${oppSeat.name}!`,
+          ],
+        };
+        next = pushTrigger(next, 'ETB', card.name, seat.name, `Destruiu ${target.name}!`);
+      }
+      break;
+    }
+    case 'ETB_GAIN_5_LIFE':
+    case 'ETB_GAIN_7_LIFE': {
+      const gain = card.rulesId === 'ETB_GAIN_7_LIFE' ? 7 : 5;
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...next.seats[seatId],
+            life: next.seats[seatId].life + gain,
+          },
+        },
+        log: [
+          ...next.log,
+          `💚 [Trigger ETB] ${card.name}: ${seat.name} ganhou +${gain} HP!`,
+        ],
+      };
       break;
     }
     case 'EXILE_CREATURE_GAIN_POWER_LIFE': {
@@ -2193,11 +2265,19 @@ export function arenaPlayLand(
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type !== 'LAND') return state;
 
+  // Official Fastland rule (e.g., Blooming Marsh): enters tapped if you control 3+ other lands
+  const existingLands = seat.battlefield.filter(
+    (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+  ).length;
+  const isFastland =
+    card.rulesId.startsWith('FAST_LAND_') || card.id === 'blooming-marsh';
+  const entersTapped = isFastland && existingLands >= 3;
+
   const perm: ArenaPermanent = {
     instanceId: `ap_${seatId.toLowerCase()}_${state.nextInstanceSeq}`,
     cardId: card.id,
     controller: seatId,
-    tapped: false,
+    tapped: entersTapped,
     summoningSickness: false,
     tempPowerMod: 0,
     tempToughnessMod: 0,
@@ -2216,7 +2296,12 @@ export function arenaPlayLand(
         battlefield: [...seat.battlefield, perm],
       },
     },
-    log: [...state.log, `🌿 ${seat.name} baixou ${card.name}.`],
+    log: [
+      ...state.log,
+      entersTapped
+        ? `🌿 ${seat.name} baixou ${card.name} (entrou virada — 3+ outros terrenos).`
+        : `🌿 ${seat.name} baixou ${card.name}.`,
+    ],
   };
 }
 
@@ -2569,6 +2654,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       counters: emptyCounters(),
     };
 
+    const liveStats = arenaGetEffectiveStats(next, perm);
     next = {
       ...next,
       nextInstanceSeq: next.nextInstanceSeq + 1,
@@ -2581,7 +2667,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       },
       log: [
         ...next.log,
-        `🐉 ${card.name} (${card.power ?? 0}/${card.toughness ?? 0}) entrou em campo sob controle de ${seat.name}.`,
+        `🐉 ${card.name} (${liveStats.power}/${liveStats.toughness}) entrou em campo sob controle de ${seat.name}.`,
       ],
     };
 
@@ -2734,6 +2820,50 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
         `👁️ ${card.name}: ${opp.name} não tinha não-criaturas/não-terrenos na mão.`,
       ],
     };
+  }
+
+  if (card.rulesId === 'DAMAGE_3_CREATURE_OR_ARTIFACT') {
+    // Official Abrade: deals 3 damage to target creature OR destroys target artifact (NEVER hits players!)
+    const targetPerm = target?.permanentId
+      ? targetSeat.battlefield.find((p) => p.instanceId === target.permanentId)
+      : targetSeat.battlefield.find((p) => {
+          const d = CARDS_BY_ID.get(extractCardId(p.cardId));
+          return d?.type === 'ARTIFACT' || d?.type === 'CREATURE';
+        });
+    if (!targetPerm) {
+      return {
+        ...next,
+        log: [...next.log, `⚠️ ${card.name} não encontrou criatura ou artefato alvo válido.`],
+      };
+    }
+    const tDef = CARDS_BY_ID.get(extractCardId(targetPerm.cardId));
+    if (tDef?.type === 'ARTIFACT') {
+      const oppSeat = next.seats[targetSeatId];
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [targetSeatId]: {
+            ...oppSeat,
+            battlefield: oppSeat.battlefield.filter((p) => p.instanceId !== targetPerm.instanceId),
+            graveyard: [...oppSeat.graveyard, targetPerm.cardId],
+          },
+        },
+        log: [...next.log, `🔥 ${card.name} destruiu artefato ${tDef.name} de ${oppSeat.name}!`],
+      };
+    }
+    const st = arenaGetEffectiveStats(next, targetPerm);
+    next = {
+      ...next,
+      log: [
+        ...next.log,
+        `🔥 ${card.name} causou 3 de dano em ${tDef?.name ?? 'criatura'}!`,
+      ],
+    };
+    if (3 >= st.toughness) {
+      return killArenaCreature(next, targetSeatId, targetPerm.instanceId, card.name);
+    }
+    return next;
   }
 
   if (
@@ -2954,13 +3084,12 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       return arenaTutorBasicLands(next, seatId, 1);
     }
     if (card.id === 'cultivate') {
-      // Official Cultivate: 1 basic land onto battlefield tapped + 1 basic land to hand
-      const afterField = arenaTutorBasicLands(next, seatId, 1);
+      // Official Cultivate: 1 BASIC land onto battlefield tapped + 1 BASIC land to hand
+      const afterField = arenaTutorBasicLands(next, seatId, 1, true);
       const curSeat = afterField.seats[seatId];
       const deckCopy = [...curSeat.deck];
-      const landIdx = deckCopy.findIndex(
-        (id) => CARDS_BY_ID.get(extractCardId(id))?.type === 'LAND'
-      );
+      const basicIds = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
+      const landIdx = deckCopy.findIndex((id) => basicIds.has(extractCardId(id)));
       if (landIdx >= 0) {
         const pickedToHand = deckCopy.splice(landIdx, 1)[0];
         const landName =
@@ -2977,7 +3106,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
           },
           log: [
             ...afterField.log,
-            `🌲 ${curSeat.name} colocou ${landName} na mão (Cultivate).`,
+            `🌲 ${curSeat.name} colocou terreno básico ${landName} na mão (Cultivate).`,
           ],
         };
       }
@@ -3122,17 +3251,21 @@ export function arenaCastSpell(
 function arenaTutorBasicLands(
   state: ArenaDuelState,
   seatId: SeatId,
-  count: number
+  count: number,
+  onlyBasic = true
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   const deck = [...seat.deck];
   const added: ArenaPermanent[] = [];
   let seq = state.nextInstanceSeq;
+  const basicIds = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
 
   for (let i = 0; i < count; i += 1) {
-    const idx = deck.findIndex(
-      (id) => CARDS_BY_ID.get(extractCardId(id))?.type === 'LAND'
-    );
+    const idx = deck.findIndex((id) => {
+      const cid = extractCardId(id);
+      if (onlyBasic) return basicIds.has(cid);
+      return CARDS_BY_ID.get(cid)?.type === 'LAND';
+    });
     if (idx < 0) break;
     const picked = deck.splice(idx, 1)[0];
     added.push({
@@ -3161,7 +3294,7 @@ function arenaTutorBasicLands(
     },
     log: [
       ...state.log,
-      `🌲 ${seat.name} buscou ${added.length} terreno(s) para o campo.`,
+      `🌲 ${seat.name} buscou ${added.length} terreno(s)${onlyBasic ? ' básico(s)' : ''} para o campo.`,
     ],
   };
 }
@@ -3437,13 +3570,23 @@ export function arenaDeclareAttackers(
         }
       }
     } else if (card.rulesId === 'ETB_OR_ATTACK_TUTOR_2_LANDS') {
-      next = arenaTutorBasicLands(next, state.activeSeatId, 1);
+      next = arenaTutorBasicLands(next, state.activeSeatId, 1, false);
       next = pushTrigger(
         next,
         'ATTACK',
         card.name,
         active.name,
-        'Buscou 1 terreno básico ao atacar!'
+        'Buscou 1 terreno ao atacar!'
+      );
+    } else if (card.rulesId === 'ETB_CREATE_TWO_ZOMBIES') {
+      next = arenaCreateToken(next, state.activeSeatId, 'ZOMBIE');
+      next = arenaCreateToken(next, state.activeSeatId, 'ZOMBIE');
+      next = pushTrigger(
+        next,
+        'ATTACK',
+        card.name,
+        active.name,
+        'Criou 2 fichas de Zumbi 2/2 ao atacar!'
       );
     } else if (card.rulesId === 'WOTS_GIDEON_BLACKBLADE') {
       const targetId = valid.find((x) => x !== aid) ?? aid;
@@ -3637,11 +3780,8 @@ function applyCombatDamageToPlayerTriggers(
   const atkSeat = next.seats[atkSeatId];
   const card = CARDS_BY_ID.get(extractCardId(atk.cardId));
 
-  // Track Commander Damage automatically!
-  if (
-    atkSeat.commanderCardId &&
-    extractCardId(atk.cardId) === atkSeat.commanderCardId
-  ) {
+  // Track Commander Damage automatically (Official Rule 903.10a: ONLY the specific Commander permanent!)
+  if (atk.isCommander) {
     const defSeat = next.seats[defSeatId];
     const prevCmd = defSeat.commanderDamageTaken?.[atkSeatId] ?? 0;
     const totalCmd = prevCmd + dmgDealt;
@@ -3769,6 +3909,11 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
             log: [
               ...next.log,
               `💥 ${aCard?.name ?? 'Criatura'} causou ${aSt.power} de dano em ${next.seats[defSeatId].name}!`,
+              ...(aLifelink
+                ? [
+                    `💚 [Vínculo com a Vida] ${next.seats[atkSeatId].name} ganhou +${aSt.power} HP (${aCard?.name ?? 'Criatura'})!`,
+                  ]
+                : []),
             ],
           },
           {
@@ -4196,6 +4341,7 @@ export function arenaCastCommander(
     tempPowerMod: 0,
     tempToughnessMod: 0,
     counters: emptyCounters(),
+    isCommander: true,
   };
 
   const castState: ArenaDuelState = emitEvent(

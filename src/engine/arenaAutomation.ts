@@ -325,7 +325,8 @@ export function arenaExecuteSingleAiStep(
           rulesId === 'EXILE_CREATURE_GAIN_POWER_LIFE' ||
           rulesId === 'DESTROY_CREATURE_CMC_2_OR_4' ||
           rulesId === 'DESTROY_TARGET_CREATURE' ||
-          rulesId === 'BITTER_TRIUMPH_DESTROY';
+          rulesId === 'BITTER_TRIUMPH_DESTROY' ||
+          rulesId === 'DAMAGE_3_CREATURE_OR_ARTIFACT';
 
         const castableCandidates = tapped.seats[seatId].hand.filter((hid) => {
           const c = CARDS_BY_ID.get(extractCardId(hid));
