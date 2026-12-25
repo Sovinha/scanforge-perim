@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkApiRateLimit } from '@/engine/rateLimit';
 
 export interface DeckDoctorRequestBody {
   deckName: string;
@@ -128,6 +129,13 @@ function parseDoctorJson(
 }
 
 export async function POST(req: Request) {
+  const rl = checkApiRateLimit(req, 'ai-deck-doctor', 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+    );
+  }
   let body: Partial<DeckDoctorRequestBody> = {};
   try {
     body = (await req.json()) as Partial<DeckDoctorRequestBody>;

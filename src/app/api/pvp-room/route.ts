@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { CARDS_BY_ID } from '@/engine/catalog';
+import { checkApiRateLimit } from '@/engine/rateLimit';
 
 export interface PvpPermanent {
   uid: string;
@@ -101,6 +102,13 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const rl = checkApiRateLimit(req, 'pvp-room', 90, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Rate limit exceeded' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+    );
+  }
   let body: Record<string, unknown> = {};
   try {
     body = (await req.json()) as Record<string, unknown>;

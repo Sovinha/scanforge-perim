@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkApiRateLimit } from '@/engine/rateLimit';
 
 export interface AiMoveRequestBody {
   turn: number;
@@ -195,6 +196,13 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  const rl = checkApiRateLimit(req, 'ai-move', 35, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+    );
+  }
   let body: Partial<AiMoveRequestBody> = {};
   try {
     body = (await req.json()) as Partial<AiMoveRequestBody>;

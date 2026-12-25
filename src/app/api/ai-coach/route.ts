@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { checkApiRateLimit } from '@/engine/rateLimit';
 
 export interface AiCoachRequestBody {
   won: boolean;
@@ -80,6 +81,13 @@ function parseCoachJson(
 }
 
 export async function POST(req: Request) {
+  const rl = checkApiRateLimit(req, 'ai-coach', 15, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: 'Too many requests. Please wait a moment.' },
+      { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
+    );
+  }
   let body: Partial<AiCoachRequestBody> = {};
   try {
     body = (await req.json()) as Partial<AiCoachRequestBody>;
