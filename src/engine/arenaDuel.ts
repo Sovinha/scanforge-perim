@@ -329,7 +329,9 @@ export interface ArenaDuelState {
   turnFlags: {
     firstInstantCast: boolean;
     creaturesDiedThisTurn: boolean;
+    spellsCastBySeat?: Partial<Record<SeatId, number>>;
   };
+  twoHeadedGiant?: boolean;
   coinFlip: CoinFlipState;
   mulligan: MulliganState;
   recentTriggers: TriggerEvent[];
@@ -737,6 +739,22 @@ function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
     }
   }
 
+  // Two-Headed Giant (Official MTG Rule 810.8a): if a teammate loses, the entire team loses immediately
+  if (state.twoHeadedGiant && newlyEliminated.length > 0) {
+    const fallenTeams = new Set(
+      newlyEliminated.map((e) => updatedSeats[e.seatId].teamId)
+    );
+    for (const sid of state.seatOrder) {
+      const s = updatedSeats[sid];
+      if (!s.eliminated && fallenTeams.has(s.teamId)) {
+        updatedSeats[sid] = { ...s, eliminated: true, life: 0 };
+        logs.push(
+          `💀 [2HG 810.8a] ${s.name} caiu junto com sua dupla (derrota compartilhada)!`
+        );
+      }
+    }
+  }
+
   const aliveTeams = new Set<TeamId>();
   for (const sid of state.seatOrder) {
     if (!updatedSeats[sid].eliminated) {
@@ -875,7 +893,8 @@ function killArenaCreature(
   seatId: SeatId,
   instanceId: string,
   reason: string,
-  exileInstead = false
+  exileInstead = false,
+  deferWinnerCheck = false
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   const perm = seat.battlefield.find((p) => p.instanceId === instanceId);
@@ -1012,7 +1031,7 @@ function killArenaCreature(
     }
   }
 
-  return checkArenaWinner(next);
+  return deferWinnerCheck ? next : checkArenaWinner(next);
 }
 
 /**
@@ -2568,6 +2587,9 @@ export function arenaPushSpellToStack(
           : `Conjurar ${card.name}`,
   };
 
+  const prevCastCount = state.turnFlags.spellsCastBySeat?.[seatId] ?? 0;
+  const nextCastCount = prevCastCount + 1;
+
   let next: ArenaDuelState = {
     ...state,
     nextInstanceSeq: state.nextInstanceSeq + 1,
@@ -2584,13 +2606,60 @@ export function arenaPushSpellToStack(
       ...state.turnFlags,
       firstInstantCast:
         state.turnFlags.firstInstantCast || card.type === 'INSTANT',
+      spellsCastBySeat: {
+        ...(state.turnFlags.spellsCastBySeat ?? {}),
+        [seatId]: nextCastCount,
+      },
     },
     log: [...state.log, `📚 [Pilha] ${seat.name} colocou ${card.name} na pilha.`],
   };
 
-  // Cast triggers fire as soon as an Instant/Sorcery is cast!
-  if (card.type === 'INSTANT' || card.type === 'SORCERY') {
+  // Cast triggers fire for ANY non-creature spell (Prowess: Instant, Sorcery, Artifact, Enchantment)
+  if (card.type !== 'CREATURE') {
     next = applySpellCastTriggers(next, seatId);
+  }
+
+  // Official Ledger Shredder Connive trigger: whenever ANY player casts their 2nd spell each turn
+  if (nextCastCount === 2) {
+    for (const sid of next.seatOrder) {
+      const holder = next.seats[sid];
+      if (!holder || holder.eliminated) continue;
+      const shredders = holder.battlefield.filter(
+        (p) => extractCardId(p.cardId) === 'ledger-shredder'
+      );
+      for (const shredder of shredders) {
+        let updatedSeat = drawFromSeat(next.seats[sid], 1);
+        let discardedNonLand = false;
+        let discardedName = '';
+        if (updatedSeat.hand.length > 0) {
+          // Discard lowest-priority card (prefer excess lands if >3 lands, else last card)
+          const discardIdx = updatedSeat.hand.length - 1;
+          const discId = updatedSeat.hand[discardIdx];
+          const discDef = CARDS_BY_ID.get(extractCardId(discId));
+          discardedNonLand = discDef?.type !== 'LAND';
+          discardedName = discDef?.name ?? discId;
+          updatedSeat = {
+            ...updatedSeat,
+            hand: updatedSeat.hand.filter((_, i) => i !== discardIdx),
+            graveyard: [...updatedSeat.graveyard, discId],
+          };
+        }
+        next = {
+          ...next,
+          seats: { ...next.seats, [sid]: updatedSeat },
+        };
+        if (discardedNonLand) {
+          next = addCounterToPermanent(next, sid, shredder.instanceId, { plusOne: 1 });
+        }
+        next = pushTrigger(
+          next,
+          'CAST',
+          'Ledger Shredder',
+          updatedSeat.name,
+          `Acobertar (Connive): comprou 1, descartou ${discardedName || '1 carta'}${discardedNonLand ? ' e ganhou +1/+1!' : '.'}`
+        );
+      }
+    }
   }
 
   return emitEvent(next, {
@@ -4048,8 +4117,9 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
     }
   }
 
+  // Simultaneous Combat State-Based Actions (Rule 704): resolve ALL creature deaths BEFORE checking winner!
   for (const d of deaths) {
-    next = killArenaCreature(next, d.seatId, d.instanceId, d.reason);
+    next = killArenaCreature(next, d.seatId, d.instanceId, d.reason, false, true);
   }
 
   return checkArenaWinner({

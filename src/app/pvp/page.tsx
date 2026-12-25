@@ -1,462 +1,724 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   Check,
   Copy,
-  Heart,
-  RefreshCw,
+  Crown,
+  Flag,
+  Layers,
+  Link2,
+  Shield,
+  Sparkles,
   Swords,
-  Trophy,
   Users,
-  Wifi,
+  Zap,
 } from 'lucide-react';
-import type { PvpRoomState } from '@/app/api/pvp-room/route';
 import { CARDS_BY_ID } from '@/engine/catalog';
-import { playSfx } from '@/engine/sfx';
+import { extractCardId } from '@/engine/duelTypes';
+import {
+  arenaCanAttack,
+  arenaGetEffectiveStats,
+  type ArenaDuelState,
+  type SeatId,
+} from '@/engine/arenaDuel';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
-import { GameButton } from '@/components/ui/GameControls';
+import { GameButton, GamePanel } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
 
-export default function PvpLanPage() {
-  const decks = useGameStore((s) => s.decks);
+interface PvpRoomView {
+  code: string;
+  status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  startingLife: 20 | 40;
+  version: number;
+  hostName: string;
+  guestName: string | null;
+  lastEmote: { from: string; text: string; at: number } | null;
+  state: ArenaDuelState | null;
+}
+
+const EMOTES = ['Boa jogada!', 'Na pilha! ⚡', 'Pensando...', 'GG! 🤝'];
+
+function PvpArenaContent() {
+  const searchParams = useSearchParams();
+  const initialRoomParam = (searchParams.get('room') ?? '').trim().toUpperCase();
+
+  const savedDecks = useGameStore((s) => s.decks);
   const activeDeckId = useGameStore((s) => s.activeDeckId);
-  const activeDeck = useMemo(
-    () => decks.find((d) => d.id === activeDeckId) ?? decks[0] ?? null,
-    [decks, activeDeckId]
-  );
+
+  const activeDeckCardIds = useMemo(() => {
+    const deck =
+      savedDecks.find((d) => d.id === activeDeckId) ?? savedDecks[0];
+    if (!deck) return [];
+    const out: string[] = [];
+    for (const entry of deck.entries) {
+      for (let i = 0; i < entry.qty; i += 1) {
+        out.push(entry.cardId);
+      }
+    }
+    return out;
+  }, [savedDecks, activeDeckId]);
 
   const [playerName, setPlayerName] = useState('Planeswalker');
   const [startingLife, setStartingLife] = useState<20 | 40>(20);
-  const [joinCode, setJoinCode] = useState('');
-  const [mySlot, setMySlot] = useState<1 | 2 | null>(null);
-  const [room, setRoom] = useState<PvpRoomState | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [joinCode, setJoinCode] = useState(initialRoomParam);
+  const [room, setRoom] = useState<PvpRoomView | null>(null);
+  const [slot, setSlot] = useState<1 | 2 | null>(null);
+  const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [copiedLink, setCopiedLink] = useState(false);
 
-  const activeDeckCardIds = useMemo(() => {
-    if (!activeDeck) return [];
-    return activeDeck.entries.flatMap((e) =>
-      Array.from({ length: e.qty }, () => e.cardId)
-    );
-  }, [activeDeck]);
+  // Interactive selections for targeting, attacking, blocking
+  const [selectedTargetPermId, setSelectedTargetPermId] = useState<string | null>(
+    null
+  );
+  const [selectedAttackers, setSelectedAttackers] = useState<string[]>([]);
+  const [pendingBlockerId, setPendingBlockerId] = useState<string | null>(null);
+  const [blockPairs, setBlockPairs] = useState<
+    Array<{ attackerId: string; blockerId: string }>
+  >([]);
 
-  // Poll room state every 1.2s while in a PvP match
-  useEffect(() => {
-    if (!room?.code) return;
-    const code = room.code;
-    const interval = window.setInterval(async () => {
-      try {
-        const res = await fetch(`/api/pvp-room?code=${encodeURIComponent(code)}`);
-        if (res.ok) {
-          const data = (await res.json()) as PvpRoomState;
-          setRoom(data);
-        }
-      } catch {
-        // ignore transient poll error
+  const mySeatId: SeatId | null =
+    slot === 1 ? 'PLAYER' : slot === 2 ? 'AI_1' : null;
+  const oppSeatId: SeatId | null =
+    slot === 1 ? 'AI_1' : slot === 2 ? 'PLAYER' : null;
+
+  const pollRoom = useCallback(async () => {
+    if (!room?.code || !slot) return;
+    try {
+      const res = await fetch(
+        `/api/pvp-room?code=${encodeURIComponent(room.code)}&slot=${slot}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as { room: PvpRoomView };
+        setRoom((prev) =>
+          !prev || data.room.version >= prev.version ? data.room : prev
+        );
       }
-    }, 1200);
-    return () => window.clearInterval(interval);
-  }, [room?.code]);
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [room?.code, slot]);
+
+  useEffect(() => {
+    if (!room?.code || !slot) return;
+    const timer = setInterval(() => void pollRoom(), 1500);
+    return () => clearInterval(timer);
+  }, [room?.code, slot, pollRoom]);
 
   const sendAction = async (payload: Record<string, unknown>) => {
+    setBusy(true);
     setErrorMsg(null);
-    const res = await fetch('/api/pvp-room', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setErrorMsg(data.error ?? 'Erro na sala PvP.');
-      return null;
+    try {
+      const res = await fetch('/api/pvp-room', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: room?.code,
+          slot,
+          ...payload,
+        }),
+      });
+      const data = (await res.json()) as {
+        room?: PvpRoomView;
+        slot?: 1 | 2;
+        error?: string;
+      };
+      if (!res.ok || !data.room) {
+        setErrorMsg(data.error ?? 'Ação não permitida agora.');
+      } else {
+        setRoom(data.room);
+        if (data.slot) setSlot(data.slot);
+        setSelectedAttackers([]);
+        setBlockPairs([]);
+        setPendingBlockerId(null);
+      }
+    } catch {
+      setErrorMsg('Erro de rede ao conectar à sala.');
+    } finally {
+      setBusy(false);
     }
-    setRoom(data as PvpRoomState);
-    return data as PvpRoomState;
   };
 
-  if (!room || !mySlot) {
-    return (
-      <div className="mx-auto max-w-2xl space-y-5">
-        <section className="game-surface-gold space-y-4 rounded-xl p-6">
-          <div className="space-y-1.5">
-            <span className="inline-flex items-center gap-1.5 rounded border border-emerald-400/50 bg-emerald-950/60 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase text-emerald-200">
-              <Wifi className="h-3.5 w-3.5" />
-              Multiplayer Rede Local (PC ↔ Celular)
-            </span>
-            <h1 className="font-display text-2xl font-extrabold text-[#f6e4ba]">
-              Duelo PvP 1v1 por Código de Sala
-            </h1>
-            <p className="font-readable text-xs text-slate-300">
-              Crie uma sala no PC ou celular e passe o código (ex.:{' '}
-              <code className="text-[#f2cf84]">PERIM-4821</code>) para um amigo
-              na mesma rede Wi-Fi/cabo entrar com o deck dele!
-            </p>
-          </div>
+  const handleCopyInvite = () => {
+    if (!room?.code) return;
+    const url = `${window.location.origin}/pvp?room=${room.code}`;
+    void navigator.clipboard?.writeText(url);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
 
-          <div className="space-y-2">
-            <label className="block font-display text-xs font-bold uppercase text-slate-300">
-              Seu Nome na Mesa
-            </label>
+  // ===================== LOBBY =====================
+  if (!room || !slot) {
+    return (
+      <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="font-mono text-xs uppercase tracking-widest text-cyan-300">
+              Engine Oficial ArenaDuel · Pilha LIFO · Fog-of-War
+            </p>
+            <h1 className="font-display text-2xl font-black text-white md:text-3xl">
+              Arena PvP Online 1v1
+            </h1>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300">
+            <Users className="h-3.5 w-3.5" /> Deck Ativo:{' '}
+            {activeDeckCardIds.length || 40} cartas
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <GamePanel className="space-y-3 p-5">
+            <h2 className="font-display text-base font-bold text-white">
+              Criar Nova Sala Online
+            </h2>
             <input
               type="text"
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
-              className="w-full rounded-lg border border-[#6f5322]/80 bg-[#090c12] px-3 py-2 text-sm text-white focus:border-[#f2cf84] focus:outline-none"
+              placeholder="Seu nome de Planeswalker"
+              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
             />
-            <p className="font-mono text-[11px] text-slate-400">
-              Deck ativo selecionado: {activeDeck?.name ?? 'Inicial'} (
-              {activeDeckCardIds.length} cartas)
-            </p>
-          </div>
-
-          {errorMsg && (
-            <p className="rounded border border-rose-500/50 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
-              {errorMsg}
-            </p>
-          )}
-
-          <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
-            <div className="rounded-xl border border-[#f2cf84]/45 bg-black/45 p-4 space-y-3">
-              <h2 className="font-display text-sm font-bold text-[#f6e4ba]">
-                Criar Nova Sala
-              </h2>
-              <div className="flex gap-1.5">
-                {([20, 40] as const).map((hp) => (
-                  <button
-                    key={hp}
-                    type="button"
-                    onClick={() => setStartingLife(hp)}
-                    className={`flex-1 rounded border py-1 font-mono text-[10.5px] font-bold ${
-                      startingLife === hp
-                        ? 'border-[#f2cf84] bg-[#2e2310] text-[#f6dc9c]'
-                        : 'border-white/15 bg-black/50 text-slate-400'
-                    }`}
-                  >
-                    {hp === 20 ? '20 HP (Padrão)' : '40 HP (Commander)'}
-                  </button>
-                ))}
-              </div>
-              <GameButton
-                variant="primary"
-                size="md"
-                className="w-full"
-                onClick={async () => {
-                  playSfx('PORTAL');
-                  const created = await sendAction({
-                    action: 'CREATE',
-                    playerName,
-                    startingLife,
-                    deckCardIds: activeDeckCardIds,
-                  });
-                  if (created) setMySlot(1);
-                }}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setStartingLife(20)}
+                className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                  startingLife === 20
+                    ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
+                    : 'border-white/15 bg-black/40 text-slate-300'
+                }`}
               >
-                <Users className="h-4 w-4" />
-                Criar Sala PvP
-              </GameButton>
-            </div>
-
-            <div className="rounded-xl border border-sky-400/45 bg-black/45 p-4 space-y-3">
-              <h2 className="font-display text-sm font-bold text-sky-200">
-                Entrar com Código
-              </h2>
-              <input
-                type="text"
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="Ex: PERIM-4821"
-                className="w-full rounded-md border border-sky-400/40 bg-[#090c12] px-3 py-1.5 font-mono text-xs font-bold uppercase text-white"
-              />
-              <GameButton
-                variant="arcane"
-                size="md"
-                className="w-full"
-                disabled={joinCode.trim().length < 5}
-                onClick={async () => {
-                  playSfx('PORTAL');
-                  const joined = await sendAction({
-                    action: 'JOIN',
-                    code: joinCode,
-                    playerName,
-                    deckCardIds: activeDeckCardIds,
-                  });
-                  if (joined) setMySlot(2);
-                }}
+                Padrão (20 HP)
+              </button>
+              <button
+                type="button"
+                onClick={() => setStartingLife(40)}
+                className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                  startingLife === 40
+                    ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
+                    : 'border-white/15 bg-black/40 text-slate-300'
+                }`}
               >
-                <Swords className="h-4 w-4" />
-                Entrar na Sala
-              </GameButton>
+                Commander (40 HP)
+              </button>
             </div>
-          </div>
-        </section>
+            <GameButton
+              variant="primary"
+              disabled={busy}
+              onClick={() =>
+                void sendAction({
+                  action: 'create',
+                  playerName,
+                  startingLife,
+                  deckCardIds: activeDeckCardIds,
+                })
+              }
+              className="w-full justify-center"
+            >
+              <Swords className="h-4 w-4" /> Criar Sala & Gerar Link
+            </GameButton>
+          </GamePanel>
+
+          <GamePanel className="space-y-3 p-5">
+            <h2 className="font-display text-base font-bold text-white">
+              Entrar em Sala Existente
+            </h2>
+            <input
+              type="text"
+              value={playerName}
+              onChange={(e) => setPlayerName(e.target.value)}
+              placeholder="Seu nome de Planeswalker"
+              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="text"
+              value={joinCode}
+              onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              placeholder="Código da sala (ex: X7K2PQ)"
+              maxLength={8}
+              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 font-mono text-sm uppercase tracking-widest text-white"
+            />
+            <GameButton
+              variant="secondary"
+              disabled={busy || joinCode.trim().length < 4}
+              onClick={() =>
+                void sendAction({
+                  action: 'join',
+                  code: joinCode.trim().toUpperCase(),
+                  playerName,
+                  deckCardIds: activeDeckCardIds,
+                })
+              }
+              className="w-full justify-center"
+            >
+              <Link2 className="h-4 w-4" /> Entrar na Mesa
+            </GameButton>
+          </GamePanel>
+        </div>
+
+        {errorMsg && (
+          <p className="rounded-lg border border-rose-400/50 bg-rose-950/50 px-4 py-2 text-xs text-rose-200">
+            {errorMsg}
+          </p>
+        )}
       </div>
     );
   }
 
-  const me = mySlot === 1 ? room.p1 : room.p2;
-  const opp = mySlot === 1 ? room.p2 : room.p1;
-  const isMyTurn = room.status === 'PLAYING' && room.activeSlot === mySlot;
+  // ===================== WAITING ROOM =====================
+  if (room.status === 'WAITING' || !room.state || !mySeatId || !oppSeatId) {
+    return (
+      <div className="mx-auto max-w-xl p-6">
+        <GamePanel className="space-y-4 p-6 text-center">
+          <Sparkles className="mx-auto h-10 w-10 text-[#f0c76b]" />
+          <h2 className="font-display text-xl font-bold text-white">
+            Aguardando Oponente...
+          </h2>
+          <p className="text-xs text-slate-300">
+            Envie o código ou link de convite abaixo para seu amigo entrar na
+            mesa:
+          </p>
+          <div className="rounded-xl border border-[#d6a954]/50 bg-black/60 py-4 font-mono text-3xl font-black tracking-[0.3em] text-[#f5d58d]">
+            {room.code}
+          </div>
+          <div className="flex justify-center gap-2">
+            <GameButton variant="primary" onClick={handleCopyInvite}>
+              {copiedLink ? (
+                <>
+                  <Check className="h-4 w-4" /> Link Copiado!
+                </>
+              ) : (
+                <>
+                  <Copy className="h-4 w-4" /> Copiar Link de Convite
+                </>
+              )}
+            </GameButton>
+          </div>
+        </GamePanel>
+      </div>
+    );
+  }
+
+  // ===================== LIVE OFFICIAL ARENA DUEL =====================
+  const duel = room.state;
+  const me = duel.seats[mySeatId];
+  const opp = duel.seats[oppSeatId];
+  const isMyTurn = duel.activeSeatId === mySeatId;
+  const isBlockingPhase =
+    duel.phase === 'COMBAT_DECLARE_BLOCKERS' &&
+    duel.combat.defenderSeatId === mySeatId;
+
+  const myLands = me.battlefield.filter(
+    (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+  );
+  const myNonLands = me.battlefield.filter(
+    (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type !== 'LAND'
+  );
+  const oppLands = opp.battlefield.filter(
+    (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+  );
+  const oppNonLands = opp.battlefield.filter(
+    (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type !== 'LAND'
+  );
+
+  const toggleAttacker = (permId: string) => {
+    setSelectedAttackers((prev) =>
+      prev.includes(permId)
+        ? prev.filter((id) => id !== permId)
+        : [...prev, permId]
+    );
+  };
+
+  const assignBlockToAttacker = (attackerId: string) => {
+    if (!pendingBlockerId) return;
+    setBlockPairs((prev) => [
+      ...prev.filter((b) => b.blockerId !== pendingBlockerId),
+      { attackerId, blockerId: pendingBlockerId },
+    ]);
+    setPendingBlockerId(null);
+  };
 
   return (
-    <div className="space-y-4">
-      {/* Room HUD */}
-      <header className="game-surface-gold flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <span className="rounded border border-[#f2cf84]/60 bg-[#2e2310] px-2.5 py-1 font-mono text-xs font-black text-[#f6dc9c]">
+    <div className="mx-auto max-w-7xl space-y-3 p-3 md:p-4">
+      {/* Top Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0d121f]/90 px-4 py-2.5">
+        <div className="flex items-center gap-3">
+          <span className="rounded bg-[#d6a954]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#f5d58d]">
             SALA {room.code}
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard.writeText(room.code);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1800);
-            }}
-            className="inline-flex items-center gap-1 rounded border border-white/15 bg-black/50 px-2 py-1 font-mono text-[10px] text-slate-200 hover:border-[#f2cf84]"
-          >
-            {copied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-            {copied ? 'Copiado!' : 'Copiar Código'}
-          </button>
           <span className="font-mono text-xs text-slate-300">
-            Turno {room.turn} ·{' '}
-            {room.status === 'WAITING'
-              ? 'Aguardando Jogador 2...'
-              : room.status === 'FINISHED'
-                ? 'Partida Encerrada'
-                : isMyTurn
-                  ? 'SUA VEZ'
-                  : `Vez de ${opp?.name ?? 'Oponente'}`}
+            Turno {duel.turn} ·{' '}
+            <strong className={isMyTurn ? 'text-emerald-300' : 'text-amber-300'}>
+              {isMyTurn ? 'SUA VEZ' : `VEZ DE ${opp.name}`}
+            </strong>{' '}
+            ({duel.phase})
           </span>
         </div>
 
-        <GameButton
-          variant="danger"
-          size="sm"
-          onClick={() => {
-            setRoom(null);
-            setMySlot(null);
-          }}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-          Sair da Sala
-        </GameButton>
-      </header>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {EMOTES.map((em) => (
+            <button
+              key={em}
+              type="button"
+              onClick={() => void sendAction({ action: 'emote', emote: em })}
+              className="rounded border border-white/10 bg-white/5 px-2 py-1 text-[10px] text-slate-300 hover:bg-white/15"
+            >
+              {em}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => void sendAction({ action: 'concede' })}
+            className="inline-flex items-center gap-1 rounded border border-rose-500/40 bg-rose-950/40 px-2 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-900/50"
+          >
+            <Flag className="h-3 w-3" /> Conceder
+          </button>
+        </div>
+      </div>
 
-      {room.status === 'WAITING' && (
-        <section className="game-surface rounded-xl p-8 text-center space-y-2">
-          <p className="font-display text-lg font-bold text-[#f6e4ba]">
-            Compartilhe o código <span className="font-mono text-sky-300">{room.code}</span>
-          </p>
-          <p className="text-xs text-slate-300">
-            Seu amigo pode abrir <strong>/pvp</strong> no celular pela rede local e
-            entrar instantaneamente!
-          </p>
-        </section>
-      )}
-
-      {room.status !== 'WAITING' && me && opp && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Battlefield Column */}
-          <div className="space-y-3 lg:col-span-9">
-            {/* Opponent Board */}
-            <section className="game-surface rounded-xl p-3.5">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="font-display text-sm font-bold text-rose-200">
-                  {opp.name} (Mão: {opp.hand.length})
-                </span>
-                <span className="inline-flex items-center gap-1 rounded bg-rose-950/70 px-2.5 py-0.5 font-mono text-sm font-black text-rose-200">
-                  <Heart className="h-3.5 w-3.5 fill-rose-400 text-rose-400" />
-                  {opp.life}
-                </span>
-              </div>
-              <div className="flex min-h-[104px] flex-wrap gap-2">
-                {opp.battlefield.map((p) => {
-                  const def = CARDS_BY_ID.get(p.cardId);
-                  return (
-                    <div
-                      key={p.uid}
-                      className={`w-[74px] transition ${p.tapped ? 'rotate-6 opacity-70' : ''}`}
-                    >
-                      {def ? <RealMtgCard card={def} size="small" /> : null}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Your Board */}
-            <section className="game-surface-gold rounded-xl p-3.5">
-              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <span className="font-display text-sm font-bold text-[#f6e4ba]">
-                  {me.name} (Você)
-                </span>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded bg-emerald-950/70 px-2.5 py-0.5 font-mono text-sm font-black text-emerald-200">
-                    <Heart className="h-3.5 w-3.5 fill-emerald-400 text-emerald-400" />
-                    {me.life}
-                  </span>
-                  <GameButton
-                    variant="primary"
-                    size="sm"
-                    disabled={!isMyTurn}
-                    onClick={() => {
-                      playSfx('ATTACK');
-                      void sendAction({
-                        action: 'ATTACK_ALL',
-                        code: room.code,
-                        slot: mySlot,
-                      });
-                    }}
-                  >
-                    <Swords className="h-3.5 w-3.5" />
-                    Atacar
-                  </GameButton>
-                  <GameButton
-                    variant="arcane"
-                    size="sm"
-                    disabled={!isMyTurn}
-                    onClick={() => {
-                      playSfx('CLICK');
-                      void sendAction({
-                        action: 'PASS_TURN',
-                        code: room.code,
-                        slot: mySlot,
-                      });
-                    }}
-                  >
-                    Passar Turno
-                  </GameButton>
-                </div>
-              </div>
-
-              <div className="flex min-h-[104px] flex-wrap gap-2">
-                {me.battlefield.map((p) => {
-                  const def = CARDS_BY_ID.get(p.cardId);
-                  return (
-                    <button
-                      key={p.uid}
-                      type="button"
-                      title={
-                        p.type === 'CREATURE' && !p.tapped
-                          ? 'Clique para ativar/desativar Postura de Bloqueio'
-                          : p.name
-                      }
-                      onClick={() => {
-                        if (p.type === 'CREATURE' && !p.tapped) {
-                          playSfx('CLICK');
-                          void sendAction({
-                            action: 'TOGGLE_GUARD',
-                            code: room.code,
-                            slot: mySlot,
-                            uid: p.uid,
-                          });
-                        }
-                      }}
-                      className={`relative w-[74px] transition ${
-                        p.tapped ? 'rotate-6 opacity-70' : ''
-                      } ${p.guarding ? 'ring-2 ring-sky-400 rounded-[5px]' : ''}`}
-                    >
-                      {def ? <RealMtgCard card={def} size="small" /> : null}
-                      {p.guarding && (
-                        <span className="absolute inset-x-0 bottom-0 rounded-b bg-sky-600/95 text-center font-mono text-[8.5px] font-black text-white">
-                          🛡️ BLOQ
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Quick MTG Arena Emotes */}
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
-                <span className="font-mono text-[10px] text-slate-400">
-                  Emotes:
-                </span>
-                {['Olá!', 'Boa jogada!', 'Pensando...', 'Oops!', 'Bom jogo!'].map(
-                  (em) => (
-                    <button
-                      key={em}
-                      type="button"
-                      onClick={() => {
-                        playSfx('CLICK');
-                        void sendAction({
-                          action: 'EMOTE',
-                          code: room.code,
-                          slot: mySlot,
-                          text: em,
-                        });
-                      }}
-                      className="rounded-full border border-white/15 bg-black/50 px-2 py-0.5 font-display text-[10px] font-semibold text-slate-200 hover:border-[#f2cf84] hover:text-[#f2cf84]"
-                    >
-                      {em}
-                    </button>
-                  )
-                )}
-                {room.lastEmote && (
-                  <span className="ml-auto rounded border border-[#f2cf84]/45 bg-[#2e2310]/80 px-2 py-0.5 font-display text-[10.5px] font-bold text-[#f6dc9c]">
-                    💬 {room.lastEmote.name}: &ldquo;{room.lastEmote.text}&rdquo;
-                  </span>
-                )}
-              </div>
-
-              {/* Your Hand */}
-              <div className="mt-3 border-t border-white/10 pt-3">
-                <p className="mb-2 font-mono text-[10.5px] uppercase text-slate-400">
-                  Sua Mão ({me.hand.length}) — clique para jogar no seu turno
-                </p>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {me.hand.map((cid, idx) => {
-                    const def = CARDS_BY_ID.get(cid);
-                    if (!def) return null;
-                    return (
-                      <button
-                        key={`${cid}-${idx}`}
-                        type="button"
-                        disabled={!isMyTurn}
-                        onClick={() => {
-                          playSfx(def.type === 'LAND' ? 'LAND' : 'SPELL');
-                          void sendAction({
-                            action: 'PLAY_CARD',
-                            code: room.code,
-                            slot: mySlot,
-                            handIndex: idx,
-                          });
-                        }}
-                        className="w-[92px] shrink-0 transition hover:-translate-y-1.5 disabled:opacity-60"
-                      >
-                        <RealMtgCard card={def} size="small" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          </div>
-
-          {/* Live Shared Log */}
-          <aside className="game-surface flex max-h-[65vh] flex-col rounded-xl p-3 lg:col-span-3">
-            <h3 className="mb-2 font-display text-xs font-bold uppercase text-[#f2cf84]">
-              Log Compartilhado
-            </h3>
-            <div className="flex-1 space-y-1 overflow-y-auto font-readable text-[11px] text-slate-300">
-              {room.log.map((line, i) => (
-                <p key={i} className="border-b border-white/[0.05] pb-1">
-                  {line}
-                </p>
-              ))}
-            </div>
-            {room.winnerSlot && (
-              <div className="mt-3 rounded-lg border border-[#f2cf84] bg-[#2e2310] p-2.5 text-center">
-                <Trophy className="mx-auto h-5 w-5 text-[#f2cf84]" />
-                <p className="mt-1 font-display text-xs font-extrabold text-white">
-                  {room.winnerSlot === mySlot ? 'VITÓRIA PVP!' : 'DERROTA PVP'}
-                </p>
-              </div>
-            )}
-          </aside>
+      {room.lastEmote && Date.now() - room.lastEmote.at < 8000 && (
+        <div className="rounded-lg border border-cyan-400/40 bg-cyan-950/40 px-3 py-1.5 text-center text-xs text-cyan-200">
+          💬 <strong>{room.lastEmote.from}:</strong> {room.lastEmote.text}
         </div>
       )}
+
+      {duel.winnerTeam && (
+        <GamePanel className="border-amber-400/60 bg-amber-950/35 p-4 text-center">
+          <p className="font-display text-xl font-black text-[#f5d58d]">
+            🏆{' '}
+            {duel.winnerTeam === me.teamId
+              ? 'VITÓRIA! VOCÊ VENCEU O DUELO ONLINE!'
+              : `DERROTA — ${opp.name} VENCEU A PARTIDA!`}
+          </p>
+        </GamePanel>
+      )}
+
+      {/* Opponent Zone */}
+      <GamePanel className="space-y-2 border-rose-400/20 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="font-display text-sm font-bold text-rose-200">
+              {opp.name}
+            </span>
+            <span className="rounded bg-rose-500/20 px-2 py-0.5 font-mono font-bold text-rose-200">
+              ❤️ {opp.life} HP
+            </span>
+            <span className="text-slate-400">
+              Mão: {opp.hand.length} · Grimório: {opp.deck.length} · Cem:{' '}
+              {opp.graveyard.length} · Terrenos: {oppLands.length}
+            </span>
+          </div>
+          {selectedTargetPermId && (
+            <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[11px] text-amber-200">
+              🎯 Alvo selecionado (clique para trocar)
+            </span>
+          )}
+        </div>
+
+        <div className="flex min-h-[76px] flex-wrap gap-2">
+          {oppNonLands.length === 0 ? (
+            <span className="self-center text-xs text-slate-500">
+              Sem criaturas/artefatos inimigos em campo
+            </span>
+          ) : (
+            oppNonLands.map((p) => {
+              const card = CARDS_BY_ID.get(extractCardId(p.cardId));
+              const st = arenaGetEffectiveStats(duel, p);
+              const isAttacking = duel.combat.attackers.includes(p.instanceId);
+              const isTargeted = selectedTargetPermId === p.instanceId;
+              return (
+                <button
+                  key={p.instanceId}
+                  type="button"
+                  onClick={() => {
+                    if (isBlockingPhase && isAttacking && pendingBlockerId) {
+                      assignBlockToAttacker(p.instanceId);
+                    } else {
+                      setSelectedTargetPermId((prev) =>
+                        prev === p.instanceId ? null : p.instanceId
+                      );
+                    }
+                  }}
+                  className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                    isTargeted
+                      ? 'border-amber-400 bg-amber-500/20'
+                      : isAttacking
+                        ? 'border-rose-400 bg-rose-950/50 ring-2 ring-rose-400/50'
+                        : 'border-white/15 bg-black/50 hover:border-white/30'
+                  } ${p.tapped ? 'opacity-70' : ''}`}
+                >
+                  <p className="font-bold text-white">
+                    {p.tokenName ?? card?.name ?? p.cardId}
+                  </p>
+                  <p className="font-mono text-[11px] text-slate-300">
+                    {card?.type === 'CREATURE' ? `${st.power}/${st.toughness}` : card?.type}
+                    {p.tapped ? ' · Virada' : ''}
+                    {isAttacking ? ' · ⚔️ ATACANDO' : ''}
+                  </p>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </GamePanel>
+
+      {/* Center: LIFO Stack & Combat Bar */}
+      {(duel.stack.length > 0 || isBlockingPhase) && (
+        <GamePanel className="border-cyan-400/50 bg-cyan-950/30 p-3">
+          {duel.stack.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs text-cyan-100">
+                <Layers className="h-4 w-4 text-cyan-300" />
+                <strong>A Pilha ({duel.stack.length}):</strong>
+                <span>
+                  {duel.stack[duel.stack.length - 1].description} (por{' '}
+                  {duel.seats[duel.stack[duel.stack.length - 1].controller].name})
+                </span>
+              </div>
+              <GameButton
+                variant="primary"
+                disabled={busy}
+                onClick={() => void sendAction({ action: 'resolve_stack' })}
+                className="text-xs"
+              >
+                <Zap className="h-3.5 w-3.5" /> Resolver Topo da Pilha
+              </GameButton>
+            </div>
+          )}
+
+          {isBlockingPhase && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2">
+              <p className="text-xs text-amber-200">
+                🛡️ <strong>Combate!</strong> Clique em sua criatura desvirada e
+                depois no atacante inimigo para bloquear ({blockPairs.length}{' '}
+                bloqueio(s) definido(s)).
+              </p>
+              <GameButton
+                variant="primary"
+                disabled={busy}
+                onClick={() =>
+                  void sendAction({
+                    action: 'assign_blockers',
+                    blockers: blockPairs,
+                  })
+                }
+                className="text-xs"
+              >
+                <Shield className="h-3.5 w-3.5" /> Confirmar Bloqueios & Resolver
+              </GameButton>
+            </div>
+          )}
+        </GamePanel>
+      )}
+
+      {/* My Battlefield */}
+      <GamePanel className="space-y-2 border-emerald-400/20 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="font-display text-sm font-bold text-emerald-200">
+              {me.name} (Você)
+            </span>
+            <span className="rounded bg-emerald-500/20 px-2 py-0.5 font-mono font-bold text-emerald-200">
+              ❤️ {me.life} HP
+            </span>
+            <span className="text-slate-400">
+              Terrenos: {myLands.length} (
+              {myLands.filter((l) => !l.tapped).length} livres) · Grimório:{' '}
+              {me.deck.length}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {me.commanderCardId && me.commanderInZone && isMyTurn && (
+              <GameButton
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void sendAction({ action: 'cast_commander' })}
+                className="text-xs"
+              >
+                <Crown className="h-3.5 w-3.5" /> Comandante
+              </GameButton>
+            )}
+            {isMyTurn && selectedAttackers.length > 0 && (
+              <GameButton
+                variant="primary"
+                disabled={busy}
+                onClick={() =>
+                  void sendAction({
+                    action: 'declare_attackers',
+                    attackerIds: selectedAttackers,
+                  })
+                }
+                className="text-xs"
+              >
+                <Swords className="h-3.5 w-3.5" /> Atacar ({selectedAttackers.length})
+              </GameButton>
+            )}
+            {isMyTurn && (
+              <GameButton
+                variant="secondary"
+                disabled={busy}
+                onClick={() => void sendAction({ action: 'end_turn' })}
+                className="text-xs"
+              >
+                Passar Turno →
+              </GameButton>
+            )}
+          </div>
+        </div>
+
+        <div className="flex min-h-[76px] flex-wrap gap-2">
+          {myNonLands.length === 0 ? (
+            <span className="self-center text-xs text-slate-500">
+              Jogue terrenos e conjure criaturas da sua mão abaixo
+            </span>
+          ) : (
+            myNonLands.map((p) => {
+              const card = CARDS_BY_ID.get(extractCardId(p.cardId));
+              const st = arenaGetEffectiveStats(duel, p);
+              const canAtk = isMyTurn && arenaCanAttack(p);
+              const isAtkSel = selectedAttackers.includes(p.instanceId);
+              const isBlkSel = pendingBlockerId === p.instanceId;
+              const isPw = (p.counters?.loyalty ?? 0) > 0;
+              return (
+                <div
+                  key={p.instanceId}
+                  className={`rounded-lg border px-3 py-2 text-xs transition ${
+                    isAtkSel
+                      ? 'border-amber-400 bg-amber-500/20'
+                      : isBlkSel
+                        ? 'border-cyan-400 bg-cyan-500/20'
+                        : 'border-white/15 bg-black/50'
+                  } ${p.tapped ? 'opacity-70' : ''}`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isBlockingPhase && !p.tapped && card?.type === 'CREATURE') {
+                        setPendingBlockerId(p.instanceId);
+                      } else if (canAtk) {
+                        toggleAttacker(p.instanceId);
+                      }
+                    }}
+                    className="text-left"
+                  >
+                    <p className="font-bold text-white">
+                      {p.tokenName ?? card?.name ?? p.cardId}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-300">
+                      {card?.type === 'CREATURE'
+                        ? `${st.power}/${st.toughness}`
+                        : card?.type}
+                      {p.summoningSickness ? ' · Enjoo' : ''}
+                      {isPw ? ` · 🌟 ${p.counters.loyalty} Lealdade` : ''}
+                    </p>
+                  </button>
+                  {isPw && isMyTurn && p.loyaltyActivatedTurn !== duel.turn && (
+                    <div className="mt-1 flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void sendAction({
+                            action: 'activate_loyalty',
+                            pwPermId: p.instanceId,
+                            loyaltyMode: 'PLUS_1',
+                          })
+                        }
+                        className="rounded bg-emerald-600/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200"
+                      >
+                        +1
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void sendAction({
+                            action: 'activate_loyalty',
+                            pwPermId: p.instanceId,
+                            loyaltyMode: 'MINUS_2',
+                          })
+                        }
+                        className="rounded bg-amber-600/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
+                      >
+                        -2
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </GamePanel>
+
+      {/* Hand + Match Log */}
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <GamePanel className="lg:col-span-8 p-3">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+            Sua Mão ({me.hand.length}) — clique para baixar terreno ou conjurar
+            na Pilha
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {me.hand.map((hid) => {
+              const card = CARDS_BY_ID.get(extractCardId(hid));
+              if (!card) return null;
+              return (
+                <button
+                  key={hid}
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void sendAction({
+                      action: card.type === 'LAND' ? 'play_land' : 'cast_spell',
+                      cardInstanceId: hid,
+                      targetSeatId: oppSeatId,
+                      targetPermId: selectedTargetPermId ?? undefined,
+                    })
+                  }
+                  className="w-[108px] text-left transition hover:-translate-y-1.5"
+                >
+                  <RealMtgCard card={card} />
+                </button>
+              );
+            })}
+          </div>
+        </GamePanel>
+
+        <GamePanel className="lg:col-span-4 p-3">
+          <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-300">
+            Log Oficial da Partida
+          </p>
+          <div className="max-h-48 space-y-1 overflow-y-auto font-mono text-[11px] text-slate-300">
+            {[...duel.log].reverse().slice(0, 25).map((line, i) => (
+              <p key={i} className="border-b border-white/5 pb-1">
+                {line}
+              </p>
+            ))}
+          </div>
+        </GamePanel>
+      </div>
+
+      {errorMsg && (
+        <p className="rounded-lg border border-rose-400/50 bg-rose-950/50 px-3 py-1.5 text-xs text-rose-200">
+          {errorMsg}
+        </p>
+      )}
     </div>
+  );
+}
+
+export default function PvpPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="p-8 text-center text-sm text-slate-400">
+          Carregando Arena PvP Online...
+        </div>
+      }
+    >
+      <PvpArenaContent />
+    </Suspense>
   );
 }

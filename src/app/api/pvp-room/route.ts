@@ -1,324 +1,358 @@
 import { NextResponse } from 'next/server';
-import { CARDS_BY_ID } from '@/engine/catalog';
+import { CARDS_BY_ID, SEED_NPCS } from '@/engine/catalog';
+import { extractCardId } from '@/engine/duelTypes';
+import {
+  arenaActivateLoyalty,
+  arenaAssignBlockers,
+  arenaAutoTapAll,
+  arenaCanPayMana,
+  arenaCastCommander,
+  arenaDeclareAttackers,
+  arenaPassTurn,
+  arenaPlayLand,
+  arenaPushSpellToStack,
+  arenaResolveCombat,
+  arenaResolveTopOfStack,
+  createArenaDuel,
+  type ArenaDuelState,
+  type SeatId,
+} from '@/engine/arenaDuel';
 import { checkApiRateLimit } from '@/engine/rateLimit';
 
-export interface PvpPermanent {
-  uid: string;
-  cardId: string;
-  name: string;
-  type: string;
-  power: number;
-  toughness: number;
-  tapped: boolean;
-  guarding?: boolean;
-}
-
-export interface PvpPlayerState {
-  slot: 1 | 2;
-  name: string;
-  life: number;
-  hand: string[];
-  library: string[];
-  battlefield: PvpPermanent[];
-  landsPlayedThisTurn: number;
-}
-
-export interface PvpRoomState {
+interface PvpRoomRecord {
   code: string;
   status: 'WAITING' | 'PLAYING' | 'FINISHED';
   startingLife: 20 | 40;
   version: number;
-  turn: number;
-  activeSlot: 1 | 2;
-  p1: PvpPlayerState;
-  p2: PvpPlayerState | null;
-  winnerSlot: 1 | 2 | null;
-  lastEmote?: { slot: 1 | 2; name: string; text: string; at: number };
-  log: string[];
+  hostName: string;
+  hostDeck: string[];
+  guestName: string | null;
+  guestDeck: string[];
+  lastEmote: { from: string; text: string; at: number } | null;
+  state: ArenaDuelState | null;
   updatedAt: number;
 }
 
 const g = globalThis as unknown as {
-  __scanforgePvpRooms?: Map<string, PvpRoomState>;
+  __scanforgePvpRoomsV2?: Map<string, PvpRoomRecord>;
 };
-if (!g.__scanforgePvpRooms) {
-  g.__scanforgePvpRooms = new Map<string, PvpRoomState>();
+if (!g.__scanforgePvpRoomsV2) {
+  g.__scanforgePvpRoomsV2 = new Map<string, PvpRoomRecord>();
 }
-const ROOMS = g.__scanforgePvpRooms;
+const ROOMS = g.__scanforgePvpRoomsV2;
 
-function shuffle<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
+const DEFAULT_DECK = [
+  'mountain', 'mountain', 'mountain', 'mountain', 'mountain', 'mountain',
+  'plains', 'plains', 'plains', 'plains', 'plains', 'plains',
+  'island', 'island', 'island', 'island',
+  'goblin-guide', 'goblin-guide', 'monastery-swiftspear', 'monastery-swiftspear',
+  'lightning-bolt', 'lightning-bolt', 'lightning-bolt', 'shock', 'shock',
+  'swords-to-plowshares', 'swords-to-plowshares', 'abrade', 'abrade',
+  'counterspell', 'counterspell', 'brainstorm', 'brainstorm',
+  'serra-angel', 'serra-angel', 'baneslayer-angel', 'glorybringer',
+  'sol-ring', 'shivan-dragon', 'sun-titan',
+];
+
+function sanitizeDeck(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_DECK];
+  const valid = raw
+    .map((id) => extractCardId(String(id)))
+    .filter((id) => CARDS_BY_ID.has(id));
+  return valid.length >= 15 ? valid.slice(0, 100) : [...DEFAULT_DECK];
+}
+
+function generateRoomCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 6; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
   }
-  return copy;
+  return code;
 }
 
-function makeRoomCode(): string {
-  const digits = Math.floor(1000 + Math.random() * 9000);
-  return `PERIM-${digits}`;
+function pruneOldRooms(): void {
+  const cutoff = Date.now() - 1000 * 60 * 90;
+  for (const [k, v] of ROOMS.entries()) {
+    if (v.updatedAt < cutoff) ROOMS.delete(k);
+  }
 }
 
-function initPlayer(
-  slot: 1 | 2,
-  name: string,
-  deckIds: string[],
-  startingLife: 20 | 40 = 20
-): PvpPlayerState {
-  const validDeck =
-    deckIds.length >= 15
-      ? deckIds.filter((id) => CARDS_BY_ID.has(id))
-      : [
-          'mountain', 'mountain', 'mountain', 'mountain', 'mountain',
-          'plains', 'plains', 'plains', 'plains', 'plains',
-          'goblin-guide', 'goblin-guide', 'lightning-bolt', 'lightning-bolt',
-          'swords-to-plowshares', 'serra-angel', 'thalia-guardian', 'sol-ring',
-          'healers-hawk', 'shock',
-        ];
-  const shuffled = shuffle(validDeck);
+function slotToSeat(slot: 1 | 2): SeatId {
+  return slot === 1 ? 'PLAYER' : 'AI_1';
+}
+
+function maskRoomForViewer(room: PvpRoomRecord, viewerSlot: 1 | 2 | null) {
+  if (!room.state) {
+    return {
+      code: room.code,
+      status: room.status,
+      startingLife: room.startingLife,
+      version: room.version,
+      hostName: room.hostName,
+      guestName: room.guestName,
+      lastEmote: room.lastEmote,
+      state: null,
+    };
+  }
+
+  // Fog-of-War: hide opponent's hand & deck contents from client payload!
+  const maskedSeats = { ...room.state.seats };
+  const mySeat = viewerSlot ? slotToSeat(viewerSlot) : null;
+  for (const sid of room.state.seatOrder) {
+    const s = maskedSeats[sid];
+    if (!s) continue;
+    maskedSeats[sid] = {
+      ...s,
+      hand:
+        mySeat && sid === mySeat
+          ? s.hand
+          : s.hand.map((_, idx) => `HIDDEN#${idx}`),
+      deck: s.deck.map((_, idx) => `HIDDEN#${idx}`),
+    };
+  }
+
   return {
-    slot,
-    name: name.trim() || `Planeswalker ${slot}`,
-    life: startingLife,
-    hand: shuffled.slice(0, 7),
-    library: shuffled.slice(7),
-    battlefield: [],
-    landsPlayedThisTurn: 0,
+    code: room.code,
+    status: room.status,
+    startingLife: room.startingLife,
+    version: room.version,
+    hostName: room.hostName,
+    guestName: room.guestName,
+    lastEmote: room.lastEmote,
+    state: {
+      ...room.state,
+      seats: maskedSeats,
+    },
   };
 }
 
 export async function GET(req: Request) {
+  pruneOldRooms();
   const { searchParams } = new URL(req.url);
   const code = (searchParams.get('code') ?? '').trim().toUpperCase();
+  const slotParam = Number(searchParams.get('slot') ?? '0');
+  const viewerSlot: 1 | 2 | null =
+    slotParam === 1 ? 1 : slotParam === 2 ? 2 : null;
+
   if (!code) {
-    return NextResponse.json({ error: 'Código da sala ausente.' }, { status: 400 });
+    return NextResponse.json({ error: 'Código da sala obrigatório.' }, { status: 400 });
   }
   const room = ROOMS.get(code);
   if (!room) {
-    return NextResponse.json({ error: 'Sala não encontrada.' }, { status: 404 });
+    return NextResponse.json({ error: 'Sala não encontrada ou expirada.' }, { status: 404 });
   }
-  return NextResponse.json(room);
+  return NextResponse.json({ room: maskRoomForViewer(room, viewerSlot) });
 }
 
 export async function POST(req: Request) {
-  const rl = checkApiRateLimit(req, 'pvp-room', 90, 60_000);
+  const rl = checkApiRateLimit(req, 'pvp-room', 120, 60_000);
   if (!rl.allowed) {
     return NextResponse.json(
-      { error: 'Rate limit exceeded' },
+      { error: 'Muitas ações seguidas. Aguarde um segundo.' },
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
     );
   }
-  let body: Record<string, unknown> = {};
+  pruneOldRooms();
+
+  let body: {
+    action?: string;
+    code?: string;
+    slot?: 1 | 2;
+    playerName?: string;
+    startingLife?: 20 | 40;
+    deckCardIds?: string[];
+    cardInstanceId?: string;
+    targetSeatId?: SeatId;
+    targetPermId?: string;
+    attackerIds?: string[];
+    blockers?: Array<{ attackerId: string; blockerId: string }>;
+    pwPermId?: string;
+    loyaltyMode?: 'PLUS_1' | 'MINUS_2';
+    emote?: string;
+  };
   try {
-    body = (await req.json()) as Record<string, unknown>;
+    body = (await req.json()) as typeof body;
   } catch {
-    return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
+    return NextResponse.json({ error: 'JSON inválido.' }, { status: 400 });
   }
 
-  const action = String(body.action ?? '');
+  const action = body.action;
 
-  if (action === 'CREATE') {
-    const code = makeRoomCode();
-    const name = String(body.playerName ?? 'Jogador 1');
-    const startingLife: 20 | 40 = Number(body.startingLife) === 40 ? 40 : 20;
-    const deckIds = Array.isArray(body.deckCardIds)
-      ? body.deckCardIds.map(String)
-      : [];
-    const room: PvpRoomState = {
+  if (action === 'create') {
+    const code = generateRoomCode();
+    const startingLife: 20 | 40 = body.startingLife === 40 ? 40 : 20;
+    const hostName = (body.playerName ?? 'Planeswalker 1').trim().slice(0, 24) || 'Planeswalker 1';
+    const room: PvpRoomRecord = {
       code,
       status: 'WAITING',
       startingLife,
       version: 1,
-      turn: 1,
-      activeSlot: 1,
-      p1: initPlayer(1, name, deckIds, startingLife),
-      p2: null,
-      winnerSlot: null,
-      log: [
-        `⚔️ Sala ${code} (${startingLife} HP) criada por ${name}. Aguardando oponente...`,
-      ],
+      hostName,
+      hostDeck: sanitizeDeck(body.deckCardIds),
+      guestName: null,
+      guestDeck: [],
+      lastEmote: null,
+      state: null,
       updatedAt: Date.now(),
     };
     ROOMS.set(code, room);
-    return NextResponse.json(room);
+    return NextResponse.json({
+      room: maskRoomForViewer(room, 1),
+      slot: 1,
+    });
   }
 
-  const code = String(body.code ?? '').trim().toUpperCase();
+  const code = (body.code ?? '').trim().toUpperCase();
   const room = ROOMS.get(code);
   if (!room) {
     return NextResponse.json({ error: 'Sala não encontrada.' }, { status: 404 });
   }
 
-  if (action === 'JOIN') {
-    if (room.p2) {
-      return NextResponse.json(room);
+  if (action === 'join') {
+    if (room.status !== 'WAITING') {
+      return NextResponse.json({ error: 'Esta sala já está cheia.' }, { status: 409 });
     }
-    const name = String(body.playerName ?? 'Jogador 2');
-    const deckIds = Array.isArray(body.deckCardIds)
-      ? body.deckCardIds.map(String)
-      : [];
-    room.p2 = initPlayer(2, name, deckIds, room.startingLife);
+    const guestName = (body.playerName ?? 'Planeswalker 2').trim().slice(0, 24) || 'Planeswalker 2';
+    room.guestName = guestName;
+    room.guestDeck = sanitizeDeck(body.deckCardIds);
+
+    const duel = createArenaDuel({
+      format: '1V1',
+      startingLifeMode: room.startingLife === 40 ? 'COMMANDER_40' : 'STANDARD',
+      difficulty: 2,
+      playerDeckCardIds: room.hostDeck,
+      primaryOpponent: {
+        ...SEED_NPCS[0],
+        name: guestName,
+      },
+      activeLocation: null,
+      customOpponents: [
+        {
+          id: 'pvp-guest',
+          name: guestName,
+          title: 'Planeswalker PvP',
+          scryfallPortraitName: 'Jace, the Mind Sculptor',
+          aiProfile: 'CONTROL',
+          avatarTint: '#38bdf8',
+          commanderCardId: 'sun-titan',
+          deckCardIds: room.guestDeck,
+        },
+      ],
+    });
+
+    // Mark BOTH seats as real human players and skip mulligan straight to Turn 1 Main Phase
+    duel.seats.PLAYER.name = room.hostName;
+    duel.seats.PLAYER.isHuman = true;
+    duel.seats.AI_1.name = guestName;
+    duel.seats.AI_1.isHuman = true;
+    duel.phase = 'MAIN_1';
+    duel.activeSeatId = 'PLAYER';
+    duel.log = [
+      `⚔️ [PvP Online Oficial · ${room.startingLife} HP] ${room.hostName} vs ${guestName}!`,
+      `--- Turno 1 · Vez de ${room.hostName} ---`,
+    ];
+
+    room.state = duel;
     room.status = 'PLAYING';
     room.version += 1;
     room.updatedAt = Date.now();
-    room.log.push(`🔥 ${name} entrou na sala! Turno 1 de ${room.p1.name}.`);
-    return NextResponse.json(room);
+    return NextResponse.json({
+      room: maskRoomForViewer(room, 2),
+      slot: 2,
+    });
   }
 
-  if (room.status !== 'PLAYING' || !room.p2) {
-    return NextResponse.json(room);
-  }
+  const slot: 1 | 2 = body.slot === 2 ? 2 : 1;
+  const seatId = slotToSeat(slot);
+  const oppSeatId: SeatId = slot === 1 ? 'AI_1' : 'PLAYER';
 
-  const slot = Number(body.slot) === 2 ? 2 : 1;
-  const me = slot === 1 ? room.p1 : room.p2;
-  const opp = slot === 1 ? room.p2 : room.p1;
-
-  if (action === 'PLAY_CARD' && room.activeSlot === slot) {
-    const handIdx = Number(body.handIndex ?? -1);
-    if (handIdx >= 0 && handIdx < me.hand.length) {
-      const cardId = me.hand[handIdx];
-      const def = CARDS_BY_ID.get(cardId);
-      if (def) {
-        if (def.type === 'LAND' && me.landsPlayedThisTurn >= 1) {
-          return NextResponse.json(room);
-        }
-        me.hand.splice(handIdx, 1);
-        if (def.type === 'LAND') {
-          me.landsPlayedThisTurn += 1;
-          me.battlefield.push({
-            uid: `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-            cardId,
-            name: def.name,
-            type: def.type,
-            power: 0,
-            toughness: 0,
-            tapped: false,
-          });
-          room.log.push(`🏔️ ${me.name} baixou terreno ${def.name}.`);
-        } else if (def.type === 'INSTANT' || def.type === 'SORCERY') {
-          const dmg =
-            def.rulesId.includes('DEAL_3') || def.rulesId.includes('TORCH')
-              ? 3
-              : 2;
-          opp.life -= dmg;
-          room.log.push(`⚡ ${me.name} conjurou ${def.name} (${dmg} de dano em ${opp.name})!`);
-          if (opp.life <= 0) {
-            room.status = 'FINISHED';
-            room.winnerSlot = slot;
-            room.log.push(`🏆 ${me.name} venceu o duelo PvP!`);
-          }
-        } else {
-          me.battlefield.push({
-            uid: `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-            cardId,
-            name: def.name,
-            type: def.type,
-            power: def.power ?? 2,
-            toughness: def.toughness ?? 2,
-            tapped: false,
-          });
-          room.log.push(`✨ ${me.name} conjurou ${def.name}.`);
-        }
-        room.version += 1;
-        room.updatedAt = Date.now();
-      }
-    }
-    return NextResponse.json(room);
-  }
-
-  if (action === 'ATTACK_ALL' && room.activeSlot === slot) {
-    const attackers = me.battlefield.filter(
-      (p) => p.type === 'CREATURE' && !p.tapped && p.power > 0
-    );
-    if (attackers.length > 0) {
-      let totalDmg = 0;
-      for (const a of attackers) {
-        a.tapped = true;
-        a.guarding = false;
-        totalDmg += a.power;
-      }
-      // Defending creatures in Guard posture absorb damage equal to their toughness
-      let absorbed = 0;
-      const guards = opp.battlefield.filter(
-        (p) => p.type === 'CREATURE' && p.guarding && !p.tapped
-      );
-      for (const g of guards) {
-        absorbed += Math.max(1, g.toughness);
-        g.guarding = false;
-      }
-      const netDmg = Math.max(0, totalDmg - absorbed);
-      opp.life -= netDmg;
-      room.log.push(
-        absorbed > 0
-          ? `⚔️ ${me.name} atacou (${totalDmg}) — bloqueadores de ${opp.name} absorveram ${absorbed} → ${netDmg} de dano!`
-          : `⚔️ ${me.name} atacou com ${attackers.length} criatura(s) causando ${netDmg} de dano em ${opp.name}!`
-      );
-      if (opp.life <= 0) {
-        room.status = 'FINISHED';
-        room.winnerSlot = slot;
-        room.log.push(`🏆 ${me.name} venceu o duelo PvP!`);
-      }
-      room.version += 1;
-      room.updatedAt = Date.now();
-    }
-    return NextResponse.json(room);
-  }
-
-  if (action === 'TOGGLE_GUARD') {
-    const uid = String(body.uid ?? '');
-    const perm = me.battlefield.find(
-      (p) => p.uid === uid && p.type === 'CREATURE' && !p.tapped
-    );
-    if (perm) {
-      perm.guarding = !perm.guarding;
-      room.log.push(
-        perm.guarding
-          ? `🛡️ ${me.name} colocou ${perm.name} em postura de Bloqueio.`
-          : `🛡️ ${me.name} retirou ${perm.name} da postura de Bloqueio.`
-      );
-      room.version += 1;
-      room.updatedAt = Date.now();
-    }
-    return NextResponse.json(room);
-  }
-
-  if (action === 'EMOTE') {
-    const text = String(body.text ?? '').trim().slice(0, 40);
-    if (text) {
-      room.lastEmote = { slot, name: me.name, text, at: Date.now() };
-      room.log.push(`💬 ${me.name}: "${text}"`);
-      room.version += 1;
-      room.updatedAt = Date.now();
-    }
-    return NextResponse.json(room);
-  }
-
-  if (action === 'PASS_TURN' && room.activeSlot === slot) {
-    const nextSlot: 1 | 2 = slot === 1 ? 2 : 1;
-    room.activeSlot = nextSlot;
-    if (nextSlot === 1) room.turn += 1;
-    const nextPlayer = nextSlot === 1 ? room.p1 : room.p2;
-    nextPlayer.landsPlayedThisTurn = 0;
-    for (const perm of nextPlayer.battlefield) {
-      perm.tapped = false;
-    }
-    const drawn = nextPlayer.library.shift();
-    if (drawn) nextPlayer.hand.push(drawn);
-    room.log.push(`🔄 Turno ${room.turn}: vez de ${nextPlayer.name}.`);
+  if (action === 'emote') {
+    room.lastEmote = {
+      from: slot === 1 ? room.hostName : room.guestName ?? 'Oponente',
+      text: String(body.emote ?? 'Boa jogada!').slice(0, 40),
+      at: Date.now(),
+    };
     room.version += 1;
     room.updatedAt = Date.now();
-    return NextResponse.json(room);
+    return NextResponse.json({ room: maskRoomForViewer(room, slot) });
   }
 
-  if (action === 'ADJUST_LIFE') {
-    const delta = Number(body.delta ?? 0);
-    me.life += delta;
-    room.log.push(`❤️ ${me.name} ajustou vida para ${me.life}.`);
-    room.version += 1;
-    room.updatedAt = Date.now();
-    return NextResponse.json(room);
+  if (!room.state || room.status !== 'PLAYING') {
+    return NextResponse.json({ error: 'A partida não está em andamento.' }, { status: 400 });
   }
 
-  return NextResponse.json(room);
+  let next = room.state;
+
+  if (action === 'concede') {
+    const winnerTeam = seatId === 'PLAYER' ? 'B' : 'A';
+    next = {
+      ...next,
+      winnerTeam,
+      seats: {
+        ...next.seats,
+        [seatId]: { ...next.seats[seatId], life: 0, eliminated: true },
+      },
+      log: [
+        ...next.log,
+        `🏳️ ${next.seats[seatId].name} concedeu a partida!`,
+      ],
+    };
+  } else if (action === 'play_land' && body.cardInstanceId) {
+    next = arenaPlayLand(next, seatId, body.cardInstanceId);
+  } else if (action === 'cast_spell' && body.cardInstanceId) {
+    const cardDef = CARDS_BY_ID.get(extractCardId(body.cardInstanceId));
+    if (cardDef) {
+      const tapped =
+        arenaCanPayMana(next.seats[seatId].manaPool, cardDef, next) !== null
+          ? next
+          : arenaAutoTapAll(next, seatId);
+      const pushed = arenaPushSpellToStack(tapped, seatId, body.cardInstanceId, {
+        seatId: body.targetSeatId ?? oppSeatId,
+        permanentId: body.targetPermId,
+      });
+      if (pushed !== tapped) {
+        next = pushed;
+      }
+    }
+  } else if (action === 'resolve_stack') {
+    if (next.stack.length > 0) {
+      next = arenaResolveTopOfStack(next);
+    }
+  } else if (action === 'cast_commander') {
+    const tapped = arenaAutoTapAll(next, seatId);
+    const cast = arenaCastCommander(tapped, seatId);
+    if (cast !== tapped) next = cast;
+  } else if (action === 'activate_loyalty' && body.pwPermId) {
+    next = arenaActivateLoyalty(
+      next,
+      seatId,
+      body.pwPermId,
+      body.loyaltyMode === 'MINUS_2' ? 'MINUS_2' : 'PLUS_1'
+    );
+  } else if (action === 'declare_attackers') {
+    if (next.activeSeatId === seatId && (body.attackerIds?.length ?? 0) > 0) {
+      next = arenaDeclareAttackers(next, body.attackerIds ?? [], oppSeatId);
+    }
+  } else if (action === 'assign_blockers') {
+    if (next.phase === 'COMBAT_DECLARE_BLOCKERS' && next.combat.defenderSeatId === seatId) {
+      next = arenaAssignBlockers(next, body.blockers ?? []);
+      next = arenaResolveCombat(next);
+    }
+  } else if (action === 'end_turn') {
+    if (next.activeSeatId === seatId) {
+      while (next.stack.length > 0 && !next.winnerTeam) {
+        next = arenaResolveTopOfStack(next);
+      }
+      next = arenaPassTurn(next);
+    }
+  }
+
+  room.state = next;
+  if (next.winnerTeam) {
+    room.status = 'FINISHED';
+  }
+  room.version += 1;
+  room.updatedAt = Date.now();
+
+  return NextResponse.json({ room: maskRoomForViewer(room, slot) });
 }

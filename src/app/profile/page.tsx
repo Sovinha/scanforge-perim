@@ -28,6 +28,7 @@ import { loadTowerState } from '@/engine/roguelikeTower';
 import { loadDraftState } from '@/engine/boosterDraft';
 import { playSfx } from '@/engine/sfx';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
+import { CloudAccountPanel } from '@/components/profile/CloudAccountPanel';
 import { useGameStore } from '@/store/useGameStore';
 
 const AVATAR_NAMES: Record<string, string> = {
@@ -522,6 +523,8 @@ export default function ProfilePage() {
           })}
         </div>
       </GamePanel>
+
+      <CloudAccountPanel />
     </div>
   );
 }
