@@ -69,6 +69,7 @@ import {
   cardPreventsZeroLifeLoss,
 } from './cardEffects';
 import { localizeTokenSubtype } from './tokenArt';
+import { localizeTokenKeywords } from './cardRules';
 import {
   PREDEFINED_TOKEN_SPECS,
   getActivatableTokenSpec,
@@ -8724,7 +8725,7 @@ function executeOracleActions(
           },
           log: [
             ...next.log,
-            `✨ ${prefix} criou ${qty} ficha(s) de ${tokenName}${tokenKeywords.length ? ` (${tokenKeywords.join(', ')})` : ''}${act.tapped ? ' virada(s)' : ''}!`,
+            `✨ ${prefix} criou ${qty} ficha(s) de ${tokenName}${tokenKeywords.length ? ` (${localizeTokenKeywords(tokenKeywords).join(', ')})` : ''}${act.tapped ? ' virada(s)' : ''}!`,
           ],
         };
         break;

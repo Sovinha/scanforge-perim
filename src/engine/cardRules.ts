@@ -125,10 +125,14 @@ const TOKEN_KEYWORD_PT: Record<string, string> = {
   defender: 'Defensor',
 };
 
-function getTokenRulesText(card: CardDef): string {
-  const keywords = card.keywords
+export function localizeTokenKeywords(keywords: string[]): string[] {
+  return keywords
     .filter((k) => k.toLowerCase() !== 'artifact')
     .map((k) => TOKEN_KEYWORD_PT[k.toLowerCase()] ?? k);
+}
+
+function getTokenRulesText(card: CardDef): string {
+  const keywords = localizeTokenKeywords(card.keywords);
   if (card.type === 'LAND') {
     return 'Ficha de terreno. {T}: Adicione um mana de qualquer cor à sua reserva.';
   }
