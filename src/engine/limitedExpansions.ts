@@ -21,6 +21,9 @@ export interface LimitedExpansionDef {
   arenaActiveBadge?: string;
   nonDraftableReason?: string;
   description: string;
+  /** Verified catalog card ID whose official Scryfall art_crop illustrates this expansion */
+  bannerCardId: string;
+  accentClass: string;
   /** Shapes Play Booster pack generation to reflect the expansion's Limited identity */
   packProfile?: {
     colorBias?: ManaColor[];
@@ -46,6 +49,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Fila Principal Dez/2026',
     description:
       'Universes Beyond completa com Play Boosters (Draft 8P, Draft Night 4P e Kit de Pré-Lançamento/Selado).',
+    bannerCardId: 'jace-wielder-of-mysteries',
+    accentClass: 'from-sky-950/80 to-indigo-950/70',
     packProfile: { colorBias: ['U', 'W', 'R'], preferSpells: true },
   },
   {
@@ -60,6 +65,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Selado Dez/2026',
     description:
       'Retorno a Lorwyn com foco tribal em criaturas, Draft 8P, kit Draft Night 4P e Pré-Lançamento Selado.',
+    bannerCardId: 'questing-beast-perim',
+    accentClass: 'from-emerald-950/80 to-amber-950/60',
     packProfile: { colorBias: ['G', 'W', 'B'], preferCreatures: true },
   },
   {
@@ -73,6 +80,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Retorno às cinco faculdades de Strixhaven: forte sinergia de mágicas instantâneas e feitiços no Draft e Selado.',
+    bannerCardId: 'snapcaster-mage',
+    accentClass: 'from-indigo-950/80 to-amber-950/60',
     packProfile: { colorBias: ['U', 'R', 'W'], preferSpells: true },
   },
   {
@@ -86,6 +95,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Expansão principal de 2026 com Play Boosters completos para mesas de Draft e Selado.',
+    bannerCardId: 'nicol-bolas-dragon-god',
+    accentClass: 'from-purple-950/80 to-slate-950/75',
     packProfile: { colorBias: ['U', 'B', 'G'] },
   },
   {
@@ -100,6 +111,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     pickTwoFocus: true,
     description:
       'Coleção Universes Beyond média desenhada para Pick-Two Draft (4 jogadores, 2 cartas/pick) e kits Draft Night.',
+    bannerCardId: 'scavenging-ooze',
+    accentClass: 'from-emerald-950/80 to-teal-950/70',
     packProfile: { colorBias: ['G', 'U', 'R'], preferCreatures: true },
   },
   {
@@ -114,6 +127,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     pickTwoFocus: true,
     description:
       'Expansão Marvel de junho/2026 com foco em Pick-Two Draft (4P) e Selado de Pré-Lançamento.',
+    bannerCardId: 'gideon-blackblade',
+    accentClass: 'from-rose-950/80 to-amber-950/70',
     packProfile: { colorBias: ['W', 'R', 'U'], preferCreatures: true },
   },
   {
@@ -128,6 +143,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     pickTwoFocus: true,
     description:
       'Jornada pela Terra-média em coleção UB média otimizada para Pick-Two Draft (4P) e Selado.',
+    bannerCardId: 'birds-of-paradise',
+    accentClass: 'from-amber-950/80 to-emerald-950/70',
     packProfile: { colorBias: ['W', 'G', 'B'], preferCreatures: true },
   },
 
@@ -145,6 +162,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Coleção Universes Beyond completa com Play Boosters equilibrados para Draft 8P e Selado.',
+    bannerCardId: 'baneslayer-angel',
+    accentClass: 'from-sky-950/80 to-amber-950/65',
     packProfile: { colorBias: ['W', 'U', 'B', 'R'], extraRares: 1 },
   },
   {
@@ -159,6 +178,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     pickTwoFocus: true,
     description:
       'Estreou o Pick-Two Draft (4P) em 2025; no Arena adotou arte oficial Spider-Man em jun/2026 (Through the Omenpaths como estilo).',
+    bannerCardId: 'monastery-swiftspear',
+    accentClass: 'from-red-950/80 to-blue-950/75',
     packProfile: { colorBias: ['U', 'R', 'W'], preferCreatures: true },
   },
   {
@@ -172,6 +193,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Os quatro elementos em Play Boosters completos para Draft e Selado.',
+    bannerCardId: 'domri-anarch-of-bolas',
+    accentClass: 'from-orange-950/80 to-sky-950/70',
     packProfile: { colorBias: ['W', 'U', 'R', 'G'] },
   },
   {
@@ -185,6 +208,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Clãs de 3 cores e tempestades de dragões em Play Boosters para Draft e Selado.',
+    bannerCardId: 'shivan-dragon',
+    accentClass: 'from-red-950/85 to-amber-950/70',
     packProfile: { colorBias: ['R', 'G', 'W'], preferCreatures: true },
   },
   {
@@ -199,6 +224,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Flashback 2026',
     description:
       'Corrida interplanar que inaugurou as caixas de 30 Play Boosters; ótimo para Draft e Pré-Release Selado.',
+    bannerCardId: 'chandra-fire-artisan',
+    accentClass: 'from-orange-950/80 to-rose-950/70',
     packProfile: { colorBias: ['R', 'G', 'U'] },
   },
   {
@@ -213,6 +240,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Flashback 2026',
     description:
       'Ficção espacial de Magic com Play Boosters completos para Draft e Selado.',
+    bannerCardId: 'dovin-hand-of-control',
+    accentClass: 'from-cyan-950/80 to-indigo-950/75',
     packProfile: { colorBias: ['U', 'B', 'W'], preferSpells: true },
   },
   {
@@ -226,6 +255,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Clássicos góticos de Innistrad reunidos em Play Boosters para Draft e Selado.',
+    bannerCardId: 'vampire-nighthawk',
+    accentClass: 'from-purple-950/85 to-rose-950/70',
     packProfile: { colorBias: ['B', 'U', 'R'] },
   },
 
@@ -243,6 +274,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Base clássica do Magic moderno: excelente porta de entrada tanto para Draft quanto para Selado.',
+    bannerCardId: 'serra-angel',
+    accentClass: 'from-amber-950/75 to-slate-900/80',
     packProfile: { colorBias: ['W', 'U', 'B', 'R', 'G'] },
   },
   {
@@ -257,6 +290,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Flashback 2026',
     description:
       'Terror nos anos 80 com sinergias de encantamentos e cemitério em Play Boosters.',
+    bannerCardId: 'sheoldred-apocalypse',
+    accentClass: 'from-rose-950/85 to-zinc-950/80',
     packProfile: { colorBias: ['B', 'R', 'W'] },
   },
   {
@@ -271,6 +306,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Flashback 2026',
     description:
       'Arquétipos animais bem definidos em 10 pares de cores — queridinho do Draft e Selado.',
+    bannerCardId: 'thragtusk',
+    accentClass: 'from-emerald-950/80 to-amber-950/60',
     packProfile: { colorBias: ['G', 'W', 'U'], preferCreatures: true },
   },
   {
@@ -284,6 +321,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Alto nível de poder e mecânicas avançadas em Play Boosters para Draft e Selado.',
+    bannerCardId: 'wurmcoil-engine-perim',
+    accentClass: 'from-slate-800/85 to-amber-950/65',
     packProfile: { extraRares: 1 },
   },
   {
@@ -297,6 +336,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Faroeste multiversal cheio de bombas e crimes em Play Boosters para Draft e Selado.',
+    bannerCardId: 'goblin-guide',
+    accentClass: 'from-amber-950/80 to-rose-950/70',
     packProfile: { colorBias: ['R', 'B', 'G'] },
   },
   {
@@ -310,6 +351,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: true,
     description:
       'Expansão de fev/2024 que unificou Draft Boosters e Set Boosters no formato Play Booster.',
+    bannerCardId: 'murderous-rider',
+    accentClass: 'from-slate-900/85 to-indigo-950/75',
     packProfile: { colorBias: ['U', 'B', 'W'], preferSpells: true },
   },
 
@@ -328,6 +371,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     arenaActiveBadge: 'Ativo 8 Dez – 12 Jan',
     description:
       'Pool curado de 540 cartas históricas de altíssimo poder (com Arena Direct 25–27 dez 2026). Exclusivo para Draft.',
+    bannerCardId: 'black-lotus-relic',
+    accentClass: 'from-amber-950/85 to-purple-950/75',
     packProfile: { extraRares: 3 },
   },
   {
@@ -341,6 +386,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     supportsSealed: false,
     description:
       'Mistura pacotes de coleções antigas e recentes na mesma mesa (compatível com Draft 8P e Pick-Two 4P).',
+    bannerCardId: 'brainstorm',
+    accentClass: 'from-fuchsia-950/80 to-sky-950/70',
   },
   {
     id: 'commander-legends',
@@ -355,6 +402,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     multiplayerDraftOnly: true,
     description:
       'Set suplementar voltado para Draft Multiplayer (2 cartas por pick, foco em lendas). Não é voltado para Selado tradicional.',
+    bannerCardId: 'liliana-dreadhorde-general',
+    accentClass: 'from-purple-950/85 to-amber-950/70',
     packProfile: { extraRares: 2, preferCreatures: true },
   },
   {
@@ -369,6 +418,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     multiplayerDraftOnly: true,
     description:
       'Coleções suplementares desenhadas especificamente para Draft multiplayer — não para o Selado tradicional de 40 cartas.',
+    bannerCardId: 'thalia-guardian',
+    accentClass: 'from-sky-950/80 to-amber-950/65',
   },
 
   // =========================================================================
@@ -386,6 +437,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     nonDraftableReason:
       'Lançado em Epilogue Boosters de 5 cartas, sem comuns e sem equilíbrio para Draft ou Selado.',
     description: 'Micro-set narrativo não draftável.',
+    bannerCardId: 'sun-titan-warden',
+    accentClass: 'from-zinc-900/80 to-rose-950/50',
   },
   {
     id: 'assassins-creed',
@@ -399,6 +452,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     nonDraftableReason:
       'Vendido em Beyond Boosters de 7 cartas — explicitamente não draftável e fora do MTG Arena.',
     description: 'Micro-set Universes Beyond não draftável.',
+    bannerCardId: 'fatal-push',
+    accentClass: 'from-zinc-900/80 to-rose-950/50',
   },
   {
     id: 'fallout',
@@ -412,6 +467,8 @@ export const LIMITED_EXPANSIONS: ReadonlyArray<LimitedExpansionDef> = [
     nonDraftableReason:
       'Lançado apenas em 4 decks prontos de Commander e Collector Boosters — sem Play Boosters para Limitado.',
     description: 'Produto exclusivo de Commander pré-construído.',
+    bannerCardId: 'sol-ring',
+    accentClass: 'from-zinc-900/80 to-rose-950/50',
   },
 ];
 

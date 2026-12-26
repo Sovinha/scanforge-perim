@@ -333,49 +333,69 @@ export default function BoosterDraftPage() {
   // LOBBY — CHOOSE LIMITED MODE (QUICK / PREMIER / TRADITIONAL / SEALED)
   // =========================================================================
   if (!draft) {
+    const selectedHeroArt = getScryfallCardImageUrl(
+      selectedExpansion.bannerCardId,
+      'art_crop'
+    );
     return (
       <div className="space-y-5">
-        <section className="game-surface-gold relative overflow-hidden rounded-xl p-5 sm:p-6">
-          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+        {/* Cinematic Hero Banner with Dynamic Art from Selected Expansion */}
+        <section className="relative overflow-hidden rounded-2xl border border-[#d6a954]/55 bg-[#0a0e18] p-5 shadow-[0_24px_65px_rgba(0,0,0,0.75)] sm:p-7">
+          {selectedHeroArt && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={selectedHeroArt}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-26 transition-all duration-500 scale-105"
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070a12] via-[#0a0f1d]/90 to-[#090d16]/75" />
+
+          <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
             <div className="max-w-2xl space-y-2.5">
-              <span className="inline-flex items-center gap-1.5 rounded border border-sky-400/50 bg-sky-950/60 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider text-sky-200">
-                <PackageOpen className="h-3.5 w-3.5 text-sky-300" />
-                Formatos Limitados Oficiais · Play Boosters (14 Cartas)
-              </span>
-              <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#f6e4ba] sm:text-3xl">
-                Booster Draft & Selado (Sealed Deck)
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/55 bg-sky-950/75 px-3 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-sky-200">
+                  <PackageOpen className="h-3.5 w-3.5 text-sky-300" />
+                  Formatos Limitados Oficiais · Play Boosters (14 Cartas)
+                </span>
+                <span className="rounded-full border border-[#d6a954]/55 bg-[#2a200e]/80 px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#f6dc9c]">
+                  {selectedExpansion.code} · {selectedExpansion.name} ({selectedExpansion.year})
+                </span>
+              </div>
+              <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#f6e4ba] drop-shadow sm:text-4xl">
+                Booster Draft &amp; Selado (Sealed Deck)
               </h1>
-              <p className="font-readable text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Ninguém traz deck pronto de casa: abra{' '}
-                <strong className="text-[#f2cf84]">Play Boosters de 14 cartas</strong>{' '}
+              <p className="font-readable text-xs leading-relaxed text-slate-200/90 sm:text-sm">
+                Escolha qualquer expansão de <strong className="text-[#f2cf84]">2024–2026</strong>,
+                abra <strong className="text-sky-200">Play Boosters de 14 cartas</strong>{' '}
                 (com Slot 12 de terreno, Curingas e até 4 Raras/Míticas), monte um
-                deck Limitado de no mínimo{' '}
-                <strong className="text-emerald-300">40 cartas</strong> (sem limite
-                de 4 cópias + terrenos básicos ilimitados) e leve suas raras
-                escolhidas na regra <strong className="text-sky-300">Keep What You Draft</strong>!
+                deck Limitado de <strong className="text-emerald-300">40+ cartas</strong>{' '}
+                (sem limite de 4 cópias + terrenos básicos ilimitados) e leve suas raras na regra{' '}
+                <strong className="text-amber-200">Keep What You Draft</strong>!
               </p>
             </div>
 
             {/* Meta Stats */}
-            <div className="grid grid-cols-3 gap-2.5 lg:w-64 lg:grid-cols-1">
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3.5 py-2 text-center lg:flex lg:items-center lg:justify-between lg:text-left">
-                <span className="font-mono text-[10.5px] uppercase text-slate-400">
+            <div className="grid shrink-0 grid-cols-3 gap-2.5 lg:w-60 lg:grid-cols-1">
+              <div className="rounded-xl border border-[#d6a954]/30 bg-black/65 px-3.5 py-2 text-center backdrop-blur-md lg:flex lg:items-center lg:justify-between lg:text-left">
+                <span className="font-mono text-[10px] uppercase text-slate-400">
                   Troféus
                 </span>
                 <span className="block font-mono text-lg font-black text-[#f2cf84]">
                   {meta.trophies30}
                 </span>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3.5 py-2 text-center lg:flex lg:items-center lg:justify-between lg:text-left">
-                <span className="font-mono text-[10.5px] uppercase text-slate-400">
+              <div className="rounded-xl border border-emerald-400/25 bg-black/65 px-3.5 py-2 text-center backdrop-blur-md lg:flex lg:items-center lg:justify-between lg:text-left">
+                <span className="font-mono text-[10px] uppercase text-slate-400">
                   Vitórias Limitadas
                 </span>
                 <span className="block font-mono text-lg font-black text-emerald-300">
                   {meta.totalMatchWins}
                 </span>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3.5 py-2 text-center lg:flex lg:items-center lg:justify-between lg:text-left">
-                <span className="font-mono text-[10.5px] uppercase text-slate-400">
+              <div className="rounded-xl border border-sky-400/25 bg-black/65 px-3.5 py-2 text-center backdrop-blur-md lg:flex lg:items-center lg:justify-between lg:text-left">
+                <span className="font-mono text-[10px] uppercase text-slate-400">
                   Eventos Concluídos
                 </span>
                 <span className="block font-mono text-lg font-black text-sky-300">
@@ -476,10 +496,11 @@ export default function BoosterDraftPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {LIMITED_EXPANSIONS.filter((e) => e.category === expansionTab).map((exp) => {
               const isSelected = selectedExpansionId === exp.id;
               const isBlocked = !exp.supportsDraft && !exp.supportsSealed;
+              const expArt = getScryfallCardImageUrl(exp.bannerCardId, 'art_crop');
               return (
                 <button
                   key={exp.id}
@@ -490,37 +511,65 @@ export default function BoosterDraftPage() {
                     playSfx('CLICK');
                     setSelectedExpansionId(exp.id);
                   }}
-                  className={`flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition ${
+                  className={`group flex flex-col justify-between overflow-hidden rounded-2xl border bg-gradient-to-b text-left shadow-lg transition ${exp.accentClass} ${
                     isBlocked
-                      ? 'cursor-not-allowed border-rose-500/35 bg-rose-950/20 opacity-85'
+                      ? 'cursor-not-allowed border-rose-500/40 opacity-80 grayscale-[45%]'
                       : isSelected
-                        ? 'border-[#f2cf84] bg-[#2a200e]/80 ring-1 ring-[#f2cf84]/70 shadow-[0_0_18px_rgba(214,169,84,0.22)]'
-                        : 'border-white/10 bg-black/45 hover:border-white/30 hover:bg-black/65'
+                        ? 'border-[#f2cf84] ring-2 ring-[#f2cf84]/75 shadow-[0_0_24px_rgba(214,169,84,0.32)] -translate-y-0.5'
+                        : 'border-white/15 hover:border-white/40 hover:-translate-y-0.5'
                   }`}
                 >
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="rounded border border-white/15 bg-black/60 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[#f6dc9c]">
-                        {exp.code} · {exp.year}
-                      </span>
-                      {exp.arenaActiveBadge && (
-                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-sky-300">
-                          {exp.arenaActiveBadge}
-                        </span>
+                  <div>
+                    {/* Full-bleed Collection Art Header */}
+                    <div className="relative h-24 w-full overflow-hidden bg-slate-950">
+                      {expArt && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={expArt}
+                          alt={exp.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                        />
                       )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/45 to-black/25" />
+
+                      <div className="absolute inset-x-2.5 top-2 flex items-center justify-between gap-1.5">
+                        <span className="rounded-md border border-white/20 bg-black/75 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[#f6dc9c] backdrop-blur-xs">
+                          {exp.code} · {exp.year}
+                        </span>
+                        {exp.arenaActiveBadge && (
+                          <span className="rounded-md border border-sky-400/50 bg-sky-950/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-sky-200 backdrop-blur-xs">
+                            {exp.arenaActiveBadge}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="absolute inset-x-2.5 bottom-1.5 flex items-end justify-between gap-1">
+                        <h3 className="font-display text-sm font-extrabold leading-tight text-white drop-shadow">
+                          {exp.name}
+                        </h3>
+                        {exp.packProfile?.colorBias && (
+                          <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-black/65 px-1.5 py-0.5">
+                            {exp.packProfile.colorBias.slice(0, 3).map((col) => (
+                              <MtgManaIcon key={col} color={col} size="xs" />
+                            ))}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <h3 className="font-display text-sm font-extrabold text-white">
-                      {exp.name}
-                    </h3>
-                    <p className="font-mono text-[9.5px] text-slate-400">
-                      {exp.productType}
-                    </p>
-                    <p className="font-readable text-[11px] leading-snug text-slate-300">
-                      {exp.nonDraftableReason ?? exp.description}
-                    </p>
+
+                    {/* Body */}
+                    <div className="space-y-1.5 p-3">
+                      <p className="font-mono text-[9.5px] font-semibold text-amber-200/80">
+                        {exp.productType}
+                      </p>
+                      <p className="font-readable text-[11px] leading-snug text-slate-200/90">
+                        {exp.nonDraftableReason ?? exp.description}
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1 pt-1 font-mono text-[9.5px] font-bold">
+                  <div className="flex flex-wrap items-center gap-1 border-t border-white/10 bg-black/35 px-3 py-2 font-mono text-[9.5px] font-bold">
                     {isBlocked ? (
                       <span className="rounded border border-rose-400/50 bg-rose-950/70 px-2 py-0.5 text-rose-200">
                         ✕ Sem Draft / Sem Selado
