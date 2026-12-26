@@ -1140,7 +1140,7 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
     return arenaCountArtifacts(state, perm.controller) >= 3;
   }
   if (card.rulesId === 'TAP_ADD_ANY_COLOR') {
-    return true;
+    return getProducibleManaColors(card, perm).length > 0;
   }
   return false;
 }
@@ -3026,7 +3026,10 @@ const WUBRG_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G'];
  * Handles basic lands, dual/shock/fast/surveil/verge lands, dynamic Scryfall lands
  * (even if cached earlier with colors=['C']), and any-color mana sources.
  */
-export function getProducibleManaColors(card: CardDef): ManaColor[] {
+export function getProducibleManaColors(
+  card: CardDef,
+  perm?: ArenaPermanent
+): ManaColor[] {
   switch (card.rulesId) {
     case 'LAND_ADD_W':
       return ['W'];
@@ -3058,23 +3061,52 @@ export function getProducibleManaColors(card: CardDef): ManaColor[] {
       // Fallback for dynamic Scryfall cards cached with colors=['C']: inspect oracleText & typeLine
       const dyn = getDynamicCardRecord(card.id);
       if (dyn) {
-        const oracleLow = (dyn.oracleText ?? '').toLowerCase();
+        const oracleText = dyn.oracleText ?? '';
+        const oracleLow = oracleText.toLowerCase();
+
+        // Everflowing Chalice & similar charge-counter mana rocks: 0 mana without charge counters!
+        if (
+          oracleLow.includes('for each charge counter') &&
+          /add[^.\n]*\{c\}/i.test(oracleText)
+        ) {
+          if (perm && (perm.counters?.charge ?? 0) <= 0) {
+            return [];
+          }
+          return ['C'];
+        }
+
+        // DFC front face Artifact // Land (e.g., Treasure Map // Treasure Cove): don't produce mana until transformed
+        const frontFaceType = (dyn.typeLine ?? '').split('//')[0]?.toLowerCase() ?? '';
+        if (
+          frontFaceType.includes('artifact') &&
+          (dyn.typeLine ?? '').includes('//') &&
+          !oracleLow.split('//')[0]?.includes('{t}: add')
+        ) {
+          return [];
+        }
+
         if (oracleLow.includes('any color') || oracleLow.includes('any one color')) {
           return ['W', 'U', 'B', 'R', 'G'];
         }
         const found = new Set<ManaColor>();
-        const tl = (dyn.typeLine ?? '').toLowerCase();
-        if (tl.includes('plains') || /add[^.\n]*\{w\}/i.test(dyn.oracleText ?? '')) found.add('W');
-        if (tl.includes('island') || /add[^.\n]*\{u\}/i.test(dyn.oracleText ?? '')) found.add('U');
-        if (tl.includes('swamp') || /add[^.\n]*\{b\}/i.test(dyn.oracleText ?? '')) found.add('B');
-        if (tl.includes('mountain') || /add[^.\n]*\{r\}/i.test(dyn.oracleText ?? '')) found.add('R');
-        if (tl.includes('forest') || /add[^.\n]*\{g\}/i.test(dyn.oracleText ?? '')) found.add('G');
+        const tl = frontFaceType;
+        if (tl.includes('plains') || /add[^.\n]*\{w\}/i.test(oracleText)) found.add('W');
+        if (tl.includes('island') || /add[^.\n]*\{u\}/i.test(oracleText)) found.add('U');
+        if (tl.includes('swamp') || /add[^.\n]*\{b\}/i.test(oracleText)) found.add('B');
+        if (tl.includes('mountain') || /add[^.\n]*\{r\}/i.test(oracleText)) found.add('R');
+        if (tl.includes('forest') || /add[^.\n]*\{g\}/i.test(oracleText)) found.add('G');
         if (found.size > 0) {
           return WUBRG_ORDER.filter((c) => found.has(c));
+        }
+
+        // Colorless mana rocks (Mind Stone, Worn Powerstone, Reliquary Tower, etc.)
+        if (/add[^.\n]*\{c\}/i.test(oracleText)) {
+          return ['C'];
         }
       }
 
       if (explicitWubrg.length === 1) return explicitWubrg;
+      if (card.colors.length === 1 && card.colors[0] === 'C') return ['C'];
       return ['W', 'U', 'B', 'R', 'G'];
     }
     default:
@@ -3152,7 +3184,7 @@ export function arenaTapMana(
       : CARDS_BY_ID.get(extractCardId(perm.cardId));
   if (!card) return state;
 
-  const producible = getProducibleManaColors(card);
+  const producible = getProducibleManaColors(card, perm);
   if (producible.length === 0) return state;
 
   const nextPool = { ...seat.manaPool };
@@ -3164,11 +3196,24 @@ export function arenaTapMana(
   let manaAmount = 1;
   let desc = `{${manaColor}}`;
 
+  const dynRec = getDynamicCardRecord(card.id);
+  const dynOracleLow = (dynRec?.oracleText ?? '').toLowerCase();
+
   if (card.rulesId === 'TAP_ADD_CC') {
     manaColor = 'C';
     manaAmount = 2;
     nextPool.C += 2;
     desc = '{C}{C}';
+  } else if (
+    dynOracleLow.includes('for each charge counter') &&
+    /add[^.\n]*\{c\}/i.test(dynRec?.oracleText ?? '')
+  ) {
+    const charges = Math.max(0, perm.counters?.charge ?? 0);
+    if (charges <= 0) return state;
+    manaColor = 'C';
+    manaAmount = charges;
+    nextPool.C += charges;
+    desc = '{C}'.repeat(charges);
   } else if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') {
     manaAmount = 3;
     nextPool[manaColor] += 3;
@@ -3851,7 +3896,13 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     const isTorch = card.rulesId === 'TORCH_DEAL_2_OR_3';
     const hasBargain = isTorch && arenaCountArtifacts(next, seatId) > 0;
     const dmg =
-      (isTorch ? (hasBargain ? 3 : 2) : 3) +
+      (card.id === 'boros-charm-flare'
+        ? 4
+        : isTorch
+          ? hasBargain
+            ? 3
+            : 2
+          : 3) +
       (next.activeLocation?.globalRuleId === 'RULE_MAGMA_SURGE' ? 1 : 0);
     const hasLifelinkSpell =
       card.id === 'boros-lightning-helix' ||
@@ -3999,6 +4050,22 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     card.rulesId === 'BITTER_TRIUMPH_DESTROY' ||
     card.rulesId === 'DESTROY_TARGET_CREATURE'
   ) {
+    // Allow dynamic board wipes cached with DESTROY_TARGET_CREATURE to resolve via Oracle effects (e.g. Starfall Invocation)
+    const wipeModes = parseOracleSpellModes(card);
+    const wipeMode = wipeModes.find((m) =>
+      m.actions.some(
+        (a) => a.kind === 'DESTROY_ALL_CREATURES' || a.kind === 'EXILE_ALL_CREATURES'
+      )
+    );
+    if (wipeMode) {
+      return checkArenaWinner(
+        executeOracleActions(next, seatId, card, wipeMode.actions, {
+          target: item.target,
+          labelPrefix: `✨ [${card.name}]`,
+        })
+      );
+    }
+
     if (card.rulesId === 'BITTER_TRIUMPH_DESTROY') {
       next = applyHpDelta(next, seatId, -3, 'Bitter Triumph');
       next = {
@@ -4346,6 +4413,20 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
         ...next.log,
         `🔮 ${seat.name} conjurou ${card.name}: escolha Topo ou ${isSurveil ? 'Cemitério' : 'Fundo'} (e depois compra 1).`,
       ],
+    };
+  }
+
+  const isKnownDrawSpell =
+    card.id === 'opt' ||
+    card.id === 'consider' ||
+    card.id === 'ponder-scroll' ||
+    card.id === 'divination' ||
+    (card.rulesId === 'DRAW_3_PUT_2_TOP' && !getDynamicCardRecord(card.id));
+
+  if (!isKnownDrawSpell && next.rulesMode === 'OFFICIAL_MTG') {
+    return {
+      ...next,
+      log: [...next.log, `✨ ${seat.name} resolveu ${card.name}.`],
     };
   }
 
@@ -4836,14 +4917,39 @@ export function arenaAssignBlockers(
     valid.push(pair);
   }
 
+  // Official MTG Rule 702.111b (Menace / Ameaçar): can't be blocked except by 2+ creatures!
+  const menaceRejectedLogs: string[] = [];
+  const blockerCountByAtk = new Map<string, number>();
+  for (const pair of valid) {
+    blockerCountByAtk.set(
+      pair.attackerId,
+      (blockerCountByAtk.get(pair.attackerId) ?? 0) + 1
+    );
+  }
+  const menaceSafeValid = valid.filter((pair) => {
+    const atk = atkSeat.battlefield.find((p) => p.instanceId === pair.attackerId);
+    if (!atk || !arenaHasKeyword(atk, 'menace')) return true;
+    const cnt = blockerCountByAtk.get(pair.attackerId) ?? 0;
+    if (cnt === 1) {
+      const atkName =
+        atk.tokenName ?? CARDS_BY_ID.get(extractCardId(atk.cardId))?.name ?? 'atacante';
+      menaceRejectedLogs.push(
+        `⚠️ ${atkName} tem Ameaçar (Menace) — não pode ser bloqueado por apenas 1 criatura!`
+      );
+      return false;
+    }
+    return true;
+  });
+
   return {
     ...state,
     phase: 'COMBAT_DAMAGE',
-    combat: { ...state.combat, blockers: valid },
+    combat: { ...state.combat, blockers: menaceSafeValid },
     log: [
       ...state.log,
-      valid.length > 0
-        ? `🛡️ ${defSeat.name} declarou ${valid.length} bloqueio(s).`
+      ...menaceRejectedLogs,
+      menaceSafeValid.length > 0
+        ? `🛡️ ${defSeat.name} declarou ${menaceSafeValid.length} bloqueio(s).`
         : `⚡ ${defSeat.name} não bloqueou.`,
     ],
   };
@@ -4929,6 +5035,23 @@ export function arenaChooseSmartBlockers(
       (b) => !used.has(b.instanceId) && arenaCanBlock(b, atk, state)
     );
     if (legal.length === 0) continue;
+
+    // Official MTG Rule 702.111b (Menace / Ameaçar): requires 2+ blockers
+    if (arenaHasKeyword(atk, 'menace')) {
+      if (legal.length < 2) continue;
+      if (emergency || aSt.power >= 3) {
+        const sorted = [...legal].sort(
+          (a, b) =>
+            arenaGetEffectiveStats(state, a).power -
+            arenaGetEffectiveStats(state, b).power
+        );
+        used.add(sorted[0].instanceId);
+        used.add(sorted[1].instanceId);
+        pairs.push({ attackerId: atk.instanceId, blockerId: sorted[0].instanceId });
+        pairs.push({ attackerId: atk.instanceId, blockerId: sorted[1].instanceId });
+      }
+      continue;
+    }
 
     // 1. Free kill (respects First Strike, Shield & Deathtouch at 3★+)
     const freeKill = legal.find(
@@ -7277,6 +7400,50 @@ function executeOracleActions(
             };
           }
         }
+        break;
+      }
+
+      case 'DESTROY_ALL_CREATURES':
+      case 'EXILE_ALL_CREATURES': {
+        const isExileWipe = act.kind === 'EXILE_ALL_CREATURES';
+        let affected = 0;
+        const allSeatIds = (Object.keys(next.seats) as SeatId[]).filter(
+          (sid) => !next.seats[sid]?.eliminated
+        );
+        for (const sid of allSeatIds) {
+          const curCreatures = [...next.seats[sid].battlefield].filter((p) =>
+            isPermanentCurrentlyCreature(next, p)
+          );
+          for (const cPerm of curCreatures) {
+            if (!isExileWipe && arenaHasKeyword(cPerm, 'indestructible')) continue;
+            if (isExileWipe) {
+              const sNow = next.seats[sid];
+              next = {
+                ...next,
+                seats: {
+                  ...next.seats,
+                  [sid]: {
+                    ...sNow,
+                    battlefield: sNow.battlefield.filter((p) => p.instanceId !== cPerm.instanceId),
+                    exile: cPerm.isToken
+                      ? sNow.exile
+                      : [...sNow.exile, extractCardId(cPerm.cardId)],
+                  },
+                },
+              };
+            } else {
+              next = killArenaCreature(next, sid, cPerm.instanceId, card.name);
+            }
+            affected += 1;
+          }
+        }
+        next = {
+          ...next,
+          log: [
+            ...next.log,
+            `${isExileWipe ? '✨' : '💀'} ${prefix} ${isExileWipe ? 'exilou' : 'destruiu'} ${affected} criatura(s) em campo!`,
+          ],
+        };
         break;
       }
 

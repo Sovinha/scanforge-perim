@@ -113,8 +113,11 @@ function inferRulesIdFromOracle(
 
   if (type === 'INSTANT' || type === 'SORCERY') {
     if (o.includes('counter target')) return 'COUNTER_TARGET_SPELL';
+    if (o.includes('destroy all creatures') || o.includes('exile all creatures')) {
+      return 'VANILLA_KEYWORDS';
+    }
     if (o.includes('exile target creature')) return 'EXILE_CREATURE_GAIN_POWER_LIFE';
-    if (o.includes('destroy target creature') || o.includes('destroy all creatures')) {
+    if (o.includes('destroy target creature')) {
       return 'DESTROY_TARGET_CREATURE';
     }
     if (o.includes('deals 3 damage') || o.includes('deals 4 damage') || o.includes('deals 2 damage')) {
@@ -162,12 +165,14 @@ function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord | null 
   if (!uris?.normal) return null;
 
   const typeLine = raw.type_line ?? face?.type_line ?? '';
+  // Use the FRONT face type_line for DFCs (e.g. Treasure Map // Treasure Cove is Artifact // Land, front is Artifact)
+  const frontTypeLine = face?.type_line ?? raw.type_line ?? '';
   const oracleText =
     raw.oracle_text ??
     raw.card_faces?.map((f) => f.oracle_text ?? '').join('\n//\n') ??
     '';
   const manaCost = raw.mana_cost ?? face?.mana_cost ?? '';
-  const type = mapCardType(typeLine);
+  const type = mapCardType(frontTypeLine);
   // In Scryfall, lands ALWAYS have raw.colors = [] (truthy empty array!), so use produced_mana / color_identity
   const rawColors =
     type === 'LAND'

@@ -1782,12 +1782,344 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 19. Auditoria Rodada 2 (First Strike vs Trample, Lifelink +6, Dano em PW e Lendas/Comandante) OK');
 
+  // 20. Auditoria Scryfall Commander 1v1 (Mind Stone, Everflowing Chalice, Treasure Map, Menace, Starfall Invocation, Boros Charm, Airbender's Reversal)
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_mind-stone',
+          name: 'Mind Stone',
+          colors: ['C'],
+          manaCost: '{2}',
+          cmc: 2,
+          type: 'ARTIFACT',
+          keywords: ['Artifact'],
+          rulesId: 'TAP_ADD_ANY_COLOR',
+          realBrlRef: 3,
+          goldPrice: 3,
+          tierCap: 'UNCOMMON',
+          regionTag: 'CMM',
+        },
+        exactName: 'Mind Stone',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'CMM',
+        collectorNumber: '398',
+        oracleText: '{T}: Add {C}.\n{1}, {T}, Sacrifice Mind Stone: Draw a card.',
+        typeLine: 'Artifact',
+      },
+      {
+        card: {
+          id: 'sf_everflowing-chalice',
+          name: 'Everflowing Chalice',
+          colors: ['C'],
+          manaCost: '{0}',
+          cmc: 0,
+          type: 'ARTIFACT',
+          keywords: ['Multikicker', 'Artifact'],
+          rulesId: 'TAP_ADD_ANY_COLOR',
+          realBrlRef: 3,
+          goldPrice: 3,
+          tierCap: 'UNCOMMON',
+          regionTag: 'CMM',
+        },
+        exactName: 'Everflowing Chalice',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'CMM',
+        collectorNumber: '382',
+        oracleText: 'Multikicker {2}\nEverflowing Chalice enters with a charge counter on it for each time it was kicked.\n{T}: Add {C} for each charge counter on Everflowing Chalice.',
+        typeLine: 'Artifact',
+      },
+      {
+        card: {
+          id: 'sf_treasure-map-treasure-cove',
+          name: 'Treasure Map // Treasure Cove',
+          colors: ['C'],
+          manaCost: '{2}',
+          cmc: 2,
+          type: 'ARTIFACT',
+          keywords: ['Artifact'],
+          rulesId: 'TAP_ADD_ANY_COLOR',
+          realBrlRef: 10,
+          goldPrice: 8,
+          tierCap: 'RARE',
+          regionTag: 'LCI',
+        },
+        exactName: 'Treasure Map // Treasure Cove',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'LCI',
+        collectorNumber: '267',
+        oracleText: '{1}, {T}: Scry 1. Put a landmark counter on Treasure Map.\n//\n{T}: Add {C}.',
+        typeLine: 'Artifact // Land',
+      },
+      {
+        card: {
+          id: 'sf_starfall-invocation',
+          name: 'Starfall Invocation',
+          colors: ['W'],
+          manaCost: '{3}{W}{W}',
+          cmc: 5,
+          type: 'SORCERY',
+          keywords: [],
+          rulesId: 'DESTROY_TARGET_CREATURE',
+          realBrlRef: 12,
+          goldPrice: 10,
+          tierCap: 'RARE',
+          regionTag: 'BLB',
+        },
+        exactName: 'Starfall Invocation',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'BLB',
+        collectorNumber: '34',
+        oracleText: 'Gift a card\nDestroy all creatures. If the gift was promised, return a creature card put into your graveyard this way to the battlefield under your control.',
+        typeLine: 'Sorcery',
+      },
+      {
+        card: {
+          id: 'sf_airbenders-reversal',
+          name: "Airbender's Reversal",
+          colors: ['W'],
+          manaCost: '{1}{W}',
+          cmc: 2,
+          type: 'INSTANT',
+          keywords: [],
+          rulesId: 'DRAW_3_PUT_2_TOP',
+          realBrlRef: 4,
+          goldPrice: 4,
+          tierCap: 'UNCOMMON',
+          regionTag: 'TLA',
+        },
+        exactName: "Airbender's Reversal",
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'TLA',
+        collectorNumber: '12',
+        oracleText: 'Destroy target attacking creature.',
+        typeLine: 'Instant',
+      },
+      {
+        card: {
+          id: 'sf_menace-test-creature',
+          name: 'Menace Test Titan',
+          colors: ['W'],
+          manaCost: '{3}{W}',
+          cmc: 4,
+          type: 'CREATURE',
+          power: 4,
+          toughness: 4,
+          keywords: ['Menace'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 1,
+          goldPrice: 1,
+          tierCap: 'COMMON',
+          regionTag: 'TST',
+        },
+        exactName: 'Menace Test Titan',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'TST',
+        collectorNumber: '1',
+        oracleText: 'Menace',
+        typeLine: 'Creature — Giant',
+      },
+    ],
+    false
+  );
+
+  // 20A: Mind Stone produces ONLY ['C'] (never ['W'])
+  const mindStoneDef = CARDS_BY_ID.get('sf_mind-stone')!;
+  assert.deepEqual(
+    getProducibleManaColors(mindStoneDef),
+    ['C'],
+    'Mind Stone deve produzir apenas {C}'
+  );
+
+  // 20B: Everflowing Chalice produces [] at 0 charge counters and {C}{C} at 2 charge counters
+  const chaliceDef = CARDS_BY_ID.get('sf_everflowing-chalice')!;
+  const chaliceZero = makePerm('ch-0', 'sf_everflowing-chalice', 'PLAYER');
+  assert.deepEqual(
+    getProducibleManaColors(chaliceDef, chaliceZero),
+    [],
+    'Everflowing Chalice sem marcadores de carga deve gerar 0 mana'
+  );
+  const chaliceTwo: ArenaPermanent = {
+    ...makePerm('ch-2', 'sf_everflowing-chalice', 'PLAYER'),
+    counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 0, charge: 2 },
+  };
+  let chState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'COMMANDER_40',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  chState = {
+    ...chState,
+    seats: {
+      ...chState.seats,
+      PLAYER: { ...chState.seats.PLAYER, battlefield: [chaliceTwo] },
+    },
+  };
+  chState = arenaTapMana(chState, 'PLAYER', 'ch-2');
+  assert.equal(chState.seats.PLAYER.manaPool.C, 2, 'Everflowing Chalice (2 cargas) deve gerar {C}{C}');
+  assert.equal(chState.seats.PLAYER.manaPool.W, 0, 'Everflowing Chalice nunca deve gerar {W}');
+
+  // 20C: Treasure Map // Treasure Cove (front face Artifact) produces NO mana
+  const tmapDef = CARDS_BY_ID.get('sf_treasure-map-treasure-cove')!;
+  assert.deepEqual(
+    getProducibleManaColors(tmapDef),
+    [],
+    'Treasure Map (face frontal Artifact) não deve gerar mana'
+  );
+
+  // 20D: Menace rejects 1 blocker, accepts 2 blockers
+  let menaceState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'COMMANDER_40',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  menaceState = {
+    ...menaceState,
+    phase: 'COMBAT_DECLARE_BLOCKERS',
+    activeSeatId: 'PLAYER',
+    combat: {
+      attackers: ['menace-atk'],
+      blockers: [],
+      defenderSeatId: 'AI_1',
+    },
+    seats: {
+      ...menaceState.seats,
+      PLAYER: {
+        ...menaceState.seats.PLAYER,
+        battlefield: [makePerm('menace-atk', 'sf_menace-test-creature', 'PLAYER')],
+      },
+      AI_1: {
+        ...menaceState.seats.AI_1,
+        battlefield: [
+          makePerm('blk-1', 'savannah-lions', 'AI_1'),
+          makePerm('blk-2', 'savannah-lions', 'AI_1'),
+        ],
+      },
+    },
+  };
+  const singleBlkRes = arenaAssignBlockers(menaceState, [
+    { attackerId: 'menace-atk', blockerId: 'blk-1' },
+  ]);
+  assert.equal(
+    singleBlkRes.combat.blockers.length,
+    0,
+    'Menace deve rejeitar bloqueio por apenas 1 criatura'
+  );
+  const doubleBlkRes = arenaAssignBlockers(menaceState, [
+    { attackerId: 'menace-atk', blockerId: 'blk-1' },
+    { attackerId: 'menace-atk', blockerId: 'blk-2' },
+  ]);
+  assert.equal(
+    doubleBlkRes.combat.blockers.length,
+    2,
+    'Menace deve aceitar bloqueio por 2 criaturas'
+  );
+
+  // 20E: Starfall Invocation destroys ALL creatures without target
+  let wipeState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'COMMANDER_40',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  wipeState = {
+    ...wipeState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...wipeState.seats,
+      PLAYER: {
+        ...wipeState.seats.PLAYER,
+        hand: ['sf_starfall-invocation'],
+        manaPool: { W: 5, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        battlefield: [makePerm('p-lion', 'savannah-lions', 'PLAYER')],
+      },
+      AI_1: {
+        ...wipeState.seats.AI_1,
+        battlefield: [
+          makePerm('a-lion', 'savannah-lions', 'AI_1'),
+          makePerm('a-gob', 'goblin-guide', 'AI_1'),
+        ],
+      },
+    },
+  };
+  wipeState = arenaResolveTopOfStack(
+    arenaPushSpellToStack(wipeState, 'PLAYER', 'sf_starfall-invocation')
+  );
+  assert.equal(wipeState.seats.PLAYER.battlefield.length, 0, 'Starfall Invocation deve destruir criaturas próprias');
+  assert.equal(wipeState.seats.AI_1.battlefield.length, 0, 'Starfall Invocation deve destruir criaturas oponentes');
+
+  // 20F: Boros Charm deals 4 damage & unrecognized dynamic instant doesn't draw 2 in OFFICIAL_MTG
+  let charmState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('mountain'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  charmState = {
+    ...charmState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...charmState.seats,
+      PLAYER: {
+        ...charmState.seats.PLAYER,
+        hand: ['boros-charm-flare', 'sf_airbenders-reversal'],
+        manaPool: { W: 3, U: 0, B: 0, R: 1, G: 0, C: 0 },
+      },
+    },
+  };
+  charmState = arenaResolveTopOfStack(
+    arenaPushSpellToStack(charmState, 'PLAYER', 'boros-charm-flare', { seatId: 'AI_1' })
+  );
+  assert.equal(charmState.seats.AI_1.life, 16, 'Boros Charm deve causar 4 de dano (20 → 16)');
+  const handBeforeReversal = charmState.seats.PLAYER.hand.length;
+  charmState = arenaResolveTopOfStack(
+    arenaPushSpellToStack(charmState, 'PLAYER', 'sf_airbenders-reversal')
+  );
+  assert.equal(
+    charmState.seats.PLAYER.hand.length,
+    handBeforeReversal - 1,
+    "Airbender's Reversal não deve comprar 2 cartas no fallback em OFFICIAL_MTG"
+  );
+  console.log('✔ 20. Auditoria Scryfall Commander 1v1 (Mana incolor, Chalice 0, Treasure Map, Menace, Starfall Wipe, Boros Charm 4 dano) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 19 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 20 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

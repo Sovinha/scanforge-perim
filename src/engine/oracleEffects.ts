@@ -15,7 +15,9 @@ export type OracleActionKind =
   | 'DESTROY_ARTIFACT'
   | 'DESTROY_ENCHANTMENT'
   | 'DESTROY_CREATURE'
+  | 'DESTROY_ALL_CREATURES'
   | 'EXILE_CREATURE'
+  | 'EXILE_ALL_CREATURES'
   | 'DESTROY_OWN_LAND'
   | 'CREATE_CREATURE_TOKEN'
   | 'CREATE_LAND_TOKEN_ANY_COLOR'
@@ -197,14 +199,18 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     actions.push({ kind: 'DESTROY_OWN_LAND' });
   }
 
-  // 9. Destroy artifact / enchantment / creature / exile creature
+  // 9. Destroy artifact / enchantment / board wipe / creature / exile creature
   if (/destroy target artifact|destrua o artefato alvo/i.test(low)) {
     actions.push({ kind: 'DESTROY_ARTIFACT' });
   }
   if (/destroy target enchantment|destrua o encantamento alvo/i.test(low)) {
     actions.push({ kind: 'DESTROY_ENCHANTMENT' });
   }
-  if (
+  if (/exile all creatures|exile todas as criaturas/i.test(low)) {
+    actions.push({ kind: 'EXILE_ALL_CREATURES' });
+  } else if (/destroy all creatures|destrua todas as criaturas/i.test(low)) {
+    actions.push({ kind: 'DESTROY_ALL_CREATURES' });
+  } else if (
     /exile target creature|exile a criatura alvo/i.test(low) &&
     !low.includes('from a graveyard')
   ) {
