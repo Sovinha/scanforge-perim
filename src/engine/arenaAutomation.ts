@@ -10,7 +10,7 @@ import {
   getVehicleCrewCost,
   parseClassLevels,
 } from './permanentTypes';
-import { hasFlashSpeed, isPureCounterspell } from './oracleEffects';
+import { hasFlashSpeed, isPureCounterspell, getFullOracleText, parseOracleActionsFromText } from './oracleEffects';
 import type {
   ArenaDuelState,
   ArenaPermanent,
@@ -47,6 +47,7 @@ import {
   arenaSpendMugic,
   arenaTapMana,
   getProducibleManaColors,
+  getArenaSpellTargetKind,
   getEnemySeatIds,
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
@@ -222,6 +223,62 @@ export function getAiStepDelayMs(
   if (speed === '1.5x') return Math.round(base * 0.65);
   if (speed === '0.75x') return Math.round(base * 1.4);
   return base;
+}
+
+function getAiDamageSpellAmount(card: CardDef): number {
+  if (card.rulesId === 'DEAL_3_ANY_TARGET' || card.rulesId === 'DAMAGE_3_CREATURE_OR_ARTIFACT') {
+    return 3;
+  }
+  if (card.rulesId === 'TORCH_DEAL_2_OR_3') return 2;
+  const actions = parseOracleActionsFromText(getFullOracleText(card));
+  const dmg = actions.find((a) => a.kind === 'DEAL_DAMAGE');
+  return dmg && dmg.kind === 'DEAL_DAMAGE' ? dmg.amount ?? 0 : 0;
+}
+
+/**
+ * Chooses the target for a "damage to any target" spell: prefer killing a real
+ * creature threat over burning the opponent's face, unless the damage is lethal.
+ */
+function chooseAiDamageSpellTarget(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  primaryTargetSeat: SeatId,
+  bestEnemyTarget: { seatId: SeatId; perm: ArenaPermanent } | undefined
+): ArenaTarget | undefined {
+  const faceTarget: ArenaTarget = { seatId: primaryTargetSeat };
+  const amount = getAiDamageSpellAmount(card);
+  const kind = getArenaSpellTargetKind(card, { rulesMode: state.rulesMode });
+  if (amount <= 0) return undefined;
+  const canHitPermanent =
+    kind === 'ENEMY_CREATURE_OR_FACE' || kind === 'ENEMY_CREATURE_OR_ARTIFACT';
+  if (!canHitPermanent) return undefined;
+  if (state.seats[primaryTargetSeat].life <= amount) return faceTarget;
+  if (!bestEnemyTarget) return faceTarget;
+
+  const target = bestEnemyTarget.perm;
+  const stats = arenaGetEffectiveStats(state, target);
+  const isCreature = isPermanentCurrentlyCreature(state, target);
+  const targetCard = getArenaPermanentCardDef(target);
+  const isWalker = targetCard ? isPlaneswalkerCard(targetCard) : false;
+  if (state.seats[bestEnemyTarget.seatId].life <= 0) return faceTarget;
+
+  const finishesThreat = stats.toughness <= amount;
+  const highThreat =
+    isWalker ||
+    (isCreature &&
+      (stats.power >= 2 ||
+        arenaHasKeyword(target, 'FLYING') ||
+        arenaHasKeyword(target, 'DEATHTOUCH') ||
+        arenaHasKeyword(target, 'LIFELINK')));
+  if (finishesThreat && highThreat) {
+    return { seatId: bestEnemyTarget.seatId, permanentId: target.instanceId };
+  }
+  // Chip a big unkillable threat only when it swings for real damage next turn.
+  if (!finishesThreat && isCreature && stats.power >= amount + 1) {
+    return { seatId: bestEnemyTarget.seatId, permanentId: target.instanceId };
+  }
+  return faceTarget;
 }
 
 export interface LlmTurnGuidance {
@@ -478,15 +535,13 @@ export function arenaExecuteSingleAiStep(
                 })[0]
               : undefined;
           const needsCreatureTarget = isCreatureOnlyRemoval(card.rulesId, card.id);
-          const updated = arenaPushSpellToStack(tapped, seatId, castable, {
-            seatId:
-              needsCreatureTarget && bestEnemyTarget
-                ? bestEnemyTarget.seatId
-                : primaryTargetSeat,
-            permanentId: needsCreatureTarget
-              ? bestEnemyTarget?.perm.instanceId
-              : undefined,
-          });
+          const burnTarget = needsCreatureTarget
+            ? undefined
+            : chooseAiDamageSpellTarget(tapped, seatId, card, primaryTargetSeat, bestEnemyTarget);
+          const chosenTarget: ArenaTarget = needsCreatureTarget && bestEnemyTarget
+            ? { seatId: bestEnemyTarget.seatId, permanentId: bestEnemyTarget.perm.instanceId }
+            : burnTarget ?? { seatId: primaryTargetSeat };
+          const updated = arenaPushSpellToStack(tapped, seatId, castable, chosenTarget);
           if (updated !== tapped) {
             const withResponses = arenaCheckAiStackResponses(updated);
             return {

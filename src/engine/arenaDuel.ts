@@ -8479,33 +8479,39 @@ function executeOracleActions(
         const allSeatIds = (Object.keys(next.seats) as SeatId[]).filter(
           (sid) => !next.seats[sid]?.eliminated
         );
-        for (const sid of allSeatIds) {
-          const curCreatures = [...next.seats[sid].battlefield].filter((p) =>
-            isPermanentCurrentlyCreature(next, p)
-          );
-          for (const cPerm of curCreatures) {
-            if (!isExileWipe && arenaHasKeyword(cPerm, 'indestructible')) continue;
-            if (isExileWipe) {
-              const sNow = next.seats[sid];
-              next = {
-                ...next,
-                seats: {
-                  ...next.seats,
-                  [sid]: {
-                    ...sNow,
-                    battlefield: sNow.battlefield.filter((p) => p.instanceId !== cPerm.instanceId),
-                    exile: cPerm.isToken
-                      ? sNow.exile
-                      : [...sNow.exile, extractCardId(cPerm.cardId)],
-                  },
-                },
-              };
-              next = applyLeaveBattlefieldTriggers(next, sid, cPerm);
-            } else {
-              next = killArenaCreature(next, sid, cPerm.instanceId, card.name);
-            }
-            affected += 1;
+        // Snapshot the victims first: leave-battlefield triggers (e.g. Banisher Priest)
+        // can return a creature during the wipe, and that returned creature must not
+        // be swallowed by the same board wipe.
+        const wipeVictims = allSeatIds.flatMap((sid) =>
+          next.seats[sid].battlefield
+            .filter((p) => isPermanentCurrentlyCreature(next, p))
+            .map((perm) => ({ sid, perm }))
+        );
+        for (const { sid, perm: cPerm } of wipeVictims) {
+          if (!next.seats[sid]?.battlefield.some((p) => p.instanceId === cPerm.instanceId)) {
+            continue;
           }
+          if (!isExileWipe && arenaHasKeyword(cPerm, 'indestructible')) continue;
+          if (isExileWipe) {
+            const sNow = next.seats[sid];
+            next = {
+              ...next,
+              seats: {
+                ...next.seats,
+                [sid]: {
+                  ...sNow,
+                  battlefield: sNow.battlefield.filter((p) => p.instanceId !== cPerm.instanceId),
+                  exile: cPerm.isToken
+                    ? sNow.exile
+                    : [...sNow.exile, extractCardId(cPerm.cardId)],
+                },
+              },
+            };
+            next = applyLeaveBattlefieldTriggers(next, sid, cPerm);
+          } else {
+            next = killArenaCreature(next, sid, cPerm.instanceId, card.name);
+          }
+          affected += 1;
         }
         next = {
           ...next,

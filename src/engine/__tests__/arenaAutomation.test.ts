@@ -902,6 +902,93 @@ function runArenaAutomationTests(): void {
     'Auto-Habilidades não deve gastar o mana se ainda há mágica conjurável na mão'
   );
 
+  // ---------------------------------------------------------------------------
+  // 8. AI burn targeting: Shock kills a real threat instead of burning face,
+  //    but still goes face when the damage is lethal.
+  // ---------------------------------------------------------------------------
+  const mkBurnState = (playerBattlefield: ArenaDuelState['seats']['PLAYER']['battlefield'], playerLife: number): ArenaDuelState => {
+    const duel = createArenaDuel({
+      format: '1V1',
+      difficulty: 2,
+      startingLifeMode: 'STANDARD',
+      playerDeckCardIds: ['mountain', 'shock', 'goblin-guide'],
+      primaryOpponent: baseNpc,
+      activeLocation: loc,
+      rng: () => 0.3,
+    });
+    return {
+      ...duel,
+      activeSeatId: 'AI_1',
+      phase: 'MAIN_1',
+      stack: [],
+      coinFlip: { ...duel.coinFlip, status: 'DONE' },
+      mulligan: { ...duel.mulligan, status: 'DONE' },
+      seats: {
+        ...duel.seats,
+        PLAYER: {
+          ...duel.seats.PLAYER,
+          hand: [],
+          life: playerLife,
+          battlefield: playerBattlefield,
+        },
+        AI_1: {
+          ...duel.seats.AI_1,
+          hand: ['shock#ai_shock'],
+          manaPool: { W: 0, U: 0, B: 0, R: 1, G: 0, C: 0 },
+          battlefield: [
+            {
+              instanceId: 'ai_mtn_burn',
+              cardId: 'mountain',
+              controller: 'AI_1',
+              tapped: false,
+              summoningSickness: false,
+              tempPowerMod: 0,
+              tempToughnessMod: 0,
+              counters: emptyCounters(),
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  const guideOnBoard = [
+    {
+      instanceId: 'p_burn_guide',
+      cardId: 'goblin-guide',
+      controller: 'PLAYER' as const,
+      tapped: false,
+      summoningSickness: false,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      counters: emptyCounters(),
+    },
+  ];
+
+  const burnVsThreat = arenaExecuteSingleAiStep(mkBurnState(guideOnBoard, 20), 'CAST', 0, '1x');
+  assert.equal(burnVsThreat.nextState.stack.length, 1, 'IA deve conjurar Shock na Pilha');
+  assert.deepEqual(
+    burnVsThreat.nextState.stack[0].target,
+    { seatId: 'PLAYER', permanentId: 'p_burn_guide' },
+    'Shock da IA deve mirar a criatura ameaçadora (Goblin Guide 2/2) em vez da cara'
+  );
+
+  const burnLethal = arenaExecuteSingleAiStep(mkBurnState(guideOnBoard, 2), 'CAST', 0, '1x');
+  assert.deepEqual(
+    burnLethal.nextState.stack[0].target,
+    { seatId: 'PLAYER' },
+    'Com dano letal na cara, Shock da IA deve fechar o jogo na cara do oponente'
+  );
+
+  const burnNoCreatures = arenaExecuteSingleAiStep(mkBurnState([], 20), 'CAST', 0, '1x');
+  assert.deepEqual(
+    burnNoCreatures.nextState.stack[0].target,
+    { seatId: 'PLAYER' },
+    'Sem criaturas inimigas, Shock da IA deve mirar a cara'
+  );
+
+  console.log('✔ IA de burn: Shock mira ameaça em vez da cara (e mantém alcance letal) OK');
+
   console.log('✔ Auto-Habilidades (opt-in), Evento de FX ABILITY_ACTIVATED & Proteção de Mana OK');
   console.log('=== TODOS OS TESTES DE AUTOMACAO DA ARENA PASSARAM ===');
 }

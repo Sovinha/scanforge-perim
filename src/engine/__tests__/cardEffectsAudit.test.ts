@@ -320,6 +320,30 @@ function registerReportedCards(): void {
       },
       {
         card: {
+          id: 'sf_test-farewell',
+          name: 'Test Farewell',
+          colors: ['W'],
+          manaCost: '{W}{W}',
+          cmc: 2,
+          type: 'SORCERY',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 2,
+          goldPrice: 2,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Farewell',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '7',
+        oracleText: 'Exile all creatures.',
+        typeLine: 'Sorcery',
+      },
+      {
+        card: {
           id: 'sf_everflowing-chalice',
           name: 'Everflowing Chalice',
           colors: ['C'],
@@ -909,6 +933,39 @@ function runCardEffectsAudit(): void {
   assert.ok(illusion, 'Skyclave Apparition exilado deve gerar a ficha Ilusão para o dono da carta exilada');
   assert.equal(illusion!.tokenPower, 1, 'Ilusão deve ser X/X com X = valor de mana da carta exilada (Goblin Guide MV 1)');
   console.log('✔ 14. Skyclave Apparition exilado (Swords) cria Ficha Ilusão X/X OK');
+
+  // 15. Mass exile board wipe (Farewell) also returns Banisher Priest's exiled card
+  let banisherWipe: ArenaDuelState = {
+    ...banisherDuel,
+    activeSeatId: 'AI_1',
+    phase: 'MAIN_1',
+    seats: {
+      ...banisherDuel.seats,
+      AI_1: {
+        ...banisherDuel.seats.AI_1,
+        hand: ['sf_test-farewell#ai-fw'],
+        manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  banisherWipe = arenaPushSpellToStack(banisherWipe, 'AI_1', 'sf_test-farewell#ai-fw');
+  banisherWipe = arenaResolveTopOfStack(banisherWipe);
+  assert.equal(
+    banisherWipe.seats.PLAYER.battlefield.some((p) => p.cardId === 'banisher-priest'),
+    false,
+    'Banisher Priest deve ser exilado pelo board wipe de exílio'
+  );
+  assert.equal(
+    banisherWipe.seats.PLAYER.exile.includes('banisher-priest'),
+    true,
+    'Banisher Priest exilado em massa deve ir para o exílio'
+  );
+  assert.equal(
+    banisherWipe.seats.AI_1.battlefield.some((p) => p.cardId === 'goblin-guide'),
+    true,
+    'Carta exilada pelo Banisher Priest deve retornar após exílio em massa'
+  );
+  console.log('✔ 15. Banisher Priest exilado em massa (Exile all creatures) devolve a carta exilada OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }
