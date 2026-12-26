@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { getCardRulesText } from '@/engine/cardRules';
 import {
   getScryfallCardImageUrl,
@@ -57,10 +57,15 @@ export const RealMtgCard = memo(function RealMtgCard({
     () => getCachedCardArt(card.id) ?? ''
   );
 
+  const imgRef = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
     const url = getScryfallCardImageUrl(card.id, size);
     setUseFallback(!url);
-    setImageLoaded(false);
+    if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
+      setImageLoaded(true);
+    } else {
+      setImageLoaded(false);
+    }
   }, [card.id, size]);
 
   useEffect(() => {
@@ -97,23 +102,30 @@ export const RealMtgCard = memo(function RealMtgCard({
           className="pointer-events-none absolute inset-0 rounded-[4.8%] shadow-[0_10px_28px_-8px_rgba(0,0,0,0.85),0_2px_6px_-1px_rgba(0,0,0,0.6)]"
         />
 
-        {/* Sleek obsidian fallback frame while loading */}
+        {/* Readable obsidian placeholder frame while loading (never blank!) */}
         <div
           aria-hidden
-          className={`absolute inset-0 overflow-hidden rounded-[4.8%] bg-gradient-to-b from-[#1a1c22] via-[#0d0f13] to-[#05060a] transition-opacity duration-300 ease-out ${
-            imageLoaded ? 'opacity-0' : 'opacity-100'
+          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[4.8%] bg-gradient-to-b from-[#1e222b] via-[#11141a] to-[#080a0f] p-[7%] transition-opacity duration-200 ease-out ${
+            imageLoaded ? 'pointer-events-none opacity-0' : 'opacity-100'
           }`}
         >
-          <div className="absolute inset-[6%] rounded-[3.5%] border border-white/10 bg-gradient-to-br from-white/[0.06] via-transparent to-transparent" />
-          <div className="absolute inset-[14%] rounded-[2.5%] border border-white/[0.06] bg-[radial-gradient(circle_at_30%_20%,rgba(255,255,255,0.08),transparent_60%)]" />
-          <div className="absolute inset-0 animate-pulse bg-[linear-gradient(110deg,transparent_30%,rgba(255,255,255,0.06)_45%,transparent_60%)]" />
+          <div className="flex items-center justify-between gap-1 rounded-[3px] border border-white/15 bg-black/50 px-1.5 py-0.5">
+            <span className="truncate font-display text-[8px] font-bold text-amber-200">{card.name}</span>
+            {card.manaCost && (
+              <span className="shrink-0 font-mono text-[7px] text-slate-300">{card.manaCost.replace(/[{}]/g, '')}</span>
+            )}
+          </div>
+          <div className="text-center font-display text-[7px] uppercase tracking-widest text-slate-500">
+            {card.type}
+          </div>
         </div>
 
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
+          ref={imgRef}
           src={scryfallUrl}
           alt={card.name}
-          loading="lazy"
+          loading="eager"
           decoding="async"
           draggable={false}
           onLoad={() => setImageLoaded(true)}
@@ -121,7 +133,7 @@ export const RealMtgCard = memo(function RealMtgCard({
             markScryfallImageFailed(card.id);
             setUseFallback(true);
           }}
-          className={`relative aspect-[5/7] w-full rounded-[4.8%] object-cover transition-[opacity,transform] duration-300 ease-out will-change-transform ${
+          className={`relative aspect-[5/7] w-full rounded-[4.8%] object-cover transition-[opacity,transform] duration-200 ease-out will-change-transform ${
             imageLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.985]'
           }`}
         />
