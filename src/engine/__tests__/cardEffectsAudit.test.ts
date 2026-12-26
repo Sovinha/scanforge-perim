@@ -428,6 +428,30 @@ function registerReportedCards(): void {
       },
       {
         card: {
+          id: 'sf_test-virtue',
+          name: 'Test Virtue',
+          colors: ['W'],
+          manaCost: '{1}{W}',
+          cmc: 2,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 2,
+          goldPrice: 2,
+          tierCap: 'UNCOMMON',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Virtue',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '13',
+        oracleText: 'Creature tokens you control get +1/+1 and have vigilance.',
+        typeLine: 'Enchantment',
+      },
+      {
+        card: {
           id: 'sf_test-queen',
           name: 'Test Swarm Queen',
           colors: ['G'],
@@ -1251,6 +1275,48 @@ function runCardEffectsAudit(): void {
     'Ficha não deve herdar o texto genérico de VANILLA_KEYWORDS (Vigilância)'
   );
   console.log('✔ 19. Ficha de oráculo (subtipo, keywords, arte oficial e texto correto) OK');
+
+  // 20. Token-scoped static anthem (Intangible Virtue): buffs only creature tokens, stacks per copy
+  const virtueBase = makeDuel();
+  const insectTokenPerm = makePerm('insp-1', 'token-insect', 'PLAYER', {
+    isToken: true,
+    tokenName: 'Ficha Inseto 1/1',
+    tokenSubtype: 'Insect',
+    tokenPower: 1,
+    tokenToughness: 1,
+    tokenKeywords: ['Flying', 'Deathtouch'],
+  });
+  let virtueDuel: ArenaDuelState = {
+    ...virtueBase,
+    seats: {
+      ...virtueBase.seats,
+      PLAYER: {
+        ...virtueBase.seats.PLAYER,
+        battlefield: [
+          insectTokenPerm,
+          makePerm('virtue-1', 'sf_test-virtue', 'PLAYER'),
+          makePerm('virtue-2', 'sf_test-virtue', 'PLAYER'),
+          makePerm('ally-goblin', 'goblin-guide', 'PLAYER'),
+        ],
+      },
+    },
+  };
+  const tokenStats = arenaGetEffectiveStats(virtueDuel, insectTokenPerm);
+  assert.deepEqual(
+    tokenStats,
+    { power: 3, toughness: 3 },
+    'Intangible Virtue x2 deve dar +2/+2 a fichas de criatura (1/1 → 3/3)'
+  );
+  const nonTokenStats = arenaGetEffectiveStats(
+    virtueDuel,
+    virtueDuel.seats.PLAYER.battlefield.find((p) => p.instanceId === 'ally-goblin')!
+  );
+  assert.deepEqual(
+    nonTokenStats,
+    { power: 2, toughness: 2 },
+    '"Creature tokens you control" não deve buffar criaturas não-ficha (Goblin Guide 2/2)'
+  );
+  console.log('✔ 20. Anthem de fichas (Intangible Virtue) aplica só a tokens e acumula OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }

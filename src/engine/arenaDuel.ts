@@ -1438,6 +1438,7 @@ export function arenaGetEffectiveStats(
           if (src.instanceId === perm.instanceId && mod.excludeSelf) continue;
           if (mod.requireArtifact && !targetIsArtifact) continue;
           if (mod.requireNonArtifact && targetIsArtifact) continue;
+          if (mod.requireToken && !perm.isToken) continue;
           if (
             (mod.scope === 'FRIENDLY_CREATURES' &&
               src.controller === perm.controller) ||

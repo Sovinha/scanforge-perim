@@ -30,6 +30,8 @@ export interface StaticStatModifier {
   requireArtifact?: boolean;
   /** "nonartifact creatures ..." — only nonartifact creatures */
   requireNonArtifact?: boolean;
+  /** "creature tokens ..." — only creature tokens */
+  requireToken?: boolean;
 }
 
 const STATIC_MOD_CACHE = new Map<string, StaticStatModifier[]>();
@@ -92,15 +94,20 @@ export function parseStaticStatModifiers(card: CardDef): StaticStatModifier[] {
       const excludeSelf = /other creatures|outras criaturas/.test(low);
       const requireNonArtifact = /nonartifact|não-artefato|nao-artefato/.test(low);
       const requireArtifact = !requireNonArtifact && /artifact creatures|criaturas artefato/.test(low);
+      const requireToken =
+        !requireArtifact &&
+        !requireNonArtifact &&
+        /creature tokens?|fichas de criatura|tokens? you control|fichas que você controla/.test(low);
       const qualifiers = {
         ...(excludeSelf ? { excludeSelf: true } : {}),
         ...(requireArtifact ? { requireArtifact: true } : {}),
         ...(requireNonArtifact ? { requireNonArtifact: true } : {}),
+        ...(requireToken ? { requireToken: true } : {}),
       };
       if (/opponents control|oponentes? controlam/.test(low)) {
         out.push({ scope: 'OPPONENT_CREATURES', power, toughness, ...qualifiers });
       } else if (
-        /creatures you control|other creatures you control|criaturas que você controla|outras criaturas que você controla/.test(
+        /creatures you control|other creatures you control|criaturas que você controla|outras criaturas que você controla|creature tokens? you control|tokens? you control|fichas.*controla/.test(
           low
         )
       ) {
