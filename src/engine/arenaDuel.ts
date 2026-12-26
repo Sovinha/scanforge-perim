@@ -652,6 +652,8 @@ export interface ArenaPermanent {
   isCommander?: boolean;
   exiledMv?: number;
   exiledOwnerSeatId?: SeatId;
+  /** Card id exiled "until this permanent leaves the battlefield" (e.g. Banisher Priest) */
+  exiledReturnCardId?: string;
 }
 
 export interface ArenaSeatState {
@@ -1414,14 +1416,22 @@ export function arenaGetEffectiveStats(
 
     // Generic continuous Oracle P/T modifiers from any battlefield permanent
     // (e.g. M.O.D.O.K.: "Creatures your opponents control get -1/-1")
+    const targetCard = getArenaPermanentCardDef(perm);
+    const targetIsArtifact = Boolean(
+      targetCard &&
+        (targetCard.type === 'ARTIFACT' ||
+          targetCard.keywords.some((k) => k.toLowerCase() === 'artifact'))
+    );
     for (const sid of state.seatOrder) {
       const srcSeat = state.seats[sid];
       if (!srcSeat) continue;
       for (const src of srcSeat.battlefield) {
-        if (src.instanceId === perm.instanceId) continue;
         const srcCard = getArenaPermanentCardDef(src);
         if (!srcCard) continue;
         for (const mod of parseStaticStatModifiers(srcCard)) {
+          if (src.instanceId === perm.instanceId && mod.excludeSelf) continue;
+          if (mod.requireArtifact && !targetIsArtifact) continue;
+          if (mod.requireNonArtifact && targetIsArtifact) continue;
           if (
             (mod.scope === 'FRIENDLY_CREATURES' &&
               src.controller === perm.controller) ||
@@ -1901,6 +1911,44 @@ function killArenaCreature(
     next = arenaCreateToken(next, seatId, 'WURM_LIFELINK');
   }
 
+  // Banisher Priest LTB (leaves the battlefield — death OR exile!):
+  // return the exiled card to the battlefield under its owner's control.
+  if (
+    perm.exiledReturnCardId &&
+    perm.exiledOwnerSeatId &&
+    next.seats[perm.exiledOwnerSeatId] &&
+    !next.seats[perm.exiledOwnerSeatId].eliminated
+  ) {
+    const ownerId = perm.exiledOwnerSeatId;
+    const ownerSeat = next.seats[ownerId];
+    const returnedId = perm.exiledReturnCardId;
+    const returnPerm: ArenaPermanent = {
+      instanceId: `ap_ret_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
+      cardId: returnedId,
+      controller: ownerId,
+      tapped: false,
+      summoningSickness: true,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      counters: emptyCounters(),
+    };
+    next = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [ownerId]: {
+          ...ownerSeat,
+          battlefield: [...ownerSeat.battlefield, returnPerm],
+        },
+      },
+      log: [
+        ...next.log,
+        `🔁 ${CARDS_BY_ID.get(returnedId)?.name ?? returnedId} retornou ao campo de batalha sob controle de ${ownerSeat.name}.`,
+      ],
+    };
+  }
+
   // Official Skyclave Apparition LTB (leaves the battlefield — death OR exile!):
   // Owner of the exiled card creates a blue Illusion X/X token (X = mana value of exiled card).
   if (
@@ -2092,7 +2140,13 @@ function applyEtbTriggers(
         const targetDef = CARDS_BY_ID.get(extractCardId(exiledTarget.perm.cardId));
         const tName = exiledTarget.perm.tokenName ?? targetDef?.name ?? 'criatura';
         const isSkyclave = extractCardId(card.id).includes('skyclave');
+        const isBanisher =
+          extractCardId(card.id) === 'banisher-priest' ||
+          /until .*?leaves the battlefield|até que .*?deixe o campo de batalha/i.test(
+            getFullOracleText(card)
+          );
         const exiledMv = Math.max(1, targetDef?.cmc ?? 1);
+        const exiledCardRef = extractCardId(exiledTarget.perm.cardId);
         next = killArenaCreature(
           next,
           exiledTarget.enemyId,
@@ -2100,7 +2154,7 @@ function applyEtbTriggers(
           card.name,
           true
         );
-        if (isSkyclave && !exiledTarget.perm.isToken) {
+        if ((isSkyclave || isBanisher) && !exiledTarget.perm.isToken) {
           const curSeat = next.seats[seatId];
           next = {
             ...next,
@@ -2110,7 +2164,14 @@ function applyEtbTriggers(
                 ...curSeat,
                 battlefield: curSeat.battlefield.map((p) =>
                   p.instanceId === perm.instanceId
-                    ? { ...p, exiledMv, exiledOwnerSeatId: exiledTarget.enemyId }
+                    ? {
+                        ...p,
+                        exiledMv,
+                        exiledOwnerSeatId: exiledTarget.enemyId,
+                        ...(isBanisher
+                          ? { exiledReturnCardId: exiledCardRef }
+                          : {}),
+                      }
                     : p
                 ),
               },

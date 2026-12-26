@@ -10,6 +10,10 @@ import {
   parseCardActivatedAbilities,
   type ParsedActivatedAbility,
 } from './activatedAbilities';
+import {
+  getPermanentSubtype,
+  parseSagaChapters,
+} from './permanentTypes';
 
 export type StaticStatScope =
   | 'FRIENDLY_CREATURES'
@@ -20,6 +24,12 @@ export interface StaticStatModifier {
   scope: StaticStatScope;
   power: number;
   toughness: number;
+  /** "other creatures ..." — does not apply to the source permanent itself */
+  excludeSelf?: boolean;
+  /** "artifact creatures ..." — only artifact creatures */
+  requireArtifact?: boolean;
+  /** "nonartifact creatures ..." — only nonartifact creatures */
+  requireNonArtifact?: boolean;
 }
 
 const STATIC_MOD_CACHE = new Map<string, StaticStatModifier[]>();
@@ -79,16 +89,24 @@ export function parseStaticStatModifiers(card: CardDef): StaticStatModifier[] {
       const power = parseSignedStat(m[1]);
       const toughness = parseSignedStat(m[2]);
       if (power === 0 && toughness === 0) continue;
+      const excludeSelf = /other creatures|outras criaturas/.test(low);
+      const requireNonArtifact = /nonartifact|não-artefato|nao-artefato/.test(low);
+      const requireArtifact = !requireNonArtifact && /artifact creatures|criaturas artefato/.test(low);
+      const qualifiers = {
+        ...(excludeSelf ? { excludeSelf: true } : {}),
+        ...(requireArtifact ? { requireArtifact: true } : {}),
+        ...(requireNonArtifact ? { requireNonArtifact: true } : {}),
+      };
       if (/opponents control|oponentes? controlam/.test(low)) {
-        out.push({ scope: 'OPPONENT_CREATURES', power, toughness });
+        out.push({ scope: 'OPPONENT_CREATURES', power, toughness, ...qualifiers });
       } else if (
         /creatures you control|other creatures you control|criaturas que você controla|outras criaturas que você controla/.test(
           low
         )
       ) {
-        out.push({ scope: 'FRIENDLY_CREATURES', power, toughness });
+        out.push({ scope: 'FRIENDLY_CREATURES', power, toughness, ...qualifiers });
       } else if (/all creatures|todas as criaturas/.test(low)) {
-        out.push({ scope: 'ALL_CREATURES', power, toughness });
+        out.push({ scope: 'ALL_CREATURES', power, toughness, ...qualifiers });
       }
     }
   }
@@ -200,6 +218,9 @@ export interface CardEffectProfile {
   endStep: EndStepLoseDrawTrigger | null;
   multikicker: MultikickerInfo | null;
   preventsZeroLifeLoss: boolean;
+  sagaChapters: number;
+  loyaltyAbilities: number;
+  equipment: boolean;
   hasAnyEffect: boolean;
 }
 
@@ -243,6 +264,16 @@ export function getCardEffectProfile(card: CardDef): CardEffectProfile {
   const endStep = parseEndStepLoseDraw(card);
   const multikicker = parseMultikickerChargeArtifact(card);
   const preventsZeroLifeLoss = cardPreventsZeroLifeLoss(card);
+  const sagaChapters =
+    getPermanentSubtype(card) === 'SAGA' || /\b(?:enchantment\s*[—-]\s*saga|saga)\b/i.test(oracleText)
+      ? parseSagaChapters(card).length
+      : 0;
+  const loyaltyAbilities = (
+    oracleText.match(/(?:^|\n)\s*[+−\-–]?\d+\s*:/g) ?? []
+  ).length;
+  const equipment =
+    getPermanentSubtype(card) === 'EQUIPMENT' ||
+    /\bequip\s*(?:\{|—|\d)/i.test(oracleText);
   const hasAnyEffect =
     staticModifiers.length > 0 ||
     etbActions.length > 0 ||
@@ -252,7 +283,10 @@ export function getCardEffectProfile(card: CardDef): CardEffectProfile {
     manaAbility ||
     Boolean(endStep) ||
     Boolean(multikicker) ||
-    preventsZeroLifeLoss;
+    preventsZeroLifeLoss ||
+    sagaChapters > 0 ||
+    loyaltyAbilities > 0 ||
+    equipment;
 
   return {
     cardId: card.id,
@@ -267,6 +301,27 @@ export function getCardEffectProfile(card: CardDef): CardEffectProfile {
     endStep,
     multikicker,
     preventsZeroLifeLoss,
+    sagaChapters,
+    loyaltyAbilities,
+    equipment,
     hasAnyEffect,
   };
+}
+
+const EFFECT_TEXT_RE =
+  /destroy|exile|destroy all|exile all|counter target|deals? \d+ damage|draw (?:a|two|three|\d+) cards?|create (?:a|an|two|three|ten|\d+)|gain \d+ life|\+1\/\+1 counter|connive|search your library|gets? [+-]\d+\/[+-]\d+|at the beginning of|whenever|equip\b|^[+−\-–]?\d+\s*:|ganhe|compre|destr[oó]i|exilar/i;
+
+/**
+ * Returns effect-describing Oracle clauses that the registry did not classify.
+ * Used by the audit test to fail loudly instead of silently falling back on
+ * an unsupported imported card.
+ */
+export function getUncoveredEffectClauses(card: CardDef): string[] {
+  const profile = getCardEffectProfile(card);
+  if (profile.hasAnyEffect) return [];
+  const clauses = profile.oracleText
+    .split(/[\n.]/)
+    .map((c) => c.trim())
+    .filter(Boolean);
+  return clauses.filter((c) => EFFECT_TEXT_RE.test(c));
 }

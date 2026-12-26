@@ -6,6 +6,7 @@ import {
   parseMultikickerChargeArtifact,
   parseStaticStatModifiers,
   getCardEffectProfile,
+  getUncoveredEffectClauses,
   cardPreventsZeroLifeLoss,
 } from '../cardEffects';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
@@ -16,6 +17,7 @@ import {
   arenaHasKeyword,
   arenaPassTurn,
   arenaPushSpellToStack,
+  arenaResolveCombat,
   arenaResolveTopOfStack,
   createArenaDuel,
   type ArenaDuelState,
@@ -165,6 +167,132 @@ function registerReportedCards(): void {
         collectorNumber: '94',
         oracleText: BETRAYAL_ORACLE,
         typeLine: 'Sorcery',
+      },
+      {
+        card: {
+          id: 'sf_test-saga',
+          name: 'Test Saga',
+          colors: ['W'],
+          manaCost: '{2}{W}',
+          cmc: 3,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 3,
+          goldPrice: 3,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Saga',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '1',
+        oracleText:
+          'I — Create a 1/1 white Soldier creature token.\nII, III — Creatures you control get +1/+1 until end of turn.',
+        typeLine: 'Enchantment — Saga',
+      },
+      {
+        card: {
+          id: 'sf_test-equipment',
+          name: 'Test Equipment',
+          colors: ['C'],
+          manaCost: '{2}',
+          cmc: 2,
+          type: 'ARTIFACT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 2,
+          goldPrice: 2,
+          tierCap: 'UNCOMMON',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Equipment',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '2',
+        oracleText: 'Equipped creature gets +2/+2.\nEquip {2}',
+        typeLine: 'Artifact — Equipment',
+      },
+      {
+        card: {
+          id: 'sf_test-planeswalker',
+          name: 'Test Walker',
+          colors: ['U'],
+          manaCost: '{2}{U}{U}',
+          cmc: 4,
+          type: 'CREATURE',
+          power: 0,
+          toughness: 4,
+          keywords: ['Planeswalker'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 4,
+          goldPrice: 4,
+          tierCap: 'MYTHIC',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Walker',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '3',
+        oracleText: '+1: Draw a card.\n−2: Return target creature to its owner\'s hand.',
+        typeLine: 'Legendary Planeswalker — Test',
+        startingLoyalty: 4,
+      },
+      {
+        card: {
+          id: 'sf_test-anthem',
+          name: 'Test Anthem',
+          colors: ['W'],
+          manaCost: '{1}{W}{W}',
+          cmc: 3,
+          type: 'CREATURE',
+          power: 2,
+          toughness: 1,
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 2,
+          goldPrice: 2,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Anthem',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '4',
+        oracleText: 'Other creatures you control get +1/+1.',
+        typeLine: 'Creature — Soldier',
+      },
+      {
+        card: {
+          id: 'sf_test-shrink',
+          name: 'Test Shrink',
+          colors: ['B'],
+          manaCost: '{2}{B}',
+          cmc: 3,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 2,
+          goldPrice: 2,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Shrink',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '5',
+        oracleText: 'Nonartifact creatures your opponents control get -1/-1.',
+        typeLine: 'Enchantment',
       },
       {
         card: {
@@ -442,6 +570,205 @@ function runCardEffectsAudit(): void {
     'Everflowing Chalice com marcadores passa a gerar {C}'
   );
   console.log('✔ 6. Everflowing Chalice (Multikicker → marcadores de carga e mana) OK');
+
+  // 7. Regression: M.O.D.O.K. -1/-1 reduces Monastery Swiftspear (1/2 → 0/1) before combat
+  let swiftspearDuel: ArenaDuelState = {
+    ...makeDuel(),
+    seats: {
+      ...makeDuel().seats,
+      PLAYER: {
+        ...makeDuel().seats.PLAYER,
+        battlefield: [makePerm('modok-1', 'sf_modok', 'PLAYER')],
+      },
+      AI_1: {
+        ...makeDuel().seats.AI_1,
+        battlefield: [makePerm('swiftspear-1', 'monastery-swiftspear', 'AI_1')],
+      },
+    },
+  };
+  const swStats = arenaGetEffectiveStats(
+    swiftspearDuel,
+    swiftspearDuel.seats.AI_1.battlefield[0]
+  );
+  assert.deepEqual(
+    swStats,
+    { power: 0, toughness: 1 },
+    'Lança Veloz (1/2) deve virar 0/1 sob a aura -1/-1 de M.O.D.O.K. antes do combate'
+  );
+  console.log('✔ 7. Regressão M.O.D.O.K. × Lança Veloz do Monastério (0/1) OK');
+
+  // 8. Regression: Georgiou life <= 0 must not loop or eliminate across several turns
+  let longGeorgiou: ArenaDuelState = {
+    ...makeDuel(),
+    activeSeatId: 'PLAYER',
+    seats: {
+      ...makeDuel().seats,
+      PLAYER: {
+        ...makeDuel().seats.PLAYER,
+        life: 5,
+        hand: [],
+        deck: Array(30).fill('plains'),
+        battlefield: [makePerm('georgiou-1', 'sf_georgiou', 'PLAYER')],
+      },
+      AI_1: {
+        ...makeDuel().seats.AI_1,
+        deck: Array(30).fill('plains'),
+      },
+    },
+  };
+  const startStamp = Date.now();
+  for (let i = 0; i < 8; i += 1) {
+    longGeorgiou = arenaPassTurn(longGeorgiou);
+  }
+  assert.ok(
+    Date.now() - startStamp < 2000,
+    'Etapa final de Georgiou não pode entrar em loop infinito'
+  );
+  assert.equal(
+    longGeorgiou.seats.PLAYER.eliminated,
+    false,
+    'Georgiou deve impedir eliminação por vida <= 0 em turnos consecutivos'
+  );
+  assert.ok(
+    longGeorgiou.seats.PLAYER.life < 0,
+    'Vida do jogador deve ficar negativa com Georgiou em campo'
+  );
+  assert.ok(
+    longGeorgiou.seats.PLAYER.battlefield.filter((p) => p.isToken).length <= 80,
+    'Fichas de Georgiou devem ser finitas e determinísticas por etapa final'
+  );
+  console.log('✔ 8. Regressão Georgiou (vida <= 0 por vários turnos sem loop/derrota) OK');
+
+  // 9. Dynamic imported batch: Saga / Equipment / Planeswalker are recognized with
+  //    a clear failure message instead of a silent fallback.
+  const sagaCard = CARDS_BY_ID.get('sf_test-saga')!;
+  const equipCard = CARDS_BY_ID.get('sf_test-equipment')!;
+  const pwCard = CARDS_BY_ID.get('sf_test-planeswalker')!;
+  const sagaProfile = getCardEffectProfile(sagaCard);
+  const equipProfile = getCardEffectProfile(equipCard);
+  const pwProfile = getCardEffectProfile(pwCard);
+
+  const batchChecks: Array<{ ok: boolean; id: string; oracle: string; expected: string }> = [
+    {
+      ok: sagaProfile.sagaChapters >= 2,
+      id: sagaCard.id,
+      oracle: sagaProfile.oracleText,
+      expected: 'Saga com capítulos reconhecidos',
+    },
+    {
+      ok: equipProfile.equipment,
+      id: equipCard.id,
+      oracle: equipProfile.oracleText,
+      expected: 'Equipment com custo de equipar reconhecido',
+    },
+    {
+      ok: pwProfile.loyaltyAbilities >= 2,
+      id: pwCard.id,
+      oracle: pwProfile.oracleText,
+      expected: 'Planeswalker com habilidades de lealdade reconhecidas',
+    },
+  ];
+  for (const check of batchChecks) {
+    assert.ok(
+      check.ok,
+      `Efeito não mapeado (${check.expected}) em ${check.id}: "${check.oracle.replace(/\n/g, ' / ')}"`
+    );
+  }
+  assert.deepEqual(
+    getUncoveredEffectClauses(sagaCard),
+    [],
+    'Saga não deve ter cláusulas de efeito não cobertas'
+  );
+  console.log('✔ 9. Lote dinâmico (Saga, Equipment, Planeswalker) reconhecido com falha explícita OK');
+
+  // 10. Scope precision: "other creatures you control" excludes the source;
+  //     "nonartifact creatures your opponents control" skips artifact creatures.
+  let scopeDuel: ArenaDuelState = {
+    ...makeDuel(),
+    seats: {
+      ...makeDuel().seats,
+      PLAYER: {
+        ...makeDuel().seats.PLAYER,
+        battlefield: [
+          makePerm('anthem-1', 'sf_test-anthem', 'PLAYER'),
+          makePerm('ally-goblin', 'goblin-guide', 'PLAYER'),
+          makePerm('shrink-1', 'sf_test-shrink', 'PLAYER'),
+        ],
+      },
+      AI_1: {
+        ...makeDuel().seats.AI_1,
+        battlefield: [
+          makePerm('enemy-goblin', 'goblin-guide', 'AI_1'),
+          makePerm('enemy-orni', 'ornithopter', 'AI_1'),
+        ],
+      },
+    },
+  };
+  const statsOf = (id: string, seat: 'PLAYER' | 'AI_1') =>
+    arenaGetEffectiveStats(
+      scopeDuel,
+      scopeDuel.seats[seat].battlefield.find((p) => p.instanceId === id)!
+    );
+  assert.deepEqual(statsOf('anthem-1', 'PLAYER'), { power: 2, toughness: 1 }, '"Other creatures" não deve buffar a própria fonte');
+  assert.deepEqual(statsOf('ally-goblin', 'PLAYER'), { power: 3, toughness: 3 }, '"Other creatures you control" deve buffar aliados');
+  assert.deepEqual(statsOf('enemy-goblin', 'AI_1'), { power: 1, toughness: 1 }, '"Nonartifact" deve encolher Goblin Guide inimigo 2/2 → 1/1');
+  assert.deepEqual(statsOf('enemy-orni', 'AI_1'), { power: 0, toughness: 2 }, 'Criatura artefato inimiga não recebe "nonartifact -1/-1"');
+  console.log('✔ 10. Escopo de auras estáticas (other / nonartifact) OK');
+
+  // 11. Banisher Priest: temporary exile returns the creature when it leaves the battlefield
+  let banisherDuel: ArenaDuelState = {
+    ...makeDuel(),
+    seats: {
+      ...makeDuel().seats,
+      PLAYER: {
+        ...makeDuel().seats.PLAYER,
+        hand: ['banisher-priest#bp1'],
+        manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 2 },
+      },
+      AI_1: {
+        ...makeDuel().seats.AI_1,
+        battlefield: [
+          makePerm('enemy-guide', 'goblin-guide', 'AI_1'),
+          makePerm('enemy-angel', 'serra-angel', 'AI_1'),
+        ],
+      },
+    },
+  };
+  banisherDuel = arenaPushSpellToStack(banisherDuel, 'PLAYER', 'banisher-priest#bp1');
+  banisherDuel = arenaResolveTopOfStack(banisherDuel);
+  assert.equal(
+    banisherDuel.seats.AI_1.battlefield.length,
+    1,
+    'Banisher Priest deve exilar uma criatura inimiga ao entrar'
+  );
+  const banisherPerm = banisherDuel.seats.PLAYER.battlefield.find(
+    (p) => p.cardId === 'banisher-priest'
+  )!;
+  assert.ok(banisherPerm.exiledReturnCardId, 'Banisher Priest deve lembrar a carta exilada');
+
+  // Serra Angel (4/4) kills Banisher Priest (2/2) in combat → the exiled creature returns
+  let banisherCombat: ArenaDuelState = {
+    ...banisherDuel,
+    activeSeatId: 'AI_1',
+    phase: 'COMBAT_DAMAGE',
+    combat: {
+      defenderSeatId: 'PLAYER',
+      attackers: ['enemy-angel'],
+      blockers: [{ attackerId: 'enemy-angel', blockerId: banisherPerm.instanceId }],
+    },
+  };
+  banisherCombat = arenaResolveCombat(banisherCombat);
+  assert.equal(
+    banisherCombat.seats.PLAYER.battlefield.some((p) => p.cardId === 'banisher-priest'),
+    false,
+    'Banisher Priest deve morrer no combate contra Serra Angel 4/4'
+  );
+  assert.equal(
+    banisherCombat.seats.AI_1.battlefield.some((p) => p.cardId === 'goblin-guide'),
+    true,
+    'Carta exilada pelo Banisher Priest deve retornar ao campo ao sair de campo'
+  );
+  console.log('✔ 11. Banisher Priest (exílio temporário com retorno ao sair de campo) OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }
