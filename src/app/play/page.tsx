@@ -1,7 +1,46 @@
 'use client';
 
+import { useState } from 'react';
+import { Compass, Map as MapIcon } from 'lucide-react';
+import { AtlasOfPerim } from '@/components/overworld/AtlasOfPerim';
 import { OverworldCanvas } from '@/components/overworld/OverworldCanvas';
 
 export default function PlayPage() {
-  return <OverworldCanvas />;
+  const [view, setView] = useState<'ATLAS' | 'CANVAS'>('ATLAS');
+
+  return (
+    <div className="space-y-3">
+      {/* Compact Mode Toggle between Atlas do Perim & Classic Interactive Map */}
+      <div className="flex items-center justify-end gap-1.5">
+        <div className="inline-flex items-center gap-1 rounded-lg border border-[#d6a954]/35 bg-[#080c15]/90 p-1 shadow-lg">
+          <button
+            type="button"
+            onClick={() => setView('ATLAS')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-display text-[11px] font-extrabold uppercase tracking-wider transition ${
+              view === 'ATLAS'
+                ? 'border border-[#e8be6c]/70 bg-gradient-to-b from-[#332712] to-[#1b150b] text-[#f6dc9c]'
+                : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+            }`}
+          >
+            <Compass className="h-3.5 w-3.5" />
+            Atlas de Regiões
+          </button>
+          <button
+            type="button"
+            onClick={() => setView('CANVAS')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-display text-[11px] font-extrabold uppercase tracking-wider transition ${
+              view === 'CANVAS'
+                ? 'border border-sky-400/70 bg-sky-950/60 text-sky-200'
+                : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+            Mapa Clássico
+          </button>
+        </div>
+      </div>
+
+      {view === 'ATLAS' ? <AtlasOfPerim /> : <OverworldCanvas />}
+    </div>
+  );
 }
