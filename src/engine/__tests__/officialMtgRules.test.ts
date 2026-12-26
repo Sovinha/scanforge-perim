@@ -12,12 +12,16 @@ import {
   arenaPushSpellToStack,
   arenaResolveCombat,
   arenaResolveTopOfStack,
+  arenaTapMana,
   createArenaDuel,
   enforceLegendRuleSba,
+  getProducibleManaColors,
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
   type ArenaPermanent,
 } from '../arenaDuel';
+import { planSmartAutoTap } from '../arenaAutomation';
+import { registerDynamicCards } from '../dynamicCards';
 import {
   isPlaneswalkerCard,
   validateCommanderDeckOfficial,
@@ -358,11 +362,88 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 10. Liliana Oracle + Lealdade 1×/turno + Reconciliação exata de HP OK');
 
+  // 11. Multi-color / Dual Lands (e.g. Undercity Sewers: {U} or {B}) + Smart Auto-Tap
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_undercity-sewers',
+          name: 'Undercity Sewers',
+          colors: ['C'], // simulate previously cached dynamic card with colors=['C']
+          manaCost: '',
+          cmc: 0,
+          type: 'LAND',
+          keywords: [],
+          rulesId: 'TAP_ADD_ANY_COLOR',
+          realBrlRef: 40,
+          goldPrice: 120,
+          tierCap: 'RARE',
+          regionTag: 'MKM',
+        },
+        exactName: 'Undercity Sewers',
+        imageSmall: 'https://cards.scryfall.io/small/front/2/b/2b5801fb-2026-4f25-98bc-ebb2f95db84b.jpg',
+        imageNormal: 'https://cards.scryfall.io/normal/front/2/b/2b5801fb-2026-4f25-98bc-ebb2f95db84b.jpg',
+        imageArtCrop: 'https://cards.scryfall.io/art_crop/front/2/b/2b5801fb-2026-4f25-98bc-ebb2f95db84b.jpg',
+        setCode: 'MKM',
+        collectorNumber: '270',
+        oracleText: '({T}: Add {U} or {B}.)\nThis land enters tapped.\nWhen this land enters, surveil 1.',
+        typeLine: 'Land — Island Swamp',
+      },
+    ],
+    false
+  );
+  const sewersDef = CARDS_BY_ID.get('sf_undercity-sewers')!;
+  assert.deepEqual(
+    getProducibleManaColors(sewersDef),
+    ['U', 'B'],
+    'Undercity Sewers deve produzir exatamente {U} e {B}'
+  );
+
+  let dualState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('swamp'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  dualState = {
+    ...dualState,
+    seats: {
+      ...dualState.seats,
+      PLAYER: {
+        ...dualState.seats.PLAYER,
+        battlefield: [
+          makePerm('sewers-1', 'sf_undercity-sewers', 'PLAYER'),
+          makePerm('sewers-2', 'sf_undercity-sewers', 'PLAYER'),
+        ],
+      },
+    },
+  };
+  const tappedBlack = arenaTapMana(dualState, 'PLAYER', 'sewers-1', 'B');
+  assert.equal(tappedBlack.seats.PLAYER.manaPool.B, 1, 'Escolha manual {B} deve gerar 1 mana preto');
+  assert.equal(tappedBlack.seats.PLAYER.manaPool.U, 0, 'Escolha manual {B} não deve gerar mana azul');
+
+  const tappedBlue = arenaTapMana(tappedBlack, 'PLAYER', 'sewers-2', 'U');
+  assert.equal(tappedBlue.seats.PLAYER.manaPool.U, 1, 'Escolha manual {U} deve gerar 1 mana azul');
+
+  const blackTwoDrop = CARDS_BY_ID.get('gifted-aetherborn')!; // {B}{B}
+  const autoPlan = planSmartAutoTap(dualState, 'PLAYER', blackTwoDrop);
+  assert.equal(autoPlan.canAfford, true, 'Smart Auto-Tap deve pagar {B}{B} usando 2× Undercity Sewers');
+  assert.deepEqual(
+    autoPlan.tapChoices.map((c) => c.color),
+    ['B', 'B'],
+    'Smart Auto-Tap deve virar ambas Undercity Sewers especificamente para {B}'
+  );
+  console.log('✔ 11. Terras Duplas / Multicoloridas (Undercity Sewers {U}/{B}) + Smart Auto-Tap OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
   void arenaPushSpellToStack;
 
-  console.log('=== TODOS OS 10 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 11 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

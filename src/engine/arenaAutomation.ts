@@ -30,6 +30,7 @@ import {
   arenaResolveTopOfStack,
   arenaSpendMugic,
   arenaTapMana,
+  getProducibleManaColors,
   getEnemySeatIds,
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
@@ -766,7 +767,7 @@ const ALL_MANA: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 
 interface ManaSourceCandidate {
   permId: string;
-  color: ManaColor;
+  colors: ManaColor[];
   amount: number;
   isCreature: boolean;
   preciousScore: number;
@@ -802,7 +803,7 @@ function parseManaCost(
 function getPermanentManaOutput(
   state: ArenaDuelState,
   perm: ArenaPermanent
-): { color: ManaColor; amount: number; isCreature: boolean } | null {
+): { colors: ManaColor[]; amount: number; isCreature: boolean } | null {
   if (!arenaCanTapMana(state, perm)) return null;
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
   if (!card) return null;
@@ -810,39 +811,32 @@ function getPermanentManaOutput(
   // Never auto-sacrifice Black Lotus during Smart Auto-Tap
   if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return null;
 
-  switch (card.rulesId) {
-    case 'LAND_ADD_W':
-      return { color: 'W', amount: 1, isCreature: false };
-    case 'LAND_ADD_U':
-      return { color: 'U', amount: 1, isCreature: false };
-    case 'LAND_ADD_B':
-      return { color: 'B', amount: 1, isCreature: false };
-    case 'LAND_ADD_R':
-      return { color: 'R', amount: 1, isCreature: false };
-    case 'LAND_ADD_G':
-      return { color: 'G', amount: 1, isCreature: false };
-    case 'TAP_ADD_G':
-      return { color: 'G', amount: 1, isCreature: true };
-    case 'TAP_ADD_CC':
-      return { color: 'C', amount: 2, isCreature: false };
-    case 'METALCRAFT_TAP_ADD_ANY_COLOR':
-      return arenaCountArtifacts(state, perm.controller) >= 3
-        ? { color: 'U', amount: 1, isCreature: false }
-        : null;
-    default:
-      return null;
-  }
+  const colors = getProducibleManaColors(card);
+  if (colors.length === 0) return null;
+
+  return {
+    colors,
+    amount: card.rulesId === 'TAP_ADD_CC' ? 2 : 1,
+    isCreature: card.type === 'CREATURE',
+  };
+}
+
+export interface SmartAutoTapChoice {
+  permId: string;
+  color: ManaColor;
 }
 
 export interface SmartAutoTapPlan {
   canAfford: boolean;
   tapPermanentIds: string[];
+  tapChoices: SmartAutoTapChoice[];
 }
 
 /**
  * Smart Auto-Tap / Mana Resolver (MTG Arena style):
  * Calculates the exact minimal set of untapped lands/artifacts/dorks needed to cast `card`,
- * prioritizing leaving colors open that are needed by OTHER cards in hand or the Commander.
+ * supporting multi-color/dual/shock/surveil/any-color lands and prioritizing leaving
+ * flexible & scarce colors open for OTHER cards in hand or the Commander.
  */
 export function planSmartAutoTap(
   state: ArenaDuelState,
@@ -851,13 +845,13 @@ export function planSmartAutoTap(
   options?: { extraGeneric?: number; excludeHandInstanceId?: string }
 ): SmartAutoTapPlan {
   const seat = state.seats[seatId];
-  if (!seat) return { canAfford: false, tapPermanentIds: [] };
+  if (!seat) return { canAfford: false, tapPermanentIds: [], tapChoices: [] };
 
   const extraGeneric = options?.extraGeneric ?? 0;
 
   // Already payable with floating mana alone
   if (arenaCanPayMana(seat.manaPool, card, state, extraGeneric) !== null) {
-    return { canAfford: true, tapPermanentIds: [] };
+    return { canAfford: true, tapPermanentIds: [], tapChoices: [] };
   }
 
   // Compute how heavily each color is needed by OTHER cards in hand & Commander
@@ -894,10 +888,12 @@ export function planSmartAutoTap(
   for (const perm of seat.battlefield) {
     const out = getPermanentManaOutput(state, perm);
     if (!out) continue;
-    colorSupply[out.color] += out.amount;
+    for (const c of out.colors) {
+      colorSupply[c] += out.amount;
+    }
     rawSources.push({
       permId: perm.instanceId,
-      color: out.color,
+      colors: out.colors,
       amount: out.amount,
       isCreature: out.isCreature,
       preciousScore: 0,
@@ -905,38 +901,47 @@ export function planSmartAutoTap(
   }
 
   // Score each source: lower score = tap first!
-  // Colorless (Sol Ring) is cheapest to use for generic; scarce colors needed by hand are most precious.
+  // Colorless (Sol Ring) is cheapest for generic; mono-color lands are tapped before flexible dual/any-color lands.
   for (const src of rawSources) {
-    const scarcity =
-      src.color === 'C'
-        ? 0
-        : handColorDemand[src.color] / Math.max(1, colorSupply[src.color]);
-    // Prefer tapping lands over mana dorks (so Llanowar Elves can still attack/block when lands suffice)
+    const maxScarcity = Math.max(
+      0,
+      ...src.colors.map((c) =>
+        c === 'C' ? 0 : handColorDemand[c] / Math.max(1, colorSupply[c])
+      )
+    );
+    const flexibilityPenalty = Math.max(0, src.colors.length - 1) * 3.5;
     const creaturePenalty = src.isCreature ? 2.5 : 0;
-    src.preciousScore = scarcity * 10 + creaturePenalty;
+    src.preciousScore = maxScarcity * 10 + flexibilityPenalty + creaturePenalty;
   }
 
   const { colored, generic } = parseManaCost(card, state, extraGeneric);
   const simPool: Record<ManaColor, number> = { ...seat.manaPool };
-  const chosenIds: string[] = [];
+  const chosenChoices: SmartAutoTapChoice[] = [];
   const used = new Set<string>();
 
-  // Phase 1: Satisfy colored mana requirements first
-  for (const color of ALL_MANA) {
-    const needed = colored[color];
-    if (needed <= 0) continue;
+  // Phase 1: Satisfy colored mana requirements first (most constrained colors first)
+  const coloredOrder = ALL_MANA.filter((c) => colored[c] > 0).sort(
+    (a, b) => colorSupply[a] - colorSupply[b]
+  );
 
+  for (const color of coloredOrder) {
+    const needed = colored[color];
     while (simPool[color] < needed) {
       const candidate = rawSources
-        .filter((s) => !used.has(s.permId) && s.color === color)
-        .sort((a, b) => a.preciousScore - b.preciousScore || a.amount - b.amount)[0];
+        .filter((s) => !used.has(s.permId) && s.colors.includes(color))
+        .sort(
+          (a, b) =>
+            a.colors.length - b.colors.length ||
+            a.preciousScore - b.preciousScore ||
+            a.amount - b.amount
+        )[0];
 
       if (!candidate) {
-        return { canAfford: false, tapPermanentIds: [] };
+        return { canAfford: false, tapPermanentIds: [], tapChoices: [] };
       }
       used.add(candidate.permId);
-      chosenIds.push(candidate.permId);
-      simPool[candidate.color] += candidate.amount;
+      chosenChoices.push({ permId: candidate.permId, color });
+      simPool[color] += candidate.amount;
     }
   }
 
@@ -954,7 +959,6 @@ export function planSmartAutoTap(
     const candidates = rawSources
       .filter((s) => !used.has(s.permId))
       .sort((a, b) => {
-        // Avoid wasting Sol Ring (2 mana) when only 1 generic is needed and a 1-mana non-precious land exists
         const wasteA = a.amount > remainingGeneric ? 4 : 0;
         const wasteB = b.amount > remainingGeneric ? 4 : 0;
         return a.preciousScore + wasteA - (b.preciousScore + wasteB);
@@ -962,11 +966,12 @@ export function planSmartAutoTap(
 
     const pick = candidates[0];
     if (!pick) {
-      return { canAfford: false, tapPermanentIds: [] };
+      return { canAfford: false, tapPermanentIds: [], tapChoices: [] };
     }
+    const chosenColor = pick.colors[0] ?? 'C';
     used.add(pick.permId);
-    chosenIds.push(pick.permId);
-    simPool[pick.color] += pick.amount;
+    chosenChoices.push({ permId: pick.permId, color: chosenColor });
+    simPool[chosenColor] += pick.amount;
     remainingGeneric = Math.max(0, remainingGeneric - pick.amount);
   }
 
@@ -974,7 +979,8 @@ export function planSmartAutoTap(
   const verified = arenaCanPayMana(simPool, card, state, extraGeneric) !== null;
   return {
     canAfford: verified,
-    tapPermanentIds: verified ? chosenIds : [],
+    tapPermanentIds: verified ? chosenChoices.map((c) => c.permId) : [],
+    tapChoices: verified ? chosenChoices : [],
   };
 }
 
@@ -1205,8 +1211,8 @@ export function arenaCastSpellSmart(
   if (!plan.canAfford) return state;
 
   let next = state;
-  for (const pid of plan.tapPermanentIds) {
-    next = arenaTapMana(next, seatId, pid);
+  for (const step of plan.tapChoices) {
+    next = arenaTapMana(next, seatId, step.permId, step.color);
   }
   return arenaCastSpell(next, seatId, cardInstanceId, target);
 }
@@ -1230,8 +1236,8 @@ export function arenaPushSpellToStackSmart(
   if (!plan.canAfford) return state;
 
   let next = state;
-  for (const pid of plan.tapPermanentIds) {
-    next = arenaTapMana(next, seatId, pid);
+  for (const step of plan.tapChoices) {
+    next = arenaTapMana(next, seatId, step.permId, step.color);
   }
   return arenaPushSpellToStack(next, seatId, cardInstanceId, target);
 }
@@ -1429,8 +1435,8 @@ export function arenaCastCommanderSmart(
   if (!plan.canAfford) return state;
 
   let next = state;
-  for (const pid of plan.tapPermanentIds) {
-    next = arenaTapMana(next, seatId, pid);
+  for (const step of plan.tapChoices) {
+    next = arenaTapMana(next, seatId, step.permId, step.color);
   }
   return arenaCastCommander(next, seatId);
 }

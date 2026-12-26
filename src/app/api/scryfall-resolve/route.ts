@@ -167,9 +167,21 @@ function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord | null 
     '';
   const manaCost = raw.mana_cost ?? face?.mana_cost ?? '';
   const type = mapCardType(typeLine);
-  const rawColors = raw.colors ?? raw.color_identity ?? [];
-  const colors: ManaColor[] = rawColors.filter(
-    (c): c is ManaColor => c === 'W' || c === 'U' || c === 'B' || c === 'R' || c === 'G'
+  // In Scryfall, lands ALWAYS have raw.colors = [] (truthy empty array!), so use produced_mana / color_identity
+  const rawColors =
+    type === 'LAND'
+      ? (raw.produced_mana && raw.produced_mana.length > 0
+          ? raw.produced_mana
+          : raw.color_identity ?? [])
+      : (raw.colors && raw.colors.length > 0
+          ? raw.colors
+          : raw.color_identity ?? []);
+  const colors: ManaColor[] = Array.from(
+    new Set(
+      rawColors.filter(
+        (c): c is ManaColor => c === 'W' || c === 'U' || c === 'B' || c === 'R' || c === 'G'
+      )
+    )
   );
   if (colors.length === 0) colors.push('C');
 

@@ -14,6 +14,7 @@ import {
   type MugicAbility,
 } from './duelTypes';
 import { getCharacterPortraitUrl } from './scryfallArt';
+import { getDynamicCardRecord } from './dynamicCards';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
   CombatEvent,
@@ -2591,10 +2592,115 @@ export function arenaPlayLand(
   };
 }
 
+const WUBRG_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G'];
+
+/**
+ * Returns the exact list of mana colors a card can legally produce when tapped for mana.
+ * Handles basic lands, dual/shock/fast/surveil/verge lands, dynamic Scryfall lands
+ * (even if cached earlier with colors=['C']), and any-color mana sources.
+ */
+export function getProducibleManaColors(card: CardDef): ManaColor[] {
+  switch (card.rulesId) {
+    case 'LAND_ADD_W':
+      return ['W'];
+    case 'LAND_ADD_U':
+      return ['U'];
+    case 'LAND_ADD_B':
+      return ['B'];
+    case 'LAND_ADD_R':
+      return ['R'];
+    case 'LAND_ADD_G':
+    case 'TAP_ADD_G':
+      return ['G'];
+    case 'TAP_ADD_CC':
+      return ['C'];
+    case 'SHOCK_LAND_BR':
+      return ['B', 'R'];
+    case 'SHOCK_LAND_BG':
+    case 'FAST_LAND_BG':
+      return ['B', 'G'];
+    case 'SHOCK_LAND_RG':
+      return ['R', 'G'];
+    case 'METALCRAFT_TAP_ADD_ANY_COLOR':
+    case 'SACRIFICE_ADD_THREE_ANY_COLOR':
+      return ['W', 'U', 'B', 'R', 'G'];
+    case 'TAP_ADD_ANY_COLOR': {
+      const explicitWubrg = WUBRG_ORDER.filter((c) => card.colors.includes(c));
+      if (explicitWubrg.length >= 2) return explicitWubrg;
+
+      // Fallback for dynamic Scryfall cards cached with colors=['C']: inspect oracleText & typeLine
+      const dyn = getDynamicCardRecord(card.id);
+      if (dyn) {
+        const oracleLow = (dyn.oracleText ?? '').toLowerCase();
+        if (oracleLow.includes('any color') || oracleLow.includes('any one color')) {
+          return ['W', 'U', 'B', 'R', 'G'];
+        }
+        const found = new Set<ManaColor>();
+        const tl = (dyn.typeLine ?? '').toLowerCase();
+        if (tl.includes('plains') || /add[^.\n]*\{w\}/i.test(dyn.oracleText ?? '')) found.add('W');
+        if (tl.includes('island') || /add[^.\n]*\{u\}/i.test(dyn.oracleText ?? '')) found.add('U');
+        if (tl.includes('swamp') || /add[^.\n]*\{b\}/i.test(dyn.oracleText ?? '')) found.add('B');
+        if (tl.includes('mountain') || /add[^.\n]*\{r\}/i.test(dyn.oracleText ?? '')) found.add('R');
+        if (tl.includes('forest') || /add[^.\n]*\{g\}/i.test(dyn.oracleText ?? '')) found.add('G');
+        if (found.size > 0) {
+          return WUBRG_ORDER.filter((c) => found.has(c));
+        }
+      }
+
+      if (explicitWubrg.length === 1) return explicitWubrg;
+      return ['W', 'U', 'B', 'R', 'G'];
+    }
+    default:
+      return [];
+  }
+}
+
+function pickBestDefaultManaColor(
+  producible: ManaColor[],
+  seat: ArenaSeatState
+): ManaColor {
+  if (producible.length === 0) return 'C';
+  if (producible.length === 1) return producible[0];
+
+  // Demand-aware default: pick the producible color most needed by uncast spells in hand
+  const demand: Record<ManaColor, number> = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+  for (const hid of seat.hand) {
+    const c = CARDS_BY_ID.get(extractCardId(hid));
+    if (!c || c.type === 'LAND') continue;
+    for (const raw of c.manaCost.match(/\{([^}]+)\}/g) ?? []) {
+      const sym = raw.slice(1, -1).toUpperCase() as ManaColor;
+      if (sym in demand) demand[sym] += 1;
+    }
+  }
+  if (seat.commanderInZone && seat.commanderCardId) {
+    const cmd = CARDS_BY_ID.get(seat.commanderCardId);
+    if (cmd) {
+      for (const raw of cmd.manaCost.match(/\{([^}]+)\}/g) ?? []) {
+        const sym = raw.slice(1, -1).toUpperCase() as ManaColor;
+        if (sym in demand) demand[sym] += 0.75;
+      }
+    }
+  }
+
+  let best = producible[0];
+  let bestScore = -Infinity;
+  for (const col of producible) {
+    const deficit = demand[col] - seat.manaPool[col];
+    // Prefer color with highest unfulfilled demand; tie-break by lowest current pool
+    const score = deficit * 10 - seat.manaPool[col] * 0.5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = col;
+    }
+  }
+  return best;
+}
+
 export function arenaTapMana(
   state: ArenaDuelState,
   seatId: SeatId,
-  permanentInstanceId: string
+  permanentInstanceId: string,
+  chosenColor?: ManaColor
 ): ArenaDuelState {
   if (state.winnerTeam) return state;
   const seat = state.seats[seatId];
@@ -2603,94 +2709,30 @@ export function arenaTapMana(
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
   if (!card) return state;
 
+  const producible = getProducibleManaColors(card);
+  if (producible.length === 0) return state;
+
   const nextPool = { ...seat.manaPool };
   let sacrificed = false;
-  let desc = '';
-  let manaColor: ManaColor = 'C';
+  let manaColor: ManaColor =
+    chosenColor && producible.includes(chosenColor)
+      ? chosenColor
+      : pickBestDefaultManaColor(producible, seat);
   let manaAmount = 1;
+  let desc = `{${manaColor}}`;
 
-  switch (card.rulesId) {
-    case 'LAND_ADD_W':
-      nextPool.W += 1;
-      desc = '{W}';
-      manaColor = 'W';
-      break;
-    case 'LAND_ADD_U':
-      nextPool.U += 1;
-      desc = '{U}';
-      manaColor = 'U';
-      break;
-    case 'LAND_ADD_B':
-      nextPool.B += 1;
-      desc = '{B}';
-      manaColor = 'B';
-      break;
-    case 'LAND_ADD_R':
-      nextPool.R += 1;
-      desc = '{R}';
-      manaColor = 'R';
-      break;
-    case 'LAND_ADD_G':
-    case 'TAP_ADD_G':
-      nextPool.G += 1;
-      desc = '{G}';
-      manaColor = 'G';
-      break;
-    case 'TAP_ADD_CC':
-      nextPool.C += 2;
-      desc = '{C}{C}';
-      manaColor = 'C';
-      manaAmount = 2;
-      break;
-    case 'METALCRAFT_TAP_ADD_ANY_COLOR':
-    case 'TAP_ADD_ANY_COLOR':
-      nextPool.U += 1;
-      desc = '{U}';
-      manaColor = 'U';
-      break;
-    case 'SHOCK_LAND_BR':
-      if (nextPool.B <= nextPool.R) {
-        nextPool.B += 1;
-        desc = '{B}';
-        manaColor = 'B';
-      } else {
-        nextPool.R += 1;
-        desc = '{R}';
-        manaColor = 'R';
-      }
-      break;
-    case 'SHOCK_LAND_BG':
-    case 'FAST_LAND_BG':
-      if (nextPool.B <= nextPool.G) {
-        nextPool.B += 1;
-        desc = '{B}';
-        manaColor = 'B';
-      } else {
-        nextPool.G += 1;
-        desc = '{G}';
-        manaColor = 'G';
-      }
-      break;
-    case 'SHOCK_LAND_RG':
-      if (nextPool.R <= nextPool.G) {
-        nextPool.R += 1;
-        desc = '{R}';
-        manaColor = 'R';
-      } else {
-        nextPool.G += 1;
-        desc = '{G}';
-        manaColor = 'G';
-      }
-      break;
-    case 'SACRIFICE_ADD_THREE_ANY_COLOR':
-      nextPool.R += 3;
-      desc = '{R}{R}{R}';
-      manaColor = 'R';
-      manaAmount = 3;
-      sacrificed = true;
-      break;
-    default:
-      return state;
+  if (card.rulesId === 'TAP_ADD_CC') {
+    manaColor = 'C';
+    manaAmount = 2;
+    nextPool.C += 2;
+    desc = '{C}{C}';
+  } else if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') {
+    manaAmount = 3;
+    nextPool[manaColor] += 3;
+    desc = `{${manaColor}}{${manaColor}}{${manaColor}}`;
+    sacrificed = true;
+  } else {
+    nextPool[manaColor] += 1;
   }
 
   return emitEvent(
@@ -5333,7 +5375,10 @@ export function arenaCheckAiStackResponses(
       if (arenaCanPayMana(tapped.seats[sid].manaPool, counterDef, tapped) !== null) {
         break;
       }
-      tapped = arenaTapMana(tapped, sid, src.instanceId);
+      const srcCard = CARDS_BY_ID.get(extractCardId(src.cardId));
+      const producible = srcCard ? getProducibleManaColors(srcCard) : [];
+      const preferred = producible.find((c) => neededColors.has(c));
+      tapped = arenaTapMana(tapped, sid, src.instanceId, preferred);
     }
 
     if (arenaCanPayMana(tapped.seats[sid].manaPool, counterDef, tapped) !== null) {

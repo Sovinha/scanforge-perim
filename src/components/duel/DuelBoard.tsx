@@ -103,6 +103,7 @@ import {
   createStoryArenaDuel,
   getCardsToBottomForMulligan,
   getEnemySeatIds,
+  getProducibleManaColors,
   type ArenaDuelState,
   type ArenaFormat,
   type ArenaPermanent,
@@ -339,6 +340,11 @@ export function DuelBoard() {
     Array<{ attackerId: string; blockerId: string }>
   >([]);
   const [pendingTarget, setPendingTarget] = useState<PendingTarget | null>(null);
+  const [pendingManaPicker, setPendingManaPicker] = useState<{
+    permId: string;
+    cardName: string;
+    colors: ManaColor[];
+  } | null>(null);
   const [hoveredCard, setHoveredCard] = useState<HoveredCardInfo | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
   const [showConfigDrawer, setShowConfigDrawer] = useState(false);
@@ -1652,8 +1658,18 @@ export function DuelBoard() {
           return;
         }
         if (canMana) {
-          playSfx('MANA');
-          setArena(arenaTapMana(arena, 'PLAYER', perm.instanceId));
+          const producible = getProducibleManaColors(card);
+          if (producible.length > 1) {
+            playSfx('CLICK');
+            setPendingManaPicker({
+              permId: perm.instanceId,
+              cardName: card.name,
+              colors: producible,
+            });
+          } else {
+            playSfx('MANA');
+            setArena(arenaTapMana(arena, 'PLAYER', perm.instanceId, producible[0]));
+          }
           return;
         }
         if (canFirebreathe) {
@@ -1831,8 +1847,18 @@ export function DuelBoard() {
           isEnemy={isEnemy}
           onClick={() => {
             if (canTapOne) {
-              playSfx('MANA');
-              setArena(arenaTapMana(arena, 'PLAYER', topPerm.instanceId));
+              const producible = getProducibleManaColors(card);
+              if (producible.length > 1) {
+                playSfx('CLICK');
+                setPendingManaPicker({
+                  permId: topPerm.instanceId,
+                  cardName: card.name,
+                  colors: producible,
+                });
+              } else {
+                playSfx('MANA');
+                setArena(arenaTapMana(arena, 'PLAYER', topPerm.instanceId, producible[0]));
+              }
             }
           }}
           onMouseEnter={() =>
@@ -4561,6 +4587,76 @@ export function DuelBoard() {
             setArena(nextGame);
           }}
         />
+      )}
+      {pendingManaPicker && arena && (
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          onClick={() => setPendingManaPicker(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#d6a954]/60 bg-[#0b1220]/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div>
+                <p className="font-mono text-[10px] uppercase tracking-widest text-[#d6a954]">
+                  Escolher Cor de Mana
+                </p>
+                <h3 className="font-display text-sm font-bold text-white">
+                  {pendingManaPicker.cardName}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingManaPicker(null)}
+                className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
+              {pendingManaPicker.colors.map((color) => {
+                const labelMap: Record<ManaColor, string> = {
+                  W: 'Branco',
+                  U: 'Azul',
+                  B: 'Preto',
+                  R: 'Vermelho',
+                  G: 'Verde',
+                  C: 'Incolor',
+                };
+                const toneMap: Record<ManaColor, string> = {
+                  W: 'border-amber-200/60 bg-amber-100/10 hover:bg-amber-100/20 text-amber-100',
+                  U: 'border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200',
+                  B: 'border-purple-400/60 bg-purple-900/35 hover:bg-purple-800/45 text-purple-100',
+                  R: 'border-rose-400/60 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200',
+                  G: 'border-emerald-400/60 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200',
+                  C: 'border-slate-400/60 bg-slate-500/15 hover:bg-slate-500/25 text-slate-200',
+                };
+                return (
+                  <button
+                    key={color}
+                    type="button"
+                    onClick={() => {
+                      playSfx('MANA');
+                      setArena((cur) =>
+                        cur
+                          ? arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, color)
+                          : cur
+                      );
+                      setPendingManaPicker(null);
+                    }}
+                    className={`flex min-w-[92px] flex-col items-center gap-1.5 rounded-xl border px-3.5 py-3 font-display text-xs font-bold transition active:scale-95 ${toneMap[color]}`}
+                  >
+                    <MtgManaIcon color={color} size="lg" />
+                    <span>
+                      +{color} · {labelMap[color]}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

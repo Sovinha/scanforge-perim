@@ -76,6 +76,10 @@ export function getDynamicCardOracleText(cardId: string): string | undefined {
   return dynamicById.get(cardId)?.oracleText;
 }
 
+export function getDynamicCardRecord(cardId: string): DynamicMtgCardRecord | undefined {
+  return dynamicById.get(cardId);
+}
+
 export function getAllDynamicCards(): DynamicMtgCardRecord[] {
   return Array.from(dynamicById.values());
 }
