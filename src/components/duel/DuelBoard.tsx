@@ -684,7 +684,7 @@ export function DuelBoard() {
 
   // Auto-select a legal format whenever the user switches deck so they never enter an illegal format
   useEffect(() => {
-    if (storyChapter || isTowerMode || isDraftMode) return;
+    if (storyChapter || isTowerMode || isDraftMode || (isAutoStart && qMtgFormat)) return;
     const currentIsLegal = eligibleFormats.some((e) => e.format.id === mtgFormat);
     if (!currentIsLegal && eligibleFormats.length > 0) {
       const priority: MtgFormatId[] = [
@@ -1204,10 +1204,20 @@ export function DuelBoard() {
           startingLifeMode:
             activeTowerRun || activeDraftMatch || isRankedMode
               ? 'STANDARD'
-              : mtgFormat === 'COMMANDER' || mtgFormat === 'CASUAL'
+              : (isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
+                    ? qMtgFormat
+                    : mtgFormat) === 'COMMANDER' ||
+                  (isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
+                    ? qMtgFormat
+                    : mtgFormat) === 'CASUAL'
                 ? lifeMode
                 : 'STANDARD',
-          playerCommanderId: activeDeck?.commanderCardId,
+          playerCommanderId:
+            (isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
+              ? qMtgFormat
+              : mtgFormat) === 'COMMANDER'
+              ? activeDeck?.commanderCardId
+              : undefined,
           playerDeckCardIds: deckCardIds,
           primaryOpponent: effectiveOpponent,
           activeLocation:
@@ -1220,7 +1230,12 @@ export function DuelBoard() {
               : selectedGear?.id,
           mode: activeCupRound ? 'CUP' : 'FREE',
           rulesMode: activeTowerRun ? 'SCANFORGE_HYBRID' : rulesMode,
-          mtgFormat: activeTowerRun || activeDraftMatch ? 'CASUAL' : mtgFormat,
+          mtgFormat:
+            activeTowerRun || activeDraftMatch
+              ? 'CASUAL'
+              : isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
+                ? qMtgFormat
+                : mtgFormat,
           enableTowerModifiers: Boolean(activeTowerRun),
           requireCoinFlip: true,
         });
