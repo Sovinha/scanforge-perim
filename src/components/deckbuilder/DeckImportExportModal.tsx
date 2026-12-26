@@ -66,10 +66,12 @@ export function DeckImportExportModal({
       new Set([
         ...parsed.externalMainRefs.map((r) => r.name),
         ...parsed.sideboardEntries.filter((sb) => !sb.cardId).map((sb) => sb.name),
+        ...parsed.commanderLines.filter((cl) => !cl.matchedCard).map((cl) => cl.rawName),
       ])
     );
 
-    // Automatically resolve ANY official MTG card via Scryfall CDN so 100% of the deck is playable!
+    // Automatically resolve ANY official MTG card via Scryfall CDN (exact + fuzzy + flavor_name)
+    let missingFromScryfall: string[] = [];
     if (unmatchedNames.length > 0) {
       setResolving(true);
       try {
@@ -83,12 +85,19 @@ export function DeckImportExportModal({
             resolved?: DynamicMtgCardRecord[];
             notFound?: string[];
           };
+          missingFromScryfall = data.notFound ?? [];
           if (data.resolved && data.resolved.length > 0) {
             registerDynamicCards(data.resolved, true);
             setParseRev((v) => v + 1);
             finalParsed = parseDecklistText(rawText);
             setResolveNote(
-              `✔ ${data.resolved.length} carta(s) oficial(is) liberada(s) via Scryfall!`
+              missingFromScryfall.length > 0
+                ? `✔ ${data.resolved.length} liberada(s) via Scryfall · ⚠️ Não encontradas na base Scryfall: ${missingFromScryfall.join(', ')}`
+                : `✔ ${data.resolved.length} carta(s) oficial(is) liberada(s) via Scryfall!`
+            );
+          } else if (missingFromScryfall.length > 0) {
+            setResolveNote(
+              `⚠️ Não encontradas na base pública do Scryfall: ${missingFromScryfall.join(', ')}`
             );
           }
         }

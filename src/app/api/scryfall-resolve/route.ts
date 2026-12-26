@@ -6,6 +6,7 @@ import type { CardDef, CardType, ManaColor } from '@/engine/types';
 
 interface ScryfallCardRaw {
   name: string;
+  flavor_name?: string;
   mana_cost?: string;
   cmc?: number;
   type_line?: string;
@@ -239,7 +240,66 @@ function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord | null 
     oracleText,
     typeLine,
     startingLoyalty: parseStat(raw.loyalty ?? face?.loyalty),
+    aliases: Array.from(
+      new Set(
+        [
+          raw.name,
+          raw.flavor_name,
+          raw.name.includes(' // ') ? raw.name.split(' // ')[0].trim() : undefined,
+        ].filter((s): s is string => Boolean(s))
+      )
+    ),
   };
+}
+
+async function resolveFallbackSingleCard(
+  requestedName: string
+): Promise<DynamicMtgCardRecord | null> {
+  const headers = {
+    'User-Agent': 'ScanForgePerim/1.0 (https://143-95-215-217.sslip.io)',
+  };
+
+  // Tier 2: Scryfall fuzzy named lookup (handles typos, DFC front faces, punctuation)
+  try {
+    const res = await fetch(
+      `https://api.scryfall.com/cards/named?fuzzy=${encodeURIComponent(requestedName)}`,
+      { headers }
+    );
+    if (res.ok) {
+      const raw = (await res.json()) as ScryfallCardRaw;
+      const compiled = compileScryfallCard(raw);
+      if (compiled) {
+        compiled.aliases = Array.from(new Set([...(compiled.aliases ?? []), requestedName]));
+        return compiled;
+      }
+    }
+  } catch {
+    // continue to Tier 3
+  }
+
+  // Tier 3: Scryfall search including extras & flavor_name (UB / Through the Omenpaths / Arena)
+  try {
+    const q = `("${requestedName.replace(/"/g, '')}" OR flavor:"${requestedName.replace(/"/g, '')}") include:extras`;
+    const res = await fetch(
+      `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}`,
+      { headers }
+    );
+    if (res.ok) {
+      const json = (await res.json()) as { data?: ScryfallCardRaw[] };
+      const first = json.data?.[0];
+      if (first) {
+        const compiled = compileScryfallCard(first);
+        if (compiled) {
+          compiled.aliases = Array.from(new Set([...(compiled.aliases ?? []), requestedName]));
+          return compiled;
+        }
+      }
+    }
+  } catch {
+    // give up gracefully
+  }
+
+  return null;
 }
 
 /**
@@ -319,8 +379,21 @@ export async function POST(req: Request) {
         resolved.push(compiled);
       }
 
+      const batchNotFound: string[] = [];
       for (const nf of json.not_found ?? []) {
-        if (nf.name) notFound.push(nf.name);
+        if (nf.name) batchNotFound.push(nf.name);
+      }
+
+      // Tier 2 & 3 fallback for cards not found by exact /cards/collection (DFCs, flavor_name, UB, typos)
+      for (const missingName of batchNotFound) {
+        const fallback = await resolveFallbackSingleCard(missingName);
+        if (fallback) {
+          CACHE.set(missingName.toLowerCase(), fallback);
+          CACHE.set(fallback.exactName.toLowerCase(), fallback);
+          resolved.push(fallback);
+        } else {
+          notFound.push(missingName);
+        }
       }
     } catch {
       notFound.push(...batch);

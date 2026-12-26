@@ -13,11 +13,39 @@ export interface DynamicMtgCardRecord {
   oracleText: string;
   typeLine: string;
   startingLoyalty?: number;
+  /** Exact requested names, flavor_name (UB/Omenpaths), and front-face aliases */
+  aliases?: string[];
 }
 
 const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
 const dynamicById = new Map<string, DynamicMtgCardRecord>();
+const dynamicAliasToCardId = new Map<string, string>();
 let hydrated = false;
+
+function normalizeAliasKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function indexAliases(rec: DynamicMtgCardRecord): void {
+  const candidates = [
+    rec.card.name,
+    rec.exactName,
+    ...(rec.aliases ?? []),
+  ];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    dynamicAliasToCardId.set(normalizeAliasKey(raw), rec.card.id);
+    if (raw.includes('//')) {
+      const front = raw.split('//')[0]?.trim();
+      if (front) dynamicAliasToCardId.set(normalizeAliasKey(front), rec.card.id);
+    }
+  }
+}
 
 /**
  * Registers authentic official MTG cards fetched from Scryfall into the live
@@ -31,11 +59,19 @@ export function registerDynamicCards(
   let changed = false;
   for (const rec of records) {
     if (!rec?.card?.id) continue;
-    dynamicById.set(rec.card.id, rec);
+    const prev = dynamicById.get(rec.card.id);
+    const mergedAliases = Array.from(
+      new Set([...(prev?.aliases ?? []), ...(rec.aliases ?? [])])
+    );
+    const mergedRec: DynamicMtgCardRecord = { ...rec, aliases: mergedAliases };
+    dynamicById.set(rec.card.id, mergedRec);
+    indexAliases(mergedRec);
 
     if (!CARDS_BY_ID.has(rec.card.id)) {
       (CARDS_BY_ID as Map<string, CardDef>).set(rec.card.id, rec.card);
       ALL_CARDS.push(rec.card);
+      changed = true;
+    } else if (mergedAliases.length > (prev?.aliases?.length ?? 0)) {
       changed = true;
     }
 
@@ -78,6 +114,19 @@ export function getDynamicCardOracleText(cardId: string): string | undefined {
 
 export function getDynamicCardRecord(cardId: string): DynamicMtgCardRecord | undefined {
   return dynamicById.get(cardId);
+}
+
+export function resolveDynamicAliasCard(rawName: string): CardDef | undefined {
+  const id = dynamicAliasToCardId.get(normalizeAliasKey(rawName));
+  if (id) return CARDS_BY_ID.get(id);
+  if (rawName.includes('//')) {
+    const front = rawName.split('//')[0]?.trim();
+    if (front) {
+      const fid = dynamicAliasToCardId.get(normalizeAliasKey(front));
+      if (fid) return CARDS_BY_ID.get(fid);
+    }
+  }
+  return undefined;
 }
 
 export function getAllDynamicCards(): DynamicMtgCardRecord[] {

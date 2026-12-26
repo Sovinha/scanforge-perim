@@ -1,4 +1,5 @@
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
+import { resolveDynamicAliasCard } from './dynamicCards';
 import {
   isOfficialMtgCard,
   SCRYFALL_EXACT_NAME_BY_ID,
@@ -85,6 +86,9 @@ function resolveLocalCard(rawName: string): CardDef | undefined {
   const key = normalizeCardKey(rawName);
   const direct = CARDS_BY_NORMALIZED_NAME.get(key);
   if (direct) return direct;
+
+  const dynAlias = resolveDynamicAliasCard(rawName);
+  if (dynAlias) return dynAlias;
 
   const aliasId = BASIC_LAND_ALIASES[key];
   if (aliasId) return CARDS_BY_ID.get(aliasId);
