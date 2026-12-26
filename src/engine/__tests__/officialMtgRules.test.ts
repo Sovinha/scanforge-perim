@@ -10,6 +10,7 @@ import {
   arenaCreateToken,
   arenaCrewVehicle,
   arenaDeclareAttackers,
+  arenaHasKeyword,
   arenaPassTurn,
   arenaPlayLand,
   arenaPushSpellToStack,
@@ -861,10 +862,315 @@ function runOfficialMtgRulesTests() {
   assert.equal(clsLvl2.counters.charge, 2, 'Classe deve evoluir para Nível 2');
   console.log('✔ 15. Sagas (Cap. I–III + Sacrifício), Veículos (Tripular N) e Classes (Nível 1→2) OK');
 
+  // 16. Universal Oracle Engine: Flash (Lampejo), ETB Tap, ETB Hexproof, ETB Hand Exile,
+  // Modal Instants, Stun Counters (Rule 122.1d), Kicker/Reforçar (-2/-2 -> -6/-6), and Token-Creating Instants
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_saru-destemido',
+          name: 'Saru, Destemido',
+          colors: ['G'],
+          manaCost: '{2}{G}',
+          cmc: 3,
+          type: 'CREATURE',
+          power: 3,
+          toughness: 2,
+          keywords: ['Flash'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 20,
+          goldPrice: 60,
+          tierCap: 'RARE',
+          regionTag: 'STR',
+        },
+        exactName: 'Saru, Destemido',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '1',
+        oracleText: 'Lampejo\nQuando Saru entra, outra criatura alvo que você controla ganha resistência a magia até o final do turno.',
+        typeLine: 'Legendary Creature — Kelpien Officer',
+      },
+      {
+        card: {
+          id: 'sf_zangao-irritante',
+          name: 'Zangão Irritante',
+          colors: ['W'],
+          manaCost: '{1}{W}',
+          cmc: 2,
+          type: 'CREATURE',
+          power: 2,
+          toughness: 2,
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 5,
+          goldPrice: 15,
+          tierCap: 'COMMON',
+          regionTag: 'STR',
+        },
+        exactName: 'Zangão Irritante',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '2',
+        oracleText: 'Quando esta criatura entrar, vire a criatura alvo que um oponente controla.',
+        typeLine: 'Artifact Creature — Borg',
+      },
+      {
+        card: {
+          id: 'sf_zero-sensitivo',
+          name: 'Zero, Sensitivo Incorpóreo',
+          colors: ['W', 'B'],
+          manaCost: '{1}{W}{B}',
+          cmc: 3,
+          type: 'CREATURE',
+          power: 2,
+          toughness: 2,
+          keywords: ['Lifelink'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 25,
+          goldPrice: 70,
+          tierCap: 'RARE',
+          regionTag: 'STR',
+        },
+        exactName: 'Zero, Sensitivo Incorpóreo',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '3',
+        oracleText: 'Vínculo com a vida\nQuando Zero entrar, olhe a mão do oponente alvo. Você pode exilar um card não de terreno da mão dele.',
+        typeLine: 'Legendary Artifact Creature — Medusan Scientist',
+      },
+      {
+        card: {
+          id: 'sf_primeira-diretriz',
+          name: 'Considere a Primeira Diretriz',
+          colors: ['U'],
+          manaCost: '{2}{U}',
+          cmc: 3,
+          type: 'INSTANT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 15,
+          goldPrice: 45,
+          tierCap: 'RARE',
+          regionTag: 'STR',
+        },
+        exactName: 'Considere a Primeira Diretriz',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '4',
+        oracleText:
+          'Escolha um —\n• Interferir — Anule a mágica alvo, a menos que seu controlador pague {3}.\n• Observar — Vire até uma criatura alvo e coloque um marcador de atordoamento nela. Compre um card.',
+        typeLine: 'Instant',
+      },
+      {
+        card: {
+          id: 'sf_ejetar-reator',
+          name: 'Ejetar o Reator de Dobra',
+          colors: ['B'],
+          manaCost: '{1}{B}',
+          cmc: 2,
+          type: 'INSTANT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 8,
+          goldPrice: 25,
+          tierCap: 'UNCOMMON',
+          regionTag: 'STR',
+        },
+        exactName: 'Ejetar o Reator de Dobra',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '5',
+        oracleText:
+          'Reforçar — Sacrifique um artefato ou uma criatura.\nA criatura alvo recebe -2/-2 até o final do turno. Se esta mágica foi reforçada, em vez disso, aquela criatura recebe -6/-6 até o final do turno.',
+        typeLine: 'Instant',
+      },
+      {
+        card: {
+          id: 'sf_efeito-genesis',
+          name: 'Efeito Gênesis',
+          colors: ['R'],
+          manaCost: '{4}{R}',
+          cmc: 5,
+          type: 'INSTANT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 20,
+          goldPrice: 60,
+          tierCap: 'RARE',
+          regionTag: 'STR',
+        },
+        exactName: 'Efeito Gênesis',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '6',
+        oracleText:
+          'Efeito Gênesis causa 6 pontos de dano à criatura alvo. Destrua o terreno alvo que você controla. Crie uma ficha de terreno Planeta virada com o nome Novo Planeta, com "{T}: Adicione um mana de qualquer cor".',
+        typeLine: 'Instant',
+      },
+    ],
+    false
+  );
+
+  // 16A: Saru (Flash on opponent's turn + Hexproof ETB)
+  let oraState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('forest'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  oraState = {
+    ...oraState,
+    activeSeatId: 'AI_1', // opponent's turn!
+    phase: 'COMBAT_DECLARE_BLOCKERS',
+    seats: {
+      ...oraState.seats,
+      PLAYER: {
+        ...oraState.seats.PLAYER,
+        hand: ['sf_saru-destemido'],
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 3, C: 0 },
+        battlefield: [makePerm('ally-1', 'llanowar-elves', 'PLAYER')],
+      },
+    },
+  };
+  oraState = arenaPushSpellToStack(oraState, 'PLAYER', 'sf_saru-destemido');
+  assert.equal(oraState.stack.length, 1, 'Criatura com Lampejo (Saru) deve entrar na pilha no turno do oponente');
+  oraState = arenaResolveTopOfStack(oraState);
+  const allyAfterSaru = oraState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'ally-1')!;
+  assert.equal(
+    arenaHasKeyword(allyAfterSaru, 'hexproof'),
+    true,
+    'ETB de Saru deve conceder Resistência a Magia (Hexproof) a outra criatura controlada'
+  );
+
+  // 16B: Zangão Irritante (ETB taps enemy creature) + Zero (ETB exiles nonland from enemy hand)
+  oraState = {
+    ...oraState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...oraState.seats,
+      PLAYER: {
+        ...oraState.seats.PLAYER,
+        hand: ['sf_zangao-irritante', 'sf_zero-sensitivo'],
+        manaPool: { W: 3, U: 0, B: 2, R: 0, G: 0, C: 0 },
+      },
+      AI_1: {
+        ...oraState.seats.AI_1,
+        hand: ['lightning-bolt'],
+        battlefield: [makePerm('enemy-cr-1', 'serra-angel', 'AI_1')],
+      },
+    },
+  };
+  oraState = arenaResolveTopOfStack(arenaPushSpellToStack(oraState, 'PLAYER', 'sf_zangao-irritante'));
+  assert.equal(
+    oraState.seats.AI_1.battlefield.find((p) => p.instanceId === 'enemy-cr-1')?.tapped,
+    true,
+    'ETB de Zangão Irritante deve virar criatura inimiga'
+  );
+  oraState = arenaResolveTopOfStack(arenaPushSpellToStack(oraState, 'PLAYER', 'sf_zero-sensitivo'));
+  assert.ok(
+    oraState.seats.AI_1.exile.includes('lightning-bolt'),
+    'ETB de Zero deve exilar carta não-terreno da mão do oponente'
+  );
+
+  // 16C: Considere a Primeira Diretriz (Modal: Observar -> Tap + Stun Counter + Draw; Stun blocks untap!)
+  const handBeforeObs = oraState.seats.PLAYER.hand.length;
+  oraState = {
+    ...oraState,
+    seats: {
+      ...oraState.seats,
+      PLAYER: {
+        ...oraState.seats.PLAYER,
+        hand: [...oraState.seats.PLAYER.hand, 'sf_primeira-diretriz'],
+        manaPool: { W: 0, U: 3, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  oraState = arenaResolveTopOfStack(arenaPushSpellToStack(oraState, 'PLAYER', 'sf_primeira-diretriz'));
+  const stunnedEnemy = oraState.seats.AI_1.battlefield.find((p) => p.instanceId === 'enemy-cr-1')!;
+  assert.equal(stunnedEnemy.counters.stun, 1, 'Considere a Primeira Diretriz (Observar) deve colocar 1 marcador de atordoamento');
+  assert.equal(oraState.seats.PLAYER.hand.length, handBeforeObs + 1, 'Observar deve comprar 1 carta');
+  oraState = arenaPassTurn(oraState); // AI_1 untap step -> stun counter removed, creature STAYS tapped!
+  const afterUntapEnemy = oraState.seats.AI_1.battlefield.find((p) => p.instanceId === 'enemy-cr-1')!;
+  assert.equal(afterUntapEnemy.tapped, true, 'Criatura com marcador de atordoamento permanece virada na etapa de desvirar (Regra 122.1d)');
+  assert.equal(afterUntapEnemy.counters.stun ?? 0, 0, 'Marcador de atordoamento é removido ao impedir o desvirar');
+
+  // 16D: Ejetar o Reator de Dobra (Reforçar sacrificando criatura 1/1 -> -6/-6 mata criatura 4/4!)
+  oraState = {
+    ...oraState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...oraState.seats,
+      PLAYER: {
+        ...oraState.seats.PLAYER,
+        hand: ['sf_ejetar-reator'],
+        manaPool: { W: 0, U: 0, B: 2, R: 0, G: 0, C: 0 },
+        battlefield: [makePerm('sac-elf', 'llanowar-elves', 'PLAYER')],
+      },
+      AI_1: {
+        ...oraState.seats.AI_1,
+        battlefield: [makePerm('big-4-4', 'serra-angel', 'AI_1')],
+      },
+    },
+  };
+  oraState = arenaResolveTopOfStack(arenaPushSpellToStack(oraState, 'PLAYER', 'sf_ejetar-reator'));
+  assert.equal(
+    oraState.seats.AI_1.battlefield.some((p) => p.instanceId === 'big-4-4'),
+    false,
+    'Ejetar o Reator de Dobra reforçado (-6/-6) deve eliminar criatura 4/4'
+  );
+
+  // 16E: Efeito Gênesis (6 dano + destrói terreno próprio + cria ficha de terreno virada Novo Planeta que gera qualquer cor)
+  oraState = {
+    ...oraState,
+    seats: {
+      ...oraState.seats,
+      PLAYER: {
+        ...oraState.seats.PLAYER,
+        hand: ['sf_efeito-genesis'],
+        manaPool: { W: 0, U: 0, B: 0, R: 5, G: 0, C: 0 },
+        battlefield: [makePerm('my-mtn', 'mountain', 'PLAYER')],
+      },
+      AI_1: {
+        ...oraState.seats.AI_1,
+        battlefield: [makePerm('big-6-6', 'baneslayer-angel', 'AI_1')],
+      },
+    },
+  };
+  oraState = arenaResolveTopOfStack(arenaPushSpellToStack(oraState, 'PLAYER', 'sf_efeito-genesis'));
+  assert.equal(
+    oraState.seats.AI_1.battlefield.some((p) => p.instanceId === 'big-6-6'),
+    false,
+    'Efeito Gênesis (6 dano) deve matar criatura 5/5'
+  );
+  const planetToken = oraState.seats.PLAYER.battlefield.find(
+    (p) => p.isToken && p.cardId === 'token-land-any'
+  );
+  assert.ok(planetToken, 'Efeito Gênesis deve criar a ficha de terreno Novo Planeta');
+  assert.equal(planetToken.tapped, true, 'Ficha Novo Planeta entra virada');
+  console.log('✔ 16. Motor Oracle Universal (Lampejo, ETB Virar/Hexproof/Exílio, Modais, Atordoamento, Reforçar e Ficha Terreno) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
 
-  console.log('=== TODOS OS 15 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 16 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

@@ -128,6 +128,7 @@ import {
   type ParsedActivatedAbility,
 } from '@/engine/activatedAbilities';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
+import { hasFlashSpeed, isPureCounterspell } from '@/engine/oracleEffects';
 import { extractCardId } from '@/engine/duelTypes';
 import { formatStars } from '@/engine/towerModifiers';
 import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
@@ -2686,8 +2687,7 @@ export function DuelBoard() {
                       arena.stack.length === 0 &&
                       card.type === 'LAND' &&
                       seat.landsPlayedThisTurn < 1;
-                    const isCounterspellCard =
-                      card.rulesId === 'COUNTER_TARGET_SPELL';
+                    const isCounterspellCard = isPureCounterspell(card);
                     const hasEnemyOnStack = arena.stack.some(
                       (s) => s.controller !== 'PLAYER' && !s.countered
                     );
@@ -2696,7 +2696,7 @@ export function DuelBoard() {
                       !isPreGamePending &&
                       card.type !== 'LAND' &&
                       ((isPlayerMain && arena.stack.length === 0) ||
-                        (card.type === 'INSTANT' &&
+                        (hasFlashSpeed(card) &&
                           (!isCounterspellCard || hasEnemyOnStack))) &&
                       arenaCanAffordWithAutoTap(arena, 'PLAYER', card, {
                         excludeHandInstanceId: handId,

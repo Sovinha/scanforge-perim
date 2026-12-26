@@ -199,6 +199,10 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const shieldCounters = perm.counters?.shield ?? 0;
   const loyaltyCounters = perm.counters?.loyalty ?? 0;
   const chargeCounters = perm.counters?.charge ?? 0;
+  const stunCounters = perm.counters?.stun ?? 0;
+  const hasTempHexproof = Boolean(
+    perm.tempKeywords?.some((k) => k.toLowerCase() === 'hexproof')
+  );
 
   // MTG Arena square proportions: creatures larger in front, lands/artifacts crisp in back
   const sizeClass = isLand
@@ -416,6 +420,8 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         minusCounters > 0 ||
         shieldCounters > 0 ||
         chargeCounters > 0 ||
+        stunCounters > 0 ||
+        hasTempHexproof ||
         (loyaltyCounters > 0 && effP > 0)) && (
         <div className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex flex-col items-end gap-0.5">
           {plusCounters > 0 && (
@@ -448,6 +454,22 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               className="flex h-5 items-center justify-center rounded-full border border-sky-200 bg-sky-600 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
             >
               ⚡{chargeCounters}
+            </span>
+          )}
+          {stunCounters > 0 && (
+            <span
+              title={`${stunCounters} marcador(es) de Atordoamento (não desvira)`}
+              className="flex h-5 items-center justify-center rounded-full border border-cyan-200 bg-cyan-700 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
+            >
+              💫{stunCounters}
+            </span>
+          )}
+          {hasTempHexproof && (
+            <span
+              title="Resistência a Magia até o fim do turno"
+              className="flex h-5 items-center justify-center rounded-full border border-emerald-200 bg-emerald-800 px-1.5 font-mono text-[8.5px] font-black text-emerald-100 shadow-lg"
+            >
+              HEX
             </span>
           )}
           {loyaltyCounters > 0 && effP > 0 && (

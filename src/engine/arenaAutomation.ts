@@ -9,6 +9,7 @@ import {
   getVehicleCrewCost,
   parseClassLevels,
 } from './permanentTypes';
+import { hasFlashSpeed, isPureCounterspell } from './oracleEffects';
 import type {
   ArenaDuelState,
   ArenaPermanent,
@@ -1304,8 +1305,8 @@ export function playerHasCastableInstant(state: ArenaDuelState): boolean {
 
   for (const hid of p.hand) {
     const c = CARDS_BY_ID.get(extractCardId(hid));
-    if (!c || c.type !== 'INSTANT') continue;
-    if (c.rulesId === 'COUNTER_TARGET_SPELL' && !hasEnemySpellOnStack) {
+    if (!c || !hasFlashSpeed(c)) continue;
+    if (isPureCounterspell(c) && !hasEnemySpellOnStack) {
       continue;
     }
     if (
