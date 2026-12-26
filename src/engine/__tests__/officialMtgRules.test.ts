@@ -2368,11 +2368,220 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 26. Commander não-lendário (903.3) + 2HG vida/derrota compartilhada (810.8a) OK');
 
+  // 27. Auditoria Rakan (Jace -8, Morningtide's Light, Mulldrifter ETB, Investigador de Segredos 1/1, Practiced Offense)
+  // 27A: Jace -8 draws 7 cards and wins even at exactly 8 loyalty (goes to GY)
+  let jaceUltState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  jaceUltState = {
+    ...jaceUltState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...jaceUltState.seats,
+      PLAYER: {
+        ...jaceUltState.seats.PLAYER,
+        deck: ['island', 'island', 'island', 'island', 'island'], // 5 cards (< 7) -> empties & wins!
+        hand: [],
+        battlefield: [
+          {
+            ...makePerm('jace-8', 'jace-wielder-of-mysteries', 'PLAYER'),
+            counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 8, charge: 0 },
+          },
+        ],
+      },
+    },
+  };
+  jaceUltState = arenaActivateLoyalty(jaceUltState, 'PLAYER', 'jace-8', 'MINUS_2');
+  assert.equal(
+    jaceUltState.winnerTeam,
+    'A',
+    'Jace (-8) com 8 de lealdade deve comprar até 7 cartas e vencer se o grimório esvaziar (mesmo indo ao cemitério)'
+  );
+  assert.equal(jaceUltState.seats.PLAYER.hand.length, 5, 'Jace (-8) deve comprar todas as 5 cartas restantes');
+
+  // 27B: Morningtide's Light prevents all combat damage until your next turn
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_morningtides-light',
+          name: "Morningtide's Light",
+          colors: ['W'],
+          manaCost: '{3}{W}',
+          cmc: 4,
+          type: 'SORCERY',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 6,
+          goldPrice: 6,
+          tierCap: 'RARE',
+          regionTag: 'ECL',
+        },
+        exactName: "Morningtide's Light",
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'ECL',
+        collectorNumber: '27',
+        oracleText:
+          "Exile any number of target creatures. Return those cards to the battlefield tapped at the beginning of the next end step. Until your next turn, prevent all damage that would be dealt to you. Exile Morningtide's Light.",
+        typeLine: 'Sorcery',
+      },
+      {
+        card: {
+          id: 'sf_practiced-offense',
+          name: 'Practiced Offense',
+          colors: ['W'],
+          manaCost: '{1}{W}',
+          cmc: 2,
+          type: 'INSTANT',
+          keywords: ['Flashback'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 4,
+          goldPrice: 4,
+          tierCap: 'UNCOMMON',
+          regionTag: 'SOS',
+        },
+        exactName: 'Practiced Offense',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'SOS',
+        collectorNumber: '25',
+        oracleText:
+          'Put a +1/+1 counter on target creature. It gains double strike until end of turn.\nFlashback {3}{W}',
+        typeLine: 'Instant',
+      },
+    ],
+    false
+  );
+  let mlState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  mlState = {
+    ...mlState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...mlState.seats,
+      PLAYER: {
+        ...mlState.seats.PLAYER,
+        life: 8,
+        hand: ['sf_morningtides-light'],
+        manaPool: { W: 4, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      },
+      AI_1: {
+        ...mlState.seats.AI_1,
+        battlefield: [{ ...makePerm('big-atk', 'serra-angel', 'AI_1'), summoningSickness: false }],
+      },
+    },
+  };
+  mlState = arenaResolveTopOfStack(
+    arenaPushSpellToStack(mlState, 'PLAYER', 'sf_morningtides-light')
+  );
+  mlState = arenaPassTurn(mlState);
+  mlState = arenaResolveCombat(arenaDeclareAttackers(mlState, ['big-atk'], 'PLAYER'));
+  assert.equal(
+    mlState.seats.PLAYER.life,
+    8,
+    "Morningtide's Light deve prevenir todo o dano de combate até o próximo turno (8 → 8)"
+  );
+
+  // 27C: Mulldrifter ETB draws 2 cards
+  let mdState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  mdState = {
+    ...mdState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...mdState.seats,
+      PLAYER: {
+        ...mdState.seats.PLAYER,
+        hand: ['mulldrifter'],
+        manaPool: { W: 0, U: 5, B: 0, R: 0, G: 0, C: 0 },
+        deck: ['island', 'island', 'island'],
+      },
+    },
+  };
+  mdState = arenaResolveTopOfStack(arenaPushSpellToStack(mdState, 'PLAYER', 'mulldrifter'));
+  assert.equal(mdState.seats.PLAYER.hand.length, 2, 'Mulldrifter deve comprar 2 cartas no ETB');
+
+  // 27D: Investigador de Segredos (Delver) starts as 1/1 without Flying
+  const delverDef = CARDS_BY_ID.get('delver-of-secrets')!;
+  assert.equal(delverDef.name, 'Investigador de Segredos');
+  assert.equal(delverDef.power, 1, 'Face frontal de Investigador de Segredos é 1/1');
+  assert.equal(delverDef.toughness, 1, 'Face frontal de Investigador de Segredos é 1/1');
+  assert.equal(delverDef.keywords.includes('Flying'), false, 'Face frontal não tem Voar');
+
+  // 27E: Practiced Offense grants Double Strike via Oracle parser
+  let poState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  poState = {
+    ...poState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...poState.seats,
+      PLAYER: {
+        ...poState.seats.PLAYER,
+        hand: ['sf_practiced-offense'],
+        manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        battlefield: [makePerm('po-cr', 'savannah-lions', 'PLAYER')],
+      },
+    },
+  };
+  poState = arenaResolveTopOfStack(
+    arenaPushSpellToStack(poState, 'PLAYER', 'sf_practiced-offense', {
+      seatId: 'PLAYER',
+      permanentId: 'po-cr',
+    })
+  );
+  const poCr = poState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'po-cr')!;
+  assert.equal(
+    arenaHasKeyword(poCr, 'double strike'),
+    true,
+    'Practiced Offense deve conceder Golpe Duplo até o fim do turno'
+  );
+  assert.equal(poCr.counters.plusOne, 1, 'Practiced Offense deve colocar marcador +1/+1');
+  console.log("✔ 27. Auditoria Rakan (Jace -8, Morningtide's Light, Mulldrifter ETB, Delver 1/1, Practiced Offense) OK");
+
   // Ensure unused imports stay clean
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 26 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 27 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

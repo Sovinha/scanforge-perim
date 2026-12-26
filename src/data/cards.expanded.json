@@ -97,18 +97,16 @@
   },
   {
     "id": "delver-of-secrets",
-    "name": "Sondador de Segredos",
+    "name": "Investigador de Segredos",
     "colors": [
       "U"
     ],
     "manaCost": "{U}",
     "cmc": 1,
     "type": "CREATURE",
-    "power": 3,
-    "toughness": 2,
-    "keywords": [
-      "Flying"
-    ],
+    "power": 1,
+    "toughness": 1,
+    "keywords": [],
     "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 12,
     "goldPrice": 12,

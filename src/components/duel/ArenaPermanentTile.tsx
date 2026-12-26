@@ -598,11 +598,13 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         >
           {loyaltyQuickActions.map((act) => {
             const isPlus = act.costLabel.startsWith('+');
+            const absCost = Math.abs(Number.parseInt(act.costLabel, 10) || 0);
+            const isUltReady = !isPlus && absCost >= 6 && act.canPay;
             return (
               <button
                 key={act.costLabel}
                 type="button"
-                title={act.title}
+                title={isUltReady ? `⭐ ULTIMATE PRONTO! ${act.title}` : act.title}
                 disabled={!act.canPay}
                 onClick={(e) => {
                   e.stopPropagation();
@@ -611,10 +613,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                 className={`min-h-[28px] min-w-[34px] whitespace-nowrap rounded-full border px-2.5 py-1 font-display text-[10.5px] font-black shadow-lg transition hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
                   isPlus
                     ? 'border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 text-white'
-                    : 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white'
+                    : isUltReady
+                      ? 'animate-pulse border-amber-200 bg-gradient-to-b from-amber-400 to-rose-600 text-[#0a0d13] ring-2 ring-amber-300'
+                      : 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white'
                 }`}
               >
-                {act.costLabel}
+                {isUltReady ? `★${act.costLabel}` : act.costLabel}
               </button>
             );
           })}

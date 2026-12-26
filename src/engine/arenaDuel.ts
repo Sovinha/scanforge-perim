@@ -373,6 +373,7 @@ export interface ArenaSeatState {
   poisonCounters: number;
   avatarGearId?: string;
   creatureGearId?: string;
+  preventDamageUntilTurn?: number;
   extraDrawPerTurn: number;
   creatureAuraBonus: number;
 }
@@ -1913,6 +1914,26 @@ function applyEtbTriggers(
       break;
     }
     default: {
+      if (card.id === 'mulldrifter') {
+        const beforeDeck = next.seats[seatId].deck.length;
+        const drawnSeat = drawFromSeat(next.seats[seatId], 2);
+        const drawnQty = Math.max(0, beforeDeck - drawnSeat.deck.length);
+        next = {
+          ...next,
+          seats: { ...next.seats, [seatId]: drawnSeat },
+        };
+        if (drawnQty > 0) {
+          next = applySheoldredOnDraw(next, seatId, drawnQty);
+        }
+        next = pushTrigger(
+          next,
+          'ETB',
+          card.name,
+          seat.name,
+          `Comprou ${drawnQty} carta(s) ao entrar em campo!`
+        );
+        break;
+      }
       if (isVorinclexTransformCard(card)) {
         // Official Vorinclex ETB: search library for up to 2 Forest cards and put them into your hand
         const curSeat = next.seats[seatId];
@@ -2052,6 +2073,7 @@ function buildSeat(params: {
   maxMugic: number;
   avatarGearId?: string;
   creatureGearId?: string;
+  preventDamageUntilTurn?: number;
   preferredCommanderId?: string;
   enableCommanderZone?: boolean;
   mtgFormat?: MtgFormatId;
@@ -5267,7 +5289,17 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
     }
 
     if (blkIds.length === 0) {
-      if (aSt.power > 0) {
+      const defProtectedByLight =
+        (next.seats[defSeatId].preventDamageUntilTurn ?? -1) >= next.turn;
+      if (defProtectedByLight) {
+        next = {
+          ...next,
+          log: [
+            ...next.log,
+            `✨ [Proteção] Dano de combate de ${aName} em ${next.seats[defSeatId].name} foi prevenido!`,
+          ],
+        };
+      } else if (aSt.power > 0) {
         next = applyHpDelta(next, defSeatId, -aSt.power, `Combate: ${aName}`);
         if (aLifelink) {
           next = applyHpDelta(next, atkSeatId, aSt.power, `Vínculo com a Vida: ${aName}`);
@@ -6617,6 +6649,13 @@ export function getPlaneswalkerAbilities(
           title: 'Triturar 2 & Comprar 1',
           description: 'Triture 2 cartas do grimório e compre 1 carta (vence se o grimório esvaziar).',
         },
+        {
+          mode: 'MINUS_2',
+          costDelta: -8,
+          costLabel: '-8',
+          title: 'Ultimate: Comprar 7',
+          description: 'Compre 7 cartas. Se o seu grimório estiver vazio, você vence o jogo!',
+        },
       ];
     case 'nicol-bolas-dragon-god':
       return [
@@ -7107,6 +7146,25 @@ function executeOracleActions(
             ],
           };
         }
+        break;
+      }
+
+      case 'PREVENT_PLAYER_DAMAGE_UNTIL_NEXT_TURN': {
+        const curSeat = next.seats[seatId];
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [seatId]: {
+              ...curSeat,
+              preventDamageUntilTurn: next.turn + 1,
+            },
+          },
+          log: [
+            ...next.log,
+            `✨ ${prefix} previne todo o dano que seria causado a ${curSeat.name} até seu próximo turno!`,
+          ],
+        };
         break;
       }
 
@@ -8358,8 +8416,8 @@ export function arenaActivateLoyalty(
       delta = mode === 'MINUS_2' && curLoyalty >= 2 ? -2 : 1;
       label = delta === -2 ? '-2' : '+1';
     } else if (cid === 'jace-wielder-of-mysteries') {
-      delta = 1;
-      label = '+1';
+      delta = mode === 'MINUS_2' && curLoyalty >= 8 ? -8 : 1;
+      label = delta === -8 ? '-8' : '+1';
     } else if (cid === 'nicol-bolas-dragon-god') {
       delta = mode === 'MINUS_2' && curLoyalty >= 3 ? -3 : 1;
       label = delta === -3 ? '-3' : '+1';
@@ -8493,27 +8551,56 @@ export function arenaActivateLoyalty(
       }
     } else if (cid === 'jace-wielder-of-mysteries') {
       const curSeat = next.seats[seatId];
-      const milled = curSeat.deck.slice(0, 2);
-      const afterMill = {
-        ...curSeat,
-        deck: curSeat.deck.slice(2),
-        graveyard: [...curSeat.graveyard, ...milled],
-      };
-      if (afterMill.deck.length === 0) {
-        return {
+      if (delta === -8) {
+        const beforeDeck = curSeat.deck.length;
+        const afterDraw = drawFromSeat(curSeat, 7);
+        const drawnQty = Math.max(0, beforeDeck - afterDraw.deck.length);
+        const deckEmptyNow = beforeDeck < 7 || afterDraw.deck.length === 0;
+        next = {
           ...next,
-          winnerTeam: curSeat.teamId,
+          seats: { ...next.seats, [seatId]: afterDraw },
           log: [
             ...next.log,
-            `🏆 [Jace, Manipulador de Mistérios] ${curSeat.name} venceu ao comprar com grimório vazio!`,
+            `📘 Jace (-8): comprou ${drawnQty} carta(s)!`,
           ],
         };
+        if (drawnQty > 0) {
+          next = applySheoldredOnDraw(next, seatId, drawnQty);
+        }
+        if (deckEmptyNow && !next.winnerTeam) {
+          return {
+            ...next,
+            winnerTeam: curSeat.teamId,
+            log: [
+              ...next.log,
+              `🏆 [Jace, Manipulador de Mistérios -8] ${curSeat.name} venceu com o grimório vazio!`,
+            ],
+          };
+        }
+      } else {
+        const milled = curSeat.deck.slice(0, 2);
+        const afterMill = {
+          ...curSeat,
+          deck: curSeat.deck.slice(2),
+          graveyard: [...curSeat.graveyard, ...milled],
+        };
+        if (afterMill.deck.length === 0) {
+          return {
+            ...next,
+            winnerTeam: curSeat.teamId,
+            log: [
+              ...next.log,
+              `🏆 [Jace, Manipulador de Mistérios] ${curSeat.name} venceu ao comprar com grimório vazio!`,
+            ],
+          };
+        }
+        next = {
+          ...next,
+          seats: { ...next.seats, [seatId]: drawFromSeat(afterMill, 1) },
+          log: [...next.log, `📘 Jace (+1): triturou ${milled.length} e comprou 1 carta.`],
+        };
+        next = applySheoldredOnDraw(next, seatId, 1);
       }
-      next = {
-        ...next,
-        seats: { ...next.seats, [seatId]: drawFromSeat(afterMill, 1) },
-        log: [...next.log, `📘 Jace (+1): triturou ${milled.length} e comprou 1 carta.`],
-      };
     } else if (cid === 'nicol-bolas-dragon-god') {
       if (delta === 1) {
         const updatedSeats = { ...next.seats };

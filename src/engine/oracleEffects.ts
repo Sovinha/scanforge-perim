@@ -5,6 +5,7 @@ import { getDynamicCardRecord } from './dynamicCards';
 export type OracleActionKind =
   | 'TAP_ENEMY_CREATURE'
   | 'GRANT_TEMP_KEYWORD'
+  | 'PREVENT_PLAYER_DAMAGE_UNTIL_NEXT_TURN'
   | 'EXILE_OPPONENT_HAND_NONLAND'
   | 'DISCARD_OPPONENT_HAND_NONLAND'
   | 'REVEAL_OPPONENT_HAND'
@@ -107,8 +108,9 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     actions.push({ kind: 'TAP_ENEMY_CREATURE', stunCounters });
   }
 
-  // 3. Grant temporary keyword (Hexproof, Indestructible, Flying, First Strike, Lifelink, Trample, Vigilance)
+  // 3. Grant temporary keyword (Double Strike, Hexproof, Indestructible, Flying, First Strike, Lifelink, Trample, Vigilance)
   const kwMap: Array<[RegExp, string]> = [
+    [/(?:gains?|ganha|has|tem)\s+double strike|golpe duplo/i, 'Double Strike'],
     [/(?:gains?|ganha)\s+hexproof|resistência a magia/i, 'Hexproof'],
     [/(?:gains?|ganha)\s+indestructible|indestrutível/i, 'Indestructible'],
     [/(?:gains?|ganha)\s+flying|voar/i, 'Flying'],
@@ -122,6 +124,15 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
       actions.push({ kind: 'GRANT_TEMP_KEYWORD', keyword: kw });
       break;
     }
+  }
+
+  // 3b. Prevent all damage that would be dealt to you until your next turn (e.g. Morningtide's Light)
+  if (
+    /prevent all damage that would be dealt to you|previna todo o dano que seria causado a você/i.test(
+      low.replace(/\n/g, ' ')
+    )
+  ) {
+    actions.push({ kind: 'PREVENT_PLAYER_DAMAGE_UNTIL_NEXT_TURN' });
   }
 
   // 4. Look at / reveal opponent's hand (Exile nonland, Discard nonland, or Reveal only)
