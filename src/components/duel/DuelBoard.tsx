@@ -1023,6 +1023,7 @@ export function DuelBoard() {
           activeLocation,
           playerGearId: selectedGear?.id,
           mode: activeCupRound ? 'CUP' : 'FREE',
+          mtgFormat: activeTowerRun || activeDraftMatch ? 'CASUAL' : mtgFormat,
           enableTowerModifiers: Boolean(activeTowerRun),
           requireCoinFlip: true,
         });
@@ -5041,6 +5042,7 @@ export function DuelBoard() {
               activeLocation,
               playerGearId: selectedGear?.id,
               mode: arena.mode,
+              mtgFormat: arena.mtgFormat,
               requireCoinFlip: true,
               customOpponents:
                 seriesState.opponentMainIds.length >= 15

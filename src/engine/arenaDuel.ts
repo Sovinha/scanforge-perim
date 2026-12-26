@@ -30,6 +30,10 @@ import {
   type RulesMode,
 } from './officialMtgRules';
 import {
+  buildLegalNpcDeckForFormat,
+  type MtgFormatId,
+} from './formats';
+import {
   formatStars,
   getSeatModifierRank,
   rollInitialTowerModifiers,
@@ -362,6 +366,7 @@ export interface ArenaDuelState {
     spellsCastBySeat?: Partial<Record<SeatId, number>>;
   };
   rulesMode: RulesMode;
+  mtgFormat?: MtgFormatId;
   twoHeadedGiant?: boolean;
   towerModifiers?: TowerMatchModifiersState;
   startingHpBySeat?: Partial<Record<SeatId, number>>;
@@ -390,6 +395,7 @@ export interface CreateArenaDuelOptions {
   playerGearId?: string;
   mode?: 'FREE' | 'STORY' | 'CUP';
   rulesMode?: RulesMode;
+  mtgFormat?: MtgFormatId;
   twoHeadedGiant?: boolean;
   enableTowerModifiers?: boolean;
   storyChapterId?: string;
@@ -1812,6 +1818,7 @@ function buildSeat(params: {
   creatureGearId?: string;
   preferredCommanderId?: string;
   enableCommanderZone?: boolean;
+  mtgFormat?: MtgFormatId;
   bonusLands: number;
   startsWithSolRing: boolean;
   extraOpeningCards: number;
@@ -1821,8 +1828,19 @@ function buildSeat(params: {
   seqStart: number;
 }): { seat: ArenaSeatState; nextSeq: number } {
   let seq = params.seqStart;
+  const normalizedNpc =
+    !params.isHuman && params.mtgFormat && params.mtgFormat !== 'CASUAL'
+      ? buildLegalNpcDeckForFormat(
+          params.rawCardIds,
+          params.mtgFormat,
+          params.preferredCommanderId
+        )
+      : {
+          deckCardIds: params.rawCardIds,
+          commanderCardId: params.preferredCommanderId,
+        };
   const shuffled = shuffle(
-    buildDeckIds(params.rawCardIds, params.seatId.toLowerCase()),
+    buildDeckIds(normalizedNpc.deckCardIds, params.seatId.toLowerCase()),
     params.rng
   );
   const battlefield: ArenaPermanent[] = [];
@@ -1860,13 +1878,11 @@ function buildSeat(params: {
   }
 
   const pickCommander = (): string | null => {
-    if (
-      params.preferredCommanderId &&
-      CARDS_BY_ID.has(params.preferredCommanderId)
-    ) {
-      return params.preferredCommanderId;
+    const prefCmd = normalizedNpc.commanderCardId ?? params.preferredCommanderId;
+    if (prefCmd && CARDS_BY_ID.has(prefCmd)) {
+      return prefCmd;
     }
-    const creatures = params.rawCardIds
+    const creatures = normalizedNpc.deckCardIds
       .map((id) => CARDS_BY_ID.get(extractCardId(id)))
       .filter((c): c is CardDef => Boolean(c && c.type === 'CREATURE'))
       .sort((a, b) => b.cmc - a.cmc || (b.power ?? 0) - (a.power ?? 0));
@@ -1926,6 +1942,7 @@ export function createArenaDuel({
   playerGearId,
   mode = 'FREE',
   rulesMode = 'SCANFORGE_HYBRID',
+  mtgFormat,
   twoHeadedGiant = false,
   enableTowerModifiers = false,
   storyChapterId,
@@ -2031,6 +2048,7 @@ export function createArenaDuel({
     creatureGearId: effAiGear,
     preferredCommanderId: opp1Custom?.commanderCardId,
     enableCommanderZone,
+    mtgFormat,
     bonusLands: effBonusLands,
     startsWithSolRing: effSolRing,
     extraOpeningCards: effExtraOpen,
@@ -2077,6 +2095,7 @@ export function createArenaDuel({
       maxMugic: isOfficial ? 0 : 4,
       preferredCommanderId: customAlly?.commanderCardId,
       enableCommanderZone,
+      mtgFormat,
       bonusLands: isOfficial ? 0 : difficulty >= 4 ? 1 : 0,
       startsWithSolRing: false,
       extraOpeningCards: 0,
@@ -2116,6 +2135,7 @@ export function createArenaDuel({
       maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
       preferredCommanderId: opp2Custom?.commanderCardId,
       enableCommanderZone,
+      mtgFormat,
       bonusLands: effBonusLands,
       startsWithSolRing: effSolRing,
       extraOpeningCards: effExtraOpen,
@@ -2159,6 +2179,7 @@ export function createArenaDuel({
       maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
       preferredCommanderId: opp2Custom?.commanderCardId,
       enableCommanderZone,
+      mtgFormat,
       bonusLands: effBonusLands,
       startsWithSolRing: effSolRing,
       extraOpeningCards: effExtraOpen,
@@ -2193,6 +2214,7 @@ export function createArenaDuel({
       maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
       preferredCommanderId: opp3Custom?.commanderCardId,
       enableCommanderZone,
+      mtgFormat,
       bonusLands: effBonusLands,
       startsWithSolRing: effSolRing,
       extraOpeningCards: effExtraOpen,
@@ -2260,6 +2282,7 @@ export function createArenaDuel({
     difficulty,
     mode,
     rulesMode,
+    mtgFormat,
     twoHeadedGiant,
     towerModifiers,
     startingHpBySeat,

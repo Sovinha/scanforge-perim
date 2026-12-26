@@ -30,6 +30,11 @@ import {
   rollInitialTowerModifiers,
 } from '../towerModifiers';
 import {
+  buildLegalNpcDeckForFormat,
+  validateDeckForFormat,
+  type MtgFormatId,
+} from '../formats';
+import {
   isPlaneswalkerCard,
   validateCommanderDeckOfficial,
 } from '../officialMtgRules';
@@ -477,11 +482,47 @@ function runOfficialMtgRulesTests() {
   assert.ok(afterHalfHp.towerModifiers?.slot3, 'Slot 3 deve estar preenchido com uma Anomalia sorteada');
   console.log('✔ 12. Modificadores Roguelike da Torre (50 efeitos, 3 slots, Anomalia ≤50% HP) OK');
 
+  // 13. Strict Format Enforcement for NPC Decks across PAUPER, STANDARD, MODERN, LEGACY, COMMANDER
+  const dirtyNpcCards = [
+    'sol-ring',
+    'black-lotus-relic',
+    'primeval-titan',
+    'sheoldred-apocalypse',
+    'sheoldred-apocalypse',
+    'lightning-bolt',
+    'brainstorm',
+    'swords-to-plowshares',
+    'swamp',
+    'island',
+  ];
+  for (const fmt of ['PAUPER', 'STANDARD', 'MODERN', 'LEGACY', 'COMMANDER'] as MtgFormatId[]) {
+    const built = buildLegalNpcDeckForFormat(dirtyNpcCards, fmt);
+    const counts = new Map<string, number>();
+    for (const cid of built.deckCardIds) counts.set(cid, (counts.get(cid) ?? 0) + 1);
+    const entries = Array.from(counts.entries()).map(([cardId, qty]) => ({ cardId, qty }));
+    const res = validateDeckForFormat(entries, fmt);
+    assert.equal(
+      res.legal,
+      true,
+      `Deck de NPC no formato ${fmt} deve ter 0 violações (erros: ${res.violations.map((v) => v.reasonPt).join('; ')})`
+    );
+    if (fmt === 'COMMANDER') {
+      assert.ok(built.commanderCardId, 'NPC em Commander deve ter um Comandante lendário válido');
+      const cmdCheck = validateCommanderDeckOfficial(entries, built.commanderCardId!);
+      assert.equal(
+        cmdCheck.valid,
+        true,
+        `Deck de NPC em Commander deve passar na auditoria 903 oficial (erros: ${cmdCheck.violations.join('; ')})`
+      );
+    }
+  }
+  console.log('✔ 13. Decks de NPC 100% válidos em PAUPER, STANDARD, MODERN, LEGACY e COMMANDER OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
   void arenaPushSpellToStack;
 
-  console.log('=== TODOS OS 12 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 13 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();
