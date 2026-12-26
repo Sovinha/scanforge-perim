@@ -24,25 +24,66 @@ const MONO_COLORS: Array<{ color: 'W' | 'U' | 'B' | 'R' | 'G'; name: string; acc
 ];
 
 function buildFormatMonoStarters(fmt: MtgFormatId) {
+  const isCmd = fmt === 'COMMANDER';
+  const targetTotal = isCmd ? 100 : 60;
+  const maxCopies = isCmd ? 1 : 4;
   return MONO_COLORS.map((mc) => {
     const legalNonLands = ALL_CARDS.filter(
       (c) =>
         c.type !== 'LAND' &&
         !c.id.startsWith('token-') &&
         c.regionTag !== 'TOKEN' &&
+        !c.name.toLowerCase().startsWith('ficha ') &&
         c.colors.includes(mc.color) &&
         c.colors.length === 1 &&
         isCardLegalInFormat(c.id, fmt)
     );
-    const cmd =
-      fmt === 'COMMANDER'
-        ? legalNonLands.find((c) => isLegalCommanderCard(c.id))
-        : undefined;
+    const legalColorless = ALL_CARDS.filter(
+      (c) =>
+        c.type !== 'LAND' &&
+        !c.id.startsWith('token-') &&
+        c.regionTag !== 'TOKEN' &&
+        !c.name.toLowerCase().startsWith('ficha ') &&
+        c.colors.length === 1 &&
+        c.colors[0] === 'C' &&
+        isCardLegalInFormat(c.id, fmt)
+    );
+    const cmd = isCmd
+      ? legalNonLands.find((c) => isLegalCommanderCard(c.id))
+      : undefined;
+
+    const counts = new Map<string, number>();
+    let nonLandTotal = 0;
+    const targetNonLands = isCmd ? 63 : 36;
+    const addCard = (id: string) => {
+      const cur = counts.get(id) ?? 0;
+      if (cur >= maxCopies || id === cmd?.id || nonLandTotal >= targetNonLands) return false;
+      counts.set(id, cur + 1);
+      nonLandTotal += 1;
+      return true;
+    };
+
+    const pool = [...legalNonLands, ...legalColorless];
+    for (let pass = 0; pass < maxCopies && nonLandTotal < targetNonLands; pass += 1) {
+      for (const c of pool) {
+        if (nonLandTotal >= targetNonLands) break;
+        addCard(c.id);
+      }
+    }
+
+    const landTarget = Math.max(0, (isCmd ? targetTotal - 1 : targetTotal) - nonLandTotal);
+    if (landTarget > 0) counts.set(mc.landId, landTarget);
+
+    const entries = Array.from(counts.entries()).map(([cardId, qty]) => ({ cardId, qty }));
+    const totalCards = entries.reduce((sum, e) => sum + e.qty, 0) + (cmd ? 1 : 0);
+
     return {
       ...mc,
       commanderName: cmd?.name,
       commanderId: cmd?.id,
-      cardCount: legalNonLands.length,
+      landCount: landTarget,
+      totalCards,
+      entries,
     };
   });
 }
@@ -106,6 +147,7 @@ export function TibiaPerimMap() {
   const scans = useGameStore(s => s.scans);
   const addGold = useGameStore(s => s.addGold);
   const resetHardZero = useGameStore(s => s.resetHardZero);
+  const saveDeck = useGameStore(s => s.saveDeck);
   const [npcs] = useState(() => rollMapNpcs());
   const NPCS = npcs;
   const [mapFormat, setMapFormat] = useState<MtgFormatId | null>(null);
@@ -119,10 +161,24 @@ export function TibiaPerimMap() {
       }
     } catch {}
   }, []);
-  const chooseFormatAndStarter = (fmt: MtgFormatId, colorName: string) => {
+  const chooseFormatAndStarter = (
+    fmt: MtgFormatId,
+    starter: ReturnType<typeof buildFormatMonoStarters>[number]
+  ) => {
+    saveDeck({
+      id: `deck-rpg-${fmt.toLowerCase()}-${starter.color.toLowerCase()}`,
+      name: `RPG ${fmt} · ${starter.name}`,
+      format: fmt,
+      era: '2026',
+      npcId: 'npc-player',
+      colors: [starter.color],
+      tier: 'Starter',
+      commanderCardId: starter.commanderId,
+      entries: starter.entries,
+    });
     setMapFormat(fmt);
     try { window.localStorage.setItem(MAP_FORMAT_KEY, fmt); } catch {}
-    setToast(`Formato ${fmt} · Starter ${colorName}`);
+    setToast(`Deck salvo (${starter.totalCards}c) · ${fmt} · ${starter.name}`);
     setTimeout(() => setToast(null), 2500);
   };
   const heroLevel = Math.max(1, Math.floor((xp ?? 0) / 100) + 1);
@@ -307,7 +363,7 @@ export function TibiaPerimMap() {
               <button
                 key={st.color}
                 type="button"
-                onClick={() => chooseFormatAndStarter(pendingFormat, st.name)}
+                onClick={() => chooseFormatAndStarter(pendingFormat, st)}
                 className="rounded-xl border border-white/10 bg-slate-900/90 p-3 text-left transition hover:scale-[1.03] hover:border-amber-400/70"
                 style={{ boxShadow: `0 0 18px ${st.accent}22` }}
               >
@@ -315,11 +371,14 @@ export function TibiaPerimMap() {
                   <span className="text-xs font-black" style={{ color: st.accent }}>{st.name}</span>
                   <Shield size={14} style={{ color: st.accent }} />
                 </div>
-                <div className="mt-1 text-[10px] text-slate-400">
-                  {pendingFormat === 'COMMANDER'
-                    ? `Cmd: ${st.commanderName ?? 'Lendário'}`
-                    : `${st.cardCount} cartas legais`}
+                <div className="mt-1 text-[10px] text-slate-300">
+                  {st.totalCards}/{pendingFormat === 'COMMANDER' ? 100 : 60} cartas · {st.landCount} terrenos
                 </div>
+                {pendingFormat === 'COMMANDER' && (
+                  <div className="truncate text-[10px] text-amber-300/90">
+                    Cmd: {st.commanderName ?? 'Lendário'}
+                  </div>
+                )}
                 <div className="mt-2 rounded bg-white/5 py-1 text-center text-[10px] font-bold uppercase text-amber-200">
                   Entrar no Mapa
                 </div>
