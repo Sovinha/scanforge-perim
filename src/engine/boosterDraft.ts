@@ -1,6 +1,10 @@
 import type { DuelDifficulty } from './arenaDuel';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { LIMITED_SET_CODE_BY_ID } from './limitedPool';
+import {
+  DEFAULT_LIMITED_EXPANSION_ID,
+  LIMITED_EXPANSIONS_BY_ID,
+} from './limitedExpansions';
 import { isOfficialMtgCard } from './scryfallArt';
 import type { AiProfile, CardDef, DeckEntry, ManaColor } from './types';
 
@@ -43,6 +47,7 @@ const DRAFT_STORAGE_KEY = 'scanforge-booster-draft-v1';
 
 export type LimitedModeId =
   | 'QUICK_DRAFT'
+  | 'PICK_TWO_DRAFT'
   | 'PREMIER_DRAFT'
   | 'TRADITIONAL_DRAFT'
   | 'SEALED';
@@ -75,6 +80,20 @@ export const LIMITED_MODES: ReadonlyArray<LimitedModeDef> = [
     maxWins: 7,
     maxLosses: 3,
     rewardMultiplier: 1.0,
+  },
+  {
+    id: 'PICK_TWO_DRAFT',
+    name: 'Pick-Two Draft (4P)',
+    badge: '4 Jogadores · 2 Cartas/Pick · Bo1 (7V / 3D)',
+    description:
+      'Mesa ágil de 4 pessoas (foco de Spider-Man, TMNT, Marvel Super Heroes, The Hobbit e Draft Night): pegue 2 cartas por vez antes de passar o pacote!',
+    isSealed: false,
+    pickTimerSeconds: null,
+    bestOf: 1,
+    fixedRounds: null,
+    maxWins: 7,
+    maxLosses: 3,
+    rewardMultiplier: 1.15,
   },
   {
     id: 'PREMIER_DRAFT',
@@ -151,10 +170,12 @@ export interface DraftRoundMatch {
 export interface BoosterDraftState {
   draftId: string;
   modeId: LimitedModeId;
+  expansionId?: string;
   botSkill: LimitedBotSkill;
   phase: DraftPhase;
   packNumber: number; // 1..3
   pickNumber: number; // 1..14
+  picksLeftInCurrentPass?: number; // 2 -> 1 in Pick-Two Draft before rotating pack
   passDirection: PassDirection;
   packsInSeats: string[][];
   playerPool: string[]; // 42 cards (Draft) or 84 cards (Sealed)
@@ -352,33 +373,58 @@ function pickRandomUnique(
  * - Slot 12: 1 Land Slot (stays in Draft — 50% Non-Basic Dual Land)
  * - Slots 1–6: 6 Commons
  */
-export function generateDraftPack(): string[] {
+export function generateDraftPack(expansionId?: string): string[] {
   const { rares, uncommons, commons, nonBasicLands, basicLands, allPlayable } =
     getDraftablePool();
+  const exp = expansionId ? LIMITED_EXPANSIONS_BY_ID.get(expansionId) : undefined;
+  const profile = exp?.packProfile;
+
+  const weightPool = (cards: CardDef[]): CardDef[] => {
+    if (!profile) return cards;
+    const weighted: CardDef[] = [];
+    for (const c of cards) {
+      weighted.push(c);
+      const matchesColor =
+        profile.colorBias?.some((col) => c.colors.includes(col)) ?? false;
+      const matchesType =
+        (profile.preferCreatures && c.type === 'CREATURE') ||
+        (profile.preferSpells && (c.type === 'INSTANT' || c.type === 'SORCERY'));
+      if (matchesColor || matchesType) {
+        weighted.push(c);
+      }
+    }
+    return weighted;
+  };
+
+  const wRares = weightPool(rares);
+  const wUncommons = weightPool(uncommons);
+  const wCommons = weightPool(commons);
+
   const used = new Set<string>();
   const usedSets = new Set<string>();
   const pack: string[] = [];
 
-  pack.push(...pickRandomUnique(rares, 1, used, usedSets));
+  const guaranteedRares = 1 + (profile?.extraRares ?? 0);
+  pack.push(...pickRandomUnique(wRares, guaranteedRares, used, usedSets));
 
   if (Math.random() < 0.125) {
-    pack.push(...pickRandomUnique(rares, 1, used, usedSets));
+    pack.push(...pickRandomUnique(wRares, 1, used, usedSets));
   } else {
-    pack.push(...pickRandomUnique(commons, 1, used, usedSets));
+    pack.push(...pickRandomUnique(wCommons, 1, used, usedSets));
   }
 
   for (let w = 0; w < 2; w += 1) {
     const roll = Math.random();
     if (roll < 0.22) {
-      pack.push(...pickRandomUnique(rares, 1, used, usedSets));
+      pack.push(...pickRandomUnique(wRares, 1, used, usedSets));
     } else if (roll < 0.6) {
-      pack.push(...pickRandomUnique(uncommons, 1, used, usedSets));
+      pack.push(...pickRandomUnique(wUncommons, 1, used, usedSets));
     } else {
-      pack.push(...pickRandomUnique(commons, 1, used, usedSets));
+      pack.push(...pickRandomUnique(wCommons, 1, used, usedSets));
     }
   }
 
-  pack.push(...pickRandomUnique(uncommons, 3, used, usedSets));
+  pack.push(...pickRandomUnique(wUncommons, 3, used, usedSets));
 
   if (nonBasicLands.length > 0 && Math.random() < 0.5) {
     pack.push(...pickRandomUnique(nonBasicLands, 1, used, usedSets));
@@ -386,7 +432,10 @@ export function generateDraftPack(): string[] {
     pack.push(...pickRandomUnique(basicLands, 1, used, usedSets));
   }
 
-  pack.push(...pickRandomUnique(commons, 6, used, usedSets));
+  const remainingCommons = Math.max(0, DRAFT_CARDS_PER_PACK - pack.length);
+  if (remainingCommons > 0) {
+    pack.push(...pickRandomUnique(wCommons, remainingCommons, used, usedSets));
+  }
 
   if (pack.length < DRAFT_CARDS_PER_PACK) {
     pack.push(
@@ -752,12 +801,17 @@ export function saveDraftState(payload: DraftPersistedPayload): void {
 
 export function startNewBoosterDraft(
   modeId: LimitedModeId = 'QUICK_DRAFT',
-  botSkill: LimitedBotSkill = 'MEDIUM'
+  botSkill: LimitedBotSkill = 'MEDIUM',
+  expansionId: string = DEFAULT_LIMITED_EXPANSION_ID
 ): DraftPersistedPayload {
   const prev = loadDraftState();
   const mode = LIMITED_MODES_BY_ID.get(modeId) ?? LIMITED_MODES[0];
+  const exp = LIMITED_EXPANSIONS_BY_ID.get(expansionId);
+  const isPickTwo = modeId === 'PICK_TWO_DRAFT';
+  const podSize = isPickTwo ? 4 : DRAFT_POD_SIZE;
+  const botProfiles = isPickTwo ? BOT_PROFILES.slice(0, 3) : BOT_PROFILES;
 
-  const bots: DraftBotSeat[] = BOT_PROFILES.map((bp, i) => ({
+  const bots: DraftBotSeat[] = botProfiles.map((bp, i) => ({
     seatIndex: i + 1,
     id: `draft-bot-${i + 1}`,
     name: bp.name,
@@ -769,17 +823,17 @@ export function startNewBoosterDraft(
     builtDeckCardIds: [],
   }));
 
-  const shuffledBotIndices = [1, 2, 3, 4, 5, 6, 7].sort(
-    () => Math.random() - 0.5
-  );
+  const shuffledBotIndices = bots
+    .map((b) => b.seatIndex)
+    .sort(() => Math.random() - 0.5);
 
   // Build initial rounds (3 fixed for Traditional Draft, or 1st match for 7W/3L modes)
   const initialRounds: DraftRoundMatch[] =
     mode.fixedRounds === 3
       ? [
           buildRoundMatch(1, mode, shuffledBotIndices[0], botSkill),
-          buildRoundMatch(2, mode, shuffledBotIndices[1], botSkill),
-          buildRoundMatch(3, mode, shuffledBotIndices[2], botSkill),
+          buildRoundMatch(2, mode, shuffledBotIndices[1 % shuffledBotIndices.length], botSkill),
+          buildRoundMatch(3, mode, shuffledBotIndices[2 % shuffledBotIndices.length], botSkill),
         ]
       : [buildRoundMatch(1, mode, shuffledBotIndices[0], botSkill)];
 
@@ -787,13 +841,13 @@ export function startNewBoosterDraft(
   if (mode.isSealed) {
     const playerPool: string[] = [];
     for (let p = 0; p < SEALED_PACKS_PER_PLAYER; p += 1) {
-      playerPool.push(...generateDraftPack());
+      playerPool.push(...generateDraftPack(exp?.id));
     }
 
     const sealedBots = bots.map((b) => {
       const botPool: string[] = [];
       for (let p = 0; p < SEALED_PACKS_PER_PLAYER; p += 1) {
-        botPool.push(...generateDraftPack());
+        botPool.push(...generateDraftPack(exp?.id));
       }
       const colorCounts = new Map<ManaColor, number>();
       for (const cid of botPool) {
@@ -818,6 +872,7 @@ export function startNewBoosterDraft(
     const sealedDraft: BoosterDraftState = {
       draftId: `sealed_${Date.now().toString(36)}`,
       modeId,
+      expansionId: exp?.id ?? DEFAULT_LIMITED_EXPANSION_ID,
       botSkill,
       phase: 'DECKBUILD',
       packNumber: SEALED_PACKS_PER_PLAYER,
@@ -840,18 +895,20 @@ export function startNewBoosterDraft(
     return next;
   }
 
-  // BOOSTER DRAFT (Quick / Premier / Traditional): Open Pack 1 (8 × 14)
-  const packsInSeats = Array.from({ length: DRAFT_POD_SIZE }, () =>
-    generateDraftPack()
+  // BOOSTER DRAFT (Quick / Pick-Two 4P / Premier / Traditional): Open Pack 1
+  const packsInSeats = Array.from({ length: podSize }, () =>
+    generateDraftPack(exp?.id)
   );
 
   const draft: BoosterDraftState = {
     draftId: `draft_${Date.now().toString(36)}`,
     modeId,
+    expansionId: exp?.id ?? DEFAULT_LIMITED_EXPANSION_ID,
     botSkill,
     phase: 'DRAFTING',
     packNumber: 1,
     pickNumber: 1,
+    picksLeftInCurrentPass: isPickTwo ? 2 : 1,
     passDirection: 'LEFT',
     packsInSeats,
     playerPool: [],
@@ -881,42 +938,64 @@ export function makeDraftPick(packCardIndex: number): DraftPersistedPayload {
   const draft = prev.draft;
   if (!draft || draft.phase !== 'DRAFTING') return prev;
 
+  const isPickTwo = draft.modeId === 'PICK_TWO_DRAFT';
+  const podSize = draft.packsInSeats.length || (isPickTwo ? 4 : DRAFT_POD_SIZE);
   const myPack = draft.packsInSeats[0] ?? [];
   if (packCardIndex < 0 || packCardIndex >= myPack.length) return prev;
 
   const pickedId = myPack[packCardIndex];
-  const remainingBySeat: string[][] = Array.from(
-    { length: DRAFT_POD_SIZE },
-    () => []
-  );
-  remainingBySeat[0] = myPack.filter((_, idx) => idx !== packCardIndex);
+  const remainingPlayerPack = myPack.filter((_, idx) => idx !== packCardIndex);
+  const nextPool = [...draft.playerPool, pickedId];
+
+  // In Pick-Two Draft, the player picks 2 cards from the same pack before rotating!
+  const picksLeftBefore = draft.picksLeftInCurrentPass ?? (isPickTwo ? 2 : 1);
+  if (isPickTwo && picksLeftBefore > 1 && remainingPlayerPack.length > 0) {
+    const nextPacks = [...draft.packsInSeats];
+    nextPacks[0] = remainingPlayerPack;
+    const nextDraft: BoosterDraftState = {
+      ...draft,
+      pickNumber: draft.pickNumber + 1,
+      picksLeftInCurrentPass: picksLeftBefore - 1,
+      packsInSeats: nextPacks,
+      playerPool: nextPool,
+    };
+    const next = { ...prev, draft: nextDraft };
+    saveDraftState(next);
+    return next;
+  }
+
+  const remainingBySeat: string[][] = Array.from({ length: podSize }, () => []);
+  remainingBySeat[0] = remainingPlayerPack;
 
   const updatedBots = draft.bots.map((bot) => {
-    const botPack = draft.packsInSeats[bot.seatIndex] ?? [];
-    const res = botPickFromPack(bot, botPack, draft.botSkill ?? 'MEDIUM');
-    remainingBySeat[bot.seatIndex] = res.remainingPack;
-    return res.updatedBot;
+    let botPack = draft.packsInSeats[bot.seatIndex] ?? [];
+    let curBot = bot;
+    const botPicks = isPickTwo ? Math.min(2, botPack.length) : Math.min(1, botPack.length);
+    for (let k = 0; k < botPicks; k += 1) {
+      const res = botPickFromPack(curBot, botPack, draft.botSkill ?? 'MEDIUM');
+      botPack = res.remainingPack;
+      curBot = res.updatedBot;
+    }
+    remainingBySeat[bot.seatIndex] = botPack;
+    return curBot;
   });
 
-  const nextPool = [...draft.playerPool, pickedId];
   const cardsLeftInPack = remainingBySeat[0].length;
 
   if (cardsLeftInPack > 0) {
-    const rotatedPacks: string[][] = Array.from(
-      { length: DRAFT_POD_SIZE },
-      () => []
-    );
-    for (let seat = 0; seat < DRAFT_POD_SIZE; seat += 1) {
+    const rotatedPacks: string[][] = Array.from({ length: podSize }, () => []);
+    for (let seat = 0; seat < podSize; seat += 1) {
       const targetSeat =
         draft.passDirection === 'LEFT'
-          ? (seat + 1) % DRAFT_POD_SIZE
-          : (seat - 1 + DRAFT_POD_SIZE) % DRAFT_POD_SIZE;
+          ? (seat + 1) % podSize
+          : (seat - 1 + podSize) % podSize;
       rotatedPacks[targetSeat] = remainingBySeat[seat];
     }
 
     const nextDraft: BoosterDraftState = {
       ...draft,
       pickNumber: draft.pickNumber + 1,
+      picksLeftInCurrentPass: isPickTwo ? Math.min(2, rotatedPacks[0].length) : 1,
       packsInSeats: rotatedPacks,
       playerPool: nextPool,
       bots: updatedBots,
@@ -929,13 +1008,14 @@ export function makeDraftPick(packCardIndex: number): DraftPersistedPayload {
   if (draft.packNumber < DRAFT_PACKS_PER_PLAYER) {
     const nextPackNum = draft.packNumber + 1;
     const nextDir: PassDirection = nextPackNum === 2 ? 'RIGHT' : 'LEFT';
-    const freshPacks = Array.from({ length: DRAFT_POD_SIZE }, () =>
-      generateDraftPack()
+    const freshPacks = Array.from({ length: podSize }, () =>
+      generateDraftPack(draft.expansionId)
     );
     const nextDraft: BoosterDraftState = {
       ...draft,
       packNumber: nextPackNum,
       pickNumber: 1,
+      picksLeftInCurrentPass: isPickTwo ? 2 : 1,
       passDirection: nextDir,
       packsInSeats: freshPacks,
       playerPool: nextPool,

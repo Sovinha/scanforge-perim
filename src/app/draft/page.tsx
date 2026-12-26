@@ -46,6 +46,12 @@ import {
   type LimitedModeId,
 } from '@/engine/boosterDraft';
 import {
+  DEFAULT_LIMITED_EXPANSION_ID,
+  LIMITED_EXPANSIONS,
+  LIMITED_EXPANSIONS_BY_ID,
+  type ExpansionCategory,
+} from '@/engine/limitedExpansions';
+import {
   getCharacterPortraitUrl,
   getScryfallCardImageUrl,
 } from '@/engine/scryfallArt';
@@ -175,6 +181,10 @@ export default function BoosterDraftPage() {
   const [previewCard, setPreviewCard] = useState<CardDef | null>(null);
   const [selectedBotSkill, setSelectedBotSkill] =
     useState<LimitedBotSkill>('MEDIUM');
+  const [selectedExpansionId, setSelectedExpansionId] = useState<string>(
+    DEFAULT_LIMITED_EXPANSION_ID
+  );
+  const [expansionTab, setExpansionTab] = useState<ExpansionCategory>('2026');
   const [showBreadHints, setShowBreadHints] = useState(true);
   const [pickTimerLeft, setPickTimerLeft] = useState<number | null>(null);
   const [rewardToast, setRewardToast] = useState<string | null>(null);
@@ -193,6 +203,11 @@ export default function BoosterDraftPage() {
   const modeDef = draft
     ? LIMITED_MODES_BY_ID.get(draft.modeId) ?? LIMITED_MODES[0]
     : null;
+  const activeExpansion = draft?.expansionId
+    ? LIMITED_EXPANSIONS_BY_ID.get(draft.expansionId) ?? null
+    : null;
+  const selectedExpansion =
+    LIMITED_EXPANSIONS_BY_ID.get(selectedExpansionId) ?? LIMITED_EXPANSIONS[0];
 
   // Premier / Traditional Draft pick timer (45s per pick, auto-pick at 0)
   useEffect(() => {
@@ -414,32 +429,176 @@ export default function BoosterDraftPage() {
           </div>
         </section>
 
-        {/* 4 Official Limited Mode Cards */}
-        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-          {LIMITED_MODES.map((m) => (
+        {/* Organized Expansion Browser (2026 / 2025 / 2024 / Especiais / Não Draftáveis) */}
+        <section className="game-surface space-y-3 rounded-xl p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="font-display text-xs font-bold uppercase tracking-wider text-[#f2cf84]">
+                1. Escolha a Expansão (Play Boosters · Pick-Two · Cube · Referência)
+              </p>
+              <p className="text-xs text-slate-300">
+                Expansão selecionada:{' '}
+                <strong className="text-[#f6e4ba]">{selectedExpansion.name}</strong>{' '}
+                <span className="font-mono text-[10.5px] text-slate-400">
+                  ({selectedExpansion.productType})
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 rounded-lg border border-white/10 bg-black/50 p-1 text-[10.5px] font-display font-bold">
+              {(
+                [
+                  ['2026', '2026 (7)'],
+                  ['2025', '2025 (7)'],
+                  ['2024', '2024 (6)'],
+                  ['SPECIAL', 'Especiais / Cube'],
+                  ['NON_DRAFTABLE', 'Não Draftáveis'],
+                ] as const
+              ).map(([cat, label]) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    playSfx('CLICK');
+                    setExpansionTab(cat);
+                  }}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    expansionTab === cat
+                      ? cat === 'NON_DRAFTABLE'
+                        ? 'bg-rose-600/80 text-white'
+                        : 'bg-[#d6a954] text-[#0a0d13]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {LIMITED_EXPANSIONS.filter((e) => e.category === expansionTab).map((exp) => {
+              const isSelected = selectedExpansionId === exp.id;
+              const isBlocked = !exp.supportsDraft && !exp.supportsSealed;
+              return (
+                <button
+                  key={exp.id}
+                  type="button"
+                  disabled={isBlocked}
+                  onClick={() => {
+                    if (isBlocked) return;
+                    playSfx('CLICK');
+                    setSelectedExpansionId(exp.id);
+                  }}
+                  className={`flex flex-col justify-between gap-2 rounded-xl border p-3 text-left transition ${
+                    isBlocked
+                      ? 'cursor-not-allowed border-rose-500/35 bg-rose-950/20 opacity-85'
+                      : isSelected
+                        ? 'border-[#f2cf84] bg-[#2a200e]/80 ring-1 ring-[#f2cf84]/70 shadow-[0_0_18px_rgba(214,169,84,0.22)]'
+                        : 'border-white/10 bg-black/45 hover:border-white/30 hover:bg-black/65'
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="rounded border border-white/15 bg-black/60 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[#f6dc9c]">
+                        {exp.code} · {exp.year}
+                      </span>
+                      {exp.arenaActiveBadge && (
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-sky-300">
+                          {exp.arenaActiveBadge}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-display text-sm font-extrabold text-white">
+                      {exp.name}
+                    </h3>
+                    <p className="font-mono text-[9.5px] text-slate-400">
+                      {exp.productType}
+                    </p>
+                    <p className="font-readable text-[11px] leading-snug text-slate-300">
+                      {exp.nonDraftableReason ?? exp.description}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1 pt-1 font-mono text-[9.5px] font-bold">
+                    {isBlocked ? (
+                      <span className="rounded border border-rose-400/50 bg-rose-950/70 px-2 py-0.5 text-rose-200">
+                        ✕ Sem Draft / Sem Selado
+                      </span>
+                    ) : (
+                      <>
+                        {exp.supportsDraft && (
+                          <span className="rounded border border-sky-400/40 bg-sky-950/60 px-1.5 py-0.5 text-sky-200">
+                            ✔ Draft
+                          </span>
+                        )}
+                        {exp.supportsSealed ? (
+                          <span className="rounded border border-emerald-400/40 bg-emerald-950/60 px-1.5 py-0.5 text-emerald-200">
+                            ✔ Selado
+                          </span>
+                        ) : (
+                          <span className="rounded border border-white/10 bg-black/50 px-1.5 py-0.5 text-slate-400">
+                            Apenas Draft
+                          </span>
+                        )}
+                        {exp.pickTwoFocus && (
+                          <span className="rounded border border-amber-400/50 bg-amber-950/60 px-1.5 py-0.5 text-amber-200">
+                            ⚡ Pick-Two 4P
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 5 Official Limited Mode Cards */}
+        <section className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-5">
+          {LIMITED_MODES.map((m) => {
+            const modeAllowed = m.isSealed
+              ? selectedExpansion.supportsSealed
+              : selectedExpansion.supportsDraft;
+            const isRecommended =
+              (m.id === 'PICK_TWO_DRAFT' && selectedExpansion.pickTwoFocus) ||
+              (m.id === 'QUICK_DRAFT' && !selectedExpansion.pickTwoFocus && !m.isSealed);
+            return (
             <div
               key={m.id}
               className={`card-hover-lift game-surface flex flex-col justify-between gap-4 rounded-xl p-4 ${
-                m.isSealed
-                  ? 'border-emerald-400/45'
-                  : m.id === 'TRADITIONAL_DRAFT'
-                    ? 'border-[#f2cf84]/55'
-                    : 'border-sky-400/40'
+                !modeAllowed
+                  ? 'opacity-50 border-white/10'
+                  : m.isSealed
+                    ? 'border-emerald-400/45'
+                    : m.id === 'PICK_TWO_DRAFT'
+                      ? 'border-amber-400/60'
+                      : m.id === 'TRADITIONAL_DRAFT'
+                        ? 'border-[#f2cf84]/55'
+                        : 'border-sky-400/40'
               }`}
             >
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <span
                     className={`rounded px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase ${
                       m.isSealed
                         ? 'bg-emerald-950/80 text-emerald-300'
-                        : m.id === 'TRADITIONAL_DRAFT'
-                          ? 'bg-amber-950/80 text-[#f2cf84]'
-                          : 'bg-sky-950/80 text-sky-300'
+                        : m.id === 'PICK_TWO_DRAFT'
+                          ? 'bg-amber-950/80 text-amber-300'
+                          : m.id === 'TRADITIONAL_DRAFT'
+                            ? 'bg-amber-950/80 text-[#f2cf84]'
+                            : 'bg-sky-950/80 text-sky-300'
                     }`}
                   >
                     {m.isSealed ? '6 Boosters · 84c' : '3 Boosters · 42c'}
                   </span>
+                  {isRecommended && modeAllowed && (
+                    <span className="rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                      ★ Recomendado
+                    </span>
+                  )}
                   {m.pickTimerSeconds && (
                     <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-300">
                       <Clock className="h-3 w-3" />
@@ -447,10 +606,10 @@ export default function BoosterDraftPage() {
                     </span>
                   )}
                 </div>
-                <h2 className="font-display text-lg font-extrabold text-white">
+                <h2 className="font-display text-base font-extrabold text-white">
                   {m.name}
                 </h2>
-                <p className="font-mono text-[10.5px] font-semibold text-slate-300">
+                <p className="font-mono text-[10px] font-semibold text-slate-300">
                   {m.badge}
                 </p>
                 <p className="font-readable text-xs leading-relaxed text-slate-400">
@@ -460,25 +619,38 @@ export default function BoosterDraftPage() {
 
               <button
                 type="button"
+                disabled={!modeAllowed}
                 onClick={() => {
+                  if (!modeAllowed) return;
                   playSfx('PORTAL');
                   setState(
-                    startNewBoosterDraft(m.id as LimitedModeId, selectedBotSkill)
+                    startNewBoosterDraft(
+                      m.id as LimitedModeId,
+                      selectedBotSkill,
+                      selectedExpansion.id
+                    )
                   );
                 }}
-                className={`flex w-full items-center justify-center gap-1.5 rounded-lg border-b-[3px] py-2.5 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 active:translate-y-[1px] ${
+                className={`flex w-full items-center justify-center gap-1.5 rounded-lg border-b-[3px] py-2.5 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 active:translate-y-[1px] disabled:cursor-not-allowed disabled:opacity-45 ${
                   m.isSealed
                     ? 'border-emerald-800 bg-gradient-to-b from-emerald-500 to-emerald-700'
-                    : m.id === 'TRADITIONAL_DRAFT'
-                      ? 'border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c]'
-                      : 'border-[#0369a1] bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1]'
+                    : m.id === 'PICK_TWO_DRAFT'
+                      ? 'border-amber-800 bg-gradient-to-b from-amber-500 to-amber-700'
+                      : m.id === 'TRADITIONAL_DRAFT'
+                        ? 'border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c]'
+                        : 'border-[#0369a1] bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1]'
                 }`}
               >
                 <PackageOpen className="h-4 w-4" />
-                {m.isSealed ? 'Abrir 6 Boosters' : `Iniciar ${m.name}`}
+                {!modeAllowed
+                  ? 'Indisponível neste Set'
+                  : m.isSealed
+                    ? 'Abrir 6 Boosters'
+                    : `Iniciar ${m.name}`}
               </button>
             </div>
-          ))}
+            );
+          })}
         </section>
 
         {/* 3-Booster Official Rotation Diagram + BREAD Guide */}
@@ -583,6 +755,16 @@ export default function BoosterDraftPage() {
               >
                 <Clock className="h-3.5 w-3.5" />
                 {pickTimerLeft}s
+              </span>
+            )}
+            {activeExpansion && (
+              <span className="rounded-md border border-sky-400/50 bg-sky-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200">
+                {activeExpansion.code} · {activeExpansion.name}
+              </span>
+            )}
+            {draft.modeId === 'PICK_TWO_DRAFT' && (
+              <span className="rounded-md border border-amber-400/60 bg-amber-950/60 px-2 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                ⚡ Pick-Two: faltam {draft.picksLeftInCurrentPass ?? 2} carta(s) neste pacote
               </span>
             )}
           </div>
@@ -916,6 +1098,11 @@ export default function BoosterDraftPage() {
             {/* Left: Mode Title & Quick Guide */}
             <div className="space-y-1 lg:col-span-5">
               <div className="flex flex-wrap items-center gap-2">
+                {activeExpansion && (
+                  <span className="rounded-md border border-sky-400/55 bg-sky-950/60 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                    {activeExpansion.code} · {activeExpansion.name}
+                  </span>
+                )}
                 <span className="rounded-md border border-[#d6a954]/60 bg-[#d6a954]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#f6dc9c]">
                   {modeDef?.name ?? 'Limited'}
                 </span>
