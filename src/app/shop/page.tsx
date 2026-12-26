@@ -30,6 +30,7 @@ import type { ManaColor, ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { SetBoosterModal } from '@/components/shop/SetBoosterModal';
+import { BoosterOpeningTheater } from '@/components/shop/BoosterOpeningTheater';
 import { GameButton } from '@/components/ui/GameControls';
 import {
   BOOSTER_COSTS,
@@ -40,7 +41,7 @@ import {
   type BoosterPackType,
 } from '@/store/useGameStore';
 
-type ShopTab = 'FIXED' | 'BLACK_MARKET' | 'SCAN_EXCHANGE';
+type ShopTab = 'FIXED' | 'SCAN_EXCHANGE';
 
 export default function ShopPage() {
   const gold = useGameStore((state) => state.gold);
@@ -74,6 +75,11 @@ export default function ShopPage() {
   const [revealedBooster, setRevealedBooster] = useState<ScanInstance[] | null>(
     null
   );
+  const [lastPackType, setLastPackType] = useState<BoosterPackType>('CLASSIC');
+  const [boosterPity, setBoosterPity] = useState<number>(() => {
+    if (typeof window === 'undefined') return 0;
+    return Number.parseInt(window.localStorage.getItem('scanforge-booster-pity') ?? '0', 10) || 0;
+  });
   const [boosterAnimTick, setBoosterAnimTick] = useState(0);
   const [showSetBoosterModal, setShowSetBoosterModal] = useState(false);
 
@@ -114,6 +120,16 @@ export default function ShopPage() {
       setFeedback(res.error ?? 'Falha ao abrir booster.');
       return;
     }
+    const pulledHigh = res.scans.some((s) => {
+      const c = CARDS_BY_ID.get(s.cardId);
+      return c?.tierCap === 'MYTHIC' || c?.tierCap === 'RELIC';
+    });
+    const nextPity = pulledHigh ? 0 : Math.min(29, boosterPity + 1);
+    setBoosterPity(nextPity);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('scanforge-booster-pity', String(nextPity));
+    }
+    setLastPackType(packType);
     playSfx('BOOSTER');
     setRevealedBooster(res.scans);
     setBoosterAnimTick((t) => t + 1);
@@ -121,6 +137,14 @@ export default function ShopPage() {
       `Booster ${packType} aberto: 5 novos Scans adicionados (+20 XP).`
     );
   };
+
+  const duplicateCount = useMemo(() => {
+    let dup = 0;
+    for (const [, qty] of scanCountsByCard.entries()) {
+      if (qty > 1) dup += qty - 1;
+    }
+    return dup;
+  }, [scanCountsByCard]);
 
   return (
     <div className="space-y-4">
@@ -183,6 +207,76 @@ export default function ShopPage() {
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
+      )}
+
+      {/* P0 Emporium Strip: Pity Bar + 1-Click Duplicate Recycling Bench */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-[#1a1308]/95 to-[#0b0f18]/95 px-4 py-3 shadow-lg">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="font-display font-extrabold text-amber-200">
+              ✨ Barra de Garantia (Pity Mítica)
+            </span>
+            <span className="font-mono text-[11px] font-bold text-amber-300">
+              {boosterPity}/30 · {Math.max(1, 30 - boosterPity)} restante(s)
+            </span>
+          </div>
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/10">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-orange-400 transition-all duration-500"
+              style={{ width: `${Math.min(100, Math.round((boosterPity / 30) * 100))}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-sky-400/35 bg-gradient-to-r from-[#081a28]/95 to-[#0b0f18]/95 px-4 py-3 shadow-lg">
+          <div>
+            <p className="font-display text-xs font-extrabold text-sky-200">
+              ♻️ Bancada de Reciclagem Rápida
+            </p>
+            <p className="font-mono text-[10.5px] text-slate-300">
+              {duplicateCount > 0
+                ? `${duplicateCount} carta(s) repetida(s) pronta(s) para reciclar em Shards!`
+                : 'Nenhuma repetida solta no momento.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={duplicateCount === 0}
+            onClick={() => {
+              const res = salvageAllUnlockedDuplicates();
+              playSfx(res.count > 0 ? 'SCAN_SUCCESS' : 'SCAN_ALERT');
+              setFeedback(
+                res.count > 0
+                  ? `♻️ ${res.count} repetida(s) reciclada(s) por +${res.shardsEarned}SH!`
+                  : 'Nenhuma carta repetida desbloqueada para reciclar.'
+              );
+            }}
+            className="shrink-0 rounded-lg border border-sky-300/60 bg-sky-500/20 px-3 py-1.5 font-display text-[11px] font-extrabold text-sky-100 hover:bg-sky-500/35 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Reciclar Tudo
+          </button>
+        </div>
+      </div>
+
+      {/* Cinematic Full-Screen Booster Opening Theater (by DeepSeek) */}
+      {revealedBooster && revealedBooster.length > 0 && (
+        <BoosterOpeningTheater
+          scans={revealedBooster}
+          packLabel={`Booster ${lastPackType}`}
+          packCostGold={BOOSTER_COSTS[lastPackType]}
+          canAffordAnother={gold >= BOOSTER_COSTS[lastPackType]}
+          onClose={() => setRevealedBooster(null)}
+          onOpenAnother={() => handleOpenBooster(lastPackType)}
+          onSalvageDuplicates={() => {
+            const res = salvageAllUnlockedDuplicates();
+            playSfx(res.count > 0 ? 'SCAN_SUCCESS' : 'SCAN_ALERT');
+            setFeedback(
+              res.count > 0
+                ? `♻️ ${res.count} repetida(s) reciclada(s) por +${res.shardsEarned}SH!`
+                : 'Nenhuma repetida solta para reciclar.'
+            );
+          }}
+        />
       )}
 
       {/* TAB 1: BALCÃO FIXO + BOOSTERS + BATTLEGEAR */}
@@ -363,103 +457,6 @@ export default function ShopPage() {
           </section>
 
         </div>
-      )}
-
-      {/* TAB 2: MERCADO NEGRO ROTATIVO */}
-      {activeTab === 'BLACK_MARKET' && (
-        <section className="rounded-xl border border-white/[0.08] bg-[#111620] p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-display text-sm font-bold text-white">
-                Mercado Negro · Dia #{marketDay}
-              </h2>
-              <p className="text-xs text-slate-400">
-                Ofertas rotativas com desconto + taxa fixa de 5%.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={gold < 10}
-              onClick={() => {
-                const ok = refreshMarket(10);
-                setFeedback(
-                  ok
-                    ? `Avançado para o Dia #${marketDay + 1}.`
-                    : 'Gold insuficiente (10G).'
-                );
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#0a0d13] px-3 py-1.5 font-display text-xs font-semibold text-slate-200 hover:border-[#d6a954]/60 disabled:opacity-40"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Atualizar Ofertas (10G)
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {blackMarketOffers.map((offer) => {
-              const card = CARDS_BY_ID.get(offer.cardId);
-              if (!card) return null;
-              return (
-                <div
-                  key={offer.offerId}
-                  className="flex flex-col justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#0c1018] p-3.5"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-[78px] shrink-0 overflow-hidden rounded-md border border-black">
-                      <RealMtgCard card={card} size="small" />
-                    </div>
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <span className="inline-block rounded bg-rose-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-rose-300">
-                        -{offer.discountPct}% OFF
-                      </span>
-                      <h3 className="truncate font-display text-sm font-bold text-white">
-                        {card.name}
-                      </h3>
-                      <p className="font-mono text-[10px] text-slate-400">
-                        {card.tierCap} · {offer.biome}
-                      </p>
-                      <div className="pt-1 font-mono text-[11px] space-y-0.5">
-                        <p className="text-slate-500 line-through">
-                          Base: {offer.baseGold}G
-                        </p>
-                        <p className="text-slate-300">
-                          Taxa 5%: +{offer.feeGold}G
-                        </p>
-                        <p className="font-bold text-[#d6a954]">
-                          Total: {offer.totalGold}G
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5">
-                    <span className="font-mono text-[11px] text-slate-400">
-                      Estoque: {offer.stock}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={offer.stock <= 0 || gold < offer.totalGold}
-                      onClick={() => {
-                        const r = buyBlackMarketOffer(offer.offerId);
-                        if (r.ok) playSfx('SCAN_SUCCESS');
-                        setFeedback(
-                          r.ok && r.scan
-                            ? `Oferta comprada: ${card.name} (${r.scan.quality})`
-                            : (r.error ?? 'Erro ao comprar oferta.')
-                        );
-                      }}
-                      className="rounded-lg bg-[#d6a954] px-3 py-1.5 font-display text-xs font-bold text-[#0a0d13] hover:bg-[#e3ba68] disabled:opacity-35"
-                    >
-                      {offer.stock <= 0
-                        ? 'Esgotado'
-                        : `Comprar (${offer.totalGold}G)`}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
       )}
 
       {/* TAB 3: TROCA DE SCANS & FORJA COM SHARDS */}
