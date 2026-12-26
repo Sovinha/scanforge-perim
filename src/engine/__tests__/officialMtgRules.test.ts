@@ -21,7 +21,12 @@ import {
   isPermanentCurrentlyCreature,
   type ArenaPermanent,
 } from '../arenaDuel';
-import { planSmartAutoTap } from '../arenaAutomation';
+import {
+  arenaActivateCardAbilitySmart,
+  arenaCanAffordActivatedAbility,
+  planSmartAutoTap,
+} from '../arenaAutomation';
+import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { registerDynamicCards } from '../dynamicCards';
 import {
   ALL_TOWER_MODIFIERS,
@@ -529,11 +534,107 @@ function runOfficialMtgRulesTests() {
   }
   console.log('✔ 13. Decks de NPC 100% válidos em PAUPER, STANDARD, MODERN, LEGACY e COMMANDER OK');
 
+  // 14. Universal Oracle Activated Abilities (Stadium Headliner: {1}{R}, Sacrifice: damage = creatures)
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_stadium-headliner',
+          name: 'Stadium Headliner',
+          colors: ['R'],
+          manaCost: '{R}',
+          cmc: 1,
+          type: 'CREATURE',
+          power: 1,
+          toughness: 1,
+          keywords: ['Mobilize'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 15,
+          goldPrice: 45,
+          tierCap: 'RARE',
+          regionTag: 'TDM',
+        },
+        exactName: 'Stadium Headliner',
+        imageSmall: 'https://cards.scryfall.io/small/front/3/7/37d4ab2a-a06a-4768-b5e1-e1def957d7f4.jpg',
+        imageNormal: 'https://cards.scryfall.io/normal/front/3/7/37d4ab2a-a06a-4768-b5e1-e1def957d7f4.jpg',
+        imageArtCrop: 'https://cards.scryfall.io/art_crop/front/3/7/37d4ab2a-a06a-4768-b5e1-e1def957d7f4.jpg',
+        setCode: 'TDM',
+        collectorNumber: '122',
+        oracleText:
+          'Mobilize 1 (Whenever this creature attacks, create a tapped and attacking 1/1 red Warrior creature token. Sacrifice it at the beginning of the next end step.)\n{1}{R}, Sacrifice this creature: It deals damage equal to the number of creatures you control to target creature.',
+        typeLine: 'Creature — Goblin Warrior',
+      },
+    ],
+    false
+  );
+  const headlinerDef = CARDS_BY_ID.get('sf_stadium-headliner')!;
+  const headlinerAbilities = parseCardActivatedAbilities(headlinerDef);
+  assert.equal(headlinerAbilities.length, 1, 'Stadium Headliner deve ter 1 habilidade ativada parseada');
+  assert.equal(headlinerAbilities[0].manaCost, '{1}{R}');
+  assert.equal(headlinerAbilities[0].requiresSacrificeSelf, true);
+  assert.equal(headlinerAbilities[0].effectKind, 'DAMAGE_CREATURES_COUNT');
+
+  let actState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('mountain'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  actState = {
+    ...actState,
+    seats: {
+      ...actState.seats,
+      PLAYER: {
+        ...actState.seats.PLAYER,
+        battlefield: [
+          makePerm('m-1', 'mountain', 'PLAYER'),
+          makePerm('m-2', 'mountain', 'PLAYER'),
+          makePerm('sh-1', 'sf_stadium-headliner', 'PLAYER'),
+          makePerm('gg-1', 'goblin-guide', 'PLAYER'),
+          makePerm('gg-2', 'goblin-guide', 'PLAYER'),
+          makePerm('gg-3', 'goblin-guide', 'PLAYER'),
+        ],
+      },
+      AI_1: {
+        ...actState.seats.AI_1,
+        battlefield: [makePerm('opp-1', 'vampire-nighthawk', 'AI_1')], // 2/3
+      },
+    },
+  };
+  const shPerm = actState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sh-1')!;
+  assert.equal(
+    arenaCanAffordActivatedAbility(actState, 'PLAYER', shPerm, headlinerAbilities[0]),
+    true,
+    'Deve conseguir pagar {1}{R} via Smart Auto-Tap'
+  );
+  const afterAct = arenaActivateCardAbilitySmart(
+    actState,
+    'PLAYER',
+    'sh-1',
+    headlinerAbilities[0],
+    { seatId: 'AI_1', permanentId: 'opp-1' }
+  );
+  assert.equal(
+    afterAct.seats.PLAYER.battlefield.some((p) => p.instanceId === 'sh-1'),
+    false,
+    'Stadium Headliner deve ser sacrificado ao ativar a habilidade'
+  );
+  assert.equal(
+    afterAct.seats.AI_1.battlefield.some((p) => p.instanceId === 'opp-1'),
+    false,
+    'Criatura inimiga 2/3 deve morrer ao sofrer dano igual às criaturas controladas'
+  );
+  console.log('✔ 14. Habilidades Ativadas Universais via Oracle (Stadium Headliner + Auto-Tap) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
   void arenaPushSpellToStack;
 
-  console.log('=== TODOS OS 13 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 14 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

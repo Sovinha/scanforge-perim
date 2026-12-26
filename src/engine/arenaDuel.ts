@@ -37,6 +37,12 @@ import {
   type MtgFormatId,
 } from './formats';
 import {
+  getMobilizeCount,
+  makeAbilityCostCard,
+  parseCardActivatedAbilities,
+  type ParsedActivatedAbility,
+} from './activatedAbilities';
+import {
   formatStars,
   getSeatModifierRank,
   rollInitialTowerModifiers,
@@ -4150,6 +4156,42 @@ export function arenaDeclareAttackers(
     const perm = next.seats[state.activeSeatId].battlefield.find(
       (p) => p.instanceId === aid
     );
+    if (!perm) continue;
+    const def = CARDS_BY_ID.get(extractCardId(perm.cardId));
+    if (def) {
+      const mobCount = getMobilizeCount(def);
+      for (let m = 0; m < mobCount; m += 1) {
+        next = arenaCreateToken(next, state.activeSeatId, 'SOLDIER');
+        const created =
+          next.seats[state.activeSeatId].battlefield[
+            next.seats[state.activeSeatId].battlefield.length - 1
+          ];
+        if (created) {
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [state.activeSeatId]: {
+                ...next.seats[state.activeSeatId],
+                battlefield: next.seats[state.activeSeatId].battlefield.map((p) =>
+                  p.instanceId === created.instanceId
+                    ? { ...p, tapped: true, summoningSickness: false }
+                    : p
+                ),
+              },
+            },
+            combat: {
+              ...next.combat,
+              attackers: [...next.combat.attackers, created.instanceId],
+            },
+            log: [
+              ...next.log,
+              `⚔️ [Mobilize] ${def.name} criou uma ficha Guerreiro 1/1 atacando!`,
+            ],
+          };
+        }
+      }
+    }
     const card = perm ? CARDS_BY_ID.get(extractCardId(perm.cardId)) : undefined;
     if (!perm || !card) continue;
 
@@ -5650,6 +5692,336 @@ export function isEquipmentCard(card: CardDef): boolean {
   if (dyn?.typeLine?.toLowerCase().includes('equipment')) return true;
   if (dyn?.oracleText?.toLowerCase().includes('equip {')) return true;
   return false;
+}
+
+export function arenaActivateCardAbility(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  permId: string,
+  abilityId: string,
+  target?: ArenaTarget
+): ArenaDuelState {
+  if (state.winnerTeam) return state;
+  const seat = state.seats[seatId];
+  if (!seat || seat.eliminated) return state;
+
+  const perm = seat.battlefield.find((p) => p.instanceId === permId);
+  if (!perm) return state;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card) return state;
+
+  const abilities = parseCardActivatedAbilities(card);
+  const ab: ParsedActivatedAbility | undefined = abilities.find(
+    (a) => a.id === abilityId
+  );
+  if (!ab) return state;
+
+  // Validate tap & summoning sickness
+  if (ab.requiresTap) {
+    if (perm.tapped) return state;
+    if (
+      card.type === 'CREATURE' &&
+      perm.summoningSickness &&
+      !arenaHasKeyword(perm, 'haste')
+    ) {
+      return state;
+    }
+  }
+
+  // Validate life cost
+  if (ab.lifeCost > 0 && seat.life <= ab.lifeCost) return state;
+
+  // Pay mana cost from floating pool
+  let nextPool = seat.manaPool;
+  if (ab.manaCost) {
+    const paid = arenaCanPayMana(seat.manaPool, makeAbilityCostCard(ab), state);
+    if (!paid) return state;
+    nextPool = paid;
+  }
+
+  // Count creatures BEFORE sacrificing self (for Stadium Headliner: "number of creatures you control" at resolution/LKI)
+  const controlledCreaturesBefore = seat.battlefield.filter((p) =>
+    isPermanentCurrentlyCreature(state, p)
+  ).length;
+
+  let next: ArenaDuelState = {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: nextPool,
+        battlefield: ab.requiresSacrificeSelf
+          ? seat.battlefield.filter((p) => p.instanceId !== permId)
+          : ab.requiresTap
+            ? seat.battlefield.map((p) =>
+                p.instanceId === permId ? { ...p, tapped: true } : p
+              )
+            : seat.battlefield,
+        graveyard: ab.requiresSacrificeSelf
+          ? [...seat.graveyard, perm.cardId]
+          : seat.graveyard,
+      },
+    },
+    turnFlags: ab.requiresSacrificeSelf
+      ? { ...state.turnFlags, creaturesDiedThisTurn: true, revoltActiveThisTurn: true }
+      : state.turnFlags,
+    log: [
+      ...state.log,
+      `⚡ ${seat.name} ativou habilidade de ${card.name} (${ab.shortLabel})!`,
+    ],
+  };
+
+  if (ab.lifeCost > 0) {
+    next = applyHpDelta(next, seatId, -ab.lifeCost, `${card.name} (custo de vida)`);
+  }
+
+  const enemies = getEnemySeatIds(next, seatId);
+  const defaultEnemyId = target?.seatId ?? enemies[0];
+
+  switch (ab.effectKind) {
+    case 'DAMAGE_CREATURES_COUNT':
+    case 'DAMAGE_FIXED': {
+      const dmg =
+        ab.effectKind === 'DAMAGE_CREATURES_COUNT'
+          ? Math.max(
+              1,
+              next.seats[seatId].battlefield.filter((p) =>
+                isPermanentCurrentlyCreature(next, p)
+              ).length || controlledCreaturesBefore
+            )
+          : ab.amount;
+
+      if (target?.permanentId && defaultEnemyId) {
+        const tSeat = next.seats[defaultEnemyId];
+        const tPerm = tSeat?.battlefield.find((p) => p.instanceId === target.permanentId);
+        if (tPerm) {
+          const st = arenaGetEffectiveStats(next, tPerm);
+          const tName = CARDS_BY_ID.get(extractCardId(tPerm.cardId))?.name ?? 'Criatura';
+          if (dmg >= st.toughness) {
+            next = killArenaCreature(
+              next,
+              defaultEnemyId,
+              tPerm.instanceId,
+              `${card.name} (${dmg} dano)`
+            );
+          } else {
+            next = {
+              ...next,
+              seats: {
+                ...next.seats,
+                [defaultEnemyId]: {
+                  ...tSeat,
+                  battlefield: tSeat.battlefield.map((p) =>
+                    p.instanceId === tPerm.instanceId
+                      ? { ...p, tempToughnessMod: p.tempToughnessMod - dmg }
+                      : p
+                  ),
+                },
+              },
+              log: [
+                ...next.log,
+                `🔥 ${card.name} causou ${dmg} de dano em ${tName}!`,
+              ],
+            };
+          }
+        }
+      } else if (ab.targetMode !== 'TARGET_CREATURE' && defaultEnemyId) {
+        next = applyHpDelta(next, defaultEnemyId, -dmg, `${card.name} (habilidade)`);
+      }
+      break;
+    }
+
+    case 'PUMP_SELF': {
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...next.seats[seatId],
+            battlefield: next.seats[seatId].battlefield.map((p) =>
+              p.instanceId === permId
+                ? {
+                    ...p,
+                    tempPowerMod: p.tempPowerMod + (ab.powerMod ?? 1),
+                    tempToughnessMod: p.tempToughnessMod + (ab.toughnessMod ?? 0),
+                  }
+                : p
+            ),
+          },
+        },
+        log: [
+          ...next.log,
+          `🔥 ${card.name} recebeu +${ab.powerMod ?? 1}/+${ab.toughnessMod ?? 0} até o fim do turno!`,
+        ],
+      };
+      break;
+    }
+
+    case 'ADD_PLUS_ONE_ALL_ARTIFACTS': {
+      const s = next.seats[seatId];
+      let boosted = 0;
+      const nextBf = s.battlefield.map((p) => {
+        const c = CARDS_BY_ID.get(extractCardId(p.cardId));
+        if (
+          c &&
+          c.type === 'CREATURE' &&
+          (c.keywords.some((k) => k.toLowerCase() === 'artifact') || c.colors.includes('C'))
+        ) {
+          boosted += 1;
+          return {
+            ...p,
+            counters: normalizeCounters({
+              ...p.counters,
+              plusOne: p.counters.plusOne + 1,
+            }),
+          };
+        }
+        return p;
+      });
+      next = {
+        ...next,
+        seats: { ...next.seats, [seatId]: { ...s, battlefield: nextBf } },
+        log: [
+          ...next.log,
+          `⚙️ ${card.name} colocou marcador +1/+1 em ${boosted} criatura(s) artefato!`,
+        ],
+      };
+      break;
+    }
+
+    case 'ADD_PLUS_ONE_SELF': {
+      const s = next.seats[seatId];
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...s,
+            battlefield: s.battlefield.map((p) =>
+              p.instanceId === permId
+                ? {
+                    ...p,
+                    counters: normalizeCounters({
+                      ...p.counters,
+                      plusOne: p.counters.plusOne + ab.amount,
+                    }),
+                  }
+                : p
+            ),
+          },
+        },
+      };
+      break;
+    }
+
+    case 'EXILE_GRAVEYARD_PUMP': {
+      const targetGySeatId =
+        next.seatOrder.find((sid) => next.seats[sid].graveyard.length > 0) ?? seatId;
+      const gySeat = next.seats[targetGySeatId];
+      if (gySeat && gySeat.graveyard.length > 0) {
+        const exiled = gySeat.graveyard[gySeat.graveyard.length - 1];
+        const wasCreature =
+          CARDS_BY_ID.get(extractCardId(exiled))?.type === 'CREATURE';
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [targetGySeatId]: {
+              ...gySeat,
+              graveyard: gySeat.graveyard.slice(0, -1),
+              exile: [...gySeat.exile, exiled],
+            },
+          },
+          log: [
+            ...next.log,
+            `✨ ${card.name} exilou ${CARDS_BY_ID.get(extractCardId(exiled))?.name ?? exiled} do cemitério!`,
+          ],
+        };
+        if (wasCreature) {
+          const cur = next.seats[seatId];
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [seatId]: {
+                ...cur,
+                battlefield: cur.battlefield.map((p) =>
+                  p.instanceId === permId
+                    ? {
+                        ...p,
+                        counters: normalizeCounters({
+                          ...p.counters,
+                          plusOne: p.counters.plusOne + 1,
+                        }),
+                      }
+                    : p
+                ),
+              },
+            },
+          };
+          next = applyHpDelta(next, seatId, 1, card.name);
+        }
+      }
+      break;
+    }
+
+    case 'DRAW_CARD': {
+      const cur = next.seats[seatId];
+      next = {
+        ...next,
+        seats: { ...next.seats, [seatId]: drawFromSeat(cur, ab.amount) },
+        log: [...next.log, `📖 ${cur.name} comprou ${ab.amount} carta(s) com ${card.name}!`],
+      };
+      break;
+    }
+
+    case 'DESTROY_TARGET_CREATURE': {
+      if (target?.permanentId && defaultEnemyId) {
+        next = killArenaCreature(next, defaultEnemyId, target.permanentId, card.name);
+      }
+      break;
+    }
+
+    case 'CREATE_TOKEN': {
+      next = arenaCreateToken(next, seatId, 'SOLDIER');
+      break;
+    }
+
+    case 'GAIN_LIFE': {
+      next = applyHpDelta(next, seatId, ab.amount, card.name);
+      break;
+    }
+
+    case 'ANIMATE_SELF': {
+      const cur = next.seats[seatId];
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...cur,
+            battlefield: cur.battlefield.map((p) =>
+              p.instanceId === permId
+                ? {
+                    ...p,
+                    tempPowerMod: p.tempPowerMod + (ab.powerMod ?? 3),
+                    tempToughnessMod: p.tempToughnessMod + (ab.toughnessMod ?? 3),
+                  }
+                : p
+            ),
+          },
+        },
+        log: [
+          ...next.log,
+          `✨ ${card.name} animou-se como criatura ${ab.powerMod ?? 3}/${ab.toughnessMod ?? 3} até o fim do turno!`,
+        ],
+      };
+      break;
+    }
+  }
+
+  return checkArenaWinner(next);
 }
 
 export function arenaEquipArtifact(

@@ -44,6 +44,8 @@ import {
 } from '@/engine/catalog';
 import {
   DEFAULT_AUTOMATION_PREFS,
+  arenaActivateCardAbilitySmart,
+  arenaCanAffordActivatedAbility,
   arenaCanAffordWithAutoTap,
   arenaCastCommanderSmart,
   arenaExecuteSingleAiStep,
@@ -117,6 +119,10 @@ import {
   type PlaneswalkerAbilityOption,
   type SeatId,
 } from '@/engine/arenaDuel';
+import {
+  parseCardActivatedAbilities,
+  type ParsedActivatedAbility,
+} from '@/engine/activatedAbilities';
 import { extractCardId } from '@/engine/duelTypes';
 import { formatStars } from '@/engine/towerModifiers';
 import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
@@ -175,6 +181,13 @@ const MANA_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 
 type PendingTarget =
   | { kind: 'SPELL'; cardInstanceId: string; card: CardDef; allowFace: boolean }
+  | {
+      kind: 'ACTIVATED_ABILITY';
+      permId: string;
+      card: CardDef;
+      ability: ParsedActivatedAbility;
+      allowFace: boolean;
+    }
   | { kind: 'MUGIC'; ability: 'PUMP' | 'PING'; allowFace: boolean };
 
 interface HoveredCardInfo {
@@ -1573,6 +1586,17 @@ export function DuelBoard() {
           target
         )
       );
+    } else if (pendingTarget.kind === 'ACTIVATED_ABILITY') {
+      playSfx('SPELL');
+      setArena(
+        arenaActivateCardAbilitySmart(
+          arena,
+          'PLAYER',
+          pendingTarget.permId,
+          pendingTarget.ability,
+          target
+        )
+      );
     } else {
       playSfx('MUGIC');
       applyArenaUpdate(arenaSpendMugic(arena, 'PLAYER', pendingTarget.ability, target));
@@ -1845,7 +1869,9 @@ export function DuelBoard() {
         card.type === 'CREATURE' &&
         Boolean(
           pendingTarget &&
-            (pendingTarget.kind === 'SPELL' || pendingTarget.ability === 'PING')
+            (pendingTarget.kind === 'SPELL' ||
+              pendingTarget.kind === 'ACTIVATED_ABILITY' ||
+              pendingTarget.ability === 'PING')
         );
       const isValidFriendlyTarget =
         isHumanSeat &&
@@ -1949,6 +1975,25 @@ export function DuelBoard() {
           setArena(arenaActivateAbility(arena, 'PLAYER', perm.instanceId));
           return;
         }
+        if (usableAbilities.length > 0) {
+          const ab = usableAbilities[0];
+          if (ab.targetMode === 'NONE') {
+            playSfx('SPELL');
+            setArena(
+              arenaActivateCardAbilitySmart(arena, 'PLAYER', perm.instanceId, ab)
+            );
+          } else {
+            playSfx('CLICK');
+            setPendingTarget({
+              kind: 'ACTIVATED_ABILITY',
+              permId: perm.instanceId,
+              card,
+              ability: ab,
+              allowFace: ab.targetMode === 'ANY_TARGET',
+            });
+          }
+          return;
+        }
         if (canActivateLoyalty) {
           playSfx('CLICK');
           setPendingPlaneswalker({
@@ -2009,6 +2054,18 @@ export function DuelBoard() {
         (perm.counters?.loyalty ?? 0) > 0 &&
         perm.loyaltyActivatedTurn !== arena.turn;
 
+      const usableAbilities =
+        !isEnemy &&
+        isHumanSeat &&
+        !isPreGamePending &&
+        !arena.winnerTeam &&
+        card.type !== 'LAND' &&
+        !canFirebreathe
+          ? parseCardActivatedAbilities(card).filter((ab) =>
+              arenaCanAffordActivatedAbility(arena, 'PLAYER', perm, ab)
+            )
+          : [];
+
       const equipTargetCreature = isPlayerMain
         ? seat.battlefield.find(
             (p) =>
@@ -2056,6 +2113,11 @@ export function DuelBoard() {
                   text: '◈ Usar Lealdade',
                   tone: 'bg-gradient-to-r from-amber-400 to-rose-400 text-[#0a0d13]',
                 }
+              : usableAbilities.length > 0
+                ? {
+                    text: `⚡ ${usableAbilities[0].shortLabel}`,
+                    tone: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
+                  }
               : canEquipNow
                 ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-500 text-white' }
                 : canMana && card.rulesId === 'TAP_ADD_G'
@@ -3889,9 +3951,11 @@ export function DuelBoard() {
               <span className="font-display font-bold text-white">
                 {pendingTarget.kind === 'SPELL'
                   ? `Alvo para ${pendingTarget.card.name}`
-                  : pendingTarget.ability === 'PUMP'
-                    ? 'Clique em uma criatura sua (+2/+2)'
-                    : 'Clique em uma criatura ou HP inimigo (2 dano)'}
+                  : pendingTarget.kind === 'ACTIVATED_ABILITY'
+                    ? `⚡ ${pendingTarget.card.name} (${pendingTarget.ability.shortLabel}) — escolha o alvo`
+                    : pendingTarget.ability === 'PUMP'
+                      ? 'Clique em uma criatura sua (+2/+2)'
+                      : 'Clique em uma criatura ou HP inimigo (2 dano)'}
               </span>
               {pendingTarget.allowFace && (
                 <button

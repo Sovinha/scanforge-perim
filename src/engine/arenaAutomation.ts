@@ -1,11 +1,16 @@
 import { CARDS_BY_ID } from './catalog';
 import { extractCardId } from './duelTypes';
+import {
+  makeAbilityCostCard,
+  type ParsedActivatedAbility,
+} from './activatedAbilities';
 import type {
   ArenaDuelState,
   ArenaPermanent,
   SeatId,
 } from './arenaDuel';
 import {
+  arenaActivateCardAbility,
   arenaActivateLoyalty,
   arenaAdvanceUntilPlayerTurn,
   arenaAssignBlockers,
@@ -1439,6 +1444,62 @@ export function arenaCastCommanderSmart(
     next = arenaTapMana(next, seatId, step.permId, step.color);
   }
   return arenaCastCommander(next, seatId);
+}
+
+/**
+ * Checks whether a seat can pay an activated ability's mana cost using floating mana + Smart Auto-Tap.
+ */
+export function arenaCanAffordActivatedAbility(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent,
+  ability: ParsedActivatedAbility
+): boolean {
+  if (ability.requiresTap) {
+    if (perm.tapped) return false;
+    const c = CARDS_BY_ID.get(extractCardId(perm.cardId));
+    if (
+      c?.type === 'CREATURE' &&
+      perm.summoningSickness &&
+      !c.keywords.some((k) => k.toLowerCase() === 'haste')
+    ) {
+      return false;
+    }
+  }
+  if (ability.lifeCost > 0 && state.seats[seatId].life <= ability.lifeCost) {
+    return false;
+  }
+  if (!ability.manaCost) return true;
+  const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
+  return plan.canAfford;
+}
+
+/**
+ * Smart 1-Click Activated Ability execution: automatically taps exact mana colors needed,
+ * then resolves the activated ability (with optional target).
+ */
+export function arenaActivateCardAbilitySmart(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  permId: string,
+  ability: ParsedActivatedAbility,
+  target?: ArenaTarget
+): ArenaDuelState {
+  let next = state;
+  if (ability.manaCost) {
+    const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
+    if (!plan.canAfford) return state;
+    for (const step of plan.tapChoices) {
+      if (
+        (ability.requiresTap || ability.requiresSacrificeSelf) &&
+        step.permId === permId
+      ) {
+        continue;
+      }
+      next = arenaTapMana(next, seatId, step.permId, step.color);
+    }
+  }
+  return arenaActivateCardAbility(next, seatId, permId, ability.id, target);
 }
 
 /**
