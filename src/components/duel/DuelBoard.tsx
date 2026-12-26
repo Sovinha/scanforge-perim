@@ -135,8 +135,10 @@ import {
   MTG_FORMATS,
   MTG_FORMATS_BY_ID,
   filterDeckIdsForFormat,
+  validateDeckForFormat,
   type MtgFormatId,
 } from '@/engine/formats';
+import { validateCommanderDeckOfficial } from '@/engine/officialMtgRules';
 import { requestLlmBossDecision } from '@/engine/llmBossClient';
 import { getRankedStatus } from '@/engine/ranked';
 import type { CardDef, ManaColor, NpcDef, ScanInstance } from '@/engine/types';
@@ -224,6 +226,7 @@ export function DuelBoard() {
   const scans = useGameStore((state) => state.scans);
   const decks = useGameStore((state) => state.decks);
   const activeDeckId = useGameStore((state) => state.activeDeckId);
+  const selectActiveDeck = useGameStore((state) => state.selectActiveDeck);
   const storeLocationId = useGameStore((state) => state.activeLocationId);
   const storeGearId = useGameStore((state) => state.activeGearId);
   const defeatedNpcIds = useGameStore((state) => state.defeatedNpcIds);
@@ -543,6 +546,66 @@ export function DuelBoard() {
     () => decks.find((d) => d.id === activeDeckId) ?? decks[0],
     [decks, activeDeckId]
   );
+
+  // Evaluate which official formats the player's COMPLETE active deck can legally play!
+  const deckFormatEligibility = useMemo(() => {
+    const entries = activeDeck?.entries ?? [];
+    return MTG_FORMATS.map((f) => {
+      if (f.id === 'CASUAL') {
+        return { format: f, legal: true, reason: undefined as string | undefined };
+      }
+      const res = validateDeckForFormat(entries, f.id);
+      if (!res.legal) {
+        return {
+          format: f,
+          legal: false,
+          reason: res.violations[0]?.reasonPt ?? `Incompatível com ${f.shortLabel}.`,
+        };
+      }
+      if (f.id === 'COMMANDER') {
+        const cmdRes = validateCommanderDeckOfficial(
+          entries,
+          activeDeck?.commanderCardId
+        );
+        if (!cmdRes.valid) {
+          return {
+            format: f,
+            legal: false,
+            reason: cmdRes.violations[0] ?? 'Requer Comandante lendário válido e Singleton.',
+          };
+        }
+      }
+      return { format: f, legal: true, reason: undefined as string | undefined };
+    });
+  }, [activeDeck]);
+
+  const eligibleFormats = useMemo(
+    () => deckFormatEligibility.filter((s) => s.legal),
+    [deckFormatEligibility]
+  );
+
+  // Auto-select a legal format whenever the user switches deck so they never enter an illegal format
+  useEffect(() => {
+    if (storyChapter || isTowerMode || isDraftMode) return;
+    const currentIsLegal = eligibleFormats.some((e) => e.format.id === mtgFormat);
+    if (!currentIsLegal && eligibleFormats.length > 0) {
+      const priority: MtgFormatId[] = [
+        'STANDARD',
+        'PAUPER',
+        'MODERN',
+        'LEGACY',
+        'COMMANDER',
+        'CASUAL',
+      ];
+      const best =
+        priority.find((pid) => eligibleFormats.some((e) => e.format.id === pid)) ??
+        eligibleFormats[0].format.id;
+      setMtgFormat(best);
+      setLifeMode(
+        best === 'COMMANDER' || best === 'CASUAL' ? 'COMMANDER_40' : 'STANDARD'
+      );
+    }
+  }, [activeDeck?.id, eligibleFormats, mtgFormat, storyChapter, isTowerMode, isDraftMode]);
   const playerAvatarId = useGameStore((s) => s.playerAvatarId);
 
   const selectedChallenger = useMemo(
@@ -3327,6 +3390,106 @@ export function DuelBoard() {
                   </div>
                 )}
 
+                {/* Prominent Deck Selector + Auto-Filtered Legal Formats */}
+                <div className="mx-auto w-full max-w-3xl space-y-2.5 rounded-xl border border-[#c99a45]/45 bg-black/70 p-3 text-left backdrop-blur-md">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-display text-[10.5px] font-bold uppercase tracking-wider text-[#f2cf84]">
+                      Seu Deck ({decks.length} disponível{decks.length === 1 ? '' : 'is'})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        window.location.href = '/deckbuilder';
+                      }}
+                      className="rounded-md border border-sky-400/45 bg-sky-950/50 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200 hover:bg-sky-900/60"
+                    >
+                      + Montar / Importar Deck
+                    </button>
+                  </div>
+
+                  {/* Horizontal Selectable Deck Strip */}
+                  <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+                    {decks.map((d) => {
+                      const isSel = d.id === activeDeck?.id;
+                      const totalCards = d.entries.reduce((sum, e) => sum + e.qty, 0);
+                      const sbCards = (d.sideboard ?? []).reduce((sum, e) => sum + e.qty, 0);
+                      return (
+                        <button
+                          key={d.id}
+                          type="button"
+                          onClick={() => {
+                            playSfx('CLICK');
+                            selectActiveDeck(d.id);
+                          }}
+                          className={`flex min-w-[165px] shrink-0 flex-col gap-1 rounded-lg border px-3 py-2 text-left transition ${
+                            isSel
+                              ? 'border-[#f2cf84] bg-[#2e2310]/85 ring-1 ring-[#f2cf84]/70 shadow-[0_0_16px_rgba(214,169,84,0.28)]'
+                              : 'border-white/15 bg-[#0c1018]/90 hover:border-white/35 hover:bg-[#141a26]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="flex items-center gap-0.5">
+                              {(d.colors && d.colors.length > 0 ? d.colors : (['C'] as ManaColor[])).map(
+                                (col) => (
+                                  <MtgManaIcon key={col} color={col} size="xs" />
+                                )
+                              )}
+                            </span>
+                            <span className="font-mono text-[9.5px] font-bold text-slate-300">
+                              {totalCards}c{sbCards > 0 ? ` +${sbCards} SB` : ''}
+                            </span>
+                          </div>
+                          <span className="truncate font-display text-xs font-extrabold text-white">
+                            {d.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Legal Formats for Selected Complete Deck */}
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+                    <span className="mr-1 font-mono text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
+                      Formatos válidos:
+                    </span>
+                    {deckFormatEligibility.map(({ format: f, legal, reason }) => {
+                      const active = mtgFormat === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          disabled={!legal}
+                          title={
+                            legal
+                              ? `${f.label}: ${f.rulesSummary}`
+                              : `Indisponível para este deck: ${reason}`
+                          }
+                          onClick={() => {
+                            if (!legal) return;
+                            playSfx('CLICK');
+                            setMtgFormat(f.id);
+                            setLifeMode(
+                              f.id === 'COMMANDER' || f.id === 'CASUAL'
+                                ? 'COMMANDER_40'
+                                : 'STANDARD'
+                            );
+                          }}
+                          className={`rounded-md border px-2 py-1 font-mono text-[10px] font-bold transition ${
+                            !legal
+                              ? 'cursor-not-allowed border-white/5 bg-black/35 text-slate-600 line-through opacity-55'
+                              : active
+                                ? 'border-[#f2cf84] bg-[#d6a954] text-[#0a0d13] shadow'
+                                : 'border-emerald-400/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/50'
+                          }`}
+                        >
+                          {legal ? '✔ ' : '✕ '}
+                          {f.shortLabel} ({f.startingLife} HP)
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <GameButton
                     variant="ghost"
@@ -3365,7 +3528,7 @@ export function DuelBoard() {
                         }}
                         className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-[#f4e8ca]"
                       >
-                        {MTG_FORMATS.map((f) => (
+                        {eligibleFormats.map(({ format: f }) => (
                           <option key={f.id} value={f.id}>
                             {f.shortLabel} ({f.startingLife} HP)
                           </option>
