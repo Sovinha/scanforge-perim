@@ -58,8 +58,16 @@ import {
   hasFlashSpeed,
   parseOracleEtbEffects,
   parseOracleSpellModes,
+  getFullOracleText,
   type OracleEffectAction,
 } from './oracleEffects';
+import {
+  parseStaticStatModifiers,
+  inferKeywordsFromOracle,
+  parseEndStepLoseDraw,
+  parseMultikickerChargeArtifact,
+  cardPreventsZeroLifeLoss,
+} from './cardEffects';
 import {
   PREDEFINED_TOKEN_SPECS,
   getActivatableTokenSpec,
@@ -223,6 +231,7 @@ function oracleActionTargetKind(
       case 'EXILE_OPPONENT_HAND_NONLAND':
       case 'DISCARD_OPPONENT_HAND_NONLAND':
       case 'REVEAL_OPPONENT_HAND':
+      case 'EXILE_OPPONENT_CREATURE_AND_GRAVEYARD':
         enemyPlayer = true;
         break;
       default:
@@ -476,6 +485,7 @@ export interface PermanentCounters {
 export type TriggerKind =
   | 'ETB'
   | 'UPKEEP'
+  | 'END_STEP'
   | 'CAST'
   | 'ATTACK'
   | 'COMBAT_DMG'
@@ -1279,6 +1289,9 @@ export function getEffectiveArenaKeywords(perm: ArenaPermanent): string[] {
   if (!perm.isToken) {
     const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
     for (const k of card?.keywords ?? []) kw.add(k);
+    if (card) {
+      for (const k of inferKeywordsFromOracle(getFullOracleText(card))) kw.add(k);
+    }
   }
   for (const k of perm.tempKeywords ?? []) kw.add(k);
   const gear = perm.attachedGearId ? GEARS_BY_ID.get(perm.attachedGearId) : undefined;
@@ -1397,6 +1410,30 @@ export function arenaGetEffectiveStats(
       state.combat.attackers.includes(perm.instanceId)
     ) {
       power += 1;
+    }
+
+    // Generic continuous Oracle P/T modifiers from any battlefield permanent
+    // (e.g. M.O.D.O.K.: "Creatures your opponents control get -1/-1")
+    for (const sid of state.seatOrder) {
+      const srcSeat = state.seats[sid];
+      if (!srcSeat) continue;
+      for (const src of srcSeat.battlefield) {
+        if (src.instanceId === perm.instanceId) continue;
+        const srcCard = getArenaPermanentCardDef(src);
+        if (!srcCard) continue;
+        for (const mod of parseStaticStatModifiers(srcCard)) {
+          if (
+            (mod.scope === 'FRIENDLY_CREATURES' &&
+              src.controller === perm.controller) ||
+            (mod.scope === 'OPPONENT_CREATURES' &&
+              src.controller !== perm.controller) ||
+            mod.scope === 'ALL_CREATURES'
+          ) {
+            power += mod.power;
+            toughness += mod.toughness;
+          }
+        }
+      }
     }
   }
 
@@ -1571,7 +1608,11 @@ function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
       (dmg) => (dmg ?? 0) >= 21
     );
     const lethalPoison = seat.poisonCounters >= 10;
-    if (seat.life <= 0 || lethalCommander || lethalPoison) {
+    const preventsZeroLifeLoss = seat.battlefield.some((p) => {
+      const c = getArenaPermanentCardDef(p);
+      return Boolean(c && cardPreventsZeroLifeLoss(c));
+    });
+    if ((seat.life <= 0 && !preventsZeroLifeLoss) || lethalCommander || lethalPoison) {
       const reason = lethalCommander
         ? '21+ dano de Comandante'
         : lethalPoison
@@ -4204,6 +4245,25 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
 
   if (card.type === 'ARTIFACT') {
     const subtype = getPermanentSubtype(card);
+    // Multikicker artifacts (e.g. Everflowing Chalice): auto-invest leftover mana into charge counters
+    const mk = parseMultikickerChargeArtifact(card);
+    let extraCharge = 0;
+    let poolAfter = next.seats[seatId].manaPool;
+    if (mk) {
+      const total = Object.values(poolAfter).reduce((a, b) => a + b, 0);
+      const kicks = Math.min(20, Math.floor(total / mk.kickCost));
+      if (kicks > 0) {
+        extraCharge = kicks;
+        let toPay = kicks * mk.kickCost;
+        poolAfter = { ...poolAfter };
+        for (const col of ALL_MANA) {
+          const take = Math.min(poolAfter[col] ?? 0, toPay);
+          poolAfter[col] -= take;
+          toPay -= take;
+          if (toPay <= 0) break;
+        }
+      }
+    }
     const perm: ArenaPermanent = {
       instanceId: `ap_${seatId.toLowerCase()}_${next.nextInstanceSeq}`,
       cardId: card.id,
@@ -4212,7 +4272,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       summoningSickness: false,
       tempPowerMod: 0,
       tempToughnessMod: 0,
-      counters: emptyCounters(),
+      counters: normalizeCounters({ ...emptyCounters(), charge: extraCharge }),
     };
     const enterLog =
       subtype === 'VEHICLE'
@@ -4226,12 +4286,22 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
         ...next.seats,
         [seatId]: {
           ...next.seats[seatId],
+          manaPool: poolAfter,
           battlefield: [...next.seats[seatId].battlefield, perm],
         },
       },
-      log: [...next.log, enterLog],
+      log: [
+        ...next.log,
+        enterLog,
+        ...(extraCharge > 0
+          ? [
+              `⚡ [Multikicker] ${card.name} entrou com ${extraCharge} marcador(es) de carga.`,
+            ]
+          : []),
+      ],
     };
-    return enforceLegendRuleSba(withArt, seatId);
+    const withEtb = applyEtbTriggers(withArt, seatId, perm, card);
+    return enforceLegendRuleSba(withEtb, seatId);
   }
 
   if (card.type === 'ENCHANTMENT') {
@@ -6096,8 +6166,60 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
   });
 }
 
+/**
+ * Generic end-step triggers ("At the beginning of your end step, you lose N life
+ * and draw a card", e.g. Georgiou, Terran Emperor). Runs for the seat ending its turn.
+ */
+function applyEndStepTriggers(
+  state: ArenaDuelState,
+  seatId: SeatId
+): ArenaDuelState {
+  let next = state;
+  const seat = next.seats[seatId];
+  if (!seat || seat.eliminated) return next;
+  for (const perm of [...seat.battlefield]) {
+    if (next.winnerTeam) break;
+    const card = getArenaPermanentCardDef(perm);
+    if (!card) continue;
+    const trig = parseEndStepLoseDraw(card);
+    if (!trig) continue;
+    if (trig.lifeLoss > 0) {
+      next = applyHpDelta(next, seatId, -trig.lifeLoss, card.name);
+    }
+    if (trig.draw > 0) {
+      const beforeDeck = next.seats[seatId].deck.length;
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: drawFromSeat(next.seats[seatId], trig.draw),
+        },
+      };
+      next = applySheoldredOnDraw(next, seatId, Math.min(trig.draw, beforeDeck));
+    }
+    if (trig.createTokensIfZeroLife > 0 && next.seats[seatId].life <= 0) {
+      for (let i = 0; i < trig.createTokensIfZeroLife; i += 1) {
+        next = arenaCreateToken(next, seatId, 'SOLDIER');
+      }
+    }
+    next = pushTrigger(
+      next,
+      'END_STEP',
+      card.name,
+      seat.name,
+      `Fim do turno: perdeu ${trig.lifeLoss} de vida e comprou ${trig.draw} carta(s).`
+    );
+  }
+  return next;
+}
+
 export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   if (state.winnerTeam) return state;
+  const withEndStep = applyEndStepTriggers(state, state.activeSeatId);
+  if (withEndStep !== state) {
+    state = withEndStep;
+    if (state.winnerTeam) return state;
+  }
 
   const cleanedSeats = { ...state.seats };
   const cleanupLogs: string[] = [];
@@ -7376,6 +7498,9 @@ export function arenaActivateCardAbility(
   );
   if (!ab) return state;
 
+  // "Activate only during your turn" restriction
+  if (ab.ownTurnOnly && state.activeSeatId !== seatId) return state;
+
   // Validate tap & summoning sickness
   if (ab.requiresTap) {
     if (perm.tapped) return state;
@@ -7677,6 +7802,49 @@ export function arenaActivateCardAbility(
           `✨ ${card.name} animou-se como criatura ${ab.powerMod ?? 3}/${ab.toughnessMod ?? 3} até o fim do turno!`,
         ],
       };
+      break;
+    }
+
+    case 'CONNIVE': {
+      const cur = next.seats[seatId];
+      let updatedSeat = drawFromSeat(cur, 1);
+      if (updatedSeat.hand.length > 0) {
+        // Prefer discarding a nonland card (maximizes the +1/+1 counter)
+        let discardIdx = -1;
+        for (let i = updatedSeat.hand.length - 1; i >= 0; i -= 1) {
+          const hCard = CARDS_BY_ID.get(extractCardId(updatedSeat.hand[i]));
+          if (hCard && hCard.type !== 'LAND') {
+            discardIdx = i;
+            break;
+          }
+        }
+        if (discardIdx < 0) discardIdx = updatedSeat.hand.length - 1;
+        const dropped = updatedSeat.hand[discardIdx];
+        const droppedCard = CARDS_BY_ID.get(extractCardId(dropped));
+        const discardedNonland = Boolean(
+          droppedCard && droppedCard.type !== 'LAND'
+        );
+        updatedSeat = {
+          ...updatedSeat,
+          hand: updatedSeat.hand.filter((_, i) => i !== discardIdx),
+          graveyard: [...updatedSeat.graveyard, extractCardId(dropped)],
+        };
+        next = {
+          ...next,
+          seats: { ...next.seats, [seatId]: updatedSeat },
+          log: [
+            ...next.log,
+            `🧠 ${card.name} connive: comprou 1 e descartou ${droppedCard?.name ?? 'carta'}${
+              discardedNonland ? ' (não-terreno → +1/+1!)' : '.'
+            }`,
+          ],
+        };
+        if (discardedNonland) {
+          next = addCounterToPermanent(next, seatId, permId, { plusOne: 1 });
+        }
+      } else {
+        next = { ...next, seats: { ...next.seats, [seatId]: updatedSeat } };
+      }
       break;
     }
   }
@@ -8172,6 +8340,54 @@ function executeOracleActions(
             };
           }
         }
+        break;
+      }
+
+      case 'EXILE_OPPONENT_CREATURE_AND_GRAVEYARD': {
+        if (!enemyId) break;
+        const eSeat = next.seats[enemyId];
+        if (!eSeat) break;
+        const victim = [...eSeat.battlefield]
+          .filter(
+            (p) =>
+              isPermanentCurrentlyCreature(next, p) &&
+              !arenaHasKeyword(p, 'hexproof')
+          )
+          .sort(
+            (a, b) =>
+              arenaGetEffectiveStats(next, b).power -
+              arenaGetEffectiveStats(next, a).power
+          )[0];
+        const exileAdds: string[] = [];
+        let newBf = eSeat.battlefield;
+        if (victim) {
+          newBf = eSeat.battlefield.filter(
+            (p) => p.instanceId !== victim.instanceId
+          );
+          if (!victim.isToken) exileAdds.push(extractCardId(victim.cardId));
+        }
+        const gyExile = eSeat.graveyard;
+        const victimName = victim
+          ? victim.tokenName ??
+            getArenaPermanentCardDef(victim)?.name ??
+            'criatura'
+          : 'nenhuma criatura';
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [enemyId]: {
+              ...eSeat,
+              battlefield: newBf,
+              graveyard: [],
+              exile: [...eSeat.exile, ...exileAdds, ...gyExile],
+            },
+          },
+          log: [
+            ...next.log,
+            `🌑 ${prefix} ${eSeat.name} exilou ${victimName} e o cemitério inteiro (${gyExile.length} carta(s)).`,
+          ],
+        };
         break;
       }
 

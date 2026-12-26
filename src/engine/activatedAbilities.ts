@@ -13,7 +13,8 @@ export type ActivatedEffectKind =
   | 'DESTROY_TARGET_CREATURE'
   | 'CREATE_TOKEN'
   | 'GAIN_LIFE'
-  | 'ANIMATE_SELF';
+  | 'ANIMATE_SELF'
+  | 'CONNIVE';
 
 export type ActivatedTargetMode =
   | 'NONE'
@@ -34,6 +35,8 @@ export interface ParsedActivatedAbility {
   amount: number;
   powerMod?: number;
   toughnessMod?: number;
+  /** "Activate only during your turn" restriction */
+  ownTurnOnly?: boolean;
 }
 
 const ABILITY_CACHE = new Map<string, ParsedActivatedAbility[]>();
@@ -187,6 +190,16 @@ function classifyEffect(effectRaw: string): {
     };
   }
 
+  // 10b. Connive ("connives." — draw 1, discard 1, +1/+1 if nonland discarded)
+  if (/\bconnives?\b|trama/i.test(low)) {
+    return {
+      effectKind: 'CONNIVE',
+      targetMode: 'NONE',
+      amount: 1,
+      shortLabel: 'Connive',
+    };
+  }
+
   // 11. Creature-land animation ("becomes a 3/3 ... creature")
   const animMatch = low.match(/becomes a (\d+)\/(\d+)/);
   if (animMatch) {
@@ -326,6 +339,10 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         amount: classified.amount,
         powerMod: classified.powerMod,
         toughnessMod: classified.toughnessMod,
+        ownTurnOnly:
+          /activate only during your turn|ative apenas durante o seu turno/i.test(
+            effectPart
+          ) || undefined,
       });
     }
   }

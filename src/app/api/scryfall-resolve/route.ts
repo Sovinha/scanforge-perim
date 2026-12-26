@@ -116,11 +116,23 @@ function inferRulesIdFromOracle(
     if (o.includes('destroy all creatures') || o.includes('exile all creatures')) {
       return 'VANILLA_KEYWORDS';
     }
+    // "Target opponent exiles a creature they control and their graveyard" (Strategic Betrayal)
+    if (/exiles? a creature they control|and their graveyard/i.test(o)) {
+      return 'VANILLA_KEYWORDS';
+    }
+    if (o.includes('destroy target artifact') && /deals?\s+3\s+damage/i.test(o)) {
+      return 'DAMAGE_3_CREATURE_OR_ARTIFACT';
+    }
     if (o.includes('exile target creature')) return 'EXILE_CREATURE_GAIN_POWER_LIFE';
     if (o.includes('destroy target creature')) {
       return 'DESTROY_TARGET_CREATURE';
     }
-    if (o.includes('deals 3 damage') || o.includes('deals 4 damage') || o.includes('deals 2 damage')) {
+    // Only use the fixed 3-damage legacy handler for exact 3-damage spells;
+    // other amounts are resolved with their exact Oracle damage by the universal engine.
+    if (
+      /deals?\s+3\s+damage/i.test(o) &&
+      /any target|target creature|target player|target opponent/i.test(o)
+    ) {
       return 'DEAL_3_ANY_TARGET';
     }
     if (o.includes('search your library for') && o.includes('land')) {

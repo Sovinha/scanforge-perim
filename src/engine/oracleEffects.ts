@@ -19,6 +19,7 @@ export type OracleActionKind =
   | 'DESTROY_ALL_CREATURES'
   | 'EXILE_CREATURE'
   | 'EXILE_ALL_CREATURES'
+  | 'EXILE_OPPONENT_CREATURE_AND_GRAVEYARD'
   | 'DESTROY_OWN_LAND'
   | 'CREATE_CREATURE_TOKEN'
   | 'CREATE_LAND_TOKEN_ANY_COLOR'
@@ -216,6 +217,13 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
   }
 
   // 9. Destroy artifact / enchantment / board wipe / creature / exile creature
+  if (
+    /target opponent exiles? a creature they control|oponente alvo exila uma criatura que controla/i.test(
+      low
+    )
+  ) {
+    actions.push({ kind: 'EXILE_OPPONENT_CREATURE_AND_GRAVEYARD' });
+  }
   if (/destroy target artifact|destrua o artefato alvo/i.test(low)) {
     actions.push({ kind: 'DESTROY_ARTIFACT' });
   }

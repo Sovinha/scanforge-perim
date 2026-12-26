@@ -1575,6 +1575,9 @@ export function arenaCanAffordActivatedAbility(
   if (ability.lifeCost > 0 && state.seats[seatId].life <= ability.lifeCost) {
     return false;
   }
+  if (ability.ownTurnOnly && state.activeSeatId !== seatId) {
+    return false;
+  }
   if (!ability.manaCost) return true;
   const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
   return plan.canAfford;

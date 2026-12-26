@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test:smoke": "tsx src/engine/__tests__/smoke.ts",
     "test:arena": "tsx src/engine/__tests__/arenaAutomation.test.ts",
-    "test:rules": "tsx src/engine/__tests__/officialMtgRules.test.ts"
+    "test:rules": "tsx src/engine/__tests__/officialMtgRules.test.ts",
+    "test:effects": "tsx src/engine/__tests__/cardEffectsAudit.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
