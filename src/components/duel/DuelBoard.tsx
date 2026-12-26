@@ -602,6 +602,31 @@ export function DuelBoard() {
     [decks, activeDeckId]
   );
 
+  // Career Collection Check: Ranked uses ONLY cards unlocked via Boosters/Scans (Basic Lands unlimited)
+  const ownedCountByCardId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const sc of scans) {
+      map.set(sc.cardId, (map.get(sc.cardId) ?? 0) + 1);
+    }
+    return map;
+  }, [scans]);
+
+  const rankedDeckCheck = useMemo(() => {
+    const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
+    const missing: Array<{ cardId: string; name: string; missingQty: number }> = [];
+    if (!activeDeck) return { valid: false, missing };
+    for (const entry of activeDeck.entries) {
+      const cid = extractCardId(entry.cardId);
+      if (BASIC_LANDS.has(cid)) continue;
+      const owned = ownedCountByCardId.get(cid) ?? 0;
+      if (entry.qty > owned) {
+        const cName = CARDS_BY_ID.get(cid)?.name ?? cid;
+        missing.push({ cardId: cid, name: cName, missingQty: entry.qty - owned });
+      }
+    }
+    return { valid: missing.length === 0, missing };
+  }, [activeDeck, ownedCountByCardId]);
+
   // Evaluate which official formats the player's COMPLETE active deck can legally play!
   const deckFormatEligibility = useMemo(() => {
     const entries = activeDeck?.entries ?? [];
@@ -1082,10 +1107,39 @@ export function DuelBoard() {
       : activeDraftMatch && draftState
         ? getPlayerDraftDeckCardIds(draftState)
         : buildPlayerDeckIds();
+
+    // Enforce Ranked Booster-Unlocked Collection Rule (basic lands unlimited)
+    let checkedDeckIds = rawDeckCardIds;
+    if (isRankedMode && !storyChapter && !activeTowerRun && !activeDraftMatch && !rankedDeckCheck.valid) {
+      const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
+      const used = new Map<string, number>();
+      const unlockedOnly: string[] = [];
+      for (const cid of rawDeckCardIds) {
+        const base = extractCardId(cid);
+        if (BASIC_LANDS.has(base)) {
+          unlockedOnly.push(cid);
+          continue;
+        }
+        const curUsed = used.get(base) ?? 0;
+        const owned = ownedCountByCardId.get(base) ?? 0;
+        if (curUsed < owned) {
+          used.set(base, curUsed + 1);
+          unlockedOnly.push(cid);
+        }
+      }
+      checkedDeckIds =
+        unlockedOnly.length >= 15
+          ? unlockedOnly
+          : decks
+              .find((d) => d.id === 'deck-starter-perim')
+              ?.entries.flatMap((e) => Array.from({ length: e.qty }, () => e.cardId)) ??
+            rawDeckCardIds;
+    }
+
     const deckCardIds =
       storyChapter || activeTowerRun || activeDraftMatch
-        ? rawDeckCardIds
-        : filterDeckIdsForFormat(rawDeckCardIds, mtgFormat);
+        ? checkedDeckIds
+        : filterDeckIdsForFormat(checkedDeckIds, mtgFormat);
 
     const effectiveOpponent = towerEnc
       ? {
@@ -3576,11 +3630,31 @@ export function DuelBoard() {
 
                 {/* Focused Controls for Selected Mode (no conflicting states!) */}
                 {isRankedMode ? (
-                  <p className="rounded-[6px] border border-[#c99a45]/35 bg-black/40 px-3 py-2 text-xs text-slate-200">
-                    <strong>1v1 Padrão (20 HP)</strong> · Vitória sobe na escada{' '}
-                    <span className="text-[#f2cf84]">Bronze → Mítico Ω</span> e dá{' '}
-                    <span className="text-sky-300">+1 Ticket de Booster</span>.
-                  </p>
+                  <div className="space-y-2 rounded-[6px] border border-[#c99a45]/35 bg-black/40 px-3 py-2 text-xs text-slate-200">
+                    <p>
+                      <strong>1v1 Padrão (20 HP)</strong> · Vitória sobe na escada{' '}
+                      <span className="text-[#f2cf84]">Bronze → Mítico Ω</span> e dá{' '}
+                      <span className="text-sky-300">+1 Ticket de Booster</span>.
+                    </p>
+                    {rankedDeckCheck.valid ? (
+                      <p className="font-mono text-[10.5px] font-bold text-emerald-300">
+                        ✓ Todas as cartas do deck <strong>{activeDeck?.name}</strong> estão liberadas na sua coleção!
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400/50 bg-amber-950/40 px-2.5 py-1.5">
+                        <p className="font-mono text-[10.5px] text-amber-200">
+                          🔒 <strong>{rankedDeckCheck.missing.length} carta(s) bloqueada(s)</strong> no deck{' '}
+                          <em>{activeDeck?.name}</em>. Na Rankeada você só usa cartas liberadas por Boosters!
+                        </p>
+                        <Link
+                          href="/shop"
+                          className="shrink-0 rounded bg-amber-500 px-2.5 py-1 font-display text-[10.5px] font-extrabold text-[#0a0d13] hover:bg-amber-400"
+                        >
+                          🛒 Comprar Boosters
+                        </Link>
+                      </div>
+                    )}
+                  </div>
                 ) : (
                   <div className="flex flex-wrap items-center justify-center gap-1.5">
                     {(
