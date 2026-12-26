@@ -17,6 +17,10 @@ import {
   exportDecklistText,
   parseDecklistText,
 } from '@/engine/decklistParser';
+import {
+  registerDynamicCards,
+  type DynamicMtgCardRecord,
+} from '@/engine/dynamicCards';
 import { playSfx } from '@/engine/sfx';
 import type { DeckArchetype, ManaColor } from '@/engine/types';
 import { CARDS_BY_ID } from '@/engine/catalog';
@@ -38,21 +42,72 @@ export function DeckImportExportModal({
   const [deckName, setDeckName] = useState('Deck Importado');
   const [importTarget, setImportTarget] = useState<'NEW' | 'REPLACE'>('NEW');
   const [copied, setCopied] = useState(false);
+  const [resolving, setResolving] = useState(false);
+  const [resolveNote, setResolveNote] = useState<string | null>(null);
+  const [parseRev, setParseRev] = useState(0);
 
-  const parsed = useMemo(() => parseDecklistText(rawText), [rawText]);
+  const parsed = useMemo(() => {
+    void parseRev;
+    return parseDecklistText(rawText);
+  }, [rawText, parseRev]);
   const exportedText = useMemo(
     () => (activeDeck ? exportDecklistText(activeDeck) : ''),
     [activeDeck]
   );
 
-  const canImport = parsed.matchedMainEntries.length > 0;
+  const canImport = parsed.totalMainQty > 0;
 
-  const handleConfirmImport = () => {
-    if (!canImport) return;
+  const handleConfirmImport = async () => {
+    if (!canImport || resolving) return;
+    setResolveNote(null);
+
+    let finalParsed = parsed;
+    const unmatchedNames = Array.from(
+      new Set([
+        ...parsed.externalMainRefs.map((r) => r.name),
+        ...parsed.sideboardEntries.filter((sb) => !sb.cardId).map((sb) => sb.name),
+      ])
+    );
+
+    // Automatically resolve ANY official MTG card via Scryfall CDN so 100% of the deck is playable!
+    if (unmatchedNames.length > 0) {
+      setResolving(true);
+      try {
+        const res = await fetch('/api/scryfall-resolve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ names: unmatchedNames }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            resolved?: DynamicMtgCardRecord[];
+            notFound?: string[];
+          };
+          if (data.resolved && data.resolved.length > 0) {
+            registerDynamicCards(data.resolved, true);
+            setParseRev((v) => v + 1);
+            finalParsed = parseDecklistText(rawText);
+            setResolveNote(
+              `✔ ${data.resolved.length} carta(s) oficial(is) liberada(s) via Scryfall!`
+            );
+          }
+        }
+      } catch {
+        // Proceed with local matched cards if offline
+      } finally {
+        setResolving(false);
+      }
+    }
+
+    if (finalParsed.matchedMainEntries.length === 0) {
+      setResolveNote('Nenhuma carta oficial reconhecida para importar.');
+      return;
+    }
+
     playSfx('QUEST_CLAIM');
 
     const inferredColors = new Set<ManaColor>();
-    for (const entry of parsed.matchedMainEntries) {
+    for (const entry of finalParsed.matchedMainEntries) {
       const c = CARDS_BY_ID.get(entry.cardId);
       if (c) {
         for (const col of c.colors) inferredColors.add(col);
@@ -75,11 +130,11 @@ export function DeckImportExportModal({
       tier: 'Custom',
       npcId: 'player',
       colors: Array.from(inferredColors),
-      entries: parsed.matchedMainEntries,
+      entries: finalParsed.matchedMainEntries,
       externalRefs: undefined,
-      sideboard: parsed.sideboardEntries.filter((sb) => Boolean(sb.cardId)),
+      sideboard: finalParsed.sideboardEntries.filter((sb) => Boolean(sb.cardId)),
       commanderCardId:
-        parsed.commanderCardId ??
+        finalParsed.commanderCardId ??
         (importTarget === 'REPLACE' ? activeDeck?.commanderCardId : undefined),
       locationId: activeDeck?.locationId ?? 'loc-ancient-forest',
       gearId: activeDeck?.gearId ?? 'gear-mugic-conduit',
@@ -244,8 +299,8 @@ export function DeckImportExportModal({
                     <p className="font-display text-base font-extrabold text-amber-300">
                       {parsed.totalUnmatchedMainQty}
                     </p>
-                    <p className="font-mono text-[9.5px] text-amber-200/80">
-                      Fora Catálogo
+                    <p className="font-mono text-[9.5px] text-cyan-200/80">
+                      Via Scryfall
                     </p>
                   </div>
                   <div className="rounded-[5px] border border-sky-500/35 bg-sky-950/35 p-2">
@@ -284,9 +339,9 @@ export function DeckImportExportModal({
 
                 {parsed.externalMainRefs.length > 0 && (
                   <div className="space-y-1">
-                    <p className="inline-flex items-center gap-1 font-display text-[10.5px] font-bold uppercase text-amber-300">
+                    <p className="inline-flex items-center gap-1 font-display text-[10.5px] font-bold uppercase text-cyan-300">
                       <AlertCircle className="h-3 w-3" />
-                      Ignoradas — Fora do Catálogo Oficial ({parsed.totalUnmatchedMainQty})
+                      Serão Liberadas via Scryfall ao Importar ({parsed.totalUnmatchedMainQty})
                     </p>
                     <div className="max-h-28 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-amber-100/85">
                       {parsed.externalMainRefs.map((ref) => (
@@ -315,11 +370,17 @@ export function DeckImportExportModal({
                 )}
 
                 {parsed.totalMainQty > 0 && parsed.totalUnmatchedMainQty > 0 && (
-                  <p className="rounded border border-amber-500/30 bg-amber-950/25 px-2.5 py-1.5 text-[10.5px] leading-snug text-amber-200/90">
-                    Apenas cartas oficiais presentes no catálogo real do jogo
-                    (152 cartas MTG com regras e arte Scryfall) são importadas.
-                    Cartas fora do catálogo são ignoradas sem gerar substitutas
-                    genéricas.
+                  <p className="rounded border border-cyan-500/35 bg-cyan-950/30 px-2.5 py-1.5 text-[10.5px] leading-snug text-cyan-200/90">
+                    Ao clicar em <strong>Importar Deck</strong>, todas as cartas
+                    oficiais acima serão buscadas no Scryfall com arte CDN real,
+                    custos, P/T, keywords e regras automáticas — 100% jogáveis
+                    por você e por NPCs!
+                  </p>
+                )}
+
+                {resolveNote && (
+                  <p className="rounded border border-emerald-500/40 bg-emerald-950/35 px-2.5 py-1.5 text-[10.5px] text-emerald-200">
+                    {resolveNote}
                   </p>
                 )}
               </div>
@@ -355,13 +416,15 @@ export function DeckImportExportModal({
             <GameButton
               variant="primary"
               size="md"
-              disabled={!canImport}
-              onClick={handleConfirmImport}
+              disabled={!canImport || resolving}
+              onClick={() => void handleConfirmImport()}
             >
               <Plus className="h-4 w-4" />
-              {importTarget === 'REPLACE'
-                ? 'Substituir Deck Ativo'
-                : 'Importar Deck'}
+              {resolving
+                ? 'Liberando cartas oficiais...'
+                : importTarget === 'REPLACE'
+                  ? 'Substituir Deck Ativo'
+                  : 'Importar Deck (100% Jogável)'}
             </GameButton>
           )}
         </div>

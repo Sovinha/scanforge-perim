@@ -60,17 +60,28 @@ const BASIC_LAND_ALIASES: Record<string, string> = {
 
 // Strictly index ONLY authentic official MTG cards (English Scryfall name + Portuguese name + ID)
 const CARDS_BY_NORMALIZED_NAME = new Map<string, CardDef>();
-for (const card of ALL_CARDS) {
-  if (!isOfficialMtgCard(card.id)) continue;
-  CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(card.name), card);
-  CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(card.id), card);
-  const scryfallName = SCRYFALL_EXACT_NAME_BY_ID[card.id];
-  if (scryfallName) {
-    CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(scryfallName), card);
+let indexedCardCount = 0;
+
+function ensureParserIndexUpToDate(): void {
+  if (indexedCardCount === ALL_CARDS.length) return;
+  for (const card of ALL_CARDS) {
+    if (!isOfficialMtgCard(card.id)) continue;
+    CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(card.name), card);
+    CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(card.id), card);
+    const scryfallName = SCRYFALL_EXACT_NAME_BY_ID[card.id];
+    if (scryfallName) {
+      CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(scryfallName), card);
+      if (scryfallName.includes('//')) {
+        const front = scryfallName.split('//')[0]?.trim();
+        if (front) CARDS_BY_NORMALIZED_NAME.set(normalizeCardKey(front), card);
+      }
+    }
   }
+  indexedCardCount = ALL_CARDS.length;
 }
 
 function resolveLocalCard(rawName: string): CardDef | undefined {
+  ensureParserIndexUpToDate();
   const key = normalizeCardKey(rawName);
   const direct = CARDS_BY_NORMALIZED_NAME.get(key);
   if (direct) return direct;

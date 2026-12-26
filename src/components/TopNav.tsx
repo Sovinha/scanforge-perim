@@ -22,6 +22,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { getPlaneswalkerLevel } from '@/engine/quests';
+import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { ALL_STORY_CHAPTERS } from '@/engine/storyCampaign';
 import { playSfx, setAmbientEnabled, setSfxEnabled } from '@/engine/sfx';
 import { useGameStore } from '@/store/useGameStore';
@@ -60,6 +61,7 @@ export function TopNav() {
   }, [soundEnabled]);
 
   useEffect(() => {
+    hydrateDynamicCardsFromStorage();
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }

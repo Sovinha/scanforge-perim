@@ -1,4 +1,5 @@
 import type { CardDef } from './types';
+import { getDynamicCardOracleText } from './dynamicCards';
 
 /**
  * Decoupled full rules text lookup by rulesId for the DuelBoard inspection panel
@@ -108,6 +109,8 @@ const RULES_TEXT_BY_ID: Record<string, string> = {
 };
 
 export function getCardRulesText(card: CardDef): string {
+  const dynOracle = getDynamicCardOracleText(card.id);
+  if (dynOracle) return dynOracle;
   return (
     RULES_TEXT_BY_ID[card.rulesId] ??
     `Efeito de regra (${card.rulesId}). Palavras-chave: ${card.keywords.join(', ') || 'Nenhuma'}.`

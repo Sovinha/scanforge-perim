@@ -19,6 +19,20 @@ const IMAGE_MANIFEST = cardImageManifest as {
   byExactName: Record<string, ManifestEntry>;
 };
 
+const DYNAMIC_IMAGE_MAP = new Map<
+  string,
+  { exactName: string; small: string; normal: string; artCrop: string }
+>();
+
+export function setDynamicScryfallImage(
+  cardId: string,
+  exactName: string,
+  urls: { small: string; normal: string; artCrop: string }
+): void {
+  DYNAMIC_IMAGE_MAP.set(cardId, { exactName, ...urls });
+  SCRYFALL_EXACT_NAME_BY_ID[cardId] = exactName;
+}
+
 /**
  * Maps ScanForge card IDs to their exact official Magic: The Gathering English names
  * on Scryfall's free public image API (the same lightweight image source used by EDHPlay).
@@ -138,7 +152,7 @@ export const SCRYFALL_EXACT_NAME_BY_ID: Record<string, string> = {
  * (excludes legacy AI-invented parody placeholders).
  */
 export function isOfficialMtgCard(cardId: string): boolean {
-  return cardId in SCRYFALL_EXACT_NAME_BY_ID;
+  return cardId in SCRYFALL_EXACT_NAME_BY_ID || DYNAMIC_IMAGE_MAP.has(cardId);
 }
 
 const failedScryfallIds = new Set<string>();
@@ -152,6 +166,12 @@ export function getScryfallCardImageUrl(
   version: 'small' | 'normal' | 'art_crop' = 'normal'
 ): string | null {
   if (failedScryfallIds.has(cardId)) return null;
+  const dyn = DYNAMIC_IMAGE_MAP.get(cardId);
+  if (dyn) {
+    if (version === 'small') return dyn.small;
+    if (version === 'art_crop') return dyn.artCrop;
+    return dyn.normal;
+  }
   const manifest = IMAGE_MANIFEST.byCardId[cardId];
   if (manifest) {
     if (version === 'small') return manifest.small;
