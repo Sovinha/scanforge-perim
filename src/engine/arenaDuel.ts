@@ -6181,6 +6181,30 @@ export function getPlaneswalkerAbilities(
   rulesMode: RulesMode = 'OFFICIAL_MTG'
 ): PlaneswalkerAbilityOption[] {
   const cid = extractCardId(card.id);
+  const lowName = card.name.toLowerCase();
+  const isLiliana =
+    cid === 'liliana-dreadhorde-general' ||
+    card.rulesId === 'WOTS_LILIANA_DREADHORDE' ||
+    lowName.includes('liliana, dreadhorde') ||
+    lowName.includes('liliana, general da horda');
+  if (isLiliana && rulesMode === 'OFFICIAL_MTG') {
+    return [
+      {
+        mode: 'PLUS_1',
+        costDelta: 1,
+        costLabel: '+1',
+        title: 'Criar Zumbi 2/2',
+        description: 'Cria uma ficha de criatura Zumbi preta 2/2 no campo de batalha.',
+      },
+      {
+        mode: 'MINUS_2',
+        costDelta: -4,
+        costLabel: '-4',
+        title: 'Cada Jogador Sacrifica 2',
+        description: 'Cada jogador sacrifica até duas criaturas que controla (dispara compra da Liliana!).',
+      },
+    ];
+  }
   if (rulesMode !== 'OFFICIAL_MTG') {
     return [
       {
@@ -7955,13 +7979,23 @@ export function arenaActivateLoyalty(
 
   const curLoyalty = pw.counters.loyalty;
   const cid = extractCardId(pw.cardId);
-  const pwName = CARDS_BY_ID.get(cid)?.name ?? 'Planeswalker';
+  const pwCard = CARDS_BY_ID.get(cid);
+  const pwName = pwCard?.name ?? 'Planeswalker';
+  const lowPwName = pwName.toLowerCase();
+  const isLiliana =
+    cid === 'liliana-dreadhorde-general' ||
+    pwCard?.rulesId === 'WOTS_LILIANA_DREADHORDE' ||
+    lowPwName.includes('liliana, dreadhorde') ||
+    lowPwName.includes('liliana, general da horda');
 
   // Official MTG 2026 Oracle Loyalty Abilities per Planeswalker!
   if (state.rulesMode === 'OFFICIAL_MTG') {
     let delta = 1;
     let label = '+1';
-    if (cid === 'dovin-hand-of-control') {
+    if (isLiliana) {
+      delta = mode === 'MINUS_2' && curLoyalty >= 4 ? -4 : 1;
+      label = delta === -4 ? '-4' : '+1';
+    } else if (cid === 'dovin-hand-of-control') {
       delta = -1;
       label = '-1';
     } else if (cid === 'gideon-blackblade') {
@@ -7973,9 +8007,6 @@ export function arenaActivateLoyalty(
     } else if (cid === 'domri-anarch-of-bolas') {
       delta = mode === 'MINUS_2' && curLoyalty >= 2 ? -2 : 1;
       label = delta === -2 ? '-2' : '+1';
-    } else if (cid === 'liliana-dreadhorde-general') {
-      delta = mode === 'MINUS_2' && curLoyalty >= 4 ? -4 : 1;
-      label = delta === -4 ? '-4' : '+1';
     } else if (cid === 'jace-wielder-of-mysteries') {
       delta = 1;
       label = '+1';
@@ -8022,7 +8053,7 @@ export function arenaActivateLoyalty(
     const enemies = getEnemySeatIds(next, seatId);
     const enemyId = enemies[0];
 
-    if (cid === 'liliana-dreadhorde-general') {
+    if (isLiliana) {
       if (delta === 1) {
         next = arenaCreateToken(next, seatId, 'ZOMBIE');
       } else {

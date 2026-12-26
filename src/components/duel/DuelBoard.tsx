@@ -2292,6 +2292,25 @@ export function DuelBoard() {
                       ? { text: '+3R', tone: 'bg-[#d6a954] text-[#0a0d13]' }
                       : null;
 
+      const loyaltyQuickActions = canActivateLoyalty
+        ? getPlaneswalkerAbilities(card, arena.rulesMode).map((ab) => ({
+            mode: ab.mode,
+            costLabel: ab.costLabel,
+            title: `${ab.costLabel}: ${ab.title} — ${ab.description}`,
+            canPay:
+              ab.costDelta >= 0 ||
+              (perm.counters?.loyalty ?? 0) >= Math.abs(ab.costDelta),
+            onActivate: () => {
+              playSfx('MUGIC');
+              setArena((cur) =>
+                cur
+                  ? arenaActivateLoyalty(cur, 'PLAYER', perm.instanceId, ab.mode)
+                  : cur
+              );
+            },
+          }))
+        : undefined;
+
       return (
         <ArenaPermanentTile
           key={perm.instanceId}
@@ -2311,6 +2330,7 @@ export function DuelBoard() {
           isFxHighlighted={isFxHighlighted}
           matchupPreview={matchupPreview}
           abilityPill={abilityPill}
+          loyaltyQuickActions={loyaltyQuickActions}
           equippedLabel={equippedLabel}
           onClick={() => {
             if (suppressClickAfterDragRef.current) return;

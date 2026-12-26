@@ -55,7 +55,7 @@ const RULES_TEXT_BY_ID: Record<string, string> = {
   WOTS_GIDEON_BLACKBLADE:
     'Vigilância. Entra com 1 marcador de Escudo (impede a próxima destruição!) e 4 Lealdade. Trigger de Ataque: coloca um marcador +1/+1 em uma criatura atacante.',
   WOTS_LILIANA_DREADHORDE:
-    'Entra com 6 Lealdade. Trigger ETB: Arregimenta 2 (cria/fortalece Exército de Zumbis). Trigger de Morte: sempre que uma criatura sua morrer, compre 1 carta.',
+    'Planeswalker (Entra com 6 de Lealdade). Sempre que uma criatura que você controla morrer, compre 1 card. +1: Crie uma ficha de Zumbi preta 2/2. -4: Cada jogador sacrifica duas criaturas. -9: Cada oponente sacrifica permanentes excedentes.',
   WOTS_CHANDRA_FIRE_ARTISAN:
     'Ímpeto. Entra com 4 Lealdade. Trigger de Conjuração: toda vez que você conjurar uma Instantânea ou Feitiço, Chandra ganha +1 Lealdade e causa 1 de dano ao inimigo.',
   WOTS_JACE_MYSTERIES:

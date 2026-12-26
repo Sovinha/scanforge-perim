@@ -115,6 +115,13 @@ export interface ArenaPermanentTileProps {
   isFxHighlighted?: boolean;
   matchupPreview?: AttackerMatchupPreview;
   abilityPill?: { text: string; tone: string } | null;
+  loyaltyQuickActions?: Array<{
+    mode: 'PLUS_1' | 'MINUS_2';
+    costLabel: string;
+    canPay: boolean;
+    title: string;
+    onActivate: () => void;
+  }>;
   equippedLabel?: string | null;
   onClick?: () => void;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
@@ -147,6 +154,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   isFxHighlighted = false,
   matchupPreview,
   abilityPill = null,
+  loyaltyQuickActions,
   equippedLabel = null,
   onClick,
   onPointerDown,
@@ -161,10 +169,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const isArtifact = card.type === 'ARTIFACT';
   const subtype = isToken ? 'NONE' : getPermanentSubtype(card);
   const isCrewedVehicle = subtype === 'VEHICLE' && Boolean(perm.isCrewedThisTurn);
-  const isCreature = card.type === 'CREATURE' || isCrewedVehicle;
   const isPlaneswalker =
     (perm.counters?.loyalty ?? 0) > 0 ||
     card.keywords.some((k) => k.toLowerCase() === 'planeswalker');
+  const isNonCreaturePw =
+    isPlaneswalker && card.id !== 'gideon-blackblade';
+  const isCreature = (card.type === 'CREATURE' && !isNonCreaturePw) || isCrewedVehicle;
   const frameCls = getArenaFrameGradient(card);
 
   const tokenVisual = (() => {
@@ -397,12 +407,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           </div>
 
           {/* Bottom-Right Large Crisp P/T Box or Planeswalker Loyalty Shield */}
-          {isPlaneswalker && loyaltyCounters > 0 && effP === 0 ? (
+          {isPlaneswalker && loyaltyCounters > 0 && isNonCreaturePw ? (
             <div
               title={`Lealdade: ${loyaltyCounters}`}
-              className="pointer-events-none absolute bottom-0.5 right-0.5 flex items-center gap-0.5 rounded-[6px] border border-amber-300/80 bg-gradient-to-b from-rose-900 to-black px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none text-amber-100 shadow-lg"
+              className="pointer-events-none absolute bottom-0.5 right-0.5 flex items-center gap-0.5 rounded-[7px] border border-amber-300/90 bg-gradient-to-b from-rose-900 via-rose-950 to-black px-2 py-0.5 font-display text-[12px] sm:text-[13px] font-black leading-none text-amber-100 shadow-xl"
             >
-              <span className="text-[9px] text-amber-300">◈</span>
+              <span className="text-[10px] text-amber-300">◈</span>
               {loyaltyCounters}
             </div>
           ) : (
@@ -437,7 +447,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         chargeCounters > 0 ||
         stunCounters > 0 ||
         hasTempHexproof ||
-        (loyaltyCounters > 0 && effP > 0)) && (
+        (loyaltyCounters > 0 && !isNonCreaturePw)) && (
         <div className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex flex-col items-end gap-0.5">
           {plusCounters > 0 && (
             <span
@@ -487,7 +497,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               HEX
             </span>
           )}
-          {loyaltyCounters > 0 && effP > 0 && (
+          {loyaltyCounters > 0 && !isNonCreaturePw && (
             <span
               title={`Lealdade: ${loyaltyCounters}`}
               className="flex h-5 items-center justify-center rounded-full border border-amber-200 bg-rose-800 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
@@ -575,8 +585,43 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         </span>
       )}
 
+      {/* Direct 1-Click Inline Planeswalker Loyalty Buttons (+1 / -4) */}
+      {loyaltyQuickActions && loyaltyQuickActions.length > 0 && (
+        <div
+          className="absolute -bottom-3.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {loyaltyQuickActions.map((act) => {
+            const isPlus = act.costLabel.startsWith('+');
+            return (
+              <button
+                key={act.costLabel}
+                type="button"
+                title={act.title}
+                disabled={!act.canPay}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  act.onActivate();
+                }}
+                className={`whitespace-nowrap rounded-full border px-2 py-0.5 font-display text-[9.5px] font-black shadow-lg transition hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                  isPlus
+                    ? 'border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 text-white'
+                    : 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white'
+                }`}
+              >
+                {act.costLabel}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Activated Ability Action Pill */}
-      {abilityPill && !matchupPreview && !canBlockNow && !isAttacking && (
+      {abilityPill &&
+        !(loyaltyQuickActions && loyaltyQuickActions.length > 0) &&
+        !matchupPreview &&
+        !canBlockNow &&
+        !isAttacking && (
         <span
           className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black shadow-lg ${abilityPill.tone}`}
         >
