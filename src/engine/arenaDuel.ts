@@ -342,6 +342,8 @@ export interface ArenaPermanent {
   counters: PermanentCounters;
   isArmy?: boolean;
   isCommander?: boolean;
+  exiledMv?: number;
+  exiledOwnerSeatId?: SeatId;
 }
 
 export interface ArenaSeatState {
@@ -1099,6 +1101,21 @@ export function arenaCanPayMana(
 
   const colored: Partial<Record<ManaColor, number>> = {};
   let generic = extraGeneric;
+
+  // Official Thalia, Guardian of Thraben tax (CR 601.2f): ALL noncreature spells cost {1} more per Thalia!
+  if (state.rulesMode === 'OFFICIAL_MTG' && card.type !== 'CREATURE') {
+    let thaliaCount = 0;
+    for (const sid of state.seatOrder) {
+      const s = state.seats[sid];
+      if (!s || s.eliminated) continue;
+      for (const p of s.battlefield) {
+        if (!p.isToken && extractCardId(p.cardId) === 'thalia-guardian') {
+          thaliaCount += 1;
+        }
+      }
+    }
+    generic += thaliaCount;
+  }
   for (const raw of card.manaCost.match(/\{([^}]+)\}/g) ?? []) {
     const sym = raw.slice(1, -1).toUpperCase();
     if (/^\d+$/.test(sym)) generic += Number.parseInt(sym, 10);
@@ -1505,6 +1522,49 @@ function killArenaCreature(
     next = arenaCreateToken(next, seatId, 'WURM_LIFELINK');
   }
 
+  // Official Skyclave Apparition LTB (leaves the battlefield — death OR exile!):
+  // Owner of the exiled card creates a blue Illusion X/X token (X = mana value of exiled card).
+  if (
+    perm.exiledMv !== undefined &&
+    perm.exiledOwnerSeatId &&
+    next.seats[perm.exiledOwnerSeatId] &&
+    !next.seats[perm.exiledOwnerSeatId].eliminated
+  ) {
+    const ownerId = perm.exiledOwnerSeatId;
+    const xVal = Math.max(1, perm.exiledMv);
+    const ownerSeat = next.seats[ownerId];
+    const illusionPerm: ArenaPermanent = {
+      instanceId: `tok_ill_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
+      cardId: 'token-illusion',
+      controller: ownerId,
+      tapped: false,
+      summoningSickness: true,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      isToken: true,
+      tokenName: `Ficha Ilusão ${xVal}/${xVal}`,
+      tokenPower: xVal,
+      tokenToughness: xVal,
+      tokenKeywords: [],
+      counters: emptyCounters(),
+    };
+    next = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [ownerId]: {
+          ...ownerSeat,
+          battlefield: [...ownerSeat.battlefield, illusionPerm],
+        },
+      },
+      log: [
+        ...next.log,
+        `👻 [LTB ${displayName}] ${ownerSeat.name} criou Ficha Ilusão ${xVal}/${xVal}!`,
+      ],
+    };
+  }
+
   // AUTOMATIC DEATH TRIGGERS (when not exiled)
   if (!exileInstead) {
     // 1. Dreadhorde Butcher deals damage equal to its power on death!
@@ -1650,10 +1710,10 @@ function applyEtbTriggers(
         }
       }
       if (exiledTarget) {
-        const tName =
-          exiledTarget.perm.tokenName ??
-          CARDS_BY_ID.get(extractCardId(exiledTarget.perm.cardId))?.name ??
-          'criatura';
+        const targetDef = CARDS_BY_ID.get(extractCardId(exiledTarget.perm.cardId));
+        const tName = exiledTarget.perm.tokenName ?? targetDef?.name ?? 'criatura';
+        const isSkyclave = extractCardId(card.id).includes('skyclave');
+        const exiledMv = Math.max(1, targetDef?.cmc ?? 1);
         next = killArenaCreature(
           next,
           exiledTarget.enemyId,
@@ -1661,6 +1721,23 @@ function applyEtbTriggers(
           card.name,
           true
         );
+        if (isSkyclave && !exiledTarget.perm.isToken) {
+          const curSeat = next.seats[seatId];
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [seatId]: {
+                ...curSeat,
+                battlefield: curSeat.battlefield.map((p) =>
+                  p.instanceId === perm.instanceId
+                    ? { ...p, exiledMv, exiledOwnerSeatId: exiledTarget.enemyId }
+                    : p
+                ),
+              },
+            },
+          };
+        }
         next = pushTrigger(
           next,
           'ETB',
@@ -1717,13 +1794,19 @@ function applyEtbTriggers(
         };
         next = pushTrigger(next, 'ETB', card.name, seat.name, 'Comprou 1 carta de vantagem tática!');
       } else {
-        next = pushTrigger(
-          next,
-          'ETB',
-          card.name,
-          seat.name,
-          'Concedeu Recapitular (Flashback) à instantânea/feitiço alvo no cemitério!'
-        );
+        const hasInstantOrSorcery = next.seats[seatId].graveyard.some((gid) => {
+          const gDef = CARDS_BY_ID.get(extractCardId(gid));
+          return gDef?.type === 'INSTANT' || gDef?.type === 'SORCERY';
+        });
+        if (hasInstantOrSorcery) {
+          next = pushTrigger(
+            next,
+            'ETB',
+            card.name,
+            seat.name,
+            'Concedeu Recapitular (Flashback) à instantânea/feitiço alvo no cemitério!'
+          );
+        }
       }
       break;
     }

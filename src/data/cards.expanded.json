@@ -164,7 +164,7 @@
       "Flash",
       "Flying"
     ],
-    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 65,
     "goldPrice": 33,
     "tierCap": "RARE",
@@ -204,7 +204,7 @@
     "keywords": [
       "Card Advantage"
     ],
-    "rulesId": "ETB_GRANT_FLASHBACK_GRAVEYARD",
+    "rulesId": "UPKEEP_DARK_CONFIDANT",
     "realBrlRef": 140,
     "goldPrice": 59,
     "tierCap": "RARE",

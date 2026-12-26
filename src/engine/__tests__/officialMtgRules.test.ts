@@ -2577,11 +2577,179 @@ function runOfficialMtgRulesTests() {
   assert.equal(poCr.counters.plusOne, 1, 'Practiced Offense deve colocar marcador +1/+1');
   console.log("✔ 27. Auditoria Rakan (Jace -8, Morningtide's Light, Mulldrifter ETB, Delver 1/1, Practiced Offense) OK");
 
+  // 28. Auditoria Kael (Thalia +{1} tax em ambos os lados, ETB Dark Confidant/Vendilion/Snapcaster, Skyclave LTB)
+  // 28A: Thalia taxes noncreature spells for BOTH controller and opponent
+  let thaliaState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  thaliaState = {
+    ...thaliaState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...thaliaState.seats,
+      PLAYER: {
+        ...thaliaState.seats.PLAYER,
+        hand: ['swords-to-plowshares'],
+        manaPool: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 }, // only {W} — blocked by own Thalia!
+        battlefield: [makePerm('th-1', 'thalia-guardian', 'PLAYER')],
+      },
+      AI_1: {
+        ...thaliaState.seats.AI_1,
+        battlefield: [makePerm('ai-gob', 'goblin-guide', 'AI_1')],
+      },
+    },
+  };
+  const blockedByThalia = arenaPushSpellToStack(
+    thaliaState,
+    'PLAYER',
+    'swords-to-plowshares',
+    { seatId: 'AI_1', permanentId: 'ai-gob' }
+  );
+  assert.equal(
+    blockedByThalia.stack.length,
+    0,
+    'Thalia deve taxar +{1} até nas próprias mágicas não-criatura (Swords por {W} é bloqueado!)'
+  );
+  thaliaState = {
+    ...thaliaState,
+    seats: {
+      ...thaliaState.seats,
+      PLAYER: {
+        ...thaliaState.seats.PLAYER,
+        manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 }, // {1}{W} succeeds
+      },
+    },
+  };
+  const paidWithThalia = arenaPushSpellToStack(
+    thaliaState,
+    'PLAYER',
+    'swords-to-plowshares',
+    { seatId: 'AI_1', permanentId: 'ai-gob' }
+  );
+  assert.equal(paidWithThalia.stack.length, 1, 'Swords com {1}{W} sob Thalia deve entrar na pilha');
+  assert.equal(paidWithThalia.seats.PLAYER.manaPool.W, 0, 'Deve descontar os 2 manas (1 custo + 1 taxa Thalia)');
+
+  // 28B: Dark Confidant & Vendilion Clique no longer collide with Snapcaster ETB
+  assert.notEqual(
+    CARDS_BY_ID.get('dark-confidant')?.rulesId,
+    'ETB_GRANT_FLASHBACK_GRAVEYARD',
+    'Confidente Sombrio não deve ter ETB de Snapcaster Mage'
+  );
+  assert.notEqual(
+    CARDS_BY_ID.get('vendilion-clique-scout')?.rulesId,
+    'ETB_GRANT_FLASHBACK_GRAVEYARD',
+    'Bando Vendilion não deve ter ETB de Snapcaster Mage'
+  );
+
+  // 28C: Snapcaster Mage does NOT claim Flashback when graveyard has no instant/sorcery
+  let snapState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  snapState = {
+    ...snapState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...snapState.seats,
+      PLAYER: {
+        ...snapState.seats.PLAYER,
+        hand: ['snapcaster-mage'],
+        graveyard: ['savannah-lions'], // no instant or sorcery
+        manaPool: { W: 0, U: 2, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  snapState = arenaResolveTopOfStack(arenaPushSpellToStack(snapState, 'PLAYER', 'snapcaster-mage'));
+  assert.equal(
+    snapState.log.some((l) => l.includes('Concedeu Recapitular')),
+    false,
+    'Snapcaster Mage não deve disparar Recapitular sem instantânea/feitiço no cemitério'
+  );
+
+  // 28D: Skyclave Apparition LTB creates Illusion X/X token (X = exiled card MV)
+  const skyclaveId = Array.from(CARDS_BY_ID.keys()).find((k) => k.includes('skyclave'));
+  if (skyclaveId) {
+    let skyState = createArenaDuel({
+      format: '1V1',
+      difficulty: 2,
+      startingLifeMode: 'STANDARD',
+      rulesMode: 'OFFICIAL_MTG',
+      playerDeckCardIds: Array(40).fill('plains'),
+      primaryOpponent: SEED_NPCS[0],
+      activeLocation: null,
+      requireCoinFlip: false,
+    });
+    skyState = {
+      ...skyState,
+      activeSeatId: 'PLAYER',
+      phase: 'MAIN_1',
+      seats: {
+        ...skyState.seats,
+        PLAYER: {
+          ...skyState.seats.PLAYER,
+          hand: [skyclaveId],
+          manaPool: { W: 3, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        },
+        AI_1: {
+          ...skyState.seats.AI_1,
+          battlefield: [makePerm('ai-dc', 'dark-confidant', 'AI_1')], // MV 2
+        },
+      },
+    };
+    skyState = arenaResolveTopOfStack(arenaPushSpellToStack(skyState, 'PLAYER', skyclaveId));
+    const skyPerm = skyState.seats.PLAYER.battlefield.find((p) => p.cardId === skyclaveId);
+    assert.equal(skyPerm?.exiledMv, 2, 'Skyclave deve gravar MV 2 do Confidente Sombrio exilado');
+    // Kill Skyclave via combat vs 3/3 -> AI_1 must get Illusion 2/2 token!
+    if (skyPerm) {
+      skyState = {
+        ...skyState,
+        activeSeatId: 'PLAYER',
+        phase: 'COMBAT_DECLARE_ATTACKERS',
+        seats: {
+          ...skyState.seats,
+          PLAYER: {
+            ...skyState.seats.PLAYER,
+            battlefield: [{ ...skyPerm, summoningSickness: false }],
+          },
+          AI_1: {
+            ...skyState.seats.AI_1,
+            battlefield: [makePerm('ai-33', 'serra-angel', 'AI_1')],
+          },
+        },
+      };
+      skyState = arenaResolveCombat(
+        arenaAssignBlockers(arenaDeclareAttackers(skyState, [skyPerm.instanceId], 'AI_1'), [
+          { attackerId: skyPerm.instanceId, blockerId: 'ai-33' },
+        ])
+      );
+      const illTok = skyState.seats.AI_1.battlefield.find(
+        (p) => p.isToken && p.tokenName === 'Ficha Ilusão 2/2'
+      );
+      assert.ok(illTok, 'Ao Skyclave deixar o campo, dono do card exilado deve receber Ficha Ilusão 2/2');
+    }
+  }
+  console.log('✔ 28. Auditoria Kael (Thalia +{1} tax, ETB Confidente/Vendilion/Snapcaster, Skyclave LTB) OK');
+
   // Ensure unused imports stay clean
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 27 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 28 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();
