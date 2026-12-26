@@ -32,6 +32,7 @@ import {
   type HpDeltaEvent,
   type RulesMode,
 } from './officialMtgRules';
+import { getCardBanInfo } from './banlist';
 import {
   buildLegalNpcDeckForFormat,
   type MtgFormatId,
@@ -3264,6 +3265,24 @@ export function arenaPushSpellToStack(
   if (idx < 0) return state;
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
+
+  // Enforce Official Format Banlist at cast time (banned cards cannot be cast in official formats!)
+  if (state.rulesMode === 'OFFICIAL_MTG' && state.mtgFormat && state.mtgFormat !== 'CASUAL') {
+    const ban = getCardBanInfo(card.id);
+    const isBanned =
+      (state.mtgFormat === 'COMMANDER' && ban.bannedInCommander) ||
+      ((state.mtgFormat === 'MODERN' || state.mtgFormat === 'STANDARD') && ban.bannedInModern) ||
+      ((state.mtgFormat === 'LEGACY' || state.mtgFormat === 'PAUPER') && ban.bannedInLegacy);
+    if (isBanned) {
+      return {
+        ...state,
+        log: [
+          ...state.log,
+          `🚫 [Banlist ${state.mtgFormat}] ${card.name} está banida neste formato e não pode ser conjurada!`,
+        ],
+      };
+    }
+  }
 
   const isMain = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   // Sorcery-speed cards require active seat, Main phase, AND empty stack (official MTG timing! Flash / Lampejo can be cast at Instant speed)

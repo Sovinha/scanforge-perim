@@ -175,6 +175,7 @@ import {
   validateDeckForFormat,
   type MtgFormatId,
 } from '@/engine/formats';
+import { getCardBanInfo } from '@/engine/banlist';
 import { validateCommanderDeckOfficial } from '@/engine/officialMtgRules';
 import { requestLlmBossDecision } from '@/engine/llmBossClient';
 import { getRankedStatus } from '@/engine/ranked';
@@ -614,18 +615,33 @@ export function DuelBoard() {
   const rankedDeckCheck = useMemo(() => {
     const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
     const missing: Array<{ cardId: string; name: string; missingQty: number }> = [];
-    if (!activeDeck) return { valid: false, missing };
+    const banned: Array<{ cardId: string; name: string; reason: string }> = [];
+    if (!activeDeck) return { valid: false, missing, banned };
     for (const entry of activeDeck.entries) {
       const cid = extractCardId(entry.cardId);
       if (BASIC_LANDS.has(cid)) continue;
+      const ban = getCardBanInfo(cid);
+      const isBanned =
+        mtgFormat === 'COMMANDER'
+          ? ban.bannedInCommander
+          : mtgFormat === 'LEGACY' || mtgFormat === 'PAUPER'
+            ? ban.bannedInLegacy
+            : ban.bannedInModern;
+      if (isBanned && mtgFormat !== 'CASUAL') {
+        banned.push({
+          cardId: cid,
+          name: CARDS_BY_ID.get(cid)?.name ?? cid,
+          reason: `Banida em ${mtgFormat}`,
+        });
+      }
       const owned = ownedCountByCardId.get(cid) ?? 0;
       if (entry.qty > owned) {
         const cName = CARDS_BY_ID.get(cid)?.name ?? cid;
         missing.push({ cardId: cid, name: cName, missingQty: entry.qty - owned });
       }
     }
-    return { valid: missing.length === 0, missing };
-  }, [activeDeck, ownedCountByCardId]);
+    return { valid: missing.length === 0 && banned.length === 0, missing, banned };
+  }, [activeDeck, ownedCountByCardId, mtgFormat]);
 
   // Evaluate which official formats the player's COMPLETE active deck can legally play!
   const deckFormatEligibility = useMemo(() => {
@@ -3638,20 +3654,29 @@ export function DuelBoard() {
                     </p>
                     {rankedDeckCheck.valid ? (
                       <p className="font-mono text-[10.5px] font-bold text-emerald-300">
-                        ✓ Todas as cartas do deck <strong>{activeDeck?.name}</strong> estão liberadas na sua coleção!
+                        ✓ Todas as cartas do deck <strong>{activeDeck?.name}</strong> estão liberadas e legais na coleção!
                       </p>
                     ) : (
-                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400/50 bg-amber-950/40 px-2.5 py-1.5">
-                        <p className="font-mono text-[10.5px] text-amber-200">
-                          🔒 <strong>{rankedDeckCheck.missing.length} carta(s) bloqueada(s)</strong> no deck{' '}
-                          <em>{activeDeck?.name}</em>. Na Rankeada você só usa cartas liberadas por Boosters!
-                        </p>
-                        <Link
-                          href="/shop"
-                          className="shrink-0 rounded bg-amber-500 px-2.5 py-1 font-display text-[10.5px] font-extrabold text-[#0a0d13] hover:bg-amber-400"
-                        >
-                          🛒 Comprar Boosters
-                        </Link>
+                      <div className="space-y-1.5">
+                        {rankedDeckCheck.banned.length > 0 && (
+                          <p className="rounded-md border border-rose-500/60 bg-rose-950/50 px-2.5 py-1.5 font-mono text-[10.5px] font-bold text-rose-200">
+                            🚫 <strong>{rankedDeckCheck.banned.length} carta(s) banida(s)</strong> ({rankedDeckCheck.banned.slice(0, 3).map((b) => b.name).join(', ')}) — cartas banidas não funcionam em {mtgFormat}!
+                          </p>
+                        )}
+                        {rankedDeckCheck.missing.length > 0 && (
+                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400/50 bg-amber-950/40 px-2.5 py-1.5">
+                            <p className="font-mono text-[10.5px] text-amber-200">
+                              🔒 <strong>{rankedDeckCheck.missing.length} carta(s) bloqueada(s)</strong> no deck{' '}
+                              <em>{activeDeck?.name}</em>. Na Rankeada você só usa cartas liberadas por Boosters!
+                            </p>
+                            <Link
+                              href="/shop"
+                              className="shrink-0 rounded bg-amber-500 px-2.5 py-1 font-display text-[10.5px] font-extrabold text-[#0a0d13] hover:bg-amber-400"
+                            >
+                              🛒 Comprar Boosters
+                            </Link>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
