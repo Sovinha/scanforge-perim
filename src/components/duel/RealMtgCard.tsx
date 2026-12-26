@@ -6,6 +6,7 @@ import {
   getScryfallCardImageUrl,
   markScryfallImageFailed,
 } from '@/engine/scryfallArt';
+import { getTokenArtUrl } from '@/engine/tokenArt';
 import type { CardDef } from '@/engine/types';
 import {
   getCachedCardArt,
@@ -50,7 +51,7 @@ export const RealMtgCard = memo(function RealMtgCard({
   showFullRulesInFallback = false,
   disableHoverZoom = false,
 }: RealMtgCardProps) {
-  const scryfallUrl = getScryfallCardImageUrl(card.id, size);
+  const scryfallUrl = getScryfallCardImageUrl(card.id, size) ?? getTokenArtUrl(card);
   const [useFallback, setUseFallback] = useState<boolean>(!scryfallUrl);
   const [imageLoaded, setImageLoaded] = useState<boolean>(false);
   const [fallbackArt, setFallbackArt] = useState<string>(
@@ -59,14 +60,14 @@ export const RealMtgCard = memo(function RealMtgCard({
 
   const imgRef = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
-    const url = getScryfallCardImageUrl(card.id, size);
+    const url = getScryfallCardImageUrl(card.id, size) ?? getTokenArtUrl(card);
     setUseFallback(!url);
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
       setImageLoaded(true);
     } else {
       setImageLoaded(false);
     }
-  }, [card.id, size]);
+  }, [card, card.id, size]);
 
   useEffect(() => {
     if (!useFallback) return;

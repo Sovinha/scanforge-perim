@@ -10,7 +10,13 @@ import {
   cardPreventsZeroLifeLoss,
 } from '../cardEffects';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
-import { getArenaSpellTargetKind, getProducibleManaColors } from '../arenaDuel';
+import {
+  getArenaPermanentCardDef,
+  getArenaSpellTargetKind,
+  getProducibleManaColors,
+} from '../arenaDuel';
+import { getTokenArtUrl } from '../tokenArt';
+import { getCardRulesText } from '../cardRules';
 import {
   arenaActivateCardAbility,
   arenaGetEffectiveStats,
@@ -419,6 +425,33 @@ function registerReportedCards(): void {
         oracleText:
           'Flash\nFlying\nWhen this creature enters, you may exile target non-Angel creature you control, then return that card to the battlefield under your control.',
         typeLine: 'Creature — Angel',
+      },
+      {
+        card: {
+          id: 'sf_test-queen',
+          name: 'Test Swarm Queen',
+          colors: ['G'],
+          manaCost: '{4}{G}{G}',
+          cmc: 6,
+          type: 'CREATURE',
+          power: 2,
+          toughness: 2,
+          keywords: ['Flying', 'Deathtouch'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 6,
+          goldPrice: 6,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Swarm Queen',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '12',
+        oracleText:
+          'Flying, deathtouch\nWhen this creature enters, create four 1/1 green Insect creature tokens with flying and deathtouch.',
+        typeLine: 'Creature — Insect',
       },
       {
         card: {
@@ -1179,6 +1212,45 @@ function runCardEffectsAudit(): void {
     'Planeswalker importado do Scryfall deve entrar com a lealdade inicial impressa (4)'
   );
   console.log('✔ 18. Planeswalker dinâmico entra com lealdade inicial do Scryfall OK');
+
+  // 19. Oracle token creation: subtype, full keyword list, real token art and honest rules text
+  const queenBase = makeDuel();
+  let queenDuel: ArenaDuelState = {
+    ...queenBase,
+    seats: {
+      ...queenBase.seats,
+      PLAYER: {
+        ...queenBase.seats.PLAYER,
+        hand: ['sf_test-queen#q1'],
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 6, C: 0 },
+      },
+    },
+  };
+  queenDuel = arenaPushSpellToStack(queenDuel, 'PLAYER', 'sf_test-queen#q1');
+  queenDuel = arenaResolveTopOfStack(queenDuel);
+  const insects = queenDuel.seats.PLAYER.battlefield.filter(
+    (p) => p.isToken && p.tokenSubtype === 'Insect'
+  );
+  assert.equal(insects.length, 4, 'ETB deve criar 4 fichas de Inseto');
+  const insect = insects[0];
+  assert.equal(insect.tokenName, 'Ficha Inseto 1/1', 'Ficha deve ser nomeada com o subtipo correto');
+  assert.ok(arenaHasKeyword(insect, 'FLYING'), 'Fichas de Inseto devem ter Voar');
+  assert.ok(arenaHasKeyword(insect, 'DEATHTOUCH'), 'Fichas de Inseto devem ter Toque Mortífero');
+  const insectCard = getArenaPermanentCardDef(insect)!;
+  assert.ok(
+    getTokenArtUrl(insectCard),
+    'Ficha de Inseto deve usar a arte oficial de ficha do jogo (Scryfall)'
+  );
+  const insectRules = getCardRulesText(insectCard);
+  assert.ok(
+    insectRules.includes('Voar') && insectRules.includes('Toque Mortífero'),
+    `Texto da ficha deve citar Voar e Toque Mortífero (recebido: "${insectRules}")`
+  );
+  assert.ok(
+    !insectRules.includes('Vigilância'),
+    'Ficha não deve herdar o texto genérico de VANILLA_KEYWORDS (Vigilância)'
+  );
+  console.log('✔ 19. Ficha de oráculo (subtipo, keywords, arte oficial e texto correto) OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }

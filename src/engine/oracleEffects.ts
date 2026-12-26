@@ -1,6 +1,7 @@
 import type { CardDef } from './types';
 import { getCardRulesText } from './cardRules';
 import { getDynamicCardRecord } from './dynamicCards';
+import { localizeTokenSubtype } from './tokenArt';
 
 export type OracleActionKind =
   | 'TAP_ENEMY_CREATURE'
@@ -39,6 +40,8 @@ export interface OracleEffectAction {
   toughnessMod?: number;
   stunCounters?: number;
   keyword?: string;
+  keywords?: string[];
+  tokenSubtype?: string;
   tokenName?: string;
   tokenPower?: number;
   tokenToughness?: number;
@@ -297,15 +300,46 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
               : Math.min(8, Math.max(1, Number.parseInt(cTok, 10) || 1));
     const p = ptMatch ? Number.parseInt(ptMatch[1], 10) : 1;
     const t = ptMatch ? Number.parseInt(ptMatch[2], 10) : 1;
-    const tokKwMatch = low.match(/\bwith\s+(flying|haste|vigilance|lifelink|deathtouch|trample|first strike|reach)\b/i);
+    const subtypeMatch =
+      low.match(/([a-z]+)\s+creature tokens?\b/i) ??
+      low.match(/(?:ficha|fichas)\s+de\s+(?:criatura\s+)?([a-zà-ú]+)/i);
+    const rawSubtype = subtypeMatch?.[1]?.trim();
+    const tokenSubtype =
+      rawSubtype && !['creature', 'token', 'tokens', 'white', 'blue', 'black', 'red', 'green', 'colorless'].includes(rawSubtype.toLowerCase())
+        ? rawSubtype.replace(/\b\w/g, (ch) => ch.toUpperCase())
+        : undefined;
+    const tokenKeywords: string[] = [];
+    const withMatches = low.matchAll(/\bwith\s+([^.,;]+)/gi);
+    for (const wm of withMatches) {
+      const clause = wm[1].toLowerCase();
+      const kwList: Array<[RegExp, string]> = [
+        [/flying|voar/, 'Flying'],
+        [/deathtouch|toque mort[ií]fero/, 'Deathtouch'],
+        [/lifelink|v[ií]nculo com a vida/, 'Lifelink'],
+        [/vigilance|vigil[aâ]ncia/, 'Vigilance'],
+        [/haste|[ií]mpeto/, 'Haste'],
+        [/trample|atropelar/, 'Trample'],
+        [/first strike|iniciativa/, 'First Strike'],
+        [/reach|alcance/, 'Reach'],
+        [/menace|ameaça/, 'Menace'],
+        [/hexproof|resist[eê]ncia a magias/, 'Hexproof'],
+        [/indestructible|indestrut[ií]vel/, 'Indestructible'],
+      ];
+      for (const [rx, kw] of kwList) {
+        if (rx.test(clause) && !tokenKeywords.includes(kw)) tokenKeywords.push(kw);
+      }
+    }
+    const localizedSubtype = tokenSubtype ? localizeTokenSubtype(tokenSubtype) : '';
     actions.push({
       kind: 'CREATE_CREATURE_TOKEN',
       amount: count,
       tokenPower: p,
       tokenToughness: t,
-      tokenName: `Ficha ${p}/${t}`,
+      tokenSubtype,
+      tokenName: localizedSubtype ? `Ficha ${localizedSubtype} ${p}/${t}` : `Ficha ${p}/${t}`,
+      keywords: tokenKeywords,
       tapped: /tapped|virad[oa]/i.test(low),
-      ...(tokKwMatch ? { keyword: tokKwMatch[1] } : {}),
+      ...(tokenKeywords[0] ? { keyword: tokenKeywords[0] } : {}),
     });
   }
 

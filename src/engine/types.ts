@@ -42,6 +42,8 @@ export interface CardDef {
   goldPrice: number;
   tierCap: CardTierCap;
   regionTag?: string;
+  /** English creature subtype of a token (e.g. "Soldier", "Insect", "Zombie Army") */
+  tokenSubtype?: string;
 }
 
 export interface BiomeBonus {

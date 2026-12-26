@@ -31,6 +31,7 @@ import {
   isVorinclexTransformCard,
 } from '@/engine/mtgAdvancedMechanics';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
+import { getTokenArtUrl } from '@/engine/tokenArt';
 import type { CardDef } from '@/engine/types';
 
 export function KeywordSvgIcon({
@@ -163,12 +164,15 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 }: ArenaPermanentTileProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [fullCardFailed, setFullCardFailed] = useState(false);
+  const [tokenArtFailed, setTokenArtFailed] = useState(false);
   const isToken = Boolean(perm.isToken || card.id.startsWith('token-'));
   // MTG Arena style: battlefield permanents render the full official card face.
   const fullCardUrl =
     !isToken && !fullCardFailed
       ? getScryfallCardImageUrl(card.id, 'small')
       : null;
+  const tokenArtUrl = isToken && !tokenArtFailed ? getTokenArtUrl(card) : null;
+  const faceUrl = fullCardUrl ?? tokenArtUrl;
   const artUrl =
     !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
   const isLand = card.type === 'LAND';
@@ -306,7 +310,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       {/* Main MTG Arena Full-Card Face (vertical 5:7 like the real Arena battlefield) */}
       <div
         className={`relative z-10 aspect-[5/7] w-full overflow-hidden shadow-[0_8px_18px_rgba(0,0,0,0.82)] transition-shadow duration-200 ${
-          fullCardUrl
+          faceUrl
             ? 'rounded-[7%] bg-black'
             : `rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
         } ${auraClass}`}
@@ -314,7 +318,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         {/* Inner Bezel + Full-Bleed Art */}
         <div
           className={`relative h-full w-full overflow-hidden bg-[#0b0f17] ${
-            fullCardUrl ? 'rounded-[7%]' : 'rounded-[5px]'
+            faceUrl ? 'rounded-[7%]' : 'rounded-[5px]'
           }`}
         >
           {fullCardUrl ? (
@@ -326,6 +330,19 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               decoding="async"
               draggable={false}
               onError={() => setFullCardFailed(true)}
+              className={`h-full w-full object-cover transition-[filter] duration-200 ease-out ${
+                perm.tapped ? 'brightness-[0.62] saturate-[0.8]' : 'brightness-100'
+              }`}
+            />
+          ) : tokenArtUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={tokenArtUrl}
+              alt={card.name}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={() => setTokenArtFailed(true)}
               className={`h-full w-full object-cover transition-[filter] duration-200 ease-out ${
                 perm.tapped ? 'brightness-[0.62] saturate-[0.8]' : 'brightness-100'
               }`}
@@ -362,7 +379,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             </div>
           )}
 
-          {fullCardUrl && (
+          {faceUrl && (
             <>
               <span
                 aria-hidden
@@ -376,7 +393,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           )}
 
           {/* Top Crisp Nameplate — fallback tiles only (full card already shows its title) */}
-          {!fullCardUrl && (
+          {!faceUrl && (
             <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/65 to-transparent px-1.5 pb-2 pt-0.5">
               <p className="truncate font-display text-[10px] sm:text-[11px] font-bold leading-tight text-white drop-shadow">
                 {card.name}
@@ -427,7 +444,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             return (
               <span
                 className={`pointer-events-none absolute left-1 ${
-                  fullCardUrl ? 'top-1' : 'top-4'
+                  faceUrl ? 'top-1' : 'top-4'
                 } z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${tagTone}`}
               >
                 {tagText}

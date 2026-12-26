@@ -68,6 +68,7 @@ import {
   parseMultikickerChargeArtifact,
   cardPreventsZeroLifeLoss,
 } from './cardEffects';
+import { localizeTokenSubtype } from './tokenArt';
 import {
   PREDEFINED_TOKEN_SPECS,
   getActivatableTokenSpec,
@@ -639,6 +640,7 @@ export interface ArenaPermanent {
   equippedToPermId?: string;
   isToken?: boolean;
   tokenName?: string;
+  tokenSubtype?: string;
   tokenPower?: number;
   tokenToughness?: number;
   tokenKeywords?: string[];
@@ -7348,6 +7350,7 @@ export function getArenaPermanentCardDef(
   return {
     id: perm.cardId,
     name: perm.tokenName ?? spec?.label ?? 'Ficha',
+    tokenSubtype: perm.tokenSubtype,
     colors: [],
     manaCost: '',
     cmc: 0,
@@ -8682,22 +8685,30 @@ function executeOracleActions(
         const qty = Math.max(1, act.amount ?? 1);
         const pwr = act.tokenPower ?? 1;
         const tgh = act.tokenToughness ?? 1;
+        const tokenKeywords = act.keywords ?? (act.keyword ? [act.keyword] : []);
+        const tokenSubtype = act.tokenSubtype;
+        const tokenCardId = tokenSubtype
+          ? `token-${tokenSubtype.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+          : 'token-soldier-1-1';
+        const tokenName =
+          act.tokenName ?? (tokenSubtype ? `Ficha ${localizeTokenSubtype(tokenSubtype)} ${pwr}/${tgh}` : `Ficha ${pwr}/${tgh}`);
         const curSeat = next.seats[seatId];
         const newTokens: ArenaPermanent[] = [];
         for (let i = 0; i < qty; i += 1) {
           newTokens.push({
             instanceId: `tok_ora_${next.nextInstanceSeq + i}_${Math.random().toString(36).slice(2, 6)}`,
-            cardId: 'token-soldier-1-1',
+            cardId: tokenCardId,
             controller: seatId,
             tapped: Boolean(act.tapped),
             summoningSickness: true,
             tempPowerMod: 0,
             tempToughnessMod: 0,
             isToken: true,
-            tokenName: act.tokenName ?? `Ficha ${pwr}/${tgh}`,
+            tokenName,
+            tokenSubtype,
             tokenPower: pwr,
             tokenToughness: tgh,
-            tokenKeywords: [],
+            tokenKeywords,
             counters: emptyCounters(),
           });
         }
@@ -8713,7 +8724,7 @@ function executeOracleActions(
           },
           log: [
             ...next.log,
-            `✨ ${prefix} criou ${qty} ficha(s) de criatura ${pwr}/${tgh}${act.tapped ? ' virada(s)' : ''}!`,
+            `✨ ${prefix} criou ${qty} ficha(s) de ${tokenName}${tokenKeywords.length ? ` (${tokenKeywords.join(', ')})` : ''}${act.tapped ? ' virada(s)' : ''}!`,
           ],
         };
         break;

@@ -108,9 +108,44 @@ const RULES_TEXT_BY_ID: Record<string, string> = {
     'Atropelar. Quando Pelakka Wurm entra no campo de batalha, você ganha 7 pontos de vida.',
 };
 
+const TOKEN_KEYWORD_PT: Record<string, string> = {
+  flying: 'Voar',
+  deathtouch: 'Toque Mortífero',
+  lifelink: 'Vínculo com a Vida',
+  vigilance: 'Vigilância',
+  haste: 'Ímpeto',
+  trample: 'Atropelar',
+  'first strike': 'Iniciativa',
+  'double strike': 'Golpe Duplo',
+  reach: 'Alcance',
+  menace: 'Ameaça',
+  hexproof: 'Resistência a Magias',
+  indestructible: 'Indestrutível',
+  prowess: 'Destreza',
+  defender: 'Defensor',
+};
+
+function getTokenRulesText(card: CardDef): string {
+  const keywords = card.keywords
+    .filter((k) => k.toLowerCase() !== 'artifact')
+    .map((k) => TOKEN_KEYWORD_PT[k.toLowerCase()] ?? k);
+  if (card.type === 'LAND') {
+    return 'Ficha de terreno. {T}: Adicione um mana de qualquer cor à sua reserva.';
+  }
+  if (card.type === 'ARTIFACT' && !card.power && !card.toughness) {
+    return `Ficha de artefato. ${card.name} entra em campo e pode ser usada como recurso de mana.`;
+  }
+  const parts = [`Ficha de criatura ${card.power ?? 0}/${card.toughness ?? 0}`];
+  if (keywords.length > 0) parts.push(keywords.join(', '));
+  return `${parts.join(' — ')}.`;
+}
+
 export function getCardRulesText(card: CardDef): string {
   const dynOracle = getDynamicCardOracleText(card.id);
   if (dynOracle) return dynOracle;
+  if (card.id.startsWith('token-') || card.regionTag === 'TOKEN') {
+    return getTokenRulesText(card);
+  }
   return (
     RULES_TEXT_BY_ID[card.rulesId] ??
     `Efeito de regra (${card.rulesId}). Palavras-chave: ${card.keywords.join(', ') || 'Nenhuma'}.`
