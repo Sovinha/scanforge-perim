@@ -1075,9 +1075,17 @@ export const useGameStore = create<GameState>()(
           return { ok: false, error: `Gold insuficiente (${cost} Gold).` };
         }
 
-        const pool = ALL_CARDS.filter((c) => {
+        const isPlayableBoosterCard = (c: CardDef) => {
           if (!isOfficialMtgCard(c.id)) return false;
           if (c.type === 'LAND') return false;
+          if (c.id.startsWith('token-') || c.regionTag === 'TOKEN') return false;
+          const lowName = c.name.toLowerCase();
+          if (lowName.startsWith('ficha ') || lowName.includes(' token') || lowName.includes('emblema')) return false;
+          return true;
+        };
+
+        const pool = ALL_CARDS.filter((c) => {
+          if (!isPlayableBoosterCard(c)) return false;
           if (packType === 'GUILD') {
             return Boolean(c.regionTag?.startsWith('reg-guild-')) || c.colors.length >= 2;
           }
@@ -1090,9 +1098,7 @@ export const useGameStore = create<GameState>()(
         const safePool =
           pool.length >= 5
             ? pool
-            : ALL_CARDS.filter(
-                (c) => isOfficialMtgCard(c.id) && c.type !== 'LAND'
-              );
+            : ALL_CARDS.filter(isPlayableBoosterCard);
         const rarePool = safePool.filter(
           (c) => c.tierCap === 'RARE' || c.tierCap === 'MYTHIC' || c.tierCap === 'RELIC'
         );

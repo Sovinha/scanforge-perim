@@ -446,7 +446,14 @@ export function openMmoBooster(
     return { save, pulledCardIds: [] };
   }
   const color: ManaColor | 'ALL' = regionColor ?? 'ALL';
-  const all = ALL_CARDS.filter((c: any) => c && typeof c.id === 'string');
+  const all = ALL_CARDS.filter((c: any) => {
+    if (!c || typeof c.id !== 'string') return false;
+    if (c.type === 'LAND') return false;
+    if (c.id.startsWith('token-') || c.regionTag === 'TOKEN') return false;
+    const lowName = String(c.name ?? '').toLowerCase();
+    if (lowName.startsWith('ficha ') || lowName.includes(' token') || lowName.includes('emblema')) return false;
+    return true;
+  });
   const preferred = all.filter((c: any) => mmoCardMatchesColor(c, color));
   const pool = preferred.length >= 5 ? preferred : all;
   const rarePool = pool.filter((c: any) => {

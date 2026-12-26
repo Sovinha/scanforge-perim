@@ -2,9 +2,50 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Coins, Package, RotateCcw, Swords, Layers, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
-import { SEED_NPCS } from '@/engine/catalog';
+import { Coins, Package, RotateCcw, Swords, Layers, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Sparkles, Shield } from 'lucide-react';
+import { ALL_CARDS, SEED_NPCS } from '@/engine/catalog';
+import { isCardLegalInFormat, isLegalCommanderCard, type MtgFormatId } from '@/engine/formats';
 import { useGameStore } from '@/store/useGameStore';
+
+const MAP_FORMAT_KEY = 'scanforge-rpg-format-v1';
+const MAP_FORMATS: Array<{ id: MtgFormatId; label: string; desc: string }> = [
+  { id: 'COMMANDER', label: 'Commander', desc: '100c · Comandante Lendário' },
+  { id: 'STANDARD', label: 'Standard', desc: '60c · Rotação Atual' },
+  { id: 'MODERN', label: 'Modern', desc: '60c · Alto Poder' },
+  { id: 'LEGACY', label: 'Legacy', desc: '60c · Eterno' },
+  { id: 'PAUPER', label: 'Pauper', desc: '60c · Só Comuns' },
+];
+const MONO_COLORS: Array<{ color: 'W' | 'U' | 'B' | 'R' | 'G'; name: string; accent: string; landId: string }> = [
+  { color: 'W', name: 'Mono-White', accent: '#f5d78e', landId: 'plains' },
+  { color: 'U', name: 'Mono-Blue', accent: '#60a5fa', landId: 'island' },
+  { color: 'B', name: 'Mono-Black', accent: '#a78bfa', landId: 'swamp' },
+  { color: 'R', name: 'Mono-Red', accent: '#f87171', landId: 'mountain' },
+  { color: 'G', name: 'Mono-Green', accent: '#4ade80', landId: 'forest' },
+];
+
+function buildFormatMonoStarters(fmt: MtgFormatId) {
+  return MONO_COLORS.map((mc) => {
+    const legalNonLands = ALL_CARDS.filter(
+      (c) =>
+        c.type !== 'LAND' &&
+        !c.id.startsWith('token-') &&
+        c.regionTag !== 'TOKEN' &&
+        c.colors.includes(mc.color) &&
+        c.colors.length === 1 &&
+        isCardLegalInFormat(c.id, fmt)
+    );
+    const cmd =
+      fmt === 'COMMANDER'
+        ? legalNonLands.find((c) => isLegalCommanderCard(c.id))
+        : undefined;
+    return {
+      ...mc,
+      commanderName: cmd?.name,
+      commanderId: cmd?.id,
+      cardCount: legalNonLands.length,
+    };
+  });
+}
 
 const TILE = 44, COLS = 28, ROWS = 20;
 type Tile = 'grass' | 'road' | 'water' | 'bridge' | 'forest' | 'mountain' | 'sand';
@@ -67,6 +108,23 @@ export function TibiaPerimMap() {
   const resetHardZero = useGameStore(s => s.resetHardZero);
   const [npcs] = useState(() => rollMapNpcs());
   const NPCS = npcs;
+  const [mapFormat, setMapFormat] = useState<MtgFormatId | null>(null);
+  const [pendingFormat, setPendingFormat] = useState<MtgFormatId>('COMMANDER');
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(MAP_FORMAT_KEY) as MtgFormatId | null;
+      if (saved && MAP_FORMATS.some((f) => f.id === saved)) {
+        setMapFormat(saved);
+        setPendingFormat(saved);
+      }
+    } catch {}
+  }, []);
+  const chooseFormatAndStarter = (fmt: MtgFormatId, colorName: string) => {
+    setMapFormat(fmt);
+    try { window.localStorage.setItem(MAP_FORMAT_KEY, fmt); } catch {}
+    setToast(`Formato ${fmt} · Starter ${colorName}`);
+    setTimeout(() => setToast(null), 2500);
+  };
   const heroLevel = Math.max(1, Math.floor((xp ?? 0) / 100) + 1);
   const heroXpPct = Math.min(100, ((xp ?? 0) % 100));
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -200,7 +258,7 @@ export function TibiaPerimMap() {
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw); return () => cancelAnimationFrame(raf);
-  }, [collected, nearNpc, addGold, NPCS]);
+  }, [collected, nearNpc, addGold, NPCS, mapFormat]);
 
   const clickCanvas = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const cv = canvasRef.current; if (!cv) return;
@@ -217,6 +275,61 @@ export function TibiaPerimMap() {
 
   return (
     <div className="relative w-full bg-slate-950 text-white">
+      {!mapFormat && (
+        <div className="space-y-4 rounded-xl border border-amber-500/40 bg-[#080c15] p-5 shadow-2xl">
+          <div className="text-center">
+            <h2 className="font-display text-lg font-black uppercase tracking-wider text-amber-300">
+              Escolha o Formato do Mapa RPG
+            </h2>
+            <p className="text-xs text-slate-400">
+              Todas as batalhas e os 5 decks mono-cor iniciais seguirão o formato escolhido.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-2">
+            {MAP_FORMATS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setPendingFormat(f.id)}
+                className={`rounded-lg border px-3 py-2 text-left transition ${
+                  pendingFormat === f.id
+                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                    : 'border-white/10 bg-slate-900/80 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <div className="text-xs font-black uppercase">{f.label}</div>
+                <div className="text-[10px] opacity-80">{f.desc}</div>
+              </button>
+            ))}
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-5">
+            {buildFormatMonoStarters(pendingFormat).map((st) => (
+              <button
+                key={st.color}
+                type="button"
+                onClick={() => chooseFormatAndStarter(pendingFormat, st.name)}
+                className="rounded-xl border border-white/10 bg-slate-900/90 p-3 text-left transition hover:scale-[1.03] hover:border-amber-400/70"
+                style={{ boxShadow: `0 0 18px ${st.accent}22` }}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black" style={{ color: st.accent }}>{st.name}</span>
+                  <Shield size={14} style={{ color: st.accent }} />
+                </div>
+                <div className="mt-1 text-[10px] text-slate-400">
+                  {pendingFormat === 'COMMANDER'
+                    ? `Cmd: ${st.commanderName ?? 'Lendário'}`
+                    : `${st.cardCount} cartas legais`}
+                </div>
+                <div className="mt-2 rounded bg-white/5 py-1 text-center text-[10px] font-bold uppercase text-amber-200">
+                  Entrar no Mapa
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {mapFormat && (
+      <>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-2">
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2.5 py-0.5 text-xs font-black text-emerald-300"><Sparkles size={12} />Nv. {heroLevel}</span>
@@ -230,6 +343,7 @@ export function TibiaPerimMap() {
           <span className="flex items-center gap-1 text-sky-300"><Package size={16} />{scans.length} Cartas</span>
         </div>
         <div className="flex items-center gap-2 text-xs">
+          <button onClick={() => setMapFormat(null)} className="rounded border border-amber-400/40 bg-amber-950/60 px-2.5 py-1 font-bold text-amber-200 hover:bg-amber-900/60">{mapFormat}</button>
           <Link href="/shop" className="rounded bg-amber-600 px-3 py-1 font-semibold hover:bg-amber-500">Boosters</Link>
           <Link href="/deckbuilder" className="rounded bg-sky-700 px-3 py-1 font-semibold hover:bg-sky-600">Meu Deck</Link>
           <button onClick={handleReset} className="flex items-center gap-1 rounded bg-red-800 px-3 py-1 font-semibold hover:bg-red-700"><RotateCcw size={12} />Resetar</button>
@@ -248,7 +362,7 @@ export function TibiaPerimMap() {
               <span className="text-slate-300">{nearNpc.deckLabel} · <strong className="text-sky-300">{nearNpc.defaultFormat === 'FFA4' ? '1v1v1v1' : nearNpc.defaultFormat}</strong></span>
               <span className="tracking-tight text-amber-300">{'★'.repeat(nearNpc.stars)}{'☆'.repeat(Math.max(0, 6 - nearNpc.stars))}</span>
             </div>
-            <button onClick={() => router.push(`/duel?npcId=${nearNpc.id}&format=${nearNpc.defaultFormat}&stars=${nearNpc.stars}&autostart=1`)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 py-2 text-sm font-bold shadow-[0_0_16px_rgba(245,158,11,0.35)] transition hover:scale-[1.02] hover:from-amber-500 hover:to-orange-500"><Swords size={16} />Duelar {nearNpc.defaultFormat === 'FFA4' ? '1v1v1v1' : nearNpc.defaultFormat} ({nearNpc.stars}★)</button>
+            <button onClick={() => router.push(`/duel?npcId=${nearNpc.id}&format=${nearNpc.defaultFormat}&mtgFormat=${mapFormat}&stars=${nearNpc.stars}&autostart=1`)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 py-2 text-sm font-bold shadow-[0_0_16px_rgba(245,158,11,0.35)] transition hover:scale-[1.02] hover:from-amber-500 hover:to-orange-500"><Swords size={16} />Duelar {nearNpc.defaultFormat === 'FFA4' ? '1v1v1v1' : nearNpc.defaultFormat} ({nearNpc.stars}★)</button>
           </div>
         )}
         <button onClick={() => setShowPad(v => !v)} className="absolute bottom-4 right-4 rounded-full bg-slate-800/90 p-2 text-xs"><Layers size={16} /></button>
@@ -261,6 +375,8 @@ export function TibiaPerimMap() {
           </div>
         )}
       </div>
+      </>
+      )}
     </div>
   );
 }
