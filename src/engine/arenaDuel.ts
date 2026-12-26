@@ -373,6 +373,20 @@ export interface StackItem {
   countered?: boolean;
 }
 
+export interface PendingHandReveal {
+  id: string;
+  viewerSeatId: SeatId;
+  targetSeatId: SeatId;
+  sourceCardName: string;
+  action:
+    | 'EXILE_NONLAND'
+    | 'DISCARD_NONLAND'
+    | 'DISCARD_NONCREATURE_NONLAND'
+    | 'REVEAL_ONLY';
+  optional?: boolean;
+  lifeLossOnPick?: number;
+}
+
 export interface ArenaDuelState {
   format: ArenaFormat;
   difficulty: DuelDifficulty;
@@ -397,6 +411,7 @@ export interface ArenaDuelState {
   mtgFormat?: MtgFormatId;
   twoHeadedGiant?: boolean;
   towerModifiers?: TowerMatchModifiersState;
+  pendingHandReveal?: PendingHandReveal | null;
   startingHpBySeat?: Partial<Record<SeatId, number>>;
   hpHistory: HpDeltaEvent[];
   coinFlip: CoinFlipState;
@@ -3538,6 +3553,23 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
 
   if (card.rulesId === 'DURESS_DISCARD_NONCREATURE') {
     const opp = next.seats[targetSeatId];
+    if (seatId === 'PLAYER' && opp.hand.length > 0) {
+      return {
+        ...next,
+        pendingHandReveal: {
+          id: `hr_${next.nextInstanceSeq}`,
+          viewerSeatId: seatId,
+          targetSeatId,
+          sourceCardName: card.name,
+          action: 'DISCARD_NONCREATURE_NONLAND',
+          optional: false,
+        },
+        log: [
+          ...next.log,
+          `👁️ ${card.name}: ${opp.name} revelou a mão (${opp.hand.length} carta(s)) para ${seat.name} escolher.`,
+        ],
+      };
+    }
     const discardIdx = opp.hand.findIndex((hid) => {
       const c = CARDS_BY_ID.get(extractCardId(hid));
       return c && c.type !== 'CREATURE' && c.type !== 'LAND';
@@ -3916,24 +3948,51 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   }
 
   if (card.id === 'thoughtseize-echo' && targetSeat.hand.length > 0) {
-    const discarded = targetSeat.hand[0];
+    if (seatId === 'PLAYER') {
+      return {
+        ...next,
+        pendingHandReveal: {
+          id: `hr_${next.nextInstanceSeq}`,
+          viewerSeatId: seatId,
+          targetSeatId,
+          sourceCardName: card.name,
+          action: 'DISCARD_NONLAND',
+          optional: false,
+          lifeLossOnPick: 2,
+        },
+        log: [
+          ...next.log,
+          `👁️ ${card.name}: ${targetSeat.name} revelou a mão (${targetSeat.hand.length} carta(s)) para ${seat.name} escolher.`,
+        ],
+      };
+    }
+    const nonLandIdx = targetSeat.hand.findIndex((h) => {
+      const c = CARDS_BY_ID.get(extractCardId(h));
+      return c && c.type !== 'LAND';
+    });
+    const pickIdx = nonLandIdx >= 0 ? nonLandIdx : 0;
+    const discarded = targetSeat.hand[pickIdx];
     const discCard = CARDS_BY_ID.get(extractCardId(discarded));
+    const afterLoss = applyHpDelta(next, seatId, -2, card.name);
+    const curTarget = afterLoss.seats[targetSeatId];
     return checkArenaWinner(
       emitEvent(
         {
-          ...next,
+          ...afterLoss,
           seats: {
-            ...next.seats,
-            [seatId]: { ...next.seats[seatId], life: next.seats[seatId].life - 2 },
+            ...afterLoss.seats,
             [targetSeatId]: {
-              ...targetSeat,
-              hand: targetSeat.hand.slice(1),
-              graveyard: [...targetSeat.graveyard, extractCardId(discarded)],
+              ...curTarget,
+              hand: [
+                ...curTarget.hand.slice(0, pickIdx),
+                ...curTarget.hand.slice(pickIdx + 1),
+              ],
+              graveyard: [...curTarget.graveyard, extractCardId(discarded)],
             },
           },
           log: [
-            ...next.log,
-            `🌑 ${card.name}: ${targetSeat.name} descartou ${discCard?.name ?? 'carta'} e ${seat.name} perdeu 2 HP.`,
+            ...afterLoss.log,
+            `🌑 ${card.name}: ${curTarget.name} descartou ${discCard?.name ?? 'carta'} e ${seat.name} perdeu 2 HP.`,
           ],
         },
         {
@@ -6499,16 +6558,63 @@ function executeOracleActions(
         break;
       }
 
-      case 'EXILE_OPPONENT_HAND_NONLAND': {
+      case 'EXILE_OPPONENT_HAND_NONLAND':
+      case 'DISCARD_OPPONENT_HAND_NONLAND':
+      case 'REVEAL_OPPONENT_HAND': {
         if (enemyId) {
           const eSeat = next.seats[enemyId];
-          const nonLandIdx = eSeat.hand.findIndex((h) => {
+          if (eSeat.hand.length === 0) {
+            next = {
+              ...next,
+              log: [...next.log, `👁️ ${prefix} olhou a mão de ${eSeat.name}, mas ela está vazia.`],
+            };
+            break;
+          }
+          if (seatId === 'PLAYER') {
+            const actionType =
+              act.kind === 'EXILE_OPPONENT_HAND_NONLAND'
+                ? 'EXILE_NONLAND'
+                : act.kind === 'DISCARD_OPPONENT_HAND_NONLAND'
+                  ? 'DISCARD_NONLAND'
+                  : 'REVEAL_ONLY';
+            next = {
+              ...next,
+              pendingHandReveal: {
+                id: `hr_${next.nextInstanceSeq}`,
+                viewerSeatId: seatId,
+                targetSeatId: enemyId,
+                sourceCardName: card.name,
+                action: actionType,
+                optional: actionType === 'EXILE_NONLAND' || actionType === 'REVEAL_ONLY',
+              },
+              log: [
+                ...next.log,
+                `👁️ ${prefix} revelou a mão de ${eSeat.name} (${eSeat.hand.length} carta(s)) para ${seat.name} inspecionar!`,
+              ],
+            };
+            break;
+          }
+          if (act.kind === 'REVEAL_OPPONENT_HAND') {
+            next = {
+              ...next,
+              log: [...next.log, `👁️ ${prefix} observou a mão de ${eSeat.name} (${eSeat.hand.length} carta(s)).`],
+            };
+            break;
+          }
+          // AI automatically chooses the highest-CMC legal nonland card
+          let bestIdx = -1;
+          let bestCmc = -1;
+          eSeat.hand.forEach((h, idx) => {
             const c = CARDS_BY_ID.get(extractCardId(h));
-            return c && c.type !== 'LAND';
+            if (c && c.type !== 'LAND' && c.cmc > bestCmc) {
+              bestCmc = c.cmc;
+              bestIdx = idx;
+            }
           });
-          if (nonLandIdx >= 0) {
-            const exiledId = eSeat.hand[nonLandIdx];
-            const exiledName = CARDS_BY_ID.get(extractCardId(exiledId))?.name ?? 'carta';
+          if (bestIdx >= 0) {
+            const pickedId = eSeat.hand[bestIdx];
+            const pickedName = CARDS_BY_ID.get(extractCardId(pickedId))?.name ?? 'carta';
+            const isExile = act.kind === 'EXILE_OPPONENT_HAND_NONLAND';
             next = {
               ...next,
               seats: {
@@ -6516,15 +6622,20 @@ function executeOracleActions(
                 [enemyId]: {
                   ...eSeat,
                   hand: [
-                    ...eSeat.hand.slice(0, nonLandIdx),
-                    ...eSeat.hand.slice(nonLandIdx + 1),
+                    ...eSeat.hand.slice(0, bestIdx),
+                    ...eSeat.hand.slice(bestIdx + 1),
                   ],
-                  exile: [...eSeat.exile, extractCardId(exiledId)],
+                  exile: isExile
+                    ? [...eSeat.exile, extractCardId(pickedId)]
+                    : eSeat.exile,
+                  graveyard: !isExile
+                    ? [...eSeat.graveyard, extractCardId(pickedId)]
+                    : eSeat.graveyard,
                 },
               },
               log: [
                 ...next.log,
-                `👁️ ${prefix} olhou a mão de ${eSeat.name} e exilou ${exiledName}!`,
+                `👁️ ${prefix} olhou a mão de ${eSeat.name} e ${isExile ? 'exilou' : 'fez descartar'} ${pickedName}!`,
               ],
             };
           }
@@ -6942,6 +7053,94 @@ function executeOracleActions(
   }
 
   return next;
+}
+
+/**
+ * Checks whether a card in the revealed opponent hand is a legal pick for the active Hand Reveal modal.
+ */
+export function isCardEligibleForHandReveal(
+  card: CardDef,
+  action: PendingHandReveal['action']
+): boolean {
+  if (action === 'REVEAL_ONLY') return false;
+  if (action === 'DISCARD_NONCREATURE_NONLAND') {
+    return card.type !== 'LAND' && card.type !== 'CREATURE';
+  }
+  return card.type !== 'LAND';
+}
+
+/**
+ * Resolves an active opponent hand reveal modal (Thoughtseize, Duress, Zero, Deep-Cavern Bat, Peek, etc.).
+ * Pass chosenHandIndex = null to finish without picking (when optional, reveal-only, or no legal cards exist).
+ */
+export function arenaResolveHandReveal(
+  state: ArenaDuelState,
+  chosenHandIndex?: number | null
+): ArenaDuelState {
+  const rev = state.pendingHandReveal;
+  if (!rev) return state;
+
+  const viewer = state.seats[rev.viewerSeatId];
+  const target = state.seats[rev.targetSeatId];
+  if (!viewer || !target) {
+    return { ...state, pendingHandReveal: null };
+  }
+
+  let next: ArenaDuelState = { ...state, pendingHandReveal: null };
+
+  if (
+    rev.action === 'REVEAL_ONLY' ||
+    chosenHandIndex === null ||
+    chosenHandIndex === undefined ||
+    chosenHandIndex < 0 ||
+    chosenHandIndex >= target.hand.length
+  ) {
+    if (rev.lifeLossOnPick && rev.lifeLossOnPick > 0) {
+      next = applyHpDelta(next, rev.viewerSeatId, -rev.lifeLossOnPick, rev.sourceCardName);
+    }
+    return checkArenaWinner({
+      ...next,
+      log: [
+        ...next.log,
+        `👁️ ${viewer.name} concluiu a inspeção da mão de ${target.name} (${rev.sourceCardName}).`,
+      ],
+    });
+  }
+
+  const pickedHandId = target.hand[chosenHandIndex];
+  const pickedCard = CARDS_BY_ID.get(extractCardId(pickedHandId));
+  if (!pickedCard || !isCardEligibleForHandReveal(pickedCard, rev.action)) {
+    return state;
+  }
+
+  const isExile = rev.action === 'EXILE_NONLAND';
+  const updatedHand = [
+    ...target.hand.slice(0, chosenHandIndex),
+    ...target.hand.slice(chosenHandIndex + 1),
+  ];
+
+  next = {
+    ...next,
+    seats: {
+      ...next.seats,
+      [rev.targetSeatId]: {
+        ...target,
+        hand: updatedHand,
+        exile: isExile ? [...target.exile, pickedCard.id] : target.exile,
+        graveyard: !isExile ? [...target.graveyard, pickedCard.id] : target.graveyard,
+      },
+    },
+    log: [
+      ...next.log,
+      `👁️ [${rev.sourceCardName}] ${viewer.name} escolheu e ${isExile ? 'exilou' : 'fez descartar'} ${pickedCard.name} da mão de ${target.name}!`,
+    ],
+  };
+
+  if (rev.lifeLossOnPick && rev.lifeLossOnPick > 0) {
+    next = applyHpDelta(next, rev.viewerSeatId, -rev.lifeLossOnPick, rev.sourceCardName);
+  }
+
+  return checkArenaWinner(next);
 }
 
 /**

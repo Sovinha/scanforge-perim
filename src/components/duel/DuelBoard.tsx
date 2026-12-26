@@ -104,6 +104,7 @@ import {
   arenaPlayerKeepHand,
   arenaPlayerTakeLondonMulligan,
   arenaResolveCombat,
+  arenaResolveHandReveal,
   arenaSpendMugic,
   arenaTapMana,
   createArenaDuel,
@@ -112,6 +113,7 @@ import {
   getEnemySeatIds,
   getPlaneswalkerAbilities,
   getProducibleManaColors,
+  isCardEligibleForHandReveal,
   isEquipmentCard,
   type ArenaDuelState,
   type ArenaFormat,
@@ -136,6 +138,7 @@ import {
   MTG_CARD_BACK_SVG,
   getCharacterPortraitUrl,
   getScryfallArtCropByExactName,
+  getScryfallCardImageUrl,
 } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import {
@@ -5338,6 +5341,128 @@ export function DuelBoard() {
           }}
         />
       )}
+      {/* Interactive Opponent Hand Reveal Modal (Thoughtseize, Duress, Zero, Deep-Cavern Bat, Peek, etc.) */}
+      {arena?.pendingHandReveal &&
+        arena.pendingHandReveal.viewerSeatId === 'PLAYER' &&
+        (() => {
+          const rev = arena.pendingHandReveal!;
+          const targetSeat = arena.seats[rev.targetSeatId];
+          if (!targetSeat) return null;
+          const handEntries = targetSeat.hand.map((hid, idx) => {
+            const card = CARDS_BY_ID.get(extractCardId(hid));
+            const eligible = card
+              ? isCardEligibleForHandReveal(card, rev.action)
+              : false;
+            return { hid, idx, card, eligible };
+          });
+          const hasAnyEligible = handEntries.some((e) => e.eligible);
+          const actionVerb =
+            rev.action === 'EXILE_NONLAND'
+              ? 'exilar'
+              : rev.action === 'REVEAL_ONLY'
+                ? 'observar'
+                : 'fazer descartar';
+          const filterLabel =
+            rev.action === 'DISCARD_NONCREATURE_NONLAND'
+              ? 'não-criatura e não-terreno'
+              : 'não-terreno';
+
+          return (
+            <div className="fixed inset-0 z-[82] flex items-center justify-center bg-black/75 p-3 sm:p-5 backdrop-blur-sm">
+              <div className="w-full max-w-4xl rounded-2xl border border-amber-400/70 bg-[#090e1a]/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                      👁️ Mão Revelada · {rev.sourceCardName}
+                    </p>
+                    <h3 className="font-display text-base sm:text-lg font-extrabold text-white">
+                      Mão de {targetSeat.name} ({targetSeat.hand.length}{' '}
+                      {targetSeat.hand.length === 1 ? 'carta' : 'cartas'})
+                    </h3>
+                    <p className="mt-0.5 text-xs text-slate-300">
+                      {rev.action === 'REVEAL_ONLY'
+                        ? 'Observe todas as cartas na mão do oponente e clique em Continuar.'
+                        : hasAnyEligible
+                          ? `Clique em 1 carta ${filterLabel} para ${actionVerb}${rev.lifeLossOnPick ? ` (você perde ${rev.lifeLossOnPick} HP)` : ''}.`
+                          : `Nenhuma carta ${filterLabel} na mão do oponente. Clique em Continuar.`}
+                    </p>
+                  </div>
+                  {(rev.optional || rev.action === 'REVEAL_ONLY' || !hasAnyEligible) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('CLICK');
+                        setArena(arenaResolveHandReveal(arena, null));
+                      }}
+                      className="rounded-lg border border-amber-300/60 bg-amber-500/20 px-3.5 py-2 font-display text-xs font-bold text-amber-100 hover:bg-amber-500/35"
+                    >
+                      {rev.action === 'REVEAL_ONLY' || !hasAnyEligible
+                        ? '✓ Continuar'
+                        : 'Não escolher (Continuar)'}
+                    </button>
+                  )}
+                </div>
+
+                <div className="mt-4 flex max-h-[60vh] flex-wrap justify-center gap-3 overflow-y-auto py-1">
+                  {handEntries.map(({ hid, idx, card, eligible }) => {
+                    if (!card) return null;
+                    const imgUrl = getScryfallCardImageUrl(card.id, 'normal');
+                    return (
+                      <button
+                        key={`${hid}_${idx}`}
+                        type="button"
+                        data-hover-card-id={card.id}
+                        disabled={!eligible}
+                        onClick={() => {
+                          if (!eligible) return;
+                          playSfx('SPELL');
+                          setArena(arenaResolveHandReveal(arena, idx));
+                        }}
+                        className={`group relative flex w-[132px] sm:w-[154px] flex-col overflow-hidden rounded-xl border-2 bg-[#0d1424] text-left transition-all ${
+                          eligible
+                            ? 'cursor-pointer border-amber-400/85 shadow-[0_0_22px_rgba(251,191,36,0.35)] hover:-translate-y-1.5 hover:border-rose-400 hover:shadow-[0_0_26px_rgba(244,63,94,0.65)]'
+                            : 'cursor-default border-white/15 opacity-75'
+                        }`}
+                      >
+                        <div className="relative aspect-[488/680] w-full bg-[#090d16]">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={imgUrl ?? MTG_CARD_BACK_SVG}
+                            alt={card.name}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-1 px-2 py-1.5">
+                          <span className="truncate font-display text-[11px] font-bold text-white">
+                            {card.name}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black uppercase ${
+                              eligible
+                                ? rev.action === 'EXILE_NONLAND'
+                                  ? 'bg-purple-600 text-white'
+                                  : 'bg-rose-600 text-white'
+                                : 'bg-white/10 text-slate-400'
+                            }`}
+                          >
+                            {eligible
+                              ? rev.action === 'EXILE_NONLAND'
+                                ? 'Exilar'
+                                : 'Descartar'
+                              : card.type === 'LAND'
+                                ? 'Terreno'
+                                : 'Ver'}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Floating Equipment Target Selection Banner */}
       {pendingEquip && arena && (
         <div className="fixed left-1/2 top-16 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-full border border-sky-400/75 bg-[#071525]/95 px-4 py-2 text-xs font-display font-bold text-sky-100 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md">

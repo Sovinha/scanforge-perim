@@ -6,6 +6,8 @@ export type OracleActionKind =
   | 'TAP_ENEMY_CREATURE'
   | 'GRANT_TEMP_KEYWORD'
   | 'EXILE_OPPONENT_HAND_NONLAND'
+  | 'DISCARD_OPPONENT_HAND_NONLAND'
+  | 'REVEAL_OPPONENT_HAND'
   | 'COUNTER_SPELL'
   | 'PUMP_CREATURE'
   | 'SHRINK_CREATURE'
@@ -120,13 +122,22 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     }
   }
 
-  // 4. Exile nonland card from opponent's hand (Zero, Sensitivo Incorpóreo / Deep-Cavern Bat style)
+  // 4. Look at / reveal opponent's hand (Exile nonland, Discard nonland, or Reveal only)
+  const flatLow = low.replace(/\n/g, ' ');
   if (
-    /(?:look at|olhe a).*?(?:opponent's hand|mão do oponente).*?(?:exile|exilar)/i.test(
-      low.replace(/\n/g, ' ')
-    )
+    /(?:look at|olhe a|reveals? (?:their|his or her) hand|revela a mão).*?(?:opponent's hand|mão do oponente|reveals? (?:their|his or her) hand|revela a mão)/i.test(
+      flatLow
+    ) ||
+    /(?:look at|olhe a).*?(?:opponent's hand|mão do oponente)/i.test(flatLow) ||
+    /(?:target opponent|oponente alvo).*?(?:reveals? their hand|revela a mão)/i.test(flatLow)
   ) {
-    actions.push({ kind: 'EXILE_OPPONENT_HAND_NONLAND' });
+    if (/(?:exile|exilar)/i.test(flatLow)) {
+      actions.push({ kind: 'EXILE_OPPONENT_HAND_NONLAND' });
+    } else if (/(?:discard|descart)/i.test(flatLow)) {
+      actions.push({ kind: 'DISCARD_OPPONENT_HAND_NONLAND' });
+    } else {
+      actions.push({ kind: 'REVEAL_OPPONENT_HAND' });
+    }
   }
 
   // 5. Shrink / -X/-Y (with optional Kicker / Bargain / Reforçar upgrade!)

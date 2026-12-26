@@ -1615,6 +1615,7 @@ export function arenaSmartAutoStep(
     prefs.holdPriority ||
     isIncomingAttackLethal(state) ||
     state.winnerTeam ||
+    state.pendingHandReveal ||
     state.coinFlip.status !== 'DONE' ||
     state.mulligan.status !== 'DONE'
   ) {

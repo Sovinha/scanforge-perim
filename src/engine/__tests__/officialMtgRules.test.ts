@@ -15,6 +15,7 @@ import {
   arenaPlayLand,
   arenaPushSpellToStack,
   arenaResolveCombat,
+  arenaResolveHandReveal,
   arenaResolveTopOfStack,
   arenaTapMana,
   createArenaDuel,
@@ -1085,8 +1086,15 @@ function runOfficialMtgRulesTests() {
   );
   oraState = arenaResolveTopOfStack(arenaPushSpellToStack(oraState, 'PLAYER', 'sf_zero-sensitivo'));
   assert.ok(
+    oraState.pendingHandReveal,
+    'ETB de Zero deve abrir o modal interativo de Mão Revelada do oponente para PLAYER'
+  );
+  assert.equal(oraState.pendingHandReveal.action, 'EXILE_NONLAND');
+  oraState = arenaResolveHandReveal(oraState, 0);
+  assert.equal(oraState.pendingHandReveal, null, 'Modal de Mão Revelada fecha após a escolha');
+  assert.ok(
     oraState.seats.AI_1.exile.includes('lightning-bolt'),
-    'ETB de Zero deve exilar carta não-terreno da mão do oponente'
+    'Carta escolhida na Mão Revelada de Zero deve ir para o exílio do oponente'
   );
 
   // 16C: Considere a Primeira Diretriz (Modal: Observar -> Tap + Stun Counter + Draw; Stun blocks untap!)
