@@ -42,7 +42,10 @@ import {
   startNewTowerRun,
   type TowerPersistedPayload,
 } from '@/engine/roguelikeTower';
-import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
+import {
+  getCharacterPortraitUrl,
+  getScryfallCardImageUrl,
+} from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
@@ -61,6 +64,9 @@ export default function TowerRoguelikePage() {
   const [hydrated, setHydrated] = useState(false);
   const [showDeckDrawer, setShowDeckDrawer] = useState(false);
   const [removingMode, setRemovingMode] = useState(false);
+  const [starterFilter, setStarterFilter] = useState<
+    'ALL' | 'AGGRO_BURN' | 'CONTROL_TEMPO' | 'MIDRANGE_RAMP' | 'MONO' | 'MULTI'
+  >('ALL');
 
   useEffect(() => {
     setState(loadTowerState());
@@ -103,60 +109,111 @@ export default function TowerRoguelikePage() {
   // NO ACTIVE RUN -> STARTER DRAFT SELECTION
   // =========================================================================
   if (!run) {
+    const heroArt = getScryfallCardImageUrl('nicol-bolas-dragon-god', 'art_crop');
+    const filteredStarters = TOWER_STARTERS.filter((s) => {
+      if (starterFilter === 'ALL') return true;
+      if (starterFilter === 'AGGRO_BURN') {
+        return s.archetypeStyle === 'AGGRO' || s.archetypeStyle === 'BURN';
+      }
+      if (starterFilter === 'CONTROL_TEMPO') {
+        return (
+          s.archetypeStyle === 'CONTROL' ||
+          s.archetypeStyle === 'TEMPO' ||
+          s.archetypeStyle === 'SPELLSLINGER'
+        );
+      }
+      if (starterFilter === 'MIDRANGE_RAMP') {
+        return (
+          s.archetypeStyle === 'MIDRANGE' ||
+          s.archetypeStyle === 'RAMP' ||
+          s.archetypeStyle === 'ARTEFATOS'
+        );
+      }
+      if (starterFilter === 'MONO') return s.colors.length === 1;
+      if (starterFilter === 'MULTI') return s.colors.length >= 2;
+      return true;
+    });
+
+    const startRandomStarter = () => {
+      const idx = Math.floor(Math.random() * TOWER_STARTERS.length);
+      const picked = TOWER_STARTERS[idx] ?? TOWER_STARTERS[0];
+      playSfx('QUEST_CLAIM');
+      setState(startNewTowerRun(picked.id));
+    };
+
     return (
-      <div className="space-y-5">
-        <section className="game-surface-gold relative overflow-hidden rounded-xl p-5 sm:p-6">
-          <div className="relative z-10 flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div className="space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded border border-orange-400/50 bg-orange-950/60 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-wider text-orange-200">
-                <Flame className="h-3.5 w-3.5 text-orange-400" />
-                Roguelike · Draft × Balatro · 100 Andares
-              </span>
-              <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#f6e4ba] sm:text-3xl">
+      <div className="space-y-6">
+        {/* Cinematic Hero Banner with Official Art Backdrop */}
+        <section className="relative overflow-hidden rounded-2xl border border-[#d6a954]/55 bg-[#0b0f19] p-5 shadow-[0_24px_65px_rgba(0,0,0,0.7)] sm:p-7">
+          {heroArt && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={heroArt}
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-22 mix-blend-luminosity scale-105"
+            />
+          )}
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#070a12] via-[#0a0f1c]/90 to-[#090d16]/75" />
+
+          <div className="relative z-10 flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-orange-400/60 bg-orange-950/75 px-3 py-0.5 font-mono text-[10.5px] font-bold uppercase tracking-wider text-orange-200">
+                  <Flame className="h-3.5 w-3.5 text-orange-400" />
+                  Roguelike · Draft × Balatro · 100 Andares
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-950/60 px-2.5 py-0.5 font-mono text-[10px] font-bold text-amber-200">
+                  <Dices className="h-3 w-3" />
+                  50 Modificadores · 3 Slots · 1★–3★
+                </span>
+              </div>
+
+              <h1 className="font-display text-2xl font-extrabold tracking-tight text-[#f6e4ba] drop-shadow sm:text-4xl">
                 Torre do Aether — Desafio dos 100 Andares
               </h1>
-              <p className="max-w-2xl font-readable text-xs leading-relaxed text-slate-300 sm:text-sm">
-                Escolha um deck inicial e uma Relíquia Coringa. Vença batalhas
-                reais de Magic contra IA DeepSeek escalada por andar, faça{' '}
-                <strong className="text-[#f2cf84]">Booster Draft (1 de 3)</strong>{' '}
-                a cada vitória, acumule até{' '}
-                <strong className="text-orange-300">5 Relíquias Multiplicadoras</strong>{' '}
-                na Loja e enfrente Chefes icônicos a cada 10 andares até o{' '}
-                <strong className="text-rose-300">Andar 100</strong>.
+              <p className="max-w-2xl font-readable text-xs leading-relaxed text-slate-200/90 sm:text-sm">
+                Escolha entre <strong className="text-[#f2cf84]">12 arquétipos iniciais</strong> com
+                Relíquia Coringa própria. Vença batalhas com{' '}
+                <strong className="text-amber-300">modificadores aleatórios (Positivos e Negativos)</strong>,
+                faça <strong className="text-sky-300">Booster Draft (1 de 3)</strong> após cada vitória,
+                acumule até <strong className="text-orange-300">5 Relíquias Multiplicadoras</strong> e
+                conquiste o <strong className="text-rose-300">Andar 100</strong>.
               </p>
             </div>
 
             {/* Meta Records */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-2">
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3 py-2 text-center">
-                <p className="font-mono text-[10px] uppercase text-slate-400">
+            <div className="grid shrink-0 grid-cols-2 gap-2.5 sm:grid-cols-4 lg:w-64 lg:grid-cols-2">
+              <div className="rounded-xl border border-[#d6a954]/30 bg-black/65 px-3.5 py-2.5 text-center backdrop-blur-md">
+                <p className="font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
                   Melhor Andar
                 </p>
-                <p className="font-mono text-lg font-black text-[#f2cf84]">
-                  {meta.bestFloor}/100
+                <p className="mt-0.5 font-mono text-xl font-black text-[#f2cf84]">
+                  {meta.bestFloor}
+                  <span className="text-xs text-slate-400">/100</span>
                 </p>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3 py-2 text-center">
-                <p className="font-mono text-[10px] uppercase text-slate-400">
+              <div className="rounded-xl border border-orange-400/25 bg-black/65 px-3.5 py-2.5 text-center backdrop-blur-md">
+                <p className="font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
                   Recorde Score
                 </p>
-                <p className="font-mono text-lg font-black text-orange-300">
+                <p className="mt-0.5 font-mono text-xl font-black text-orange-300">
                   {meta.bestScore.toLocaleString('pt-BR')}
                 </p>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3 py-2 text-center">
-                <p className="font-mono text-[10px] uppercase text-slate-400">
+              <div className="rounded-xl border border-sky-400/25 bg-black/65 px-3.5 py-2.5 text-center backdrop-blur-md">
+                <p className="font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
                   Tentativas
                 </p>
-                <p className="font-mono text-lg font-black text-sky-300">
+                <p className="mt-0.5 font-mono text-xl font-black text-sky-300">
                   {meta.totalRuns}
                 </p>
               </div>
-              <div className="rounded-lg border border-white/10 bg-black/50 px-3 py-2 text-center">
-                <p className="font-mono text-[10px] uppercase text-slate-400">
+              <div className="rounded-xl border border-emerald-400/25 bg-black/65 px-3.5 py-2.5 text-center backdrop-blur-md">
+                <p className="font-mono text-[9.5px] uppercase tracking-wider text-slate-400">
                   Conquistas
                 </p>
-                <p className="font-mono text-lg font-black text-emerald-300">
+                <p className="mt-0.5 font-mono text-xl font-black text-emerald-300">
                   {meta.towersConquered}
                 </p>
               </div>
@@ -164,72 +221,179 @@ export default function TowerRoguelikePage() {
           </div>
         </section>
 
-        {/* Choose Starter Deck */}
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-[#f6e4ba]">
-              Escolha seu Arquétipo Inicial para Iniciar a Escalada
-            </h2>
-            <span className="font-mono text-[11px] text-slate-400">
-              Deck base de 24 cartas + 1 Relíquia Coringa
-            </span>
+        {/* Choose Starter Deck with Archetype Filters & Random Run */}
+        <section className="space-y-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-display text-lg font-extrabold text-[#f6e4ba]">
+                Escolha seu Arquétipo Inicial ({filteredStarters.length} de {TOWER_STARTERS.length})
+              </h2>
+              <p className="font-mono text-[11px] text-slate-400">
+                24 cartas iniciais + 1 Relíquia Coringa · Deixe o mouse 2s nas cartas-chave para ver detalhes
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/10 bg-black/50 p-1 text-[10.5px] font-display font-bold">
+                {(
+                  [
+                    ['ALL', `Todos (${TOWER_STARTERS.length})`],
+                    ['AGGRO_BURN', 'Aggro / Burn'],
+                    ['CONTROL_TEMPO', 'Control / Tempo'],
+                    ['MIDRANGE_RAMP', 'Ramp / Midrange'],
+                    ['MONO', 'Mono-Cor'],
+                    ['MULTI', 'Multicolor'],
+                  ] as const
+                ).map(([fid, label]) => (
+                  <button
+                    key={fid}
+                    type="button"
+                    onClick={() => {
+                      playSfx('CLICK');
+                      setStarterFilter(fid);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 transition ${
+                      starterFilter === fid
+                        ? 'bg-[#d6a954] text-[#0a0d13]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={startRandomStarter}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/60 bg-amber-500/15 px-3 py-1.5 font-display text-xs font-extrabold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                <Dices className="h-3.5 w-3.5" />
+                Aleatório
+              </button>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
-            {TOWER_STARTERS.map((starter) => {
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {filteredStarters.map((starter) => {
               const relic = TOWER_RELICS_BY_ID.get(starter.startingRelicId);
+              const sigArt = getScryfallCardImageUrl(starter.signatureCardId, 'art_crop');
+              const featuredNonLands = starter.entries
+                .map((e) => CARDS_BY_ID.get(e.cardId))
+                .filter((c): c is NonNullable<typeof c> => Boolean(c && c.type !== 'LAND'))
+                .sort((a, b) => b.cmc - a.cmc)
+                .slice(0, 3);
+
               return (
                 <div
                   key={starter.id}
-                  className={`card-hover-lift flex flex-col justify-between gap-4 rounded-xl border bg-gradient-to-b p-4 ${starter.accent}`}
+                  className={`card-hover-lift group flex flex-col justify-between overflow-hidden rounded-2xl border bg-gradient-to-b shadow-xl transition ${starter.accent}`}
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1">
-                        {starter.colors.map((c) => (
-                          <MtgManaIcon key={c} color={c} size="sm" />
-                        ))}
+                  <div>
+                    {/* Full-bleed Signature Card Artwork Header */}
+                    <div className="relative h-28 w-full overflow-hidden bg-slate-950">
+                      {sigArt && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={sigArt}
+                          alt={starter.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover object-center transition-transform duration-500 group-hover:scale-105"
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#090d16] via-[#090d16]/45 to-black/30" />
+
+                      {/* Top Badges: Mana Icons + Archetype & Difficulty */}
+                      <div className="absolute inset-x-3 top-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1 rounded-full border border-white/15 bg-black/70 px-2 py-1 backdrop-blur-xs">
+                          {starter.colors.map((c) => (
+                            <MtgManaIcon key={c} color={c} size="xs" />
+                          ))}
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <span className="rounded-md border border-white/20 bg-black/75 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-[#f6dc9c]">
+                            {starter.archetypeStyle}
+                          </span>
+                          <span
+                            className={`rounded-md px-1.5 py-0.5 font-mono text-[9px] font-bold ${
+                              starter.difficultyLabel === 'Fácil'
+                                ? 'bg-emerald-950/85 text-emerald-300'
+                                : starter.difficultyLabel === 'Intermediário'
+                                  ? 'bg-sky-950/85 text-sky-300'
+                                  : 'bg-rose-950/85 text-rose-300'
+                            }`}
+                          >
+                            {starter.difficultyLabel}
+                          </span>
+                        </div>
                       </div>
-                      <span className="rounded bg-black/55 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-200">
-                        24 Cartas
-                      </span>
+
+                      {/* Title Overlaid on Art Bottom */}
+                      <div className="absolute inset-x-3 bottom-2">
+                        <h3 className="font-display text-lg font-extrabold leading-tight text-white drop-shadow">
+                          {starter.name}
+                        </h3>
+                      </div>
                     </div>
 
-                    <div>
-                      <h3 className="font-display text-lg font-extrabold text-white">
-                        {starter.name}
-                      </h3>
-                      <p className="mt-1 font-readable text-xs text-slate-200/85">
+                    {/* Body */}
+                    <div className="space-y-3 p-3.5">
+                      <p className="font-readable text-xs leading-snug text-slate-200/90">
                         {starter.subtitle}
                       </p>
-                    </div>
 
-                    {relic && (
-                      <div className="rounded-lg border border-white/15 bg-black/50 p-2.5">
-                        <p className="font-mono text-[10px] uppercase text-amber-300">
-                          Relíquia Inicial
+                      {/* Featured Key Cards Strip (2s hover zoom enabled!) */}
+                      <div className="space-y-1">
+                        <p className="font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                          Cartas-Chave
                         </p>
-                        <p className="mt-0.5 font-display text-xs font-bold text-white">
-                          {relic.icon} {relic.name}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-300">
-                          {relic.description}
-                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {featuredNonLands.map((fc) => (
+                            <span
+                              key={fc.id}
+                              data-hover-card-id={fc.id}
+                              className="cursor-help rounded-md border border-white/15 bg-black/55 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-200 transition hover:border-[#d6a954] hover:text-[#f6dc9c]"
+                            >
+                              {fc.name}
+                            </span>
+                          ))}
+                        </div>
                       </div>
-                    )}
+
+                      {relic && (
+                        <div className="rounded-xl border border-white/12 bg-black/55 p-2.5">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono text-[9.5px] font-bold uppercase text-amber-300">
+                              Relíquia Inicial
+                            </span>
+                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-200">
+                              {relic.shortTag}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 font-display text-xs font-bold text-white">
+                            {relic.icon} {relic.name}
+                          </p>
+                          <p className="mt-0.5 text-[10.5px] leading-snug text-slate-300">
+                            {relic.description}
+                          </p>
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('QUEST_CLAIM');
-                      setState(startNewTowerRun(starter.id));
-                    }}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border-b-[3px] border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c] py-2.5 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 active:translate-y-[1px]"
-                  >
-                    <Swords className="h-4 w-4" />
-                    Iniciar Run (Andar 1)
-                  </button>
+                  <div className="px-3.5 pb-3.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('QUEST_CLAIM');
+                        setState(startNewTowerRun(starter.id));
+                      }}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border-b-[3px] border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c] py-2.5 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 active:translate-y-[1px]"
+                    >
+                      <Swords className="h-4 w-4" />
+                      Iniciar Run (Andar 1)
+                    </button>
+                  </div>
                 </div>
               );
             })}

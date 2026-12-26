@@ -215,11 +215,24 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
 
 export const TOWER_RELICS_BY_ID = new Map(TOWER_RELICS.map((r) => [r.id, r]));
 
+export type TowerArchetypeStyle =
+  | 'AGGRO'
+  | 'BURN'
+  | 'CONTROL'
+  | 'TEMPO'
+  | 'RAMP'
+  | 'MIDRANGE'
+  | 'ARTEFATOS'
+  | 'SPELLSLINGER';
+
 export interface TowerStarterDef {
   id: string;
   name: string;
   subtitle: string;
   colors: ManaColor[];
+  archetypeStyle: TowerArchetypeStyle;
+  difficultyLabel: 'Fácil' | 'Intermediário' | 'Avançado';
+  signatureCardId: string;
   accent: string;
   startingRelicId: string;
   entries: DeckEntry[];
@@ -231,6 +244,9 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
     name: 'Boros Relâmpago',
     subtitle: 'Aggro veloz com dano direto e anjos de finalização.',
     colors: ['R', 'W'],
+    archetypeStyle: 'AGGRO',
+    difficultyLabel: 'Fácil',
+    signatureCardId: 'serra-angel',
     accent: 'border-rose-400/60 from-rose-950/70 to-amber-950/60',
     startingRelicId: 'relic-balatro-lens',
     entries: [
@@ -251,6 +267,9 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
     name: 'Dimir Pilha & Sombra',
     subtitle: 'Controle tático com Counterspell, remoções e vampiros.',
     colors: ['U', 'B'],
+    archetypeStyle: 'CONTROL',
+    difficultyLabel: 'Intermediário',
+    signatureCardId: 'snapcaster-mage',
     accent: 'border-sky-400/60 from-sky-950/70 to-purple-950/60',
     startingRelicId: 'relic-arcanist-chalice',
     entries: [
@@ -270,6 +289,9 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
     name: 'Golgari Enxame',
     subtitle: 'Ramp verde + criaturas gigantes e drenagem de vida.',
     colors: ['G', 'B'],
+    archetypeStyle: 'RAMP',
+    difficultyLabel: 'Fácil',
+    signatureCardId: 'questing-beast-perim',
     accent: 'border-emerald-400/60 from-emerald-950/70 to-slate-950/60',
     startingRelicId: 'relic-vampire-seal',
     entries: [
@@ -290,6 +312,9 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
     name: 'Esper Forja de Aço',
     subtitle: 'Sinergia de artefatos com mana explosiva e proteção.',
     colors: ['W', 'U', 'C'],
+    archetypeStyle: 'ARTEFATOS',
+    difficultyLabel: 'Intermediário',
+    signatureCardId: 'wurmcoil-engine-perim',
     accent: 'border-amber-400/60 from-slate-900/80 to-sky-950/60',
     startingRelicId: 'relic-urza-forge',
     entries: [
@@ -303,6 +328,180 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'counterspell', qty: 2 },
       { cardId: 'sol-ring', qty: 1 },
       { cardId: 'wurmcoil-engine-perim', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-monored-burn',
+    name: 'Mono-Red Queimada',
+    subtitle: 'Explosão pura de dano direto, Prowess e pressão no Turno 1.',
+    colors: ['R'],
+    archetypeStyle: 'BURN',
+    difficultyLabel: 'Fácil',
+    signatureCardId: 'monastery-swiftspear',
+    accent: 'border-orange-500/65 from-red-950/80 to-orange-950/60',
+    startingRelicId: 'relic-boss-slayer',
+    entries: [
+      { cardId: 'mountain', qty: 9 },
+      { cardId: 'goblin-guide', qty: 3 },
+      { cardId: 'monastery-swiftspear', qty: 3 },
+      { cardId: 'lightning-bolt', qty: 3 },
+      { cardId: 'chain-lightning', qty: 2 },
+      { cardId: 'lava-spike', qty: 2 },
+      { cardId: 'abrade', qty: 1 },
+      { cardId: 'shivan-dragon', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-monoblue-tempo',
+    name: 'Mono-Blue Tempo',
+    subtitle: 'Ameaças evasivas baratas protegidas por anulações e compras.',
+    colors: ['U'],
+    archetypeStyle: 'TEMPO',
+    difficultyLabel: 'Intermediário',
+    signatureCardId: 'jace-wielder-of-mysteries',
+    accent: 'border-cyan-400/60 from-sky-950/80 to-indigo-950/60',
+    startingRelicId: 'relic-arcanist-chalice',
+    entries: [
+      { cardId: 'island', qty: 10 },
+      { cardId: 'brainstorm', qty: 3 },
+      { cardId: 'opt', qty: 2 },
+      { cardId: 'counterspell', qty: 3 },
+      { cardId: 'ledger-shredder', qty: 2 },
+      { cardId: 'snapcaster-mage', qty: 2 },
+      { cardId: 'jace-wielder-of-mysteries', qty: 1 },
+      { cardId: 'sol-ring', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-monogreen-stompy',
+    name: 'Mono-Green Stompy',
+    subtitle: 'Aceleração com Elfos e feras colossais com Atropelar.',
+    colors: ['G'],
+    archetypeStyle: 'RAMP',
+    difficultyLabel: 'Fácil',
+    signatureCardId: 'craterhoof-behemoth',
+    accent: 'border-lime-400/60 from-emerald-950/80 to-lime-950/50',
+    startingRelicId: 'relic-aegis-heart',
+    entries: [
+      { cardId: 'forest', qty: 10 },
+      { cardId: 'llanowar-elves', qty: 3 },
+      { cardId: 'birds-of-paradise', qty: 2 },
+      { cardId: 'rampant-growth', qty: 2 },
+      { cardId: 'scavenging-ooze', qty: 2 },
+      { cardId: 'thragtusk', qty: 2 },
+      { cardId: 'questing-beast-perim', qty: 2 },
+      { cardId: 'craterhoof-behemoth', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-monowhite-vanguard',
+    name: 'Mono-White Vanguarda',
+    subtitle: 'Soldados disciplinados, Thalia, exílio cirúrgico e Anjos.',
+    colors: ['W'],
+    archetypeStyle: 'AGGRO',
+    difficultyLabel: 'Fácil',
+    signatureCardId: 'baneslayer-angel',
+    accent: 'border-amber-200/60 from-amber-950/65 to-slate-900/75',
+    startingRelicId: 'relic-aegis-heart',
+    entries: [
+      { cardId: 'plains', qty: 10 },
+      { cardId: 'savannah-lions', qty: 3 },
+      { cardId: 'thalia-guardian', qty: 2 },
+      { cardId: 'swords-to-plowshares', qty: 3 },
+      { cardId: 'path-to-exile', qty: 2 },
+      { cardId: 'gideon-blackblade', qty: 1 },
+      { cardId: 'baneslayer-angel', qty: 2 },
+      { cardId: 'sun-titan-warden', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-monoblack-drain',
+    name: 'Mono-Black Dreno',
+    subtitle: 'Descarte implacável, remoções pretas, Vampiros e Sheoldred.',
+    colors: ['B'],
+    archetypeStyle: 'MIDRANGE',
+    difficultyLabel: 'Intermediário',
+    signatureCardId: 'sheoldred-apocalypse',
+    accent: 'border-purple-400/65 from-purple-950/80 to-zinc-950/80',
+    startingRelicId: 'relic-vampire-seal',
+    entries: [
+      { cardId: 'swamp', qty: 10 },
+      { cardId: 'dark-ritual', qty: 2 },
+      { cardId: 'thoughtseize', qty: 2 },
+      { cardId: 'fatal-push', qty: 3 },
+      { cardId: 'gifted-aetherborn', qty: 2 },
+      { cardId: 'vampire-nighthawk', qty: 2 },
+      { cardId: 'murderous-rider', qty: 1 },
+      { cardId: 'sheoldred-apocalypse', qty: 1 },
+      { cardId: 'grave-titan', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-izzet-storm',
+    name: 'Izzet Tempestade Arcana',
+    subtitle: 'Combo de instantâneas, compras, Burn e Chandra Artesã do Fogo.',
+    colors: ['U', 'R'],
+    archetypeStyle: 'SPELLSLINGER',
+    difficultyLabel: 'Avançado',
+    signatureCardId: 'chandra-fire-artisan',
+    accent: 'border-indigo-400/65 from-blue-950/75 to-rose-950/65',
+    startingRelicId: 'relic-mirror-draft',
+    entries: [
+      { cardId: 'island', qty: 5 },
+      { cardId: 'mountain', qty: 5 },
+      { cardId: 'brainstorm', qty: 3 },
+      { cardId: 'opt', qty: 2 },
+      { cardId: 'lightning-bolt', qty: 3 },
+      { cardId: 'counterspell', qty: 2 },
+      { cardId: 'monastery-swiftspear', qty: 2 },
+      { cardId: 'snapcaster-mage', qty: 1 },
+      { cardId: 'chandra-fire-artisan', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-gruul-fury',
+    name: 'Gruul Fúria Selvagem',
+    subtitle: 'Curva explosiva de criaturas grandes com Ímpeto, Domri e dano.',
+    colors: ['R', 'G'],
+    archetypeStyle: 'MIDRANGE',
+    difficultyLabel: 'Fácil',
+    signatureCardId: 'domri-anarch-of-bolas',
+    accent: 'border-amber-500/65 from-orange-950/75 to-emerald-950/65',
+    startingRelicId: 'relic-boss-slayer',
+    entries: [
+      { cardId: 'forest', qty: 5 },
+      { cardId: 'mountain', qty: 5 },
+      { cardId: 'llanowar-elves', qty: 3 },
+      { cardId: 'goblin-guide', qty: 2 },
+      { cardId: 'lightning-bolt', qty: 3 },
+      { cardId: 'tarmogoyf', qty: 2 },
+      { cardId: 'domri-anarch-of-bolas', qty: 1 },
+      { cardId: 'questing-beast-perim', qty: 2 },
+      { cardId: 'thragtusk', qty: 1 },
+    ],
+  },
+  {
+    id: 'starter-grixis-bolas',
+    name: 'Grixis Domínio de Bolas',
+    subtitle: 'Controle supremo de 3 cores liderado por Nicol Bolas e Liliana.',
+    colors: ['U', 'B', 'R'],
+    archetypeStyle: 'CONTROL',
+    difficultyLabel: 'Avançado',
+    signatureCardId: 'nicol-bolas-dragon-god',
+    accent: 'border-fuchsia-400/65 from-purple-950/80 to-rose-950/70',
+    startingRelicId: 'relic-teferi-hourglass',
+    entries: [
+      { cardId: 'island', qty: 4 },
+      { cardId: 'swamp', qty: 4 },
+      { cardId: 'mountain', qty: 2 },
+      { cardId: 'brainstorm', qty: 2 },
+      { cardId: 'counterspell', qty: 2 },
+      { cardId: 'fatal-push', qty: 2 },
+      { cardId: 'lightning-bolt', qty: 2 },
+      { cardId: 'murderous-rider', qty: 2 },
+      { cardId: 'sol-ring', qty: 2 },
+      { cardId: 'liliana-dreadhorde-general', qty: 1 },
+      { cardId: 'nicol-bolas-dragon-god', qty: 1 },
     ],
   },
 ];
