@@ -328,6 +328,41 @@ async function askDeepSeekCodeEdit(relPath, currentContent, instruction) {
   return stripCodeFences(content);
 }
 
+const PAGE_ALIASES = {
+  inicio: 'src/app/page.tsx',
+  inicial: 'src/app/page.tsx',
+  home: 'src/app/page.tsx',
+  mapa: 'src/components/overworld/AtlasOfPerim.tsx',
+  atlas: 'src/components/overworld/AtlasOfPerim.tsx',
+  play: 'src/components/overworld/AtlasOfPerim.tsx',
+  mercado: 'src/app/shop/page.tsx',
+  loja: 'src/app/shop/page.tsx',
+  shop: 'src/app/shop/page.tsx',
+  booster: 'src/components/shop/BoosterOpeningTheater.tsx',
+  torre: 'src/app/tower/page.tsx',
+  tower: 'src/app/tower/page.tsx',
+  carta: 'src/components/duel/ArenaPermanentTile.tsx',
+  tile: 'src/components/duel/ArenaPermanentTile.tsx',
+  pilha: 'src/components/duel/CombatStageFx.tsx',
+  duelo: 'src/components/duel/CombatStageFx.tsx',
+  css: 'src/app/globals.css',
+  estilo: 'src/app/globals.css',
+  animacoes: 'src/app/globals.css',
+  decks: 'src/app/deckbuilder/page.tsx',
+  deckbuilder: 'src/app/deckbuilder/page.tsx',
+  draft: 'src/app/draft/page.tsx',
+};
+
+function resolveTargetAlias(token) {
+  const clean = token.trim().replace(/\\/g, '/');
+  if (clean.startsWith('src/')) return clean;
+  const key = clean
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return PAGE_ALIASES[key] ?? null;
+}
+
 async function handleApplyEdit(chatId, argsText) {
   if (isApplying) {
     await sendMessage(chatId, '⏳ Já existe um /aplicar em andamento. Aguarde concluir!');
@@ -337,16 +372,17 @@ async function handleApplyEdit(chatId, argsText) {
   if (spaceIdx < 0) {
     await sendMessage(
       chatId,
-      'Uso: /aplicar <arquivo-em-src> <ordem>\nExemplo:\n/aplicar src/app/page.tsx Melhore o título da tela inicial com efeito dourado'
+      'Uso: /aplicar <página> <ordem>\n\nAtalhos fáceis (não precisa saber o caminho!):\ninicio, mapa, mercado, booster, torre, carta, pilha, decks, draft, css\n\nExemplo:\n/aplicar inicio Deixe o título dourado e adicione subtítulo épico'
     );
     return;
   }
-  const relPath = argsText.slice(0, spaceIdx).trim().replace(/\\/g, '/');
+  const rawTarget = argsText.slice(0, spaceIdx).trim();
+  const relPath = resolveTargetAlias(rawTarget);
   const instruction = argsText.slice(spaceIdx + 1).trim();
-  if (!relPath.startsWith('src/') || relPath.includes('..') || !instruction) {
+  if (!relPath || !relPath.startsWith('src/') || relPath.includes('..') || !instruction) {
     await sendMessage(
       chatId,
-      '🚫 Por segurança, /aplicar só pode editar arquivos dentro de src/ (sem "..").'
+      `🚫 Página "${rawTarget}" não reconhecida.\n\nUse um atalho fácil:\ninicio, mapa, mercado, booster, torre, carta, pilha, decks, draft, css\n\nOu um caminho dentro de src/.`
     );
     return;
   }
