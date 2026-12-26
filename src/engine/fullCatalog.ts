@@ -4,7 +4,7 @@ import setsIndexData from '@/data/sets.index.json';
 import { getCardRulesText } from './cardRules';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { convertBrlToGold } from './economy';
-import { isOfficialMtgCard } from './scryfallArt';
+import { getScryfallCardImageUrl, isOfficialMtgCard } from './scryfallArt';
 import type { ManaColor } from './types';
 
 export interface SetIndexEntry {
@@ -41,7 +41,7 @@ export interface CatalogCardView {
 
 export const SETS_INDEX: SetIndexEntry[] = setsIndexData as SetIndexEntry[];
 
-const DB_NAME = 'scanforge-full-catalog-v1';
+const DB_NAME = 'scanforge-full-catalog-v2';
 const DB_VERSION = 1;
 const STORE_NAME = 'sets';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -97,7 +97,7 @@ function mapLocalCardsAsCatalog(filterSetCode?: string): CatalogCardView[] {
       oracleText: getCardRulesText(c),
       power: c.power !== undefined ? String(c.power) : undefined,
       toughness: c.toughness !== undefined ? String(c.toughness) : undefined,
-      imageUrl: `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(c.name)}&format=image&version=normal`,
+      imageUrl: getScryfallCardImageUrl(c.id, 'normal') ?? '',
       goldPrice: c.goldPrice > 0 ? c.goldPrice : convertBrlToGold(c.realBrlRef),
       realBrlRef: c.realBrlRef,
       playableInEngine: true,
@@ -224,7 +224,9 @@ function mapScryfallCard(raw: ScryfallCardJson, setEntry?: SetIndexEntry): Catal
   const imageUrl =
     raw.image_uris?.normal ??
     face?.image_uris?.normal ??
-    `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(raw.name)}&format=image&version=normal`;
+    raw.image_uris?.small ??
+    face?.image_uris?.small ??
+    '';
   const usdPrice = Number.parseFloat(raw.prices?.usd ?? '0');
   const brlRef = Number.isFinite(usdPrice) && usdPrice > 0 ? usdPrice * USD_TO_BRL : 2.5;
   const localMatch =
@@ -296,26 +298,32 @@ export async function loadSetCards(
   const setEntry = SETS_INDEX.find((s) => s.code === code);
   try {
     const collected: CatalogCardView[] = [];
-    let url: string | null = `https://api.scryfall.com/cards/search?q=e%3A${encodeURIComponent(code)}&order=set&unique=prints`;
-    let page = 0;
+    const seenKeys = new Set<string>();
+    let page = 1;
+    let hasMore = true;
 
-    while (url && page < maxPages) {
-      page += 1;
-      const res = await fetch(url, {
-        headers: { Accept: 'application/json' },
-      });
+    while (hasMore && page <= maxPages) {
+      const res = await fetch(
+        `/api/scryfall?q=${encodeURIComponent(`e:${code}`)}&order=set&unique=cards&page=${page}`,
+        { headers: { Accept: 'application/json' } }
+      );
       if (!res.ok) {
-        throw new Error(`Scryfall retornou ${res.status}`);
+        throw new Error(`Scryfall proxy retornou ${res.status}`);
       }
       const data = (await res.json()) as {
         data?: ScryfallCardJson[];
         has_more?: boolean;
-        next_page?: string;
+        next_page_num?: number | null;
       };
       for (const raw of data.data ?? []) {
-        collected.push(mapScryfallCard(raw, setEntry));
+        const mapped = mapScryfallCard(raw, setEntry);
+        const dedupKey = mapped.name.toLowerCase();
+        if (seenKeys.has(dedupKey)) continue;
+        seenKeys.add(dedupKey);
+        collected.push(mapped);
       }
-      url = data.has_more && data.next_page ? data.next_page : null;
+      hasMore = Boolean(data.has_more && data.next_page_num);
+      page += 1;
     }
 
     const now = Date.now();

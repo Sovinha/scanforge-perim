@@ -324,7 +324,7 @@ export default function DeckbuilderPage() {
     setSearchingScryfall(true);
     try {
       const res = await fetch(
-        `https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&unique=cards`,
+        `/api/scryfall?q=${encodeURIComponent(q)}&unique=cards`,
         { headers: { Accept: 'application/json' } }
       );
       if (!res.ok) {

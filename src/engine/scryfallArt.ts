@@ -1,5 +1,23 @@
 import type { CardDef } from './types';
 import { LIMITED_SCRYFALL_NAME_BY_ID } from './limitedPool';
+import cardImageManifest from '@/data/cardImageManifest.json';
+
+interface ManifestEntry {
+  exactName: string;
+  small: string;
+  normal: string;
+  artCrop: string;
+  set: string;
+  setName: string;
+  collectorNumber: string;
+  typeLine: string;
+  oracleText: string;
+}
+
+const IMAGE_MANIFEST = cardImageManifest as {
+  byCardId: Record<string, ManifestEntry>;
+  byExactName: Record<string, ManifestEntry>;
+};
 
 /**
  * Maps ScanForge card IDs to their exact official Magic: The Gathering English names
@@ -126,20 +144,34 @@ export function isOfficialMtgCard(cardId: string): boolean {
 const failedScryfallIds = new Set<string>();
 
 /**
- * Returns the lightweight official Scryfall image URL for a real MTG card,
- * or null for custom Perim/Rift cards (or cards whose image failed to load).
+ * Returns the direct `cards.scryfall.io` CDN image URL for an official MTG card
+ * (zero `api.scryfall.com` rate-limit 429s!), or null for non-official cards.
  */
 export function getScryfallCardImageUrl(
   cardId: string,
   version: 'small' | 'normal' | 'art_crop' = 'normal'
 ): string | null {
   if (failedScryfallIds.has(cardId)) return null;
+  const manifest = IMAGE_MANIFEST.byCardId[cardId];
+  if (manifest) {
+    if (version === 'small') return manifest.small;
+    if (version === 'art_crop') return manifest.artCrop;
+    return manifest.normal;
+  }
   const exactName = SCRYFALL_EXACT_NAME_BY_ID[cardId];
   if (!exactName) return null;
+  const byName = IMAGE_MANIFEST.byExactName[exactName.toLowerCase()];
+  if (byName) {
+    if (version === 'small') return byName.small;
+    if (version === 'art_crop') return byName.artCrop;
+    return byName.normal;
+  }
   return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(exactName)}&format=image&version=${version}`;
 }
 
 export function getScryfallArtCropByExactName(exactName: string): string {
+  const byName = IMAGE_MANIFEST.byExactName[exactName.toLowerCase()];
+  if (byName?.artCrop) return byName.artCrop;
   return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(exactName)}&format=image&version=art_crop`;
 }
 
