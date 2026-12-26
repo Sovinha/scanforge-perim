@@ -150,6 +150,17 @@ import {
   formatDuelLogForAi,
 } from '@/components/duel/DuelHistoryModal';
 import { GameButton } from '@/components/ui/GameControls';
+import { SideboardModal } from '@/components/duel/SideboardModal';
+import {
+  buildAiSideboardForDeck,
+  computeAiSideboardSwap,
+  expandSideboardEntries,
+  getRecommendedSeriesForDifficulty,
+  getSeriesLabel,
+  getWinsNeeded,
+  type MatchSeriesFormat,
+  type MatchSeriesState,
+} from '@/engine/matchSeries';
 import { useGameStore } from '@/store/useGameStore';
 
 const MANA_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -282,6 +293,13 @@ export function DuelBoard() {
     if (qStars >= 1 && qStars <= 6) return qStars as DuelDifficulty;
     return 2;
   });
+  const [seriesFormat, setSeriesFormat] = useState<MatchSeriesFormat>(() =>
+    getRecommendedSeriesForDifficulty(
+      storyChapter ? storyChapter.difficulty : qStars >= 1 && qStars <= 6 ? qStars : 2
+    )
+  );
+  const [seriesState, setSeriesState] = useState<MatchSeriesState | null>(null);
+  const [showSideboardModal, setShowSideboardModal] = useState(false);
   const [secretTaps, setSecretTaps] = useState(0);
   const [selectedNpcId, setSelectedNpcId] = useState<string>(() => {
     if (qNpcId && allChallengers.some((c) => c.npc.id === qNpcId)) return qNpcId;
@@ -843,6 +861,31 @@ export function DuelBoard() {
     setSelectedAttackers([]);
     setSelectedBlockerId(null);
     setPlayerBlockPairs([]);
+
+    // Initialize Match Series (MD1 / MD3 / MD5) & optional 15-card Sideboard
+    const activeSeriesFormat: MatchSeriesFormat =
+      activeTowerRun || activeCupRound || isRankedMode ? 'BO1' : seriesFormat;
+    const playerSb = expandSideboardEntries(activeDeck?.sideboard);
+    const aiMain = fresh.seats.AI_1
+      ? [
+          ...fresh.seats.AI_1.deck.map((id) => extractCardId(id)),
+          ...fresh.seats.AI_1.hand.map((id) => extractCardId(id)),
+        ]
+      : [];
+    const aiSb = buildAiSideboardForDeck(aiMain);
+    setSeriesState({
+      format: activeSeriesFormat,
+      winsNeeded: getWinsNeeded(activeSeriesFormat),
+      currentGame: 1,
+      playerWins: 0,
+      opponentWins: 0,
+      playerMainIds: deckCardIds,
+      playerSideboardIds: playerSb,
+      opponentMainIds: aiMain,
+      opponentSideboardIds: aiSb,
+      aiSideboardNote: null,
+    });
+    setShowSideboardModal(false);
     setPendingTarget(null);
     setShowModal(false);
     setShowConfigDrawer(false);
@@ -2948,6 +2991,7 @@ export function DuelBoard() {
                         onClick={() => {
                           playSfx('CLICK');
                           setDifficulty(st);
+                          setSeriesFormat(getRecommendedSeriesForDifficulty(st));
                         }}
                         className={`rounded-[4px] border px-2 py-1 font-mono text-[11px] font-bold transition ${
                           difficulty === st
@@ -2956,6 +3000,30 @@ export function DuelBoard() {
                         }`}
                       >
                         {st}★
+                      </button>
+                    ))}
+                    <span className="mx-1 text-slate-600">|</span>
+                    {(
+                      [
+                        { id: 'BO1' as MatchSeriesFormat, label: 'MD1' },
+                        { id: 'BO3' as MatchSeriesFormat, label: 'MD3' },
+                        { id: 'BO5' as MatchSeriesFormat, label: 'MD5' },
+                      ] as const
+                    ).map((sf) => (
+                      <button
+                        key={sf.id}
+                        type="button"
+                        onClick={() => {
+                          playSfx('CLICK');
+                          setSeriesFormat(sf.id);
+                        }}
+                        className={`rounded-[4px] border px-2 py-1 font-mono text-[11px] font-bold transition ${
+                          seriesFormat === sf.id
+                            ? 'border-cyan-400/80 bg-cyan-950/60 text-cyan-200'
+                            : 'border-white/10 bg-black/40 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {sf.label}
                       </button>
                     ))}
                   </div>
@@ -4050,7 +4118,58 @@ export function DuelBoard() {
                 Turnos: {arena.turn} · Formato: {arena.format} ·{' '}
                 {DIFFICULTY_CONFIGS[arena.difficulty].label} · Sua Vida:{' '}
                 {arena.seats.PLAYER.life} HP
+                {seriesState && seriesState.format !== 'BO1' && (
+                  <>
+                    {' '}
+                    · <strong className="text-cyan-300">{getSeriesLabel(seriesState.format)}</strong>{' '}
+                    (Jogo {seriesState.currentGame} · Placar:{' '}
+                    {seriesState.playerWins + (arena.winnerTeam === 'A' ? 1 : 0)} ×{' '}
+                    {seriesState.opponentWins + (arena.winnerTeam === 'A' ? 0 : 1)})
+                  </>
+                )}
               </p>
+
+              {/* MD3 / MD5 Next Game + Sideboard Trigger */}
+              {seriesState &&
+                seriesState.format !== 'BO1' &&
+                seriesState.playerWins + (arena.winnerTeam === 'A' ? 1 : 0) <
+                  seriesState.winsNeeded &&
+                seriesState.opponentWins + (arena.winnerTeam === 'A' ? 0 : 1) <
+                  seriesState.winsNeeded && (
+                  <div className="mt-3 flex justify-center">
+                    <GameButton
+                      variant="primary"
+                      size="md"
+                      onClick={() => {
+                        const playerWonGame = arena.winnerTeam === 'A';
+                        const nextPWins =
+                          seriesState.playerWins + (playerWonGame ? 1 : 0);
+                        const nextOWins =
+                          seriesState.opponentWins + (playerWonGame ? 0 : 1);
+                        const aiSwap = computeAiSideboardSwap(
+                          seriesState.opponentMainIds,
+                          seriesState.opponentSideboardIds,
+                          seriesState.playerMainIds,
+                          !playerWonGame
+                        );
+                        setSeriesState({
+                          ...seriesState,
+                          playerWins: nextPWins,
+                          opponentWins: nextOWins,
+                          currentGame: seriesState.currentGame + 1,
+                          opponentMainIds: aiSwap.nextMainIds,
+                          opponentSideboardIds: aiSwap.nextSideboardIds,
+                          aiSideboardNote: aiSwap.summaryPt,
+                        });
+                        setShowSideboardModal(true);
+                      }}
+                    >
+                      Ir para Sideboard & Jogo {seriesState.currentGame + 1} (
+                      {seriesState.playerWins + (arena.winnerTeam === 'A' ? 1 : 0)}×
+                      {seriesState.opponentWins + (arena.winnerTeam === 'A' ? 0 : 1)})
+                    </GameButton>
+                  </div>
+                )}
             </div>
 
             {/* Post-Duel Compact Highlights Summary */}
@@ -4380,6 +4499,69 @@ export function DuelBoard() {
             />
           </svg>
         )}
+
+      {/* MD3 / MD5 Between-Games Sideboard Modal */}
+      {showSideboardModal && seriesState && arena && (
+        <SideboardModal
+          seriesFormat={seriesState.format}
+          nextGameNumber={seriesState.currentGame}
+          playerWins={seriesState.playerWins}
+          opponentWins={seriesState.opponentWins}
+          opponentName={arena.primaryOpponent.name}
+          aiSideboardNote={seriesState.aiSideboardNote}
+          initialMainIds={seriesState.playerMainIds}
+          initialSideboardIds={seriesState.playerSideboardIds}
+          onConfirm={(nextMainIds, nextSbIds) => {
+            setSeriesState({
+              ...seriesState,
+              playerMainIds: nextMainIds,
+              playerSideboardIds: nextSbIds,
+            });
+            setShowSideboardModal(false);
+            const nextGame = createArenaDuel({
+              format: arena.format,
+              difficulty: arena.difficulty,
+              startingLifeMode:
+                mtgFormat === 'COMMANDER' || mtgFormat === 'CASUAL'
+                  ? lifeMode
+                  : 'STANDARD',
+              playerCommanderId: activeDeck?.commanderCardId,
+              playerDeckCardIds: nextMainIds,
+              primaryOpponent: arena.primaryOpponent,
+              activeLocation,
+              playerGearId: selectedGear?.id,
+              mode: arena.mode,
+              requireCoinFlip: true,
+              customOpponents:
+                seriesState.opponentMainIds.length >= 15
+                  ? [
+                      {
+                        id: arena.primaryOpponent.id,
+                        name: arena.primaryOpponent.name,
+                        title: arena.primaryOpponent.title,
+                        scryfallPortraitName: 'Jace, the Mind Sculptor',
+                        aiProfile: arena.primaryOpponent.aiProfile,
+                        avatarTint: '#fb7185',
+                        commanderCardId: arena.seats.AI_1?.commanderCardId ?? 'sheoldred-apocalypse',
+                        deckCardIds: seriesState.opponentMainIds,
+                      },
+                    ]
+                  : undefined,
+            });
+            nextGame.log = [
+              `🏆 [${getSeriesLabel(seriesState.format)} · Jogo ${seriesState.currentGame} · Placar ${seriesState.playerWins}×${seriesState.opponentWins}] ${seriesState.aiSideboardNote ?? ''}`,
+              ...nextGame.log,
+            ];
+            defeatLoggedRef.current = false;
+            setBottomSelectedIds([]);
+            setSelectedAttackers([]);
+            setSelectedBlockerId(null);
+            setPlayerBlockPairs([]);
+            setClaimMsg(null);
+            setArena(nextGame);
+          }}
+        />
+      )}
     </div>
   );
 }

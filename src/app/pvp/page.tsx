@@ -24,13 +24,27 @@ import {
   type SeatId,
 } from '@/engine/arenaDuel';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
+import { SideboardModal } from '@/components/duel/SideboardModal';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
+import {
+  expandSideboardEntries,
+  type MatchSeriesFormat,
+} from '@/engine/matchSeries';
 import { useGameStore } from '@/store/useGameStore';
 
 interface PvpRoomView {
   code: string;
-  status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  status: 'WAITING' | 'PLAYING' | 'SIDEBOARDING' | 'FINISHED';
   startingLife: 20 | 40;
+  seriesFormat: MatchSeriesFormat;
+  winsNeeded: number;
+  currentGame: number;
+  hostWins: number;
+  guestWins: number;
+  hostSideboardReady: boolean;
+  guestSideboardReady: boolean;
+  myMainDeck: string[];
+  mySideboard: string[];
   version: number;
   hostName: string;
   guestName: string | null;
@@ -47,21 +61,30 @@ function PvpArenaContent() {
   const savedDecks = useGameStore((s) => s.decks);
   const activeDeckId = useGameStore((s) => s.activeDeckId);
 
+  const activeDeckObj = useMemo(
+    () => savedDecks.find((d) => d.id === activeDeckId) ?? savedDecks[0],
+    [savedDecks, activeDeckId]
+  );
+
   const activeDeckCardIds = useMemo(() => {
-    const deck =
-      savedDecks.find((d) => d.id === activeDeckId) ?? savedDecks[0];
-    if (!deck) return [];
+    if (!activeDeckObj) return [];
     const out: string[] = [];
-    for (const entry of deck.entries) {
+    for (const entry of activeDeckObj.entries) {
       for (let i = 0; i < entry.qty; i += 1) {
         out.push(entry.cardId);
       }
     }
     return out;
-  }, [savedDecks, activeDeckId]);
+  }, [activeDeckObj]);
+
+  const activeSideboardIds = useMemo(
+    () => expandSideboardEntries(activeDeckObj?.sideboard),
+    [activeDeckObj]
+  );
 
   const [playerName, setPlayerName] = useState('Planeswalker');
   const [startingLife, setStartingLife] = useState<20 | 40>(20);
+  const [seriesFormat, setSeriesFormat] = useState<MatchSeriesFormat>('BO3');
   const [joinCode, setJoinCode] = useState(initialRoomParam);
   const [room, setRoom] = useState<PvpRoomView | null>(null);
   const [slot, setSlot] = useState<1 | 2 | null>(null);
@@ -205,6 +228,28 @@ function PvpArenaContent() {
                 Commander (40 HP)
               </button>
             </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'BO1' as MatchSeriesFormat, label: 'MD1' },
+                  { id: 'BO3' as MatchSeriesFormat, label: 'MD3 (Sideboard)' },
+                  { id: 'BO5' as MatchSeriesFormat, label: 'MD5 (Sideboard)' },
+                ] as const
+              ).map((sf) => (
+                <button
+                  key={sf.id}
+                  type="button"
+                  onClick={() => setSeriesFormat(sf.id)}
+                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold ${
+                    seriesFormat === sf.id
+                      ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200'
+                      : 'border-white/15 bg-black/40 text-slate-300'
+                  }`}
+                >
+                  {sf.label}
+                </button>
+              ))}
+            </div>
             <GameButton
               variant="primary"
               disabled={busy}
@@ -213,7 +258,9 @@ function PvpArenaContent() {
                   action: 'create',
                   playerName,
                   startingLife,
+                  seriesFormat,
                   deckCardIds: activeDeckCardIds,
+                  sideboardCardIds: activeSideboardIds,
                 })
               }
               className="w-full justify-center"
@@ -250,6 +297,7 @@ function PvpArenaContent() {
                   code: joinCode.trim().toUpperCase(),
                   playerName,
                   deckCardIds: activeDeckCardIds,
+                  sideboardCardIds: activeSideboardIds,
                 })
               }
               className="w-full justify-center"
@@ -348,6 +396,9 @@ function PvpArenaContent() {
         <div className="flex items-center gap-3">
           <span className="rounded bg-[#d6a954]/20 px-2 py-0.5 font-mono text-xs font-bold text-[#f5d58d]">
             SALA {room.code}
+          </span>
+          <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-200">
+            {room.seriesFormat} · J{room.currentGame} ({room.hostWins}×{room.guestWins})
           </span>
           <span className="font-mono text-xs text-slate-300">
             Turno {duel.turn} ·{' '}
@@ -704,6 +755,28 @@ function PvpArenaContent() {
         <p className="rounded-lg border border-rose-400/50 bg-rose-950/50 px-3 py-1.5 text-xs text-rose-200">
           {errorMsg}
         </p>
+      )}
+
+      {room.status === 'SIDEBOARDING' && (
+        <SideboardModal
+          seriesFormat={room.seriesFormat}
+          nextGameNumber={room.currentGame + 1}
+          playerWins={slot === 1 ? room.hostWins : room.guestWins}
+          opponentWins={slot === 1 ? room.guestWins : room.hostWins}
+          opponentName={opp.name}
+          initialMainIds={room.myMainDeck}
+          initialSideboardIds={room.mySideboard}
+          waitingForRival={
+            slot === 1 ? room.hostSideboardReady : room.guestSideboardReady
+          }
+          onConfirm={(nextMainIds, nextSideboardIds) =>
+            void sendAction({
+              action: 'submit_sideboard',
+              nextMainIds,
+              nextSideboardIds,
+            })
+          }
+        />
       )}
     </div>
   );

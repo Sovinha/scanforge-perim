@@ -18,16 +18,30 @@ import {
   type SeatId,
 } from '@/engine/arenaDuel';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import {
+  getWinsNeeded,
+  MAX_SIDEBOARD_CARDS,
+  type MatchSeriesFormat,
+} from '@/engine/matchSeries';
 
 interface PvpRoomRecord {
   code: string;
-  status: 'WAITING' | 'PLAYING' | 'FINISHED';
+  status: 'WAITING' | 'PLAYING' | 'SIDEBOARDING' | 'FINISHED';
   startingLife: 20 | 40;
+  seriesFormat: MatchSeriesFormat;
+  winsNeeded: number;
+  currentGame: number;
+  hostWins: number;
+  guestWins: number;
   version: number;
   hostName: string;
   hostDeck: string[];
+  hostSideboard: string[];
+  hostSideboardReady: boolean;
   guestName: string | null;
   guestDeck: string[];
+  guestSideboard: string[];
+  guestSideboardReady: boolean;
   lastEmote: { from: string; text: string; at: number } | null;
   state: ArenaDuelState | null;
   updatedAt: number;
@@ -81,18 +95,81 @@ function slotToSeat(slot: 1 | 2): SeatId {
   return slot === 1 ? 'PLAYER' : 'AI_1';
 }
 
+function sanitizeSideboard(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((id) => extractCardId(String(id)))
+    .filter((id) => CARDS_BY_ID.has(id))
+    .slice(0, MAX_SIDEBOARD_CARDS);
+}
+
+function startPvpGameState(room: PvpRoomRecord): ArenaDuelState {
+  const guestName = room.guestName ?? 'Planeswalker 2';
+  const duel = createArenaDuel({
+    format: '1V1',
+    startingLifeMode: room.startingLife === 40 ? 'COMMANDER_40' : 'STANDARD',
+    difficulty: 2,
+    playerDeckCardIds: room.hostDeck,
+    primaryOpponent: {
+      ...SEED_NPCS[0],
+      name: guestName,
+    },
+    activeLocation: null,
+    customOpponents: [
+      {
+        id: 'pvp-guest',
+        name: guestName,
+        title: 'Planeswalker PvP',
+        scryfallPortraitName: 'Jace, the Mind Sculptor',
+        aiProfile: 'CONTROL',
+        avatarTint: '#38bdf8',
+        commanderCardId: 'sun-titan-warden',
+        deckCardIds: room.guestDeck,
+      },
+    ],
+  });
+
+  duel.seats.PLAYER.name = room.hostName;
+  duel.seats.PLAYER.isHuman = true;
+  duel.seats.AI_1.name = guestName;
+  duel.seats.AI_1.isHuman = true;
+  duel.phase = 'MAIN_1';
+  duel.activeSeatId = 'PLAYER';
+  duel.log = [
+    `⚔️ [PvP Online ${room.seriesFormat} · Jogo ${room.currentGame} · ${room.startingLife} HP] ${room.hostName} (${room.hostWins}) vs ${guestName} (${room.guestWins})!`,
+    `--- Turno 1 · Vez de ${room.hostName} ---`,
+  ];
+  return duel;
+}
+
 function maskRoomForViewer(room: PvpRoomRecord, viewerSlot: 1 | 2 | null) {
+  const baseMeta = {
+    code: room.code,
+    status: room.status,
+    startingLife: room.startingLife,
+    seriesFormat: room.seriesFormat,
+    winsNeeded: room.winsNeeded,
+    currentGame: room.currentGame,
+    hostWins: room.hostWins,
+    guestWins: room.guestWins,
+    hostSideboardReady: room.hostSideboardReady,
+    guestSideboardReady: room.guestSideboardReady,
+    myMainDeck:
+      viewerSlot === 1 ? room.hostDeck : viewerSlot === 2 ? room.guestDeck : [],
+    mySideboard:
+      viewerSlot === 1
+        ? room.hostSideboard
+        : viewerSlot === 2
+          ? room.guestSideboard
+          : [],
+    version: room.version,
+    hostName: room.hostName,
+    guestName: room.guestName,
+    lastEmote: room.lastEmote,
+  };
+
   if (!room.state) {
-    return {
-      code: room.code,
-      status: room.status,
-      startingLife: room.startingLife,
-      version: room.version,
-      hostName: room.hostName,
-      guestName: room.guestName,
-      lastEmote: room.lastEmote,
-      state: null,
-    };
+    return { ...baseMeta, state: null };
   }
 
   // Fog-of-War: hide opponent's hand & deck contents from client payload!
@@ -112,13 +189,7 @@ function maskRoomForViewer(room: PvpRoomRecord, viewerSlot: 1 | 2 | null) {
   }
 
   return {
-    code: room.code,
-    status: room.status,
-    startingLife: room.startingLife,
-    version: room.version,
-    hostName: room.hostName,
-    guestName: room.guestName,
-    lastEmote: room.lastEmote,
+    ...baseMeta,
     state: {
       ...room.state,
       seats: maskedSeats,
@@ -160,7 +231,11 @@ export async function POST(req: Request) {
     slot?: 1 | 2;
     playerName?: string;
     startingLife?: 20 | 40;
+    seriesFormat?: MatchSeriesFormat;
     deckCardIds?: string[];
+    sideboardCardIds?: string[];
+    nextMainIds?: string[];
+    nextSideboardIds?: string[];
     cardInstanceId?: string;
     targetSeatId?: SeatId;
     targetPermId?: string;
@@ -181,16 +256,31 @@ export async function POST(req: Request) {
   if (action === 'create') {
     const code = generateRoomCode();
     const startingLife: 20 | 40 = body.startingLife === 40 ? 40 : 20;
+    const seriesFormat: MatchSeriesFormat =
+      body.seriesFormat === 'BO5'
+        ? 'BO5'
+        : body.seriesFormat === 'BO3'
+          ? 'BO3'
+          : 'BO1';
     const hostName = (body.playerName ?? 'Planeswalker 1').trim().slice(0, 24) || 'Planeswalker 1';
     const room: PvpRoomRecord = {
       code,
       status: 'WAITING',
       startingLife,
+      seriesFormat,
+      winsNeeded: getWinsNeeded(seriesFormat),
+      currentGame: 1,
+      hostWins: 0,
+      guestWins: 0,
       version: 1,
       hostName,
       hostDeck: sanitizeDeck(body.deckCardIds),
+      hostSideboard: sanitizeSideboard(body.sideboardCardIds),
+      hostSideboardReady: false,
       guestName: null,
       guestDeck: [],
+      guestSideboard: [],
+      guestSideboardReady: false,
       lastEmote: null,
       state: null,
       updatedAt: Date.now(),
@@ -215,44 +305,8 @@ export async function POST(req: Request) {
     const guestName = (body.playerName ?? 'Planeswalker 2').trim().slice(0, 24) || 'Planeswalker 2';
     room.guestName = guestName;
     room.guestDeck = sanitizeDeck(body.deckCardIds);
-
-    const duel = createArenaDuel({
-      format: '1V1',
-      startingLifeMode: room.startingLife === 40 ? 'COMMANDER_40' : 'STANDARD',
-      difficulty: 2,
-      playerDeckCardIds: room.hostDeck,
-      primaryOpponent: {
-        ...SEED_NPCS[0],
-        name: guestName,
-      },
-      activeLocation: null,
-      customOpponents: [
-        {
-          id: 'pvp-guest',
-          name: guestName,
-          title: 'Planeswalker PvP',
-          scryfallPortraitName: 'Jace, the Mind Sculptor',
-          aiProfile: 'CONTROL',
-          avatarTint: '#38bdf8',
-          commanderCardId: 'sun-titan-warden',
-          deckCardIds: room.guestDeck,
-        },
-      ],
-    });
-
-    // Mark BOTH seats as real human players and skip mulligan straight to Turn 1 Main Phase
-    duel.seats.PLAYER.name = room.hostName;
-    duel.seats.PLAYER.isHuman = true;
-    duel.seats.AI_1.name = guestName;
-    duel.seats.AI_1.isHuman = true;
-    duel.phase = 'MAIN_1';
-    duel.activeSeatId = 'PLAYER';
-    duel.log = [
-      `⚔️ [PvP Online Oficial · ${room.startingLife} HP] ${room.hostName} vs ${guestName}!`,
-      `--- Turno 1 · Vez de ${room.hostName} ---`,
-    ];
-
-    room.state = duel;
+    room.guestSideboard = sanitizeSideboard(body.sideboardCardIds);
+    room.state = startPvpGameState(room);
     room.status = 'PLAYING';
     room.version += 1;
     room.updatedAt = Date.now();
@@ -272,6 +326,31 @@ export async function POST(req: Request) {
       text: String(body.emote ?? 'Boa jogada!').slice(0, 40),
       at: Date.now(),
     };
+    room.version += 1;
+    room.updatedAt = Date.now();
+    return NextResponse.json({ room: maskRoomForViewer(room, slot) });
+  }
+
+  if (action === 'submit_sideboard') {
+    if (room.status !== 'SIDEBOARDING') {
+      return NextResponse.json({ room: maskRoomForViewer(room, slot) });
+    }
+    if (slot === 1) {
+      room.hostDeck = sanitizeDeck(body.nextMainIds ?? room.hostDeck);
+      room.hostSideboard = sanitizeSideboard(body.nextSideboardIds ?? room.hostSideboard);
+      room.hostSideboardReady = true;
+    } else {
+      room.guestDeck = sanitizeDeck(body.nextMainIds ?? room.guestDeck);
+      room.guestSideboard = sanitizeSideboard(body.nextSideboardIds ?? room.guestSideboard);
+      room.guestSideboardReady = true;
+    }
+    if (room.hostSideboardReady && room.guestSideboardReady) {
+      room.currentGame += 1;
+      room.hostSideboardReady = false;
+      room.guestSideboardReady = false;
+      room.state = startPvpGameState(room);
+      room.status = 'PLAYING';
+    }
     room.version += 1;
     room.updatedAt = Date.now();
     return NextResponse.json({ room: maskRoomForViewer(room, slot) });
@@ -349,7 +428,16 @@ export async function POST(req: Request) {
 
   room.state = next;
   if (next.winnerTeam) {
-    room.status = 'FINISHED';
+    if (next.winnerTeam === 'A') room.hostWins += 1;
+    else room.guestWins += 1;
+
+    if (room.hostWins >= room.winsNeeded || room.guestWins >= room.winsNeeded) {
+      room.status = 'FINISHED';
+    } else {
+      room.status = 'SIDEBOARDING';
+      room.hostSideboardReady = false;
+      room.guestSideboardReady = false;
+    }
   }
   room.version += 1;
   room.updatedAt = Date.now();
