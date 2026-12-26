@@ -335,7 +335,26 @@ export function DuelBoard() {
     currY: number;
     hoverSeatId: SeatId | null;
   } | null>(null);
+  const dragAttackRef = useRef<{
+    permId: string;
+    fromX: number;
+    fromY: number;
+    currX: number;
+    currY: number;
+    hoverSeatId: SeatId | null;
+  } | null>(null);
+  dragAttackRef.current = dragAttack;
   const suppressClickAfterDragRef = useRef(false);
+  const [combatArrows, setCombatArrows] = useState<
+    Array<{
+      id: string;
+      kind: 'ATTACK_PREVIEW' | 'ATTACK_DECLARED' | 'BLOCK';
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+    }>
+  >([]);
   const [playerBlockPairs, setPlayerBlockPairs] = useState<
     Array<{ attackerId: string; blockerId: string }>
   >([]);
@@ -555,23 +574,33 @@ export function DuelBoard() {
     }
   }, [arena, targetSeatId]);
 
+  const dragAttackPermId = dragAttack?.permId ?? null;
+
   useEffect(() => {
-    if (!dragAttack || !arena) return;
+    if (!dragAttackPermId || !arena) return;
     const validEnemies = getEnemySeatIds(arena, 'PLAYER').filter(
       (sid) => !arena.seats[sid].eliminated
     );
 
-    const handleMove = (e: PointerEvent) => {
-      let foundSeat: SeatId | null = null;
-      const els = document.elementsFromPoint(e.clientX, e.clientY);
+    const findSeatAtPoint = (x: number, y: number): SeatId | null => {
+      const els = document.elementsFromPoint(x, y);
       for (const el of els) {
+        const orbAttr = el.getAttribute('data-life-orb') as SeatId | null;
+        if (orbAttr && validEnemies.includes(orbAttr)) return orbAttr;
         const seatAttr = el.getAttribute('data-seat-id') as SeatId | null;
-        if (seatAttr && validEnemies.includes(seatAttr)) {
-          foundSeat = seatAttr;
-          break;
-        }
+        if (seatAttr && validEnemies.includes(seatAttr)) return seatAttr;
       }
-      if (foundSeat && foundSeat !== targetSeatId) {
+      return null;
+    };
+
+    const handleMove = (e: PointerEvent) => {
+      const cur = dragAttackRef.current;
+      if (!cur) return;
+      if (Math.hypot(e.clientX - cur.fromX, e.clientY - cur.fromY) > 10) {
+        e.preventDefault();
+      }
+      const foundSeat = findSeatAtPoint(e.clientX, e.clientY);
+      if (foundSeat) {
         setTargetSeatId(foundSeat);
       }
       setDragAttack((prev) =>
@@ -587,38 +616,45 @@ export function DuelBoard() {
     };
 
     const handleUp = (e: PointerEvent) => {
-      const dist = Math.hypot(
-        e.clientX - dragAttack.fromX,
-        e.clientY - dragAttack.fromY
-      );
+      const cur = dragAttackRef.current;
+      if (!cur) return;
+      const dist = Math.hypot(e.clientX - cur.fromX, e.clientY - cur.fromY);
       if (dist > 18) {
         suppressClickAfterDragRef.current = true;
         window.setTimeout(() => {
           suppressClickAfterDragRef.current = false;
-        }, 120);
-        let dropSeat: SeatId | null = null;
-        const els = document.elementsFromPoint(e.clientX, e.clientY);
-        for (const el of els) {
-          const seatAttr = el.getAttribute('data-seat-id') as SeatId | null;
-          if (seatAttr && validEnemies.includes(seatAttr)) {
-            dropSeat = seatAttr;
-            break;
-          }
-        }
+        }, 140);
+        const dropSeat = findSeatAtPoint(e.clientX, e.clientY);
         if (dropSeat) {
           playSfx('ATTACK');
           setTargetSeatId(dropSeat);
+          // If player dragged a ready creature directly from MAIN_1, smoothly enter Combat!
+          if (arena.activeSeatId === 'PLAYER' && arena.phase === 'MAIN_1') {
+            setArena((prev) =>
+              prev && prev.phase === 'MAIN_1'
+                ? {
+                    ...prev,
+                    phase: 'COMBAT_DECLARE_ATTACKERS',
+                    log: [
+                      ...prev.log,
+                      `⚔️ Combate: atacante direcionado para ${prev.seats[dropSeat]?.name}.`,
+                    ],
+                  }
+                : prev
+            );
+          }
           setSelectedAttackers((prev) =>
-            prev.includes(dragAttack.permId)
-              ? prev
-              : [...prev, dragAttack.permId]
+            prev.includes(cur.permId) ? prev : [...prev, cur.permId]
           );
+        } else {
+          // Dropped back on own side -> deselect attacker if it was selected
+          setSelectedAttackers((prev) => prev.filter((id) => id !== cur.permId));
         }
       }
       setDragAttack(null);
     };
 
-    window.addEventListener('pointermove', handleMove);
+    window.addEventListener('pointermove', handleMove, { passive: false });
     window.addEventListener('pointerup', handleUp);
     window.addEventListener('pointercancel', handleUp);
     return () => {
@@ -626,7 +662,119 @@ export function DuelBoard() {
       window.removeEventListener('pointerup', handleUp);
       window.removeEventListener('pointercancel', handleUp);
     };
-  }, [arena, dragAttack, targetSeatId]);
+  }, [arena, dragAttackPermId]);
+
+  // Persistent Live SVG Combat Arrows (Selected Attackers -> Enemy Orb, Declared Attackers -> Defender Orb, Blockers -> Attacker)
+  useEffect(() => {
+    if (!arena || arena.winnerTeam) {
+      setCombatArrows([]);
+      return;
+    }
+
+    const computeArrows = () => {
+      const next: Array<{
+        id: string;
+        kind: 'ATTACK_PREVIEW' | 'ATTACK_DECLARED' | 'BLOCK';
+        fromX: number;
+        fromY: number;
+        toX: number;
+        toY: number;
+      }> = [];
+
+      const centerOf = (selector: string): { x: number; y: number } | null => {
+        const el = document.querySelector(selector);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 && r.height === 0) return null;
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      };
+
+      // 1. Player's selected attackers preview arrows during COMBAT_DECLARE_ATTACKERS
+      if (
+        arena.activeSeatId === 'PLAYER' &&
+        arena.phase === 'COMBAT_DECLARE_ATTACKERS' &&
+        selectedAttackers.length > 0
+      ) {
+        const targetCenter =
+          centerOf(`[data-life-orb="${targetSeatId}"]`) ??
+          centerOf(`[data-seat-id="${targetSeatId}"]`);
+        if (targetCenter) {
+          for (const aid of selectedAttackers) {
+            const from = centerOf(`[data-perm-id="${aid}"]`);
+            if (!from) continue;
+            next.push({
+              id: `atk-preview-${aid}`,
+              kind: 'ATTACK_PREVIEW',
+              fromX: from.x,
+              fromY: from.y,
+              toX: targetCenter.x,
+              toY: targetCenter.y,
+            });
+          }
+        }
+      }
+
+      // 2. Declared attackers arrows during COMBAT_DECLARE_BLOCKERS / COMBAT_DAMAGE
+      if (
+        (arena.phase === 'COMBAT_DECLARE_BLOCKERS' ||
+          arena.phase === 'COMBAT_DAMAGE') &&
+        arena.combat.attackers.length > 0 &&
+        arena.combat.defenderSeatId
+      ) {
+        const defCenter =
+          centerOf(`[data-life-orb="${arena.combat.defenderSeatId}"]`) ??
+          centerOf(`[data-seat-id="${arena.combat.defenderSeatId}"]`);
+        if (defCenter) {
+          for (const aid of arena.combat.attackers) {
+            const from = centerOf(`[data-perm-id="${aid}"]`);
+            if (!from) continue;
+            next.push({
+              id: `atk-decl-${aid}`,
+              kind: 'ATTACK_DECLARED',
+              fromX: from.x,
+              fromY: from.y,
+              toX: defCenter.x,
+              toY: defCenter.y,
+            });
+          }
+        }
+      }
+
+      // 3. Blocker arrows (player's pending block pairs OR committed combat blockers)
+      const blockPairs =
+        arena.phase === 'COMBAT_DECLARE_BLOCKERS' &&
+        arena.combat.defenderSeatId === 'PLAYER'
+          ? playerBlockPairs
+          : arena.phase === 'COMBAT_DAMAGE'
+            ? arena.combat.blockers
+            : [];
+
+      for (const pair of blockPairs) {
+        const from = centerOf(`[data-perm-id="${pair.blockerId}"]`);
+        const to = centerOf(`[data-perm-id="${pair.attackerId}"]`);
+        if (!from || !to) continue;
+        next.push({
+          id: `blk-${pair.blockerId}-${pair.attackerId}`,
+          kind: 'BLOCK',
+          fromX: from.x,
+          fromY: from.y,
+          toX: to.x,
+          toY: to.y,
+        });
+      }
+
+      setCombatArrows(next);
+    };
+
+    const rafId = window.requestAnimationFrame(computeArrows);
+    window.addEventListener('resize', computeArrows);
+    window.addEventListener('scroll', computeArrows, true);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', computeArrows);
+      window.removeEventListener('scroll', computeArrows, true);
+    };
+  }, [arena, selectedAttackers, playerBlockPairs, targetSeatId]);
 
   useEffect(() => {
     if (!arena || arena.winnerTeam) return;
@@ -1735,25 +1883,28 @@ export function DuelBoard() {
       const isFxHighlighted = activeFxHighlight?.permId === perm.instanceId;
 
       // Visual activated ability pill right on the tile
-      const abilityPill = canFirebreathe
-        ? { text: '🔥 {R}: +1/+0', tone: 'bg-orange-600 text-white' }
-        : canActivateLoyalty
-          ? {
-              text:
-                perm.counters.loyalty >= 4
-                  ? '🌟 -2 Lealdade'
-                  : '🌟 +1 Ficha 1/1',
-              tone: 'bg-amber-500 text-black',
-            }
-          : canEquipNow
-            ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-600 text-white' }
-            : canMana && card.rulesId === 'TAP_ADD_G'
-              ? { text: '+G', tone: 'bg-emerald-600 text-white' }
-              : canMana && card.rulesId === 'TAP_ADD_CC'
-                ? { text: '+2C', tone: 'bg-sky-600 text-white' }
-                : canMana && card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR'
-                  ? { text: '+3R', tone: 'bg-[#d6a954] text-[#0a0d13]' }
-                  : null;
+      const abilityPill =
+        isHumanSeat && isAttackStep && arenaCanAttack(perm) && !isAtk
+          ? { text: '⚔️ Atacar', tone: 'bg-orange-500/95 text-white' }
+          : canFirebreathe
+            ? { text: '🔥 {R}: +1/+0', tone: 'bg-orange-600 text-white' }
+            : canActivateLoyalty
+              ? {
+                  text:
+                    perm.counters.loyalty >= 4
+                      ? '🌟 -2 Lealdade'
+                      : '🌟 +1 Ficha 1/1',
+                  tone: 'bg-amber-500 text-black',
+                }
+              : canEquipNow
+                ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-600 text-white' }
+                : canMana && card.rulesId === 'TAP_ADD_G'
+                  ? { text: '+G', tone: 'bg-emerald-600 text-white' }
+                  : canMana && card.rulesId === 'TAP_ADD_CC'
+                    ? { text: '+2C', tone: 'bg-sky-600 text-white' }
+                    : canMana && card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR'
+                      ? { text: '+3R', tone: 'bg-[#d6a954] text-[#0a0d13]' }
+                      : null;
 
       return (
         <ArenaPermanentTile
@@ -1782,7 +1933,9 @@ export function DuelBoard() {
             if (
               !isEnemy &&
               isHumanSeat &&
-              isAttackStep &&
+              arena.activeSeatId === 'PLAYER' &&
+              arena.stack.length === 0 &&
+              (isAttackStep || arena.phase === 'MAIN_1') &&
               arenaCanAttack(perm) &&
               !arena.winnerTeam
             ) {
@@ -1915,6 +2068,7 @@ export function DuelBoard() {
 
           {/* Circular Avatar Ring + Overlapping Life Total Orb */}
           <div
+            data-life-orb={seatId}
             className={`relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full border-2 p-0.5 shadow-2xl transition ${
               lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) < 0
                 ? 'border-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
@@ -3949,28 +4103,46 @@ export function DuelBoard() {
 
                   {isAttackStep &&
                     playerSeat?.battlefield.some((p) => arenaCanAttack(p)) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playSfx('CLICK');
-                          setSelectedAttackers(
-                            playerSeat.battlefield
-                              .filter((p) => arenaCanAttack(p))
-                              .map((p) => p.instanceId)
-                          );
-                        }}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-orange-400/70 bg-orange-950/85 px-3 font-display text-xs font-bold text-orange-100 hover:bg-orange-900"
-                      >
-                        <Swords className="h-3.5 w-3.5" />
-                        Atacar Todos
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('CLICK');
+                            setSelectedAttackers(
+                              playerSeat.battlefield
+                                .filter((p) => arenaCanAttack(p))
+                                .map((p) => p.instanceId)
+                            );
+                          }}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-orange-400/70 bg-orange-950/85 px-3 font-display text-xs font-bold text-orange-100 hover:bg-orange-900"
+                        >
+                          <Swords className="h-3.5 w-3.5" />
+                          Atacar Todos
+                        </button>
+                        {selectedAttackers.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              playSfx('CLICK');
+                              setSelectedAttackers([]);
+                            }}
+                            className="inline-flex h-9 items-center rounded-lg border border-white/20 bg-[#141923] px-2.5 font-display text-xs font-bold text-slate-200 hover:border-white/40"
+                          >
+                            Limpar
+                          </button>
+                        )}
+                      </div>
                     )}
 
                   {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
                     <button
                       type="button"
                       onClick={handlePhaseButton}
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#d6a954] bg-[#d6a954] px-4 font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg transition hover:bg-[#e3ba68]"
+                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-4 font-display text-xs font-extrabold uppercase shadow-lg transition ${
+                        isAttackStep && selectedAttackers.length > 0
+                          ? 'border-orange-300 bg-gradient-to-b from-orange-500 to-rose-600 text-white shadow-[0_0_22px_rgba(249,115,22,0.65)] hover:brightness-110'
+                          : 'border-[#d6a954] bg-[#d6a954] text-[#0a0d13] hover:bg-[#e3ba68]'
+                      }`}
                     >
                       <span>{primaryActionLabel}</span>
                     </button>
@@ -4495,6 +4667,86 @@ export function DuelBoard() {
           onClose={() => setShowHistoryModal(false)}
           onClear={clearDuelHistory}
         />
+      )}
+
+      {/* Persistent Live Combat Arrows (Selected Attackers, Declared Attackers, Assigned Blockers) */}
+      {combatArrows.length > 0 && (
+        <svg
+          className="pointer-events-none fixed inset-0 z-40 h-screen w-screen overflow-visible"
+          aria-hidden="true"
+        >
+          <defs>
+            <marker
+              id="combat-arrow-attack"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb923c" />
+            </marker>
+            <marker
+              id="combat-arrow-declared"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#f43f5e" />
+            </marker>
+            <marker
+              id="combat-arrow-block"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+            </marker>
+          </defs>
+          {combatArrows.map((arrow) => {
+            const dx = arrow.toX - arrow.fromX;
+            const dy = arrow.toY - arrow.fromY;
+            const midX = (arrow.fromX + arrow.toX) / 2 + (Math.abs(dx) < 40 ? 28 : 0);
+            const midY = (arrow.fromY + arrow.toY) / 2 - Math.min(54, Math.abs(dy) * 0.18 + 18);
+            const stroke =
+              arrow.kind === 'BLOCK'
+                ? '#38bdf8'
+                : arrow.kind === 'ATTACK_DECLARED'
+                  ? '#f43f5e'
+                  : '#fb923c';
+            const markerEnd =
+              arrow.kind === 'BLOCK'
+                ? 'url(#combat-arrow-block)'
+                : arrow.kind === 'ATTACK_DECLARED'
+                  ? 'url(#combat-arrow-declared)'
+                  : 'url(#combat-arrow-attack)';
+            return (
+              <path
+                key={arrow.id}
+                d={`M ${arrow.fromX} ${arrow.fromY} Q ${midX} ${midY} ${arrow.toX} ${arrow.toY}`}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={arrow.kind === 'BLOCK' ? '3.5' : '4'}
+                strokeDasharray={arrow.kind === 'ATTACK_PREVIEW' ? '9 6' : undefined}
+                strokeLinecap="round"
+                markerEnd={markerEnd}
+                opacity="0.92"
+                className={
+                  arrow.kind === 'BLOCK'
+                    ? 'drop-shadow-[0_0_10px_rgba(56,189,248,0.85)]'
+                    : 'drop-shadow-[0_0_12px_rgba(251,146,60,0.88)]'
+                }
+              />
+            );
+          })}
+        </svg>
       )}
 
       {/* Live Drag-to-Attack Aiming Arrow Overlay */}
