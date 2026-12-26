@@ -338,22 +338,7 @@ export function hasOfficialMtgArt(card: CardDef): boolean {
 }
 
 /**
- * Inline lightweight SVG data URI for an authentic classic MTG-style card back
- * (used for opponent hands and GRIM library piles just like EDHPlay).
+ * Authentic official Magic: The Gathering card back served locally from /public/mtg-card-back.jpg
+ * (used for opponent hands and GRIM library piles with zero external network latency).
  */
-export const MTG_CARD_BACK_SVG = `data:image/svg+xml;utf8,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 168">
-    <rect width="120" height="168" rx="9" fill="#140c08"/>
-    <rect x="6" y="6" width="108" height="156" rx="6" fill="#5c3a21" stroke="#c89d54" stroke-width="2"/>
-    <rect x="11" y="11" width="98" height="146" rx="4" fill="#3a2314" stroke="#8c6239" stroke-width="1.5"/>
-    <ellipse cx="60" cy="84" rx="38" ry="56" fill="#233758" stroke="#c89d54" stroke-width="3"/>
-    <ellipse cx="60" cy="84" rx="32" ry="49" fill="#192842" stroke="#6d8cb8" stroke-width="1"/>
-    <text x="60" y="76" text-anchor="middle" fill="#e5c17b" font-family="Georgia,serif" font-weight="bold" font-size="14" letter-spacing="1">PERIM</text>
-    <text x="60" y="94" text-anchor="middle" fill="#7dd3fc" font-family="sans-serif" font-weight="bold" font-size="8" letter-spacing="1.5">SCANFORGE</text>
-    <circle cx="60" cy="116" r="4" fill="#fef08a"/>
-    <circle cx="71" cy="123" r="4" fill="#38bdf8"/>
-    <circle cx="67" cy="135" r="4" fill="#a855f7"/>
-    <circle cx="53" cy="135" r="4" fill="#f97316"/>
-    <circle cx="49" cy="123" r="4" fill="#4ade80"/>
-  </svg>`
-)}`;
+export const MTG_CARD_BACK_SVG = '/mtg-card-back.jpg';

@@ -1673,6 +1673,7 @@ function buildSeat(params: {
   avatarGearId?: string;
   creatureGearId?: string;
   preferredCommanderId?: string;
+  enableCommanderZone?: boolean;
   bonusLands: number;
   startsWithSolRing: boolean;
   extraOpeningCards: number;
@@ -1733,7 +1734,8 @@ function buildSeat(params: {
       .sort((a, b) => b.cmc - a.cmc || (b.power ?? 0) - (a.power ?? 0));
     return creatures[0]?.id ?? 'shivan-dragon';
   };
-  const commanderCardId = pickCommander();
+  const commanderCardId =
+    params.enableCommanderZone === false ? null : pickCommander();
 
   let seat: ArenaSeatState = {
     seatId: params.seatId,
@@ -1823,6 +1825,8 @@ export function createArenaDuel({
   const effAiGear = !isOfficial && difficulty >= 5 ? 'gear-perim-blade' : undefined;
 
   const playerExtraMugic = playerGear?.rulesId === 'GEAR_START_EXTRA_MUGIC';
+  const enableCommanderZone =
+    startingLifeMode === 'COMMANDER_40' || mode === 'STORY';
   let seq = 1;
 
   const pBuilt = buildSeat({
@@ -1842,6 +1846,7 @@ export function createArenaDuel({
     avatarGearId: playerGear?.slot === 'AVATAR' ? playerGear.id : undefined,
     creatureGearId: playerGear?.slot === 'CREATURE' ? playerGear.id : undefined,
     preferredCommanderId: playerCommanderId,
+    enableCommanderZone,
     bonusLands: 0,
     startsWithSolRing: false,
     extraOpeningCards: 0,
@@ -1886,6 +1891,7 @@ export function createArenaDuel({
     maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
     creatureGearId: effAiGear,
     preferredCommanderId: opp1Custom?.commanderCardId,
+    enableCommanderZone,
     bonusLands: effBonusLands,
     startsWithSolRing: effSolRing,
     extraOpeningCards: effExtraOpen,
@@ -1931,6 +1937,7 @@ export function createArenaDuel({
       mugic: isOfficial ? 0 : 2,
       maxMugic: isOfficial ? 0 : 4,
       preferredCommanderId: customAlly?.commanderCardId,
+      enableCommanderZone,
       bonusLands: isOfficial ? 0 : difficulty >= 4 ? 1 : 0,
       startsWithSolRing: false,
       extraOpeningCards: 0,
@@ -1969,6 +1976,7 @@ export function createArenaDuel({
       mugic: effAiMugic,
       maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
       preferredCommanderId: opp2Custom?.commanderCardId,
+      enableCommanderZone,
       bonusLands: effBonusLands,
       startsWithSolRing: effSolRing,
       extraOpeningCards: effExtraOpen,
@@ -2011,6 +2019,7 @@ export function createArenaDuel({
       mugic: effAiMugic,
       maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
       preferredCommanderId: opp2Custom?.commanderCardId,
+      enableCommanderZone,
       bonusLands: effBonusLands,
       startsWithSolRing: effSolRing,
       extraOpeningCards: effExtraOpen,
@@ -2044,6 +2053,7 @@ export function createArenaDuel({
       mugic: effAiMugic,
       maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
       preferredCommanderId: opp3Custom?.commanderCardId,
+      enableCommanderZone,
       bonusLands: effBonusLands,
       startsWithSolRing: effSolRing,
       extraOpeningCards: effExtraOpen,

@@ -1500,17 +1500,19 @@ export function DuelBoard() {
       : getPlaymatThemeForSeat(seatId, storyChapter?.playmatTheme);
 
     const commanderCard = seat.commanderCardId
-      ? CARDS_BY_ID.get(seat.commanderCardId) ?? ALL_CARDS[0]
-      : ALL_CARDS[0];
+      ? CARDS_BY_ID.get(seat.commanderCardId) ?? null
+      : null;
     const canCastMyCommander =
+      Boolean(commanderCard) &&
       isHumanSeat &&
       !isCoinPending &&
       isPlayerMain &&
       seat.commanderInZone &&
       (arenaCanCastCommander(arena, 'PLAYER') ||
-        arenaCanAffordWithAutoTap(arena, 'PLAYER', commanderCard, {
-          extraGeneric: seat.commanderTax,
-        }));
+        (commanderCard !== null &&
+          arenaCanAffordWithAutoTap(arena, 'PLAYER', commanderCard, {
+            extraGeneric: seat.commanderTax,
+          })));
 
     const totalCmdDmgTaken = Object.values(seat.commanderDamageTaken ?? {}).reduce(
       (max, v) => Math.max(max, v ?? 0),
@@ -2041,21 +2043,25 @@ export function DuelBoard() {
                 <p className="truncate font-display text-xs font-bold text-white">
                   {seat.name}
                 </p>
-                <div className="flex items-center gap-1.5 font-mono text-[9px] text-slate-300">
-                  <span className="truncate text-[#f0cb7f]">
-                    👑 {commanderCard.name}
-                  </span>
-                  {totalCmdDmgTaken > 0 && (
-                    <span className="text-amber-300">
-                      ({totalCmdDmgTaken}/21)
-                    </span>
-                  )}
-                  {seat.poisonCounters > 0 && (
-                    <span className="text-emerald-300">
-                      ☠{seat.poisonCounters}
-                    </span>
-                  )}
-                </div>
+                {(commanderCard || totalCmdDmgTaken > 0 || seat.poisonCounters > 0) && (
+                  <div className="flex items-center gap-1.5 font-mono text-[9px] text-slate-300">
+                    {commanderCard && (
+                      <span className="truncate text-[#f0cb7f]">
+                        👑 {commanderCard.name}
+                      </span>
+                    )}
+                    {totalCmdDmgTaken > 0 && (
+                      <span className="text-amber-300">
+                        ({totalCmdDmgTaken}/21)
+                      </span>
+                    )}
+                    {seat.poisonCounters > 0 && (
+                      <span className="text-emerald-300">
+                        ☠{seat.poisonCounters}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -2098,22 +2104,24 @@ export function DuelBoard() {
               >
                 EXÍLIO {seat.exile.length}
               </button>
-              <button
-                type="button"
-                onMouseEnter={() =>
-                  setHoveredCard({
-                    card: commanderCard,
-                    seatName: `${seat.name} · Zona COM${
-                      seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
-                    }`,
-                  })
-                }
-                onMouseLeave={() => setHoveredCard(null)}
-                className="inline-flex items-center gap-1 rounded-md border border-[#d6a954]/60 bg-[#1f1608]/90 px-2 py-1 font-mono font-bold text-[#f0cb7f]"
-              >
-                <Crown className="h-3 w-3" />
-                {seat.commanderInZone ? 'COM' : 'Campo'}
-              </button>
+              {commanderCard && (
+                <button
+                  type="button"
+                  onMouseEnter={() =>
+                    setHoveredCard({
+                      card: commanderCard,
+                      seatName: `${seat.name} · Zona COM${
+                        seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
+                      }`,
+                    })
+                  }
+                  onMouseLeave={() => setHoveredCard(null)}
+                  className="inline-flex items-center gap-1 rounded-md border border-[#d6a954]/60 bg-[#1f1608]/90 px-2 py-1 font-mono font-bold text-[#f0cb7f]"
+                >
+                  <Crown className="h-3 w-3" />
+                  {seat.commanderInZone ? 'COM' : 'Campo'}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -2334,41 +2342,43 @@ export function DuelBoard() {
                 </div>
               </div>
 
-              {/* Bottom-Right: Glowing Commander Zone Card beside Hand (just like Ghalta in MTG Arena!) */}
-              <button
-                type="button"
-                onMouseEnter={() =>
-                  setHoveredCard({
-                    card: commanderCard,
-                    seatName: `Zona de Comando${
-                      seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
-                    }`,
-                  })
-                }
-                onMouseLeave={() => setHoveredCard(null)}
-                onClick={() => {
-                  if (canCastMyCommander && arena.stack.length === 0) {
-                    playSfx('MUGIC');
-                    applyArenaUpdate(arenaCastCommanderSmart(arena, 'PLAYER'));
+              {/* Bottom-Right: Glowing Commander Zone Card beside Hand (only in Commander / Story matches) */}
+              {commanderCard && (
+                <button
+                  type="button"
+                  onMouseEnter={() =>
+                    setHoveredCard({
+                      card: commanderCard,
+                      seatName: `Zona de Comando${
+                        seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
+                      }`,
+                    })
                   }
-                }}
-                className="flex shrink-0 flex-col items-center"
-              >
-                <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-[#f0cb7f]">
-                  👑 COM{seat.commanderTax > 0 ? `+${seat.commanderTax}` : ''}
-                </span>
-                <div
-                  className={`w-[76px] sm:w-[92px] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
-                    canCastMyCommander && arena.stack.length === 0
-                      ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] -translate-y-2 cursor-pointer'
-                      : seat.commanderInZone
-                        ? 'border-[#d6a954]/80'
-                        : 'border-slate-700 opacity-35'
-                  }`}
+                  onMouseLeave={() => setHoveredCard(null)}
+                  onClick={() => {
+                    if (canCastMyCommander && arena.stack.length === 0) {
+                      playSfx('MUGIC');
+                      applyArenaUpdate(arenaCastCommanderSmart(arena, 'PLAYER'));
+                    }
+                  }}
+                  className="flex shrink-0 flex-col items-center"
                 >
-                  <RealMtgCard card={commanderCard} size="normal" />
-                </div>
-              </button>
+                  <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-[#f0cb7f]">
+                    👑 COM{seat.commanderTax > 0 ? `+${seat.commanderTax}` : ''}
+                  </span>
+                  <div
+                    className={`w-[76px] sm:w-[92px] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
+                      canCastMyCommander && arena.stack.length === 0
+                        ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] -translate-y-2 cursor-pointer'
+                        : seat.commanderInZone
+                          ? 'border-[#d6a954]/80'
+                          : 'border-slate-700 opacity-35'
+                    }`}
+                  >
+                    <RealMtgCard card={commanderCard} size="normal" />
+                  </div>
+                </button>
+              )}
             </div>
           </div>
         )}
