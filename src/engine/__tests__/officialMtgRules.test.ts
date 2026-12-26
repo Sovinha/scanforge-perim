@@ -8,7 +8,9 @@ import {
   arenaCanBlock,
   arenaCastCommander,
   arenaCreateToken,
+  arenaCrewVehicle,
   arenaDeclareAttackers,
+  arenaPassTurn,
   arenaPlayLand,
   arenaPushSpellToStack,
   arenaResolveCombat,
@@ -24,6 +26,9 @@ import {
 import {
   arenaActivateCardAbilitySmart,
   arenaCanAffordActivatedAbility,
+  arenaCanCrewVehicle,
+  arenaGetNextClassLevel,
+  arenaLevelUpClassSmart,
   planSmartAutoTap,
 } from '../arenaAutomation';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
@@ -630,11 +635,236 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 14. Habilidades Ativadas Universais via Oracle (Stadium Headliner + Auto-Tap) OK');
 
+  // 15. Sagas (Rule 714), Vehicles (Crew N — Rule 702.122), and Classes (Level Up)
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_fable-mirror-breaker',
+          name: 'Fable of the Mirror-Breaker',
+          colors: ['R'],
+          manaCost: '{2}{R}',
+          cmc: 3,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 80,
+          goldPrice: 200,
+          tierCap: 'RARE',
+          regionTag: 'NEO',
+        },
+        exactName: 'Fable of the Mirror-Breaker',
+        imageSmall: 'https://cards.scryfall.io/small/front/2/4/24c0d87b-0049-4beb-b9cb-6f813b7aa7dc.jpg',
+        imageNormal: 'https://cards.scryfall.io/normal/front/2/4/24c0d87b-0049-4beb-b9cb-6f813b7aa7dc.jpg',
+        imageArtCrop: 'https://cards.scryfall.io/art_crop/front/2/4/24c0d87b-0049-4beb-b9cb-6f813b7aa7dc.jpg',
+        setCode: 'NEO',
+        collectorNumber: '141',
+        oracleText:
+          'I — Create a 2/2 red Goblin Shaman creature token.\nII — Draw two cards.\nIII — Put a +1/+1 counter on target creature you control.',
+        typeLine: 'Enchantment — Saga',
+      },
+      {
+        card: {
+          id: 'sf_smugglers-copter',
+          name: "Smuggler's Copter",
+          colors: ['C'],
+          manaCost: '{2}',
+          cmc: 2,
+          type: 'ARTIFACT',
+          power: 3,
+          toughness: 3,
+          keywords: ['Flying'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 30,
+          goldPrice: 90,
+          tierCap: 'RARE',
+          regionTag: 'KLD',
+        },
+        exactName: "Smuggler's Copter",
+        imageSmall: 'https://cards.scryfall.io/small/front/2/6/2680ed41-da35-475a-9d80-ae2f4686feed.jpg',
+        imageNormal: 'https://cards.scryfall.io/normal/front/2/6/2680ed41-da35-475a-9d80-ae2f4686feed.jpg',
+        imageArtCrop: 'https://cards.scryfall.io/art_crop/front/2/6/2680ed41-da35-475a-9d80-ae2f4686feed.jpg',
+        setCode: 'KLD',
+        collectorNumber: '235',
+        oracleText: 'Flying\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)',
+        typeLine: 'Artifact — Vehicle',
+      },
+      {
+        card: {
+          id: 'sf_ranger-class',
+          name: 'Ranger Class',
+          colors: ['G'],
+          manaCost: '{1}{G}',
+          cmc: 2,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 25,
+          goldPrice: 80,
+          tierCap: 'RARE',
+          regionTag: 'AFR',
+        },
+        exactName: 'Ranger Class',
+        imageSmall: 'https://cards.scryfall.io/small/front/7/c/7ca392ca-3219-4694-9a74-aa079c76b91e.jpg',
+        imageNormal: 'https://cards.scryfall.io/normal/front/7/c/7ca392ca-3219-4694-9a74-aa079c76b91e.jpg',
+        imageArtCrop: 'https://cards.scryfall.io/art_crop/front/7/c/7ca392ca-3219-4694-9a74-aa079c76b91e.jpg',
+        setCode: 'AFR',
+        collectorNumber: '202',
+        oracleText:
+          'When this Class enters, create a 2/2 green Wolf creature token.\n{1}{G}: Level 2\nPut a +1/+1 counter on target creature you control.\n{3}{G}: Level 3\nDraw a card.',
+        typeLine: 'Enchantment — Class',
+      },
+    ],
+    false
+  );
+
+  // 15A: Saga enters battlefield (not graveyard!), triggers Cap I, advances Cap II & III, sacrifices after III
+  let sagaState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('mountain'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  sagaState = {
+    ...sagaState,
+    seats: {
+      ...sagaState.seats,
+      PLAYER: {
+        ...sagaState.seats.PLAYER,
+        hand: ['sf_fable-mirror-breaker'],
+        manaPool: { W: 0, U: 0, B: 0, R: 3, G: 0, C: 0 },
+      },
+    },
+  };
+  sagaState = arenaPushSpellToStack(sagaState, 'PLAYER', 'sf_fable-mirror-breaker');
+  sagaState = arenaResolveTopOfStack(sagaState);
+  const sagaPerm = sagaState.seats.PLAYER.battlefield.find(
+    (p) => p.cardId === 'sf_fable-mirror-breaker'
+  );
+  assert.ok(sagaPerm, 'Saga deve permanecer no campo de batalha (nunca ir direto pro cemitério)');
+  assert.equal(sagaPerm.counters.charge, 1, 'Saga deve entrar com 1 marcador de Conhecimento (Cap. I)');
+  assert.ok(
+    sagaState.seats.PLAYER.battlefield.some((p) => p.isToken),
+    'Capítulo I da Saga deve criar a ficha imediatamente ao entrar'
+  );
+  // Advance to AI_1 turn, then back to PLAYER turn -> Cap II (Lore = 2)
+  sagaState = arenaPassTurn(sagaState);
+  sagaState = arenaPassTurn(sagaState);
+  const sagaCh2 = sagaState.seats.PLAYER.battlefield.find(
+    (p) => p.cardId === 'sf_fable-mirror-breaker'
+  );
+  assert.equal(sagaCh2?.counters.charge, 2, 'Saga deve avançar para Capítulo II na volta do turno');
+  // Advance to AI_1 turn, then back to PLAYER turn -> Cap III -> auto-sacrifice!
+  sagaState = arenaPassTurn(sagaState);
+  sagaState = arenaPassTurn(sagaState);
+  assert.equal(
+    sagaState.seats.PLAYER.battlefield.some((p) => p.cardId === 'sf_fable-mirror-breaker'),
+    false,
+    'Saga deve ser sacrificada automaticamente após o capítulo final (Regra 704.5s)'
+  );
+  assert.ok(
+    sagaState.seats.PLAYER.graveyard.includes('sf_fable-mirror-breaker'),
+    'Saga sacrificada deve ir para o cemitério'
+  );
+
+  // 15B: Vehicle Crew 1 -> becomes creature -> reverts on passTurn
+  let vehState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('forest'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  vehState = {
+    ...vehState,
+    seats: {
+      ...vehState.seats,
+      PLAYER: {
+        ...vehState.seats.PLAYER,
+        battlefield: [
+          makePerm('veh-1', 'sf_smugglers-copter', 'PLAYER'),
+          makePerm('pilot-1', 'llanowar-elves', 'PLAYER'),
+        ],
+      },
+    },
+  };
+  const vehBefore = vehState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'veh-1')!;
+  assert.equal(
+    isPermanentCurrentlyCreature(vehState, vehBefore),
+    false,
+    'Veículo não tripulado NÃO é criatura'
+  );
+  assert.equal(arenaCanCrewVehicle(vehState, 'PLAYER', vehBefore), true, 'Deve poder tripular com Elfo 1/1');
+  vehState = arenaCrewVehicle(vehState, 'PLAYER', 'veh-1');
+  const vehAfter = vehState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'veh-1')!;
+  assert.equal(
+    isPermanentCurrentlyCreature(vehState, vehAfter),
+    true,
+    'Veículo tripulado passa a ser criatura até o fim do turno'
+  );
+  assert.equal(
+    vehState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'pilot-1')?.tapped,
+    true,
+    'Criatura piloto deve virar ao tripular o Veículo'
+  );
+  vehState = arenaPassTurn(vehState);
+  const vehNextTurn = vehState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'veh-1')!;
+  assert.equal(
+    isPermanentCurrentlyCreature(vehState, vehNextTurn),
+    false,
+    'Veículo volta a ser artefato não-criatura no fim do turno'
+  );
+
+  // 15C: Class enters at Level 1 and levels up to Level 2 via Smart Auto-Tap
+  let clsState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('forest'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  clsState = {
+    ...clsState,
+    seats: {
+      ...clsState.seats,
+      PLAYER: {
+        ...clsState.seats.PLAYER,
+        hand: ['sf_ranger-class'],
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 2, C: 0 },
+        battlefield: [
+          makePerm('f-1', 'forest', 'PLAYER'),
+          makePerm('f-2', 'forest', 'PLAYER'),
+        ],
+      },
+    },
+  };
+  clsState = arenaPushSpellToStack(clsState, 'PLAYER', 'sf_ranger-class');
+  clsState = arenaResolveTopOfStack(clsState);
+  const clsPerm = clsState.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_ranger-class')!;
+  assert.ok(clsPerm, 'Classe deve permanecer no campo de batalha');
+  assert.equal(clsPerm.counters.charge, 1, 'Classe entra no Nível 1');
+  const nextLvl = arenaGetNextClassLevel(clsState, 'PLAYER', clsPerm);
+  assert.equal(nextLvl?.level, 2);
+  assert.equal(nextLvl?.canAfford, true, 'Deve conseguir pagar Nível 2 via Smart Auto-Tap');
+  clsState = arenaLevelUpClassSmart(clsState, 'PLAYER', clsPerm.instanceId);
+  const clsLvl2 = clsState.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_ranger-class')!;
+  assert.equal(clsLvl2.counters.charge, 2, 'Classe deve evoluir para Nível 2');
+  console.log('✔ 15. Sagas (Cap. I–III + Sacrifício), Veículos (Tripular N) e Classes (Nível 1→2) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
-  void arenaPushSpellToStack;
 
-  console.log('=== TODOS OS 14 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 15 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

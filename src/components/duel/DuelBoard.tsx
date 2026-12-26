@@ -47,8 +47,11 @@ import {
   arenaActivateCardAbilitySmart,
   arenaCanAffordActivatedAbility,
   arenaCanAffordWithAutoTap,
+  arenaCanCrewVehicle,
   arenaCastCommanderSmart,
   arenaExecuteSingleAiStep,
+  arenaGetNextClassLevel,
+  arenaLevelUpClassSmart,
   arenaPushSpellToStackSmart,
   arenaResolveTopOfStack,
   arenaSmartAutoStep,
@@ -91,6 +94,7 @@ import {
   arenaCanTapMana,
   arenaChooseSmartBlockers,
   arenaChooseStartingOrder,
+  arenaCrewVehicle,
   arenaDeclareAttackers,
   arenaEquipArtifact,
   arenaFlipCoin,
@@ -123,6 +127,7 @@ import {
   parseCardActivatedAbilities,
   type ParsedActivatedAbility,
 } from '@/engine/activatedAbilities';
+import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { extractCardId } from '@/engine/duelTypes';
 import { formatStars } from '@/engine/towerModifiers';
 import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
@@ -1975,6 +1980,16 @@ export function DuelBoard() {
           setArena(arenaActivateAbility(arena, 'PLAYER', perm.instanceId));
           return;
         }
+        if (canCrewNow) {
+          playSfx('SPELL');
+          setArena(arenaCrewVehicle(arena, 'PLAYER', perm.instanceId));
+          return;
+        }
+        if (nextClassLevel?.canAfford) {
+          playSfx('SPELL');
+          setArena(arenaLevelUpClassSmart(arena, 'PLAYER', perm.instanceId));
+          return;
+        }
         if (usableAbilities.length > 0) {
           const ab = usableAbilities[0];
           if (ab.targetMode === 'NONE') {
@@ -2054,6 +2069,18 @@ export function DuelBoard() {
         (perm.counters?.loyalty ?? 0) > 0 &&
         perm.loyaltyActivatedTurn !== arena.turn;
 
+      const canCrewNow =
+        !isEnemy &&
+        isHumanSeat &&
+        !isPreGamePending &&
+        !arena.winnerTeam &&
+        arenaCanCrewVehicle(arena, 'PLAYER', perm);
+
+      const nextClassLevel =
+        !isEnemy && isHumanSeat && !isPreGamePending && !arena.winnerTeam
+          ? arenaGetNextClassLevel(arena, 'PLAYER', perm)
+          : null;
+
       const usableAbilities =
         !isEnemy &&
         isHumanSeat &&
@@ -2104,9 +2131,19 @@ export function DuelBoard() {
       // Visual activated ability pill right on the tile
       const abilityPill = isValidEquipTarget
         ? { text: '⚔️ Equipar aqui', tone: 'bg-sky-400 text-[#0a0d13]' }
-        : isHumanSeat && isAttackStep && arenaCanAttack(perm) && !isAtk
+        : isHumanSeat && isAttackStep && arenaCanAttack(perm, arena) && !isAtk
           ? { text: '⚔️ Atacar', tone: 'bg-orange-500/95 text-white' }
-          : canFirebreathe
+          : canCrewNow
+            ? {
+                text: `🚗 Tripular ${getVehicleCrewCost(card)}`,
+                tone: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white',
+              }
+            : nextClassLevel?.canAfford
+              ? {
+                  text: `⬆️ Nv. ${nextClassLevel.level} (${nextClassLevel.manaCost})`,
+                  tone: 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white',
+                }
+              : canFirebreathe
             ? { text: '🔥 {R}: +1/+0', tone: 'bg-orange-600 text-white' }
             : canActivateLoyalty
               ? {

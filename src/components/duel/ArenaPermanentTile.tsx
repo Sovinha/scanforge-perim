@@ -20,6 +20,11 @@ import {
   resolveCardKeywordEntries,
   type KeywordIconId,
 } from '@/engine/keywordGlossary';
+import {
+  formatRomanChapter,
+  getPermanentSubtype,
+  getSagaMaxChapter,
+} from '@/engine/permanentTypes';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import type { CardDef } from '@/engine/types';
 
@@ -149,7 +154,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
     !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
   const isLand = card.type === 'LAND';
   const isArtifact = card.type === 'ARTIFACT';
-  const isCreature = card.type === 'CREATURE';
+  const subtype = isToken ? 'NONE' : getPermanentSubtype(card);
+  const isCrewedVehicle = subtype === 'VEHICLE' && Boolean(perm.isCrewedThisTurn);
+  const isCreature = card.type === 'CREATURE' || isCrewedVehicle;
   const isPlaneswalker =
     (perm.counters?.loyalty ?? 0) > 0 ||
     card.keywords.some((k) => k.toLowerCase() === 'planeswalker');
@@ -297,18 +304,44 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             </p>
           </div>
 
-          {/* Token / Equipment Status Tag */}
-          {(isToken || equippedLabel) && (
-            <span
-              className={`pointer-events-none absolute left-1 top-4 z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${
-                equippedLabel
-                  ? 'border border-sky-300/70 bg-sky-950/90 text-sky-200'
-                  : 'border border-amber-300/60 bg-amber-950/85 text-amber-200'
-              }`}
-            >
-              {equippedLabel ? `⚔️ ${equippedLabel}` : 'FICHA'}
-            </span>
-          )}
+          {/* Token / Equipment / Permanent Subtype Status Tag */}
+          {(() => {
+            let tagText: string | null = null;
+            let tagTone = 'border border-amber-300/60 bg-amber-950/85 text-amber-200';
+            if (equippedLabel) {
+              tagText = `⚔️ ${equippedLabel}`;
+              tagTone = 'border border-sky-300/70 bg-sky-950/90 text-sky-200';
+            } else if (isToken) {
+              tagText = 'FICHA';
+            } else if (subtype === 'SAGA') {
+              const curCh = Math.max(1, chargeCounters || 1);
+              const maxCh = getSagaMaxChapter(card);
+              tagText = `📖 Cap. ${formatRomanChapter(curCh)}/${formatRomanChapter(maxCh)}`;
+              tagTone = 'border border-amber-300/80 bg-amber-950/92 text-amber-100';
+            } else if (subtype === 'CLASS') {
+              tagText = `🎓 Nv. ${Math.max(1, chargeCounters || 1)}`;
+              tagTone = 'border border-indigo-300/80 bg-indigo-950/92 text-indigo-100';
+            } else if (subtype === 'VEHICLE') {
+              tagText = isCrewedVehicle ? '🚗 Tripulado' : '🚗 Veículo';
+              tagTone = isCrewedVehicle
+                ? 'border border-emerald-300/80 bg-emerald-950/92 text-emerald-200'
+                : 'border border-slate-300/60 bg-slate-900/90 text-slate-200';
+            } else if (subtype === 'AURA') {
+              tagText = '✨ Aura';
+              tagTone = 'border border-fuchsia-300/70 bg-fuchsia-950/90 text-fuchsia-200';
+            } else if (subtype === 'BATTLE') {
+              tagText = `⚔️ Batalha`;
+              tagTone = 'border border-rose-300/70 bg-rose-950/90 text-rose-200';
+            }
+            if (!tagText) return null;
+            return (
+              <span
+                className={`pointer-events-none absolute left-1 top-4 z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${tagTone}`}
+              >
+                {tagText}
+              </span>
+            );
+          })()}
 
           {/* Authentic MTG Arena Curved Tap Arrow Overlay when Tapped */}
           {perm.tapped && (
@@ -409,7 +442,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               🛡️{shieldCounters}
             </span>
           )}
-          {chargeCounters > 0 && (
+          {chargeCounters > 0 && subtype !== 'SAGA' && subtype !== 'CLASS' && (
             <span
               title={`${chargeCounters} marcador(es) de Carga`}
               className="flex h-5 items-center justify-center rounded-full border border-sky-200 bg-sky-600 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"

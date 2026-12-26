@@ -4,6 +4,11 @@ import {
   makeAbilityCostCard,
   type ParsedActivatedAbility,
 } from './activatedAbilities';
+import {
+  getPermanentSubtype,
+  getVehicleCrewCost,
+  parseClassLevels,
+} from './permanentTypes';
 import type {
   ArenaDuelState,
   ArenaPermanent,
@@ -25,9 +30,11 @@ import {
   arenaCheckAiStackResponses,
   arenaChooseSmartBlockers,
   arenaCountArtifacts,
+  arenaCrewVehicle,
   arenaDeclareAttackers,
   arenaGetEffectiveStats,
   arenaHasKeyword,
+  arenaLevelUpClass,
   arenaPassTurn,
   arenaPlayLand,
   arenaPushSpellToStack,
@@ -1500,6 +1507,95 @@ export function arenaActivateCardAbilitySmart(
     }
   }
   return arenaActivateCardAbility(next, seatId, permId, ability.id, target);
+}
+
+/**
+ * Checks whether a Vehicle can be crewed right now by untapped creatures with total power >= Crew N.
+ */
+export function arenaCanCrewVehicle(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent
+): boolean {
+  if (state.winnerTeam || perm.isCrewedThisTurn) return false;
+  const seat = state.seats[seatId];
+  if (!seat || seat.eliminated) return false;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card || getPermanentSubtype(card) !== 'VEHICLE') return false;
+  const crewNeed = getVehicleCrewCost(card);
+  const availPower = seat.battlefield
+    .filter(
+      (p) =>
+        p.instanceId !== perm.instanceId &&
+        !p.tapped &&
+        isPermanentCurrentlyCreature(state, p)
+    )
+    .reduce((acc, p) => acc + arenaGetEffectiveStats(state, p).power, 0);
+  return availPower >= crewNeed;
+}
+
+/**
+ * Returns the next Class Level info if the Class can currently level up (including Smart Auto-Tap).
+ */
+export function arenaGetNextClassLevel(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent
+): { level: number; manaCost: string; canAfford: boolean } | null {
+  if (state.winnerTeam) return null;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card || getPermanentSubtype(card) !== 'CLASS') return null;
+  const curLevel = Math.max(1, perm.counters?.charge ?? 1);
+  const nextDef = parseClassLevels(card).find((l) => l.level === curLevel + 1);
+  if (!nextDef) return null;
+  const isMain =
+    state.activeSeatId === seatId &&
+    (state.phase === 'MAIN_1' || state.phase === 'MAIN_2');
+  const costCard: CardDef = {
+    ...card,
+    id: `class_lvl_${card.id}_${nextDef.level}`,
+    manaCost: nextDef.manaCost,
+    cmc: 0,
+  };
+  const plan = planSmartAutoTap(state, seatId, costCard);
+  return {
+    level: nextDef.level,
+    manaCost: nextDef.manaCost,
+    canAfford: isMain && plan.canAfford,
+  };
+}
+
+/**
+ * Smart 1-Click Class Level Up: taps exact mana colors needed via Smart Auto-Tap and upgrades the Class.
+ */
+export function arenaLevelUpClassSmart(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  permId: string
+): ArenaDuelState {
+  const seat = state.seats[seatId];
+  if (!seat) return state;
+  const perm = seat.battlefield.find((p) => p.instanceId === permId);
+  if (!perm) return state;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card || getPermanentSubtype(card) !== 'CLASS') return state;
+  const curLevel = Math.max(1, perm.counters?.charge ?? 1);
+  const nextDef = parseClassLevels(card).find((l) => l.level === curLevel + 1);
+  if (!nextDef) return state;
+
+  const costCard: CardDef = {
+    ...card,
+    id: `class_lvl_${card.id}_${nextDef.level}`,
+    manaCost: nextDef.manaCost,
+    cmc: 0,
+  };
+  const plan = planSmartAutoTap(state, seatId, costCard);
+  if (!plan.canAfford) return state;
+  let next = state;
+  for (const step of plan.tapChoices) {
+    next = arenaTapMana(next, seatId, step.permId, step.color);
+  }
+  return arenaLevelUpClass(next, seatId, permId);
 }
 
 /**

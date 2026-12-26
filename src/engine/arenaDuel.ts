@@ -43,6 +43,17 @@ import {
   type ParsedActivatedAbility,
 } from './activatedAbilities';
 import {
+  classifyOracleEffectSimple,
+  formatRomanChapter,
+  getBattleStartingDefense,
+  getPermanentSubtype,
+  getSagaMaxChapter,
+  getVehicleCrewCost,
+  parseClassLevels,
+  parseSagaChapters,
+  type ChapterEffectKind,
+} from './permanentTypes';
+import {
   formatStars,
   getSeatModifierRank,
   rollInitialTowerModifiers,
@@ -298,6 +309,7 @@ export interface ArenaPermanent {
   tokenKeywords?: string[];
   tempKeywords?: string[];
   preventDamageUntilTurn?: number;
+  isCrewedThisTurn?: boolean;
   loyaltyActivatedTurn?: number;
   counters: PermanentCounters;
   isArmy?: boolean;
@@ -599,6 +611,9 @@ export function isPermanentCurrentlyCreature(
     // Gideon Blackblade is a 4/4 Indestructible creature ONLY during its controller's turn!
     return cid === 'gideon-blackblade' && state.activeSeatId === perm.controller;
   }
+  if (getPermanentSubtype(card) === 'VEHICLE') {
+    return Boolean(perm.isCrewedThisTurn);
+  }
   return card.type === 'CREATURE';
 }
 
@@ -870,8 +885,13 @@ export function arenaGetEffectiveStats(
   perm: ArenaPermanent
 ): { power: number; toughness: number } {
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
-  let power = perm.tokenPower ?? card?.power ?? 0;
-  let toughness = perm.tokenToughness ?? card?.toughness ?? 0;
+  const isCrewedVehicle = Boolean(card && getPermanentSubtype(card) === 'VEHICLE' && perm.isCrewedThisTurn);
+  let power = perm.tokenPower ?? card?.power ?? (isCrewedVehicle ? 4 : 0);
+  let toughness = perm.tokenToughness ?? card?.toughness ?? (isCrewedVehicle ? 4 : 0);
+  if (isCrewedVehicle && power === 0 && toughness === 0) {
+    power = 4;
+    toughness = 4;
+  }
 
   if (card?.rulesId === 'CDA_CARD_TYPES_IN_GRAVEYARDS') {
     const types = new Set<string>();
@@ -997,7 +1017,12 @@ export function arenaCanAttack(
     if (!isPermanentCurrentlyCreature(state, perm)) return false;
   } else if (!perm.isToken) {
     const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
-    if (!card || card.type !== 'CREATURE') return false;
+    if (!card) return false;
+    if (getPermanentSubtype(card) === 'VEHICLE') {
+      if (!perm.isCrewedThisTurn) return false;
+    } else if (card.type !== 'CREATURE') {
+      return false;
+    }
   } else if ((perm.tokenToughness ?? 0) <= 0) {
     return false;
   }
@@ -1016,7 +1041,12 @@ export function arenaCanBlock(
     if (!isPermanentCurrentlyCreature(state, blocker)) return false;
   } else if (!blocker.isToken) {
     const bc = CARDS_BY_ID.get(extractCardId(blocker.cardId));
-    if (!bc || bc.type !== 'CREATURE') return false;
+    if (!bc) return false;
+    if (getPermanentSubtype(bc) === 'VEHICLE') {
+      if (!blocker.isCrewedThisTurn) return false;
+    } else if (bc.type !== 'CREATURE') {
+      return false;
+    }
   } else if ((blocker.tokenToughness ?? 0) <= 0) {
     return false;
   }
@@ -3268,6 +3298,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   }
 
   if (card.type === 'ARTIFACT') {
+    const subtype = getPermanentSubtype(card);
     const perm: ArenaPermanent = {
       instanceId: `ap_${seatId.toLowerCase()}_${next.nextInstanceSeq}`,
       cardId: card.id,
@@ -3278,37 +3309,138 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       tempToughnessMod: 0,
       counters: emptyCounters(),
     };
-    let bf = [...next.seats[seatId].battlefield, perm];
-    let gy = [...next.seats[seatId].graveyard];
-    const extraLogs: string[] = [];
+    const enterLog =
+      subtype === 'VEHICLE'
+        ? `🚗 Veículo ${card.name} (${card.power ?? 4}/${card.toughness ?? 4}, Tripular ${getVehicleCrewCost(card)}) entrou no campo de ${seat.name}.`
+        : `⚙️ ${card.name} entrou no campo de ${seat.name}.`;
 
-    // Official MTG Legend Rule (SBA): if controlling 2+ copies of a Legendary permanent, sacrifice older copy
-    if (LEGENDARY_CARD_IDS.has(card.id)) {
-      const existingDup = next.seats[seatId].battlefield.find(
-        (p) => extractCardId(p.cardId) === card.id
-      );
-      if (existingDup) {
-        bf = bf.filter((p) => p.instanceId !== existingDup.instanceId);
-        gy.push(existingDup.cardId);
-        extraLogs.push(
-          `⚖️ [Regra das Lendas] ${seat.name} sacrificou a cópia duplicada de ${card.name}.`
-        );
-      }
-    }
-
-    return {
+    const withArt: ArenaDuelState = {
       ...next,
       nextInstanceSeq: next.nextInstanceSeq + 1,
       seats: {
         ...next.seats,
-        [seatId]: { ...next.seats[seatId], battlefield: bf, graveyard: gy },
+        [seatId]: {
+          ...next.seats[seatId],
+          battlefield: [...next.seats[seatId].battlefield, perm],
+        },
       },
-      log: [
-        ...next.log,
-        `⚙️ ${card.name} entrou no campo de ${seat.name}.`,
-        ...extraLogs,
-      ],
+      log: [...next.log, enterLog],
     };
+    return enforceLegendRuleSba(withArt, seatId);
+  }
+
+  if (card.type === 'ENCHANTMENT') {
+    const subtype = getPermanentSubtype(card);
+    const startingCounters = emptyCounters();
+    if (subtype === 'SAGA' || subtype === 'CLASS') {
+      startingCounters.charge = 1;
+    } else if (subtype === 'BATTLE') {
+      startingCounters.shield = getBattleStartingDefense(card);
+    }
+
+    const perm: ArenaPermanent = {
+      instanceId: `ap_${seatId.toLowerCase()}_${next.nextInstanceSeq}`,
+      cardId: card.id,
+      controller: seatId,
+      tapped: false,
+      summoningSickness: false,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      counters: startingCounters,
+    };
+
+    const enterLog =
+      subtype === 'SAGA'
+        ? `📖 Saga ${card.name} entrou no campo de ${seat.name} com 1 marcador de Conhecimento (Cap. I/${formatRomanChapter(getSagaMaxChapter(card))}).`
+        : subtype === 'CLASS'
+        ? `🎓 Classe ${card.name} entrou no campo de ${seat.name} no Nível 1.`
+        : subtype === 'AURA'
+        ? `✨ Aura ${card.name} entrou no campo de ${seat.name}.`
+        : subtype === 'BATTLE'
+        ? `⚔️ Batalha ${card.name} entrou no campo com ${startingCounters.shield} de Defesa.`
+        : `✨ Encantamento ${card.name} entrou no campo de ${seat.name}.`;
+
+    let withEnch: ArenaDuelState = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [seatId]: {
+          ...next.seats[seatId],
+          battlefield: [...next.seats[seatId].battlefield, perm],
+        },
+      },
+      log: [...next.log, enterLog],
+    };
+
+    if (subtype === 'SAGA') {
+      const chapters = parseSagaChapters(card);
+      const ch1List = chapters.filter((c) => c.chapter === 1);
+      for (const ch of ch1List) {
+        withEnch = executeChapterOrEtbEffect(
+          withEnch,
+          seatId,
+          card,
+          ch.effectKind,
+          ch.amount,
+          `📖 [${card.name} · Cap. I]`
+        );
+      }
+      if (getSagaMaxChapter(card) <= 1) {
+        const s = withEnch.seats[seatId];
+        withEnch = {
+          ...withEnch,
+          seats: {
+            ...withEnch.seats,
+            [seatId]: {
+              ...s,
+              battlefield: s.battlefield.filter((p) => p.instanceId !== perm.instanceId),
+              graveyard: [...s.graveyard, card.id],
+            },
+          },
+          log: [...withEnch.log, `📖 [Saga] ${card.name} concluiu o capítulo final e foi sacrificada.`],
+        };
+      }
+    } else if (subtype === 'AURA') {
+      const dyn = getDynamicCardRecord(card.id);
+      const oracle = (dyn?.oracleText ?? '').toLowerCase();
+      if (oracle.includes('gets +') || oracle.includes('+1/+1') || oracle.includes('+2/+2')) {
+        withEnch = executeChapterOrEtbEffect(
+          withEnch,
+          seatId,
+          card,
+          'ADD_PLUS_ONE',
+          oracle.includes('+2/+2') ? 2 : 1,
+          `✨ [Aura ${card.name}]`
+        );
+      } else if (oracle.includes('exile') || oracle.includes('destroy') || oracle.includes("can't attack")) {
+        withEnch = executeChapterOrEtbEffect(
+          withEnch,
+          seatId,
+          card,
+          'DESTROY_OR_EXILE',
+          1,
+          `✨ [Aura ${card.name}]`
+        );
+      }
+    } else {
+      const dyn = getDynamicCardRecord(card.id);
+      const oracle = dyn?.oracleText ?? '';
+      const firstBlock = subtype === 'CLASS' ? oracle.split(/\{\d*[WUBRGC]*\}\s*:\s*Level/i)[0] ?? oracle : oracle;
+      const classified = classifyOracleEffectSimple(firstBlock);
+      if (classified.effectKind !== 'GENERIC') {
+        withEnch = executeChapterOrEtbEffect(
+          withEnch,
+          seatId,
+          card,
+          classified.effectKind,
+          classified.amount,
+          subtype === 'CLASS' ? `🎓 [${card.name} · Nv. 1]` : `✨ [${card.name}]`
+        );
+      }
+    }
+
+    return enforceLegendRuleSba(withEnch, seatId);
   }
 
   // Instant / Sorcery -> graveyard + full automatic MTG rules resolution
@@ -4744,6 +4876,7 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
         ...p,
         tempPowerMod: 0,
         tempToughnessMod: 0,
+        isCrewedThisTurn: false,
       })),
     };
   }
@@ -5051,6 +5184,81 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
           ],
         };
       }
+    }
+  }
+
+  // Official MTG Saga Lore Counter progression (Rule 714.3b — Precombat Main / Upkeep)
+  const sagasToAdvance = withTower.seats[nextSeatId].battlefield.filter((p) => {
+    if (p.isToken) return false;
+    const c = CARDS_BY_ID.get(extractCardId(p.cardId));
+    return Boolean(c && getPermanentSubtype(c) === 'SAGA');
+  });
+
+  for (const sagaPerm of sagasToAdvance) {
+    const sagaCard = CARDS_BY_ID.get(extractCardId(sagaPerm.cardId));
+    if (!sagaCard) continue;
+    const curSeat = withTower.seats[nextSeatId];
+    const livePerm = curSeat.battlefield.find((p) => p.instanceId === sagaPerm.instanceId);
+    if (!livePerm) continue;
+
+    const nextLore = (livePerm.counters?.charge ?? 0) + 1;
+    const maxChap = getSagaMaxChapter(sagaCard);
+
+    withTower = {
+      ...withTower,
+      seats: {
+        ...withTower.seats,
+        [nextSeatId]: {
+          ...curSeat,
+          battlefield: curSeat.battlefield.map((p) =>
+            p.instanceId === sagaPerm.instanceId
+              ? {
+                  ...p,
+                  counters: normalizeCounters({
+                    ...p.counters,
+                    charge: nextLore,
+                  }),
+                }
+              : p
+          ),
+        },
+      },
+      log: [
+        ...withTower.log,
+        `📖 [Saga] ${sagaCard.name} avançou para Capítulo ${formatRomanChapter(nextLore)}/${formatRomanChapter(maxChap)}!`,
+      ],
+    };
+
+    const chapters = parseSagaChapters(sagaCard).filter((c) => c.chapter === nextLore);
+    for (const ch of chapters) {
+      withTower = executeChapterOrEtbEffect(
+        withTower,
+        nextSeatId,
+        sagaCard,
+        ch.effectKind,
+        ch.amount,
+        `📖 [${sagaCard.name} · Cap. ${formatRomanChapter(nextLore)}]`
+      );
+    }
+
+    // Rule 704.5s — Sacrifice Saga after final chapter resolves
+    if (nextLore >= maxChap) {
+      const postSeat = withTower.seats[nextSeatId];
+      withTower = {
+        ...withTower,
+        seats: {
+          ...withTower.seats,
+          [nextSeatId]: {
+            ...postSeat,
+            battlefield: postSeat.battlefield.filter((p) => p.instanceId !== sagaPerm.instanceId),
+            graveyard: [...postSeat.graveyard, sagaCard.id],
+          },
+        },
+        log: [
+          ...withTower.log,
+          `📖 [Saga] ${sagaCard.name} concluiu o capítulo final (${formatRomanChapter(maxChap)}) e foi sacrificada.`,
+        ],
+      };
     }
   }
 
@@ -6019,6 +6227,305 @@ export function arenaActivateCardAbility(
       };
       break;
     }
+  }
+
+  return checkArenaWinner(next);
+}
+
+/**
+ * Shared executor for Saga chapters, Class levels, Aura effects, and Enchantment/Battle ETBs.
+ */
+function executeChapterOrEtbEffect(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  effectKind: ChapterEffectKind,
+  amount: number,
+  label: string
+): ArenaDuelState {
+  let next = state;
+  const seat = next.seats[seatId];
+  if (!seat || seat.eliminated) return state;
+  const enemyId = getEnemySeatIds(next, seatId)[0];
+
+  switch (effectKind) {
+    case 'CREATE_TOKEN': {
+      for (let i = 0; i < Math.max(1, amount); i += 1) {
+        next = arenaCreateToken(next, seatId, 'SOLDIER');
+      }
+      return {
+        ...next,
+        log: [...next.log, `${label} criou ${amount} ficha(s) 1/1 para ${seat.name}!`],
+      };
+    }
+    case 'DRAW_CARD': {
+      const cur = next.seats[seatId];
+      return {
+        ...next,
+        seats: { ...next.seats, [seatId]: drawFromSeat(cur, Math.max(1, amount)) },
+        log: [...next.log, `${label} ${seat.name} comprou ${amount} carta(s)!`],
+      };
+    }
+    case 'DEAL_DAMAGE': {
+      if (!enemyId) return next;
+      const eSeat = next.seats[enemyId];
+      const enemyCreatures = eSeat.battlefield.filter((p) => isPermanentCurrentlyCreature(next, p));
+      if (enemyCreatures.length > 0) {
+        const t = enemyCreatures[0];
+        const stats = arenaGetEffectiveStats(next, t);
+        if (amount >= stats.toughness) {
+          return killArenaCreature(next, enemyId, t.instanceId, label);
+        }
+        return {
+          ...next,
+          seats: {
+            ...next.seats,
+            [enemyId]: {
+              ...eSeat,
+              battlefield: eSeat.battlefield.map((p) =>
+                p.instanceId === t.instanceId
+                  ? { ...p, tempToughnessMod: p.tempToughnessMod - amount }
+                  : p
+              ),
+            },
+          },
+          log: [...next.log, `${label} causou ${amount} de dano a uma criatura inimiga!`],
+        };
+      }
+      return applyHpDelta(next, enemyId, -amount, label);
+    }
+    case 'DESTROY_OR_EXILE': {
+      if (!enemyId) return next;
+      const eSeat = next.seats[enemyId];
+      const enemyCreatures = eSeat.battlefield.filter((p) => isPermanentCurrentlyCreature(next, p));
+      if (enemyCreatures.length > 0) {
+        return killArenaCreature(next, enemyId, enemyCreatures[0].instanceId, label);
+      }
+      return next;
+    }
+    case 'ADD_PLUS_ONE': {
+      const myCreatures = seat.battlefield.filter((p) => isPermanentCurrentlyCreature(next, p));
+      if (myCreatures.length === 0) return next;
+      const targetPerm = myCreatures[0];
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...seat,
+            battlefield: seat.battlefield.map((p) =>
+              p.instanceId === targetPerm.instanceId
+                ? {
+                    ...p,
+                    counters: normalizeCounters({
+                      ...p.counters,
+                      plusOne: p.counters.plusOne + Math.max(1, amount),
+                    }),
+                  }
+                : p
+            ),
+          },
+        },
+        log: [...next.log, `${label} colocou +${amount}/+${amount} em uma criatura de ${seat.name}!`],
+      };
+    }
+    case 'GAIN_LIFE': {
+      return applyHpDelta(next, seatId, Math.max(1, amount), label);
+    }
+    case 'DISCARD_OPPONENT': {
+      if (!enemyId) return next;
+      const eSeat = next.seats[enemyId];
+      if (eSeat.hand.length === 0) return next;
+      const dropped = eSeat.hand[eSeat.hand.length - 1];
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [enemyId]: {
+            ...eSeat,
+            hand: eSeat.hand.slice(0, -1),
+            graveyard: [...eSeat.graveyard, extractCardId(dropped)],
+          },
+        },
+        log: [...next.log, `${label} fez ${eSeat.name} descartar 1 carta!`],
+      };
+    }
+    case 'RETURN_FROM_GY': {
+      if (seat.graveyard.length === 0) return next;
+      const recovered = seat.graveyard[seat.graveyard.length - 1];
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...seat,
+            graveyard: seat.graveyard.slice(0, -1),
+            hand: [...seat.hand, recovered],
+          },
+        },
+        log: [...next.log, `${label} retornou 1 carta do cemitério para a mão de ${seat.name}!`],
+      };
+    }
+    case 'SEARCH_LAND': {
+      const landIdx = seat.deck.findIndex((cid) => {
+        const d = CARDS_BY_ID.get(extractCardId(cid));
+        return d?.type === 'LAND';
+      });
+      if (landIdx < 0) return next;
+      const foundId = seat.deck[landIdx];
+      const nextDeck = [...seat.deck.slice(0, landIdx), ...seat.deck.slice(landIdx + 1)];
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...seat,
+            deck: nextDeck,
+            hand: [...seat.hand, foundId],
+          },
+        },
+        log: [...next.log, `${label} buscou 1 terreno no grimório para a mão de ${seat.name}!`],
+      };
+    }
+    default:
+      return next;
+  }
+}
+
+/**
+ * Official MTG Crew N (Rule 702.122):
+ * Tap any number of untapped creatures you control (other than the Vehicle) with total power >= N;
+ * the Vehicle becomes an artifact creature until end of turn!
+ */
+export function arenaCrewVehicle(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  vehiclePermId: string
+): ArenaDuelState {
+  if (state.winnerTeam) return state;
+  const seat = state.seats[seatId];
+  if (!seat || seat.eliminated) return state;
+
+  const vehicle = seat.battlefield.find((p) => p.instanceId === vehiclePermId);
+  if (!vehicle || vehicle.isCrewedThisTurn) return state;
+  const card = CARDS_BY_ID.get(extractCardId(vehicle.cardId));
+  if (!card || getPermanentSubtype(card) !== 'VEHICLE') return state;
+
+  const crewNeed = getVehicleCrewCost(card);
+  const candidates = seat.battlefield
+    .filter(
+      (p) =>
+        p.instanceId !== vehiclePermId &&
+        !p.tapped &&
+        isPermanentCurrentlyCreature(state, p)
+    )
+    .map((p) => ({ perm: p, power: arenaGetEffectiveStats(state, p).power }))
+    .filter((c) => c.power > 0)
+    .sort((a, b) => a.power - b.power);
+
+  let sum = 0;
+  const chosenIds = new Set<string>();
+  for (const c of candidates) {
+    if (sum >= crewNeed) break;
+    chosenIds.add(c.perm.instanceId);
+    sum += c.power;
+  }
+  if (sum < crewNeed) return state;
+
+  return {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        battlefield: seat.battlefield.map((p) => {
+          if (p.instanceId === vehiclePermId) {
+            return { ...p, isCrewedThisTurn: true };
+          }
+          if (chosenIds.has(p.instanceId)) {
+            return { ...p, tapped: true };
+          }
+          return p;
+        }),
+      },
+    },
+    log: [
+      ...state.log,
+      `🚗 ${seat.name} tripulou ${card.name} (Tripular ${crewNeed} · poder ${sum})! Agora é criatura até o fim do turno.`,
+    ],
+  };
+}
+
+/**
+ * Official MTG Class Level Up (Sorcery speed):
+ * Pays the mana cost for the next level (Level 2 / Level 3) from seat.manaPool,
+ * increments counters.charge, and resolves that level's effect.
+ */
+export function arenaLevelUpClass(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  classPermId: string
+): ArenaDuelState {
+  if (state.winnerTeam) return state;
+  if (state.activeSeatId !== seatId) return state;
+  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return state;
+
+  const seat = state.seats[seatId];
+  if (!seat || seat.eliminated) return state;
+  const perm = seat.battlefield.find((p) => p.instanceId === classPermId);
+  if (!perm) return state;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card || getPermanentSubtype(card) !== 'CLASS') return state;
+
+  const curLevel = Math.max(1, perm.counters?.charge ?? 1);
+  const levels = parseClassLevels(card);
+  const nextDef = levels.find((l) => l.level === curLevel + 1);
+  if (!nextDef) return state;
+
+  const costCard: CardDef = {
+    ...card,
+    id: `class_lvl_${card.id}_${nextDef.level}`,
+    manaCost: nextDef.manaCost,
+    cmc: 0,
+  };
+  const paidPool = arenaCanPayMana(seat.manaPool, costCard, state);
+  if (!paidPool) return state;
+
+  let next: ArenaDuelState = {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: paidPool,
+        battlefield: seat.battlefield.map((p) =>
+          p.instanceId === classPermId
+            ? {
+                ...p,
+                counters: normalizeCounters({
+                  ...p.counters,
+                  charge: nextDef.level,
+                }),
+              }
+            : p
+        ),
+      },
+    },
+    log: [
+      ...state.log,
+      `🎓 ${seat.name} evoluiu ${card.name} para Nível ${nextDef.level} (${nextDef.manaCost})!`,
+    ],
+  };
+
+  if (nextDef.effectKind !== 'GENERIC') {
+    next = executeChapterOrEtbEffect(
+      next,
+      seatId,
+      card,
+      nextDef.effectKind,
+      nextDef.amount,
+      `🎓 [${card.name} · Nv. ${nextDef.level}]`
+    );
   }
 
   return checkArenaWinner(next);
