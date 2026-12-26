@@ -631,15 +631,27 @@ export function rollRankForSlot(slot: 1 | 2 | 3): ModifierRank {
   return 3;
 }
 
+/**
+ * Exact set of Tower Modifiers with verified live execution handlers in `arenaDuel.ts`.
+ * Restricting rolls to this set guarantees 100% of modifiers rolled in the Tower truly execute!
+ */
+export const IMPLEMENTED_TOWER_MODIFIER_IDS = new Set<string>([
+  'P01', 'P04', 'P06', 'P07', 'P09', 'P10', 'P11', 'P13', 'P14', 'P15', 'P17', 'P18', 'P23',
+  'N02', 'N03', 'N09', 'N10', 'N11', 'N13', 'N15', 'N17', 'N22', 'N24',
+]);
+
 function pickRandomModifier(
   excludeIds: Set<string>,
   polarityBias?: ModifierPolarity
 ): TowerModifierDef {
   const pool = ALL_TOWER_MODIFIERS.filter(
-    (m) => !excludeIds.has(m.id) && (!polarityBias || m.polarity === polarityBias)
+    (m) =>
+      IMPLEMENTED_TOWER_MODIFIER_IDS.has(m.id) &&
+      !excludeIds.has(m.id) &&
+      (!polarityBias || m.polarity === polarityBias)
   );
   const idx = Math.floor(rollTrueRandom() * pool.length);
-  return pool[idx] ?? ALL_TOWER_MODIFIERS[0];
+  return pool[idx] ?? ALL_TOWER_MODIFIERS.find((m) => IMPLEMENTED_TOWER_MODIFIER_IDS.has(m.id)) ?? ALL_TOWER_MODIFIERS[0];
 }
 
 function makeRolled(
