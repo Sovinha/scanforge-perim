@@ -103,7 +103,9 @@ import {
   createStoryArenaDuel,
   getCardsToBottomForMulligan,
   getEnemySeatIds,
+  getPlaneswalkerAbilities,
   getProducibleManaColors,
+  isEquipmentCard,
   type ArenaDuelState,
   type ArenaFormat,
   type ArenaPermanent,
@@ -111,6 +113,7 @@ import {
   type ArenaTarget,
   type CoinFace,
   type DuelDifficulty,
+  type PlaneswalkerAbilityOption,
   type SeatId,
 } from '@/engine/arenaDuel';
 import { extractCardId } from '@/engine/duelTypes';
@@ -175,6 +178,15 @@ interface HoveredCardInfo {
   stats?: { power: number; toughness: number };
   seatName?: string;
   hasShieldCounter?: boolean;
+  counters?: {
+    plusOne: number;
+    minusOne: number;
+    shield: number;
+    loyalty: number;
+    charge: number;
+  };
+  isToken?: boolean;
+  equippedInfo?: string | null;
 }
 
 export function DuelBoard() {
@@ -363,6 +375,16 @@ export function DuelBoard() {
     permId: string;
     cardName: string;
     colors: ManaColor[];
+  } | null>(null);
+  const [pendingPlaneswalker, setPendingPlaneswalker] = useState<{
+    permId: string;
+    card: CardDef;
+    loyalty: number;
+    abilities: PlaneswalkerAbilityOption[];
+  } | null>(null);
+  const [pendingEquip, setPendingEquip] = useState<{
+    permId: string;
+    cardName: string;
   } | null>(null);
   const [hoveredCard, setHoveredCard] = useState<HoveredCardInfo | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
@@ -1752,9 +1774,24 @@ export function DuelBoard() {
         card.type === 'CREATURE' &&
         pendingTarget?.kind === 'MUGIC' &&
         pendingTarget.ability === 'PUMP';
+      const isValidEquipTarget =
+        isHumanSeat && card.type === 'CREATURE' && Boolean(pendingEquip);
 
       const handlePermClick = () => {
         if (isPreGamePending) return;
+        if (isValidEquipTarget && pendingEquip) {
+          playSfx('SPELL');
+          setArena(
+            arenaEquipArtifact(
+              arena,
+              'PLAYER',
+              pendingEquip.permId,
+              perm.instanceId
+            )
+          );
+          setPendingEquip(null);
+          return;
+        }
         if (isValidEnemyTarget) {
           resolvePendingTarget({ seatId, permanentId: perm.instanceId });
           return;
@@ -1828,25 +1865,49 @@ export function DuelBoard() {
           return;
         }
         if (canActivateLoyalty) {
-          playSfx('MUGIC');
-          const mode = perm.counters.loyalty >= 4 ? 'MINUS_2' : 'PLUS_1';
-          setArena(arenaActivateLoyalty(arena, 'PLAYER', perm.instanceId, mode));
+          playSfx('CLICK');
+          setPendingPlaneswalker({
+            permId: perm.instanceId,
+            card,
+            loyalty: perm.counters.loyalty,
+            abilities: getPlaneswalkerAbilities(card, arena.rulesMode),
+          });
           return;
         }
-        if (canEquipNow && equipTargetCreature) {
-          playSfx('SPELL');
-          setArena(
-            arenaEquipArtifact(
-              arena,
-              'PLAYER',
-              perm.instanceId,
-              equipTargetCreature.instanceId
-            )
+        if (canEquipNow) {
+          const myCreatures = seat.battlefield.filter(
+            (p) =>
+              p.instanceId !== perm.instanceId &&
+              CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
           );
+          if (myCreatures.length === 1) {
+            playSfx('SPELL');
+            setArena(
+              arenaEquipArtifact(
+                arena,
+                'PLAYER',
+                perm.instanceId,
+                myCreatures[0].instanceId
+              )
+            );
+          } else if (myCreatures.length >= 2) {
+            playSfx('CLICK');
+            setPendingEquip({ permId: perm.instanceId, cardName: card.name });
+          }
           return;
         }
         setHoveredCard((prev) =>
-          prev?.card.id === card.id ? null : { card, stats, seatName: seat.name }
+          prev?.card.id === card.id
+            ? null
+            : {
+                card,
+                stats,
+                seatName: seat.name,
+                hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
+                counters: perm.counters,
+                isToken: Boolean(perm.isToken || card.id.startsWith('token-')),
+                equippedInfo: equippedLabel,
+              }
         );
       };
 
@@ -1855,6 +1916,7 @@ export function DuelBoard() {
         isHumanSeat &&
         arena.activeSeatId === 'PLAYER' &&
         (arena.phase === 'MAIN_1' || arena.phase === 'MAIN_2') &&
+        arena.stack.length === 0 &&
         !arena.winnerTeam;
 
       const canActivateLoyalty =
@@ -1872,32 +1934,45 @@ export function DuelBoard() {
 
       const hasAnyPoolMana =
         Object.values(seat.manaPool).reduce((a, b) => a + b, 0) > 0;
+      const hasUntappedManaSource = seat.battlefield.some(
+        (p) => p.instanceId !== perm.instanceId && arenaCanTapMana(arena, p)
+      );
 
       const canEquipNow =
         isPlayerMain &&
-        card.rulesId === 'EQUIPPED_PLUS_X_0_PER_ARTIFACT' &&
+        isEquipmentCard(card) &&
         Boolean(equipTargetCreature) &&
-        hasAnyPoolMana;
+        (hasAnyPoolMana || hasUntappedManaSource);
+
+      const equippedToTarget = perm.equippedToPermId
+        ? seat.battlefield.find((p) => p.instanceId === perm.equippedToPermId)
+        : undefined;
+      const attachedEquipPerm = seat.battlefield.find(
+        (p) => p.equippedToPermId === perm.instanceId
+      );
+      const equippedLabel = equippedToTarget
+        ? `Em ${CARDS_BY_ID.get(extractCardId(equippedToTarget.cardId))?.name ?? 'Criatura'}`
+        : attachedEquipPerm || perm.attachedGearId
+          ? `Equipado`
+          : null;
 
       const matchupPreview = combatPreviewMap.get(perm.instanceId);
       const isFxHighlighted = activeFxHighlight?.permId === perm.instanceId;
 
       // Visual activated ability pill right on the tile
-      const abilityPill =
-        isHumanSeat && isAttackStep && arenaCanAttack(perm) && !isAtk
+      const abilityPill = isValidEquipTarget
+        ? { text: '⚔️ Equipar aqui', tone: 'bg-sky-400 text-[#0a0d13]' }
+        : isHumanSeat && isAttackStep && arenaCanAttack(perm) && !isAtk
           ? { text: '⚔️ Atacar', tone: 'bg-orange-500/95 text-white' }
           : canFirebreathe
             ? { text: '🔥 {R}: +1/+0', tone: 'bg-orange-600 text-white' }
             : canActivateLoyalty
               ? {
-                  text:
-                    perm.counters.loyalty >= 4
-                      ? '🌟 -2 Lealdade'
-                      : '🌟 +1 Ficha 1/1',
-                  tone: 'bg-amber-500 text-black',
+                  text: '◈ Usar Lealdade',
+                  tone: 'bg-gradient-to-r from-amber-400 to-rose-400 text-[#0a0d13]',
                 }
               : canEquipNow
-                ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-600 text-white' }
+                ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-500 text-white' }
                 : canMana && card.rulesId === 'TAP_ADD_G'
                   ? { text: '+G', tone: 'bg-emerald-600 text-white' }
                   : canMana && card.rulesId === 'TAP_ADD_CC'
@@ -1921,10 +1996,11 @@ export function DuelBoard() {
           isSelectedBlocker={isSelectedBlocker}
           isBlockableEnemyAttacker={isBlockableEnemyAttacker}
           blockersOnThisAttacker={blockersOnThisAttacker}
-          isValidSpellTarget={isValidEnemyTarget || isValidFriendlyTarget}
+          isValidSpellTarget={isValidEnemyTarget || isValidFriendlyTarget || isValidEquipTarget}
           isFxHighlighted={isFxHighlighted}
           matchupPreview={matchupPreview}
           abilityPill={abilityPill}
+          equippedLabel={equippedLabel}
           onClick={() => {
             if (suppressClickAfterDragRef.current) return;
             handlePermClick();
@@ -1956,6 +2032,9 @@ export function DuelBoard() {
               stats,
               seatName: seat.name,
               hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
+              counters: perm.counters,
+              isToken: Boolean(perm.isToken || card.id.startsWith('token-')),
+              equippedInfo: equippedLabel,
             })
           }
           onMouseLeave={() => setHoveredCard(null)}
@@ -4179,6 +4258,9 @@ export function DuelBoard() {
               stats={hoveredCard.stats}
               seatName={hoveredCard.seatName}
               hasShieldCounter={hoveredCard.hasShieldCounter}
+              counters={hoveredCard.counters}
+              isToken={hoveredCard.isToken}
+              equippedInfo={hoveredCard.equippedInfo}
               onCloseMobile={() => setHoveredCard(null)}
             />
           )}
@@ -4850,6 +4932,118 @@ export function DuelBoard() {
           }}
         />
       )}
+      {/* Floating Equipment Target Selection Banner */}
+      {pendingEquip && arena && (
+        <div className="fixed left-1/2 top-16 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-full border border-sky-400/75 bg-[#071525]/95 px-4 py-2 text-xs font-display font-bold text-sky-100 shadow-[0_12px_36px_rgba(0,0,0,0.85)] backdrop-blur-md">
+          <span>
+            ⚔️ Clique na criatura para equipar{' '}
+            <strong className="text-[#f6dc9c]">{pendingEquip.cardName}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPendingEquip(null)}
+            className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] text-slate-200 hover:bg-white/20"
+          >
+            Cancelar
+          </button>
+        </div>
+      )}
+
+      {/* Interactive Planeswalker Loyalty Ability Picker Modal */}
+      {pendingPlaneswalker && arena && (
+        <div
+          className="fixed inset-0 z-[76] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+          onClick={() => setPendingPlaneswalker(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-amber-400/65 bg-[#0b101c]/96 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.9)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div>
+                <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                  Habilidades de Lealdade (1× por turno)
+                </p>
+                <h3 className="font-display text-base font-extrabold text-white">
+                  {pendingPlaneswalker.card.name}
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/70 bg-gradient-to-b from-rose-900 to-black px-2.5 py-1 font-display text-xs font-black text-amber-100">
+                  <span className="text-amber-300">◈</span>
+                  {pendingPlaneswalker.loyalty}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingPlaneswalker(null)}
+                  className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3 space-y-2">
+              {pendingPlaneswalker.abilities.map((ab) => {
+                const canPay =
+                  ab.costDelta >= 0 ||
+                  pendingPlaneswalker.loyalty >= Math.abs(ab.costDelta);
+                const isPlus = ab.costDelta >= 0;
+                return (
+                  <button
+                    key={`${ab.mode}-${ab.costLabel}`}
+                    type="button"
+                    disabled={!canPay}
+                    onClick={() => {
+                      playSfx('MUGIC');
+                      setArena((cur) =>
+                        cur
+                          ? arenaActivateLoyalty(
+                              cur,
+                              'PLAYER',
+                              pendingPlaneswalker.permId,
+                              ab.mode
+                            )
+                          : cur
+                      );
+                      setPendingPlaneswalker(null);
+                    }}
+                    className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isPlus
+                        ? 'border-emerald-400/45 bg-emerald-950/35 hover:border-emerald-300 hover:bg-emerald-900/45'
+                        : 'border-rose-400/45 bg-rose-950/35 hover:border-rose-300 hover:bg-rose-900/45'
+                    }`}
+                  >
+                    <span
+                      className={`flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border font-display text-sm font-black shadow ${
+                        isPlus
+                          ? 'border-emerald-300/70 bg-emerald-600/30 text-emerald-200'
+                          : 'border-rose-300/70 bg-rose-600/30 text-rose-200'
+                      }`}
+                    >
+                      {ab.costLabel}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-display text-xs font-bold text-white">
+                        {ab.title}
+                      </p>
+                      <p className="mt-0.5 font-readable text-[11px] leading-snug text-slate-300">
+                        {ab.description}
+                      </p>
+                      {!canPay && (
+                        <p className="mt-0.5 font-mono text-[9.5px] font-bold text-rose-300">
+                          Lealdade insuficiente (precisa de {Math.abs(ab.costDelta)})
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {pendingManaPicker && arena && (
         <div
           className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"

@@ -4966,31 +4966,214 @@ export function arenaCreateToken(
  * Official MTG Equip mechanic: attaches an Equipment artifact to a target creature
  * you control (costs 1 generic mana from the current pool).
  */
+export interface PlaneswalkerAbilityOption {
+  mode: 'PLUS_1' | 'MINUS_2';
+  costDelta: number;
+  costLabel: string;
+  title: string;
+  description: string;
+}
+
+/**
+ * Returns the selectable Loyalty abilities for a Planeswalker card (used by both
+ * the Duel UI picker and AI).
+ */
+export function getPlaneswalkerAbilities(
+  card: CardDef,
+  rulesMode: RulesMode = 'OFFICIAL_MTG'
+): PlaneswalkerAbilityOption[] {
+  const cid = extractCardId(card.id);
+  if (rulesMode !== 'OFFICIAL_MTG') {
+    return [
+      {
+        mode: 'PLUS_1',
+        costDelta: 1,
+        costLabel: '+1',
+        title: 'Criar Ficha Soldado 1/1',
+        description: 'Cria uma ficha de criatura Soldado branca 1/1.',
+      },
+      {
+        mode: 'MINUS_2',
+        costDelta: -2,
+        costLabel: '-2',
+        title: 'Comprar 1 & 2 de Dano',
+        description: 'Compre 1 carta e cause 2 pontos de dano ao oponente.',
+      },
+    ];
+  }
+
+  switch (cid) {
+    case 'gideon-blackblade':
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Vínculo com a Vida',
+          description: 'Concede Vínculo com a Vida a outra criatura que você controla até o fim do turno.',
+        },
+        {
+          mode: 'MINUS_2',
+          costDelta: -6,
+          costLabel: '-6',
+          title: 'Exilar Permanente',
+          description: 'Exila uma permanente não-terreno controlada por um oponente.',
+        },
+      ];
+    case 'chandra-fire-artisan':
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Impulso do Topo',
+          description: 'Exila o topo do grimório para jogar neste turno (compra 1 carta).',
+        },
+        {
+          mode: 'MINUS_2',
+          costDelta: -7,
+          costLabel: '-7',
+          title: 'Explosão de Lealdade',
+          description: 'Remove 7 lealdade e dispara 7 de dano direto ao oponente.',
+        },
+      ];
+    case 'dovin-hand-of-control':
+      return [
+        {
+          mode: 'MINUS_2',
+          costDelta: -1,
+          costLabel: '-1',
+          title: 'Prevenir Dano',
+          description: 'Previne todo dano causado pela ameaça alvo do oponente até seu próximo turno.',
+        },
+      ];
+    case 'domri-anarch-of-bolas':
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Mana {R} Inanulável',
+          description: 'Adiciona {R} à sua reserva; criaturas neste turno não podem ser anuladas.',
+        },
+        {
+          mode: 'MINUS_2',
+          costDelta: -2,
+          costLabel: '-2',
+          title: 'Lutar (Fight)',
+          description: 'Sua criatura luta contra uma criatura controlada pelo oponente.',
+        },
+      ];
+    case 'liliana-dreadhorde-general':
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Criar Ficha Zumbi 2/2',
+          description: 'Cria uma ficha de criatura Zumbi preta 2/2 no campo de batalha.',
+        },
+        {
+          mode: 'MINUS_2',
+          costDelta: -4,
+          costLabel: '-4',
+          title: 'Sacrifício em Massa',
+          description: 'Cada jogador sacrifica até duas criaturas.',
+        },
+      ];
+    case 'jace-wielder-of-mysteries':
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Triturar 2 & Comprar 1',
+          description: 'Triture 2 cartas do grimório e compre 1 carta (vence se o grimório esvaziar).',
+        },
+      ];
+    case 'nicol-bolas-dragon-god':
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Comprar & Exilar',
+          description: 'Você compra 1 carta; cada oponente exila 1 carta da mão ou permanente.',
+        },
+        {
+          mode: 'MINUS_2',
+          costDelta: -3,
+          costLabel: '-3',
+          title: 'Destruir Criatura/PW',
+          description: 'Destrói a criatura ou planeswalker alvo do oponente.',
+        },
+      ];
+    default:
+      return [
+        {
+          mode: 'PLUS_1',
+          costDelta: 1,
+          costLabel: '+1',
+          title: 'Habilidade de Lealdade (+1)',
+          description: 'Aumenta a lealdade em +1 e ativa o efeito principal do Planeswalker.',
+        },
+        {
+          mode: 'MINUS_2',
+          costDelta: -2,
+          costLabel: '-2',
+          title: 'Habilidade de Lealdade (-2)',
+          description: 'Gasta 2 de lealdade para um efeito de alto impacto.',
+        },
+      ];
+  }
+}
+
+export function isEquipmentCard(card: CardDef): boolean {
+  if (card.rulesId === 'EQUIPPED_PLUS_X_0_PER_ARTIFACT') return true;
+  if (card.type !== 'ARTIFACT') return false;
+  const dyn = getDynamicCardRecord(card.id);
+  if (dyn?.typeLine?.toLowerCase().includes('equipment')) return true;
+  if (dyn?.oracleText?.toLowerCase().includes('equip {')) return true;
+  return false;
+}
+
 export function arenaEquipArtifact(
   state: ArenaDuelState,
   seatId: SeatId,
   equipmentPermId: string,
   targetCreaturePermId: string
 ): ArenaDuelState {
-  const seat = state.seats[seatId];
+  let working = state;
+  let seat = working.seats[seatId];
   if (!seat || seat.eliminated) return state;
   const equip = seat.battlefield.find((p) => p.instanceId === equipmentPermId);
   const target = seat.battlefield.find((p) => p.instanceId === targetCreaturePermId);
   if (!equip || !target) return state;
 
-  const pool = { ...seat.manaPool };
   const colorOrder: ManaColor[] = ['C', 'W', 'U', 'B', 'R', 'G'];
-  const payColor = colorOrder.find((c) => pool[c] > 0);
-  if (!payColor) return state;
+  let payColor = colorOrder.find((c) => seat.manaPool[c] > 0);
+  if (!payColor) {
+    // Auto-tap 1 available mana source to pay Equip {1} smoothly!
+    const source = seat.battlefield.find(
+      (p) => p.instanceId !== equipmentPermId && arenaCanTapMana(working, p)
+    );
+    if (!source) return state;
+    working = arenaTapMana(working, seatId, source.instanceId);
+    seat = working.seats[seatId];
+    payColor = colorOrder.find((c) => seat.manaPool[c] > 0);
+    if (!payColor) return state;
+  }
+  const pool = { ...seat.manaPool };
   pool[payColor] -= 1;
 
-  const artifactCount = arenaCountArtifacts(state, seatId);
+  const artifactCount = arenaCountArtifacts(working, seatId);
   const equipCard = CARDS_BY_ID.get(extractCardId(equip.cardId));
   const powerBoost =
     equipCard?.rulesId === 'EQUIPPED_PLUS_X_0_PER_ARTIFACT'
       ? Math.max(1, artifactCount)
       : 2;
 
+  const prevTargetId = equip.equippedToPermId;
   const nextBoard = seat.battlefield.map((p) => {
     if (p.instanceId === equipmentPermId) {
       return { ...p, equippedToPermId: targetCreaturePermId };
@@ -5005,7 +5188,7 @@ export function arenaEquipArtifact(
       }
       return p;
     }
-    if (p.instanceId === targetCreaturePermId) {
+    if (p.instanceId === targetCreaturePermId && prevTargetId !== targetCreaturePermId) {
       return { ...p, tempPowerMod: p.tempPowerMod + powerBoost };
     }
     return p;
@@ -5014,9 +5197,9 @@ export function arenaEquipArtifact(
   const targetName =
     CARDS_BY_ID.get(extractCardId(target.cardId))?.name ?? 'Criatura';
   return {
-    ...state,
+    ...working,
     seats: {
-      ...state.seats,
+      ...working.seats,
       [seatId]: {
         ...seat,
         manaPool: pool,
@@ -5024,7 +5207,7 @@ export function arenaEquipArtifact(
       },
     },
     log: [
-      ...state.log,
+      ...working.log,
       `⚔️ ${seat.name} equipou ${equipCard?.name ?? 'Artefato'} em ${targetName} (+${powerBoost}/+0).`,
     ],
   };

@@ -105,6 +105,7 @@ export interface ArenaPermanentTileProps {
   isFxHighlighted?: boolean;
   matchupPreview?: AttackerMatchupPreview;
   abilityPill?: { text: string; tone: string } | null;
+  equippedLabel?: string | null;
   onClick?: () => void;
   onPointerDown?: (e: React.PointerEvent<HTMLDivElement>) => void;
   onMouseEnter?: () => void;
@@ -136,17 +137,43 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   isFxHighlighted = false,
   matchupPreview,
   abilityPill = null,
+  equippedLabel = null,
   onClick,
   onPointerDown,
   onMouseEnter,
   onMouseLeave,
 }: ArenaPermanentTileProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const artUrl = !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
+  const isToken = Boolean(perm.isToken || card.id.startsWith('token-'));
+  const artUrl =
+    !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
   const isLand = card.type === 'LAND';
   const isArtifact = card.type === 'ARTIFACT';
   const isCreature = card.type === 'CREATURE';
+  const isPlaneswalker =
+    (perm.counters?.loyalty ?? 0) > 0 ||
+    card.keywords.some((k) => k.toLowerCase() === 'planeswalker');
   const frameCls = getArenaFrameGradient(card);
+
+  const tokenVisual = (() => {
+    const n = card.name.toLowerCase();
+    if (n.includes('anjo') || n.includes('angel')) {
+      return { bg: 'from-amber-200/35 via-amber-500/20 to-slate-950', emoji: '🪽', accent: 'text-amber-200' };
+    }
+    if (n.includes('zumbi') || n.includes('zombie')) {
+      return { bg: 'from-purple-700/45 via-slate-900 to-black', emoji: '💀', accent: 'text-purple-200' };
+    }
+    if (n.includes('besta') || n.includes('beast')) {
+      return { bg: 'from-emerald-600/45 via-emerald-950 to-black', emoji: '🐾', accent: 'text-emerald-200' };
+    }
+    if (n.includes('vorme') || n.includes('wurm')) {
+      return { bg: 'from-slate-500/45 via-zinc-900 to-black', emoji: '⚙️', accent: 'text-slate-200' };
+    }
+    if (n.includes('soldado') || n.includes('soldier')) {
+      return { bg: 'from-amber-100/30 via-slate-800 to-slate-950', emoji: '🛡️', accent: 'text-amber-100' };
+    }
+    return { bg: 'from-sky-500/35 via-slate-900 to-black', emoji: '✨', accent: 'text-sky-200' };
+  })();
 
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
     hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
@@ -164,6 +191,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const minusCounters = perm.counters?.minusOne ?? 0;
   const shieldCounters = perm.counters?.shield ?? 0;
   const loyaltyCounters = perm.counters?.loyalty ?? 0;
+  const chargeCounters = perm.counters?.charge ?? 0;
 
   // MTG Arena square proportions: creatures larger in front, lands/artifacts crisp in back
   const sizeClass = isLand
@@ -243,6 +271,19 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                 perm.tapped ? 'opacity-45 saturate-50' : 'opacity-100'
               }`}
             />
+          ) : isToken ? (
+            <div
+              className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br ${tokenVisual.bg} px-1 text-center ${
+                perm.tapped ? 'opacity-50' : 'opacity-100'
+              }`}
+            >
+              <span className="text-2xl sm:text-3xl drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+                {tokenVisual.emoji}
+              </span>
+              <span className={`mt-0.5 font-mono text-[8px] font-black uppercase tracking-widest ${tokenVisual.accent}`}>
+                FICHA
+              </span>
+            </div>
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1b2333] to-[#0a0d13] px-1 text-center font-display text-[10px] font-bold text-slate-300">
               {card.name}
@@ -255,6 +296,19 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               {card.name}
             </p>
           </div>
+
+          {/* Token / Equipment Status Tag */}
+          {(isToken || equippedLabel) && (
+            <span
+              className={`pointer-events-none absolute left-1 top-4 z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${
+                equippedLabel
+                  ? 'border border-sky-300/70 bg-sky-950/90 text-sky-200'
+                  : 'border border-amber-300/60 bg-amber-950/85 text-amber-200'
+              }`}
+            >
+              {equippedLabel ? `⚔️ ${equippedLabel}` : 'FICHA'}
+            </span>
+          )}
 
           {/* Authentic MTG Arena Curved Tap Arrow Overlay when Tapped */}
           {perm.tapped && (
@@ -290,19 +344,29 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             ))}
           </div>
 
-          {/* Bottom-Right Large Crisp P/T Box (Exact MTG Arena style!) */}
-          {isCreature && (
+          {/* Bottom-Right Large Crisp P/T Box or Planeswalker Loyalty Shield */}
+          {isPlaneswalker && loyaltyCounters > 0 && effP === 0 ? (
             <div
-              className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none shadow-md ${
-                isDamaged
-                  ? 'border-rose-400 bg-rose-950/95 text-rose-200'
-                  : isBuffed
-                    ? 'border-[#38bdf8] bg-[#0b2740]/95 text-[#7dd3fc]'
-                    : 'border-white/30 bg-[#10151f]/95 text-white'
-              }`}
+              title={`Lealdade: ${loyaltyCounters}`}
+              className="pointer-events-none absolute bottom-0.5 right-0.5 flex items-center gap-0.5 rounded-[6px] border border-amber-300/80 bg-gradient-to-b from-rose-900 to-black px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none text-amber-100 shadow-lg"
             >
-              {effP}/{effT}
+              <span className="text-[9px] text-amber-300">◈</span>
+              {loyaltyCounters}
             </div>
+          ) : (
+            isCreature && (
+              <div
+                className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none shadow-md ${
+                  isDamaged
+                    ? 'border-rose-400 bg-rose-950/95 text-rose-200'
+                    : isBuffed
+                      ? 'border-[#38bdf8] bg-[#0b2740]/95 text-[#7dd3fc]'
+                      : 'border-white/30 bg-[#10151f]/95 text-white'
+                }`}
+              >
+                {effP}/{effT}
+              </div>
+            )
           )}
 
           {/* Stacked Land Counter Badge (×N) */}
@@ -314,34 +378,49 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         </div>
       </div>
 
-      {/* Top-Right Circular Counter Badges (like MTG Arena's blue (1)/(2) orb!) */}
+      {/* Top-Right Active Counter Pills (+1/+1, -1/-1, Shield, Charge, Loyalty when also creature) */}
       {(plusCounters > 0 ||
         minusCounters > 0 ||
         shieldCounters > 0 ||
-        loyaltyCounters > 0) && (
-        <div className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex flex-col gap-0.5">
+        chargeCounters > 0 ||
+        (loyaltyCounters > 0 && effP > 0)) && (
+        <div className="pointer-events-none absolute -right-1.5 -top-1.5 z-20 flex flex-col items-end gap-0.5">
           {plusCounters > 0 && (
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full border border-sky-200 bg-[#1d6fd6] px-1 font-mono text-[10px] font-black text-white shadow-lg">
-              {plusCounters}
+            <span
+              title={`${plusCounters} marcador(es) +1/+1`}
+              className="flex h-5 items-center justify-center rounded-full border border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 px-1.5 font-mono text-[9.5px] font-black text-white shadow-lg"
+            >
+              +{plusCounters}/+{plusCounters}
             </span>
           )}
           {minusCounters > 0 && (
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full border border-purple-200 bg-purple-700 px-1 font-mono text-[10px] font-black text-white shadow-lg">
-              -{minusCounters}
+            <span
+              title={`${minusCounters} marcador(es) -1/-1`}
+              className="flex h-5 items-center justify-center rounded-full border border-purple-200 bg-purple-700 px-1.5 font-mono text-[9.5px] font-black text-white shadow-lg"
+            >
+              -{minusCounters}/-{minusCounters}
             </span>
           )}
           {shieldCounters > 0 && (
             <span
-              title="Escudo"
-              className="flex h-5 min-w-5 items-center justify-center rounded-full border border-amber-100 bg-[#d6a954] px-1 font-mono text-[9px] font-black text-[#0a0d13] shadow-lg"
+              title={`${shieldCounters} marcador(es) de Escudo`}
+              className="flex h-5 items-center justify-center rounded-full border border-amber-100 bg-[#d6a954] px-1.5 font-mono text-[9px] font-black text-[#0a0d13] shadow-lg"
             >
               🛡️{shieldCounters}
             </span>
           )}
-          {loyaltyCounters > 0 && (
+          {chargeCounters > 0 && (
             <span
-              title="Lealdade"
-              className="flex h-5 min-w-5 items-center justify-center rounded-full border border-rose-200 bg-rose-700 px-1 font-mono text-[9px] font-black text-white shadow-lg"
+              title={`${chargeCounters} marcador(es) de Carga`}
+              className="flex h-5 items-center justify-center rounded-full border border-sky-200 bg-sky-600 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
+            >
+              ⚡{chargeCounters}
+            </span>
+          )}
+          {loyaltyCounters > 0 && effP > 0 && (
+            <span
+              title={`Lealdade: ${loyaltyCounters}`}
+              className="flex h-5 items-center justify-center rounded-full border border-amber-200 bg-rose-800 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
             >
               ◈{loyaltyCounters}
             </span>

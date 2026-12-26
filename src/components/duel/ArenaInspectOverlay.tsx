@@ -11,6 +11,15 @@ export interface ArenaInspectOverlayProps {
   stats?: { power: number; toughness: number };
   seatName?: string;
   hasShieldCounter?: boolean;
+  counters?: {
+    plusOne: number;
+    minusOne: number;
+    shield: number;
+    loyalty: number;
+    charge: number;
+  };
+  isToken?: boolean;
+  equippedInfo?: string | null;
   onCloseMobile?: () => void;
 }
 
@@ -25,6 +34,9 @@ export function ArenaInspectOverlay({
   stats,
   seatName,
   hasShieldCounter = false,
+  counters,
+  isToken = false,
+  equippedInfo = null,
   onCloseMobile,
 }: ArenaInspectOverlayProps) {
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
@@ -32,6 +44,49 @@ export function ArenaInspectOverlay({
     rulesId: card.rulesId,
   });
   const rulesText = getCardRulesText(card);
+  const activeCounterPills: Array<{ label: string; cls: string }> = [];
+  if (isToken) {
+    activeCounterPills.push({
+      label: 'FICHA (TOKEN)',
+      cls: 'border-amber-300/60 bg-amber-950/60 text-amber-200',
+    });
+  }
+  if (counters?.plusOne) {
+    activeCounterPills.push({
+      label: `+${counters.plusOne}/+${counters.plusOne} Marcador`,
+      cls: 'border-emerald-400/60 bg-emerald-950/60 text-emerald-200',
+    });
+  }
+  if (counters?.minusOne) {
+    activeCounterPills.push({
+      label: `-${counters.minusOne}/-${counters.minusOne} Marcador`,
+      cls: 'border-purple-400/60 bg-purple-950/60 text-purple-200',
+    });
+  }
+  if (counters?.shield) {
+    activeCounterPills.push({
+      label: `🛡️ Escudo ×${counters.shield}`,
+      cls: 'border-amber-300/60 bg-amber-500/20 text-amber-100',
+    });
+  }
+  if (counters?.loyalty) {
+    activeCounterPills.push({
+      label: `◈ Lealdade ${counters.loyalty}`,
+      cls: 'border-rose-400/60 bg-rose-950/60 text-rose-200',
+    });
+  }
+  if (counters?.charge) {
+    activeCounterPills.push({
+      label: `⚡ Carga ×${counters.charge}`,
+      cls: 'border-sky-400/60 bg-sky-950/60 text-sky-200',
+    });
+  }
+  if (equippedInfo) {
+    activeCounterPills.push({
+      label: `⚔️ ${equippedInfo}`,
+      cls: 'border-sky-300/60 bg-sky-950/65 text-sky-200',
+    });
+  }
 
   return (
     <>
@@ -57,6 +112,18 @@ export function ArenaInspectOverlay({
             </div>
             {seatName && (
               <p className="font-mono text-[10px] text-slate-400">{seatName}</p>
+            )}
+            {activeCounterPills.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {activeCounterPills.map((p, idx) => (
+                  <span
+                    key={idx}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${p.cls}`}
+                  >
+                    {p.label}
+                  </span>
+                ))}
+              </div>
             )}
             <p className="mt-1 font-readable text-[11px] leading-snug text-slate-200">
               {rulesText}
