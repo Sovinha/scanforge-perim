@@ -145,6 +145,9 @@ async function handleStart(chatId) {
     '/start ou /help — mostra esta ajuda',
     '/status — verifica o site, últimos commits, memória e uptime',
     '/logs — últimas 30 linhas dos logs do PM2',
+    '/tarefa <descrição> — adiciona uma tarefa à fila segura (TELEGRAM_TASKS.md)',
+    '/tarefas — lista todas as tarefas pendentes na fila',
+    '/limpar — limpa a fila de tarefas',
     '',
     'Qualquer outra mensagem de texto é enviada ao assistente DeepSeek.',
   ].join('\n');
@@ -227,6 +230,68 @@ async function askDeepSeek(userText) {
   return content.trim();
 }
 
+const TASKS_FILE = path.resolve(process.cwd(), 'TELEGRAM_TASKS.md');
+
+function readTasksList() {
+  try {
+    if (!fs.existsSync(TASKS_FILE)) return [];
+    return fs
+      .readFileSync(TASKS_FILE, 'utf8')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('- [ ] ') || l.startsWith('- [x] '));
+  } catch {
+    return [];
+  }
+}
+
+async function handleAddTask(chatId, desc) {
+  if (!desc) {
+    await sendMessage(
+      chatId,
+      'Uso: /tarefa <descrição>\nExemplo: /tarefa Refazer tela inicial com logo nova e artes de Magic'
+    );
+    return;
+  }
+  const existing = readTasksList();
+  const nextNum = existing.length + 1;
+  const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+  const line = `- [ ] #${nextNum} (${stamp} UTC) — ${desc}\n`;
+  if (!fs.existsSync(TASKS_FILE)) {
+    fs.writeFileSync(
+      TASKS_FILE,
+      '# Fila de Tarefas do Telegram — ScanForge: Planeswalker\'s Perim\n\n',
+      'utf8'
+    );
+  }
+  fs.appendFileSync(TASKS_FILE, line, 'utf8');
+  await sendMessage(
+    chatId,
+    `✅ Tarefa #${nextNum} adicionada à fila segura!\n\n"${desc}"\n\nQuando abrir o Antigravity no PC, é só pedir: "executa a fila do Telegram".`
+  );
+}
+
+async function handleListTasks(chatId) {
+  const tasks = readTasksList();
+  if (tasks.length === 0) {
+    await sendMessage(chatId, 'Fila vazia! Envie /tarefa <descrição> para adicionar uma ordem.');
+    return;
+  }
+  await sendMessage(
+    chatId,
+    `📋 Fila de Tarefas (${tasks.length}):\n\n${tasks.join('\n')}`
+  );
+}
+
+async function handleClearTasks(chatId) {
+  fs.writeFileSync(
+    TASKS_FILE,
+    '# Fila de Tarefas do Telegram — ScanForge: Planeswalker\'s Perim\n\n',
+    'utf8'
+  );
+  await sendMessage(chatId, '🧹 Fila de tarefas limpa!');
+}
+
 async function handleMessage(msg) {
   const chatId = msg.chat.id;
   const text = (msg.text || '').trim();
@@ -244,6 +309,19 @@ async function handleMessage(msg) {
   }
   if (command === '/logs') {
     await handleLogs(chatId);
+    return;
+  }
+  if (command === '/tarefa') {
+    const desc = text.slice(text.indexOf(' ') >= 0 ? text.indexOf(' ') + 1 : text.length).trim();
+    await handleAddTask(chatId, desc);
+    return;
+  }
+  if (command === '/tarefas') {
+    await handleListTasks(chatId);
+    return;
+  }
+  if (command === '/limpar') {
+    await handleClearTasks(chatId);
     return;
   }
 
