@@ -1,4 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
+import { getDynamicCardRecord } from './dynamicCards';
 import { extractCardId } from './duelTypes';
 import { isCardBannedInFormat } from './banlist';
 import type { CardDef, DeckEntry, ManaColor } from './types';
@@ -57,14 +58,23 @@ export function isPlaneswalkerCardId(cardId: string): boolean {
 
 export function isPlaneswalkerCard(card: CardDef | undefined): boolean {
   if (!card) return false;
+  const dyn = getDynamicCardRecord(card.id);
+  const tl = (dyn?.typeLine ?? '').toLowerCase();
   return (
     PLANESWALKER_CARD_IDS.has(card.id) ||
+    tl.includes('planeswalker') ||
     card.keywords.some((k) => k.toLowerCase() === 'planeswalker')
   );
 }
 
 export function isLegendaryCardId(cardId: string): boolean {
-  return ALL_LEGENDARY_CARD_IDS.has(extractCardId(cardId));
+  const id = extractCardId(cardId);
+  if (ALL_LEGENDARY_CARD_IDS.has(id)) return true;
+  const dyn = getDynamicCardRecord(id);
+  if (dyn?.typeLine && dyn.typeLine.toLowerCase().includes('legendary')) {
+    return true;
+  }
+  return false;
 }
 
 export function isLegalCommanderCard(cardId: string): {

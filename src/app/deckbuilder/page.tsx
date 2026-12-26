@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -149,6 +149,22 @@ export default function DeckbuilderPage() {
     () => decks.find((d) => d.id === activeDeckId) ?? decks[0] ?? null,
     [decks, activeDeckId]
   );
+
+  // Auto-select Commander format when viewing a Commander or 99-100 card deck
+  useEffect(() => {
+    if (!activeDeck) return;
+    const total = activeDeck.entries.reduce((acc, e) => acc + e.qty, 0);
+    const fmt = (activeDeck.format ?? '').toLowerCase();
+    if (fmt.includes('commander') || total >= 99) {
+      setSelectedFormat('COMMANDER');
+    } else if (fmt.includes('pauper')) {
+      setSelectedFormat('PAUPER');
+    } else if (fmt.includes('modern')) {
+      setSelectedFormat('MODERN');
+    } else if (fmt.includes('legacy')) {
+      setSelectedFormat('LEGACY');
+    }
+  }, [activeDeck?.id, activeDeck?.format]);
 
   const officialCards = useMemo(
     () => ALL_CARDS.filter((c) => isOfficialMtgCard(c.id)),

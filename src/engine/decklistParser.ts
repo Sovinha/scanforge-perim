@@ -1,5 +1,6 @@
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { resolveDynamicAliasCard } from './dynamicCards';
+import { isLegalCommanderCard } from './officialMtgRules';
 import {
   isOfficialMtgCard,
   SCRYFALL_EXACT_NAME_BY_ID,
@@ -25,6 +26,7 @@ export interface ParsedDecklistResult {
   externalMainRefs: SideboardEntry[];
   sideboardEntries: SideboardEntry[];
   commanderCardId?: string;
+  inferredFormatId?: 'COMMANDER' | 'STANDARD';
   totalMainQty: number;
   totalMatchedMainQty: number;
   totalUnmatchedMainQty: number;
@@ -241,8 +243,26 @@ export function parseDecklistText(raw: string): ParsedDecklistResult {
     }
   }
 
-  const commanderCardId = commanderLines.find((l) => l.matchedCard)?.matchedCard
-    ?.id;
+  const totalCommanderQty = commanderLines.reduce((s, l) => s + l.qty, 0);
+  const totalAllQty = totalMainQty + totalCommanderQty;
+  const isSingletonMain = Array.from(entryTotals.entries()).every(([cid, q]) => {
+    const basicIds = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
+    return basicIds.has(cid) || q <= 1;
+  });
+
+  const inferredFormatId: 'COMMANDER' | 'STANDARD' =
+    commanderLines.length > 0 || totalAllQty >= 99 || (totalAllQty >= 60 && isSingletonMain)
+      ? 'COMMANDER'
+      : 'STANDARD';
+
+  let commanderCardId = commanderLines.find((l) => l.matchedCard)?.matchedCard?.id;
+  // Auto-detect first legal Legendary Creature as Commander when importing a 99-100 card singleton deck without a "Commander" header
+  if (!commanderCardId && inferredFormatId === 'COMMANDER') {
+    const candidateLine = mainLines.find(
+      (l) => l.matchedCard && isLegalCommanderCard(l.matchedCard.id).legal
+    );
+    commanderCardId = candidateLine?.matchedCard?.id;
+  }
 
   return {
     mainLines,
@@ -254,6 +274,7 @@ export function parseDecklistText(raw: string): ParsedDecklistResult {
     externalMainRefs: Array.from(externalMap.values()),
     sideboardEntries: Array.from(sideboardMap.values()),
     commanderCardId,
+    inferredFormatId,
     totalMainQty,
     totalMatchedMainQty,
     totalUnmatchedMainQty,

@@ -116,12 +116,24 @@ export function DeckImportExportModal({
     playSfx('QUEST_CLAIM');
 
     const inferredColors = new Set<ManaColor>();
-    for (const entry of finalParsed.matchedMainEntries) {
-      const c = CARDS_BY_ID.get(entry.cardId);
-      if (c) {
-        for (const col of c.colors) inferredColors.add(col);
+    const resolvedCmdCard = finalParsed.commanderCardId
+      ? CARDS_BY_ID.get(finalParsed.commanderCardId)
+      : undefined;
+    if (resolvedCmdCard && finalParsed.inferredFormatId === 'COMMANDER') {
+      for (const col of resolvedCmdCard.colors) {
+        if (col !== 'C') inferredColors.add(col);
+      }
+    } else {
+      for (const entry of finalParsed.matchedMainEntries) {
+        const c = CARDS_BY_ID.get(entry.cardId);
+        if (c && c.type !== 'LAND') {
+          for (const col of c.colors) {
+            if (col !== 'C') inferredColors.add(col);
+          }
+        }
       }
     }
+    if (inferredColors.size === 0) inferredColors.add('C');
 
     const baseId =
       importTarget === 'REPLACE' && activeDeck
@@ -134,7 +146,10 @@ export function DeckImportExportModal({
         importTarget === 'REPLACE' && activeDeck
           ? activeDeck.name
           : deckName.trim() || 'Deck Importado',
-      format: 'Importado (MTGA)',
+      format:
+        finalParsed.inferredFormatId === 'COMMANDER'
+          ? 'Commander'
+          : 'Padrão',
       era: 'Custom',
       tier: 'Custom',
       npcId: 'player',
