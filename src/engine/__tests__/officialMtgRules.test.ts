@@ -3,12 +3,15 @@ import { CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import {
   applyHpDelta,
   arenaActivateLoyalty,
+  arenaActivateToken,
   arenaAssignBlockers,
   arenaCanAttack,
   arenaCanBlock,
   arenaCastCommander,
+  arenaCastFromGraveyard,
   arenaCreateToken,
   arenaCrewVehicle,
+  arenaCycleCard,
   arenaDeclareAttackers,
   arenaHasKeyword,
   arenaPassTurn,
@@ -18,7 +21,10 @@ import {
   arenaResolveHandReveal,
   arenaResolveScry,
   arenaResolveTopOfStack,
+  arenaStationPermanent,
   arenaTapMana,
+  arenaTransformPermanent,
+  arenaUnlockRoom,
   createArenaDuel,
   enforceLegendRuleSba,
   getProducibleManaColors,
@@ -1346,10 +1352,234 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 17. Automação Oficial Completa (Vidência Interativa, Limpeza 7 cartas 514.1 e Grimório Vazio/Jace 704.5b) OK');
 
+  // 18. All 3 Packages + Vorinclex // The Grand Evolution (Vorinclex // A Grande Evolução)
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_vorinclex-tdfc',
+          name: 'Vorinclex',
+          colors: ['G'],
+          manaCost: '{3}{G}{G}',
+          cmc: 5,
+          type: 'CREATURE',
+          power: 6,
+          toughness: 6,
+          keywords: ['Reach', 'Trample'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 120,
+          goldPrice: 300,
+          tierCap: 'MYTHIC',
+          regionTag: 'MOM',
+        },
+        exactName: 'Vorinclex',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'MOM',
+        collectorNumber: '213',
+        oracleText:
+          'Reach, trample\nWhen Vorinclex enters, search your library for up to two Forest cards, reveal them, put them into your hand, then shuffle.\n{6}{G}{G}: Exile Vorinclex, then return it to the battlefield transformed under its owner\'s control. Activate only as a sorcery.',
+        typeLine: 'Legendary Creature — Phyrexian Praetor',
+      },
+      {
+        card: {
+          id: 'sf_test-cycler',
+          name: 'Shark Typhoon Test',
+          colors: ['U'],
+          manaCost: '{5}{U}',
+          cmc: 6,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 10,
+          goldPrice: 30,
+          tierCap: 'RARE',
+          regionTag: 'IKO',
+        },
+        exactName: 'Shark Typhoon Test',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'IKO',
+        collectorNumber: '67',
+        oracleText: 'Cycling {2}',
+        typeLine: 'Enchantment',
+      },
+      {
+        card: {
+          id: 'sf_test-station',
+          name: 'Dawnhome Vessel',
+          colors: ['C'],
+          manaCost: '{3}',
+          cmc: 3,
+          type: 'ARTIFACT',
+          power: 5,
+          toughness: 5,
+          keywords: ['Flying'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 10,
+          goldPrice: 30,
+          tierCap: 'RARE',
+          regionTag: 'EOE',
+        },
+        exactName: 'Dawnhome Vessel',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'EOE',
+        collectorNumber: '10',
+        oracleText: 'Station\n3+ | Flying',
+        typeLine: 'Artifact — Spacecraft',
+      },
+    ],
+    false
+  );
+
+  // 18A: Predefined Tokens (Food +3 HP, Clue Draw 1, Lander fetch tapped land)
+  let advTokState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('forest'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  advTokState = arenaCreateToken(advTokState, 'PLAYER', 'FOOD');
+  advTokState = arenaCreateToken(advTokState, 'PLAYER', 'CLUE');
+  advTokState = arenaCreateToken(advTokState, 'PLAYER', 'LANDER');
+  advTokState = {
+    ...advTokState,
+    seats: {
+      ...advTokState.seats,
+      PLAYER: {
+        ...advTokState.seats.PLAYER,
+        life: 15,
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 6, C: 0 },
+      },
+    },
+  };
+  const foodPerm = advTokState.seats.PLAYER.battlefield.find((p) => p.cardId === 'token-food')!;
+  const cluePerm = advTokState.seats.PLAYER.battlefield.find((p) => p.cardId === 'token-clue')!;
+  const landerPerm = advTokState.seats.PLAYER.battlefield.find((p) => p.cardId === 'token-lander')!;
+  const handBeforeClue = advTokState.seats.PLAYER.hand.length;
+  advTokState = arenaActivateToken(advTokState, 'PLAYER', foodPerm.instanceId);
+  assert.equal(advTokState.seats.PLAYER.life, 18, 'Food deve curar +3 HP');
+  advTokState = arenaActivateToken(advTokState, 'PLAYER', cluePerm.instanceId);
+  assert.equal(advTokState.seats.PLAYER.hand.length, handBeforeClue + 1, 'Clue deve comprar 1 carta');
+  advTokState = arenaActivateToken(advTokState, 'PLAYER', landerPerm.instanceId);
+  assert.ok(
+    advTokState.seats.PLAYER.battlefield.some((p) => p.cardId === 'forest' && p.tapped),
+    'Lander deve buscar terreno básico virado'
+  );
+
+  // 18B: Cycling from hand
+  advTokState = {
+    ...advTokState,
+    seats: {
+      ...advTokState.seats,
+      PLAYER: {
+        ...advTokState.seats.PLAYER,
+        hand: ['sf_test-cycler'],
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 2, C: 0 },
+      },
+    },
+  };
+  advTokState = arenaCycleCard(advTokState, 'PLAYER', 'sf_test-cycler');
+  assert.ok(advTokState.seats.PLAYER.graveyard.includes('sf_test-cycler'), 'Cycling deve descartar a carta');
+  assert.equal(advTokState.seats.PLAYER.hand.length, 1, 'Cycling deve comprar 1 carta');
+
+  // 18C: Station (Spacecraft) charges & becomes creature at threshold
+  advTokState = {
+    ...advTokState,
+    seats: {
+      ...advTokState.seats,
+      PLAYER: {
+        ...advTokState.seats.PLAYER,
+        battlefield: [
+          makePerm('ship-1', 'sf_test-station', 'PLAYER'),
+          makePerm('pilot-big', 'serra-angel', 'PLAYER'), // 4 power
+        ],
+      },
+    },
+  };
+  advTokState = arenaStationPermanent(advTokState, 'PLAYER', 'ship-1');
+  const chargedShip = advTokState.seats.PLAYER.battlefield.find((p) => p.instanceId === 'ship-1')!;
+  assert.equal(chargedShip.counters.charge, 4, 'Station deve adicionar cargas iguais ao poder da criatura virada');
+  assert.equal(
+    isPermanentCurrentlyCreature(advTokState, chargedShip),
+    true,
+    'Spacecraft com 4/3+ cargas passa a ser criatura'
+  );
+
+  // 18D: Vorinclex // A Grande Evolução (ETB 2 Forests -> Transform -> Cap I mill 10 + 2 creatures -> Cap II +7 counters -> Cap III back to Vorinclex!)
+  let vorState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('forest'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  vorState = {
+    ...vorState,
+    seats: {
+      ...vorState.seats,
+      PLAYER: {
+        ...vorState.seats.PLAYER,
+        hand: ['sf_vorinclex-tdfc'],
+        deck: [
+          'llanowar-elves',
+          'savannah-lions',
+          ...Array(15).fill('forest'),
+        ],
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 13, C: 0 }, // 5 cast + 8 transform
+      },
+    },
+  };
+  const handPreVor = vorState.seats.PLAYER.hand.length;
+  vorState = arenaResolveTopOfStack(arenaPushSpellToStack(vorState, 'PLAYER', 'sf_vorinclex-tdfc'));
+  const vorPerm = vorState.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_vorinclex-tdfc')!;
+  assert.ok(vorPerm, 'Vorinclex deve entrar no campo');
+  assert.equal(vorState.seats.PLAYER.hand.length, handPreVor - 1 + 2, 'Vorinclex ETB deve buscar 2 Florestas para a mão');
+
+  vorState = arenaTransformPermanent(vorState, 'PLAYER', vorPerm.instanceId);
+  const sagaVor = vorState.seats.PLAYER.battlefield.find((p) => p.instanceId === vorPerm.instanceId)!;
+  assert.equal(sagaVor.isTransformed, true, 'Vorinclex deve transformar em A Grande Evolução');
+  assert.equal(sagaVor.counters.charge, 1, 'A Grande Evolução entra no Cap. I');
+  assert.ok(
+    vorState.seats.PLAYER.battlefield.some((p) => p.cardId === 'llanowar-elves') &&
+      vorState.seats.PLAYER.battlefield.some((p) => p.cardId === 'savannah-lions'),
+    'A Grande Evolução Cap. I deve triturar 10 e colocar até 2 criaturas em campo'
+  );
+
+  // Advance to next PLAYER turn -> Cap. II (+7 counters distributed!)
+  vorState = arenaPassTurn(vorState);
+  vorState = arenaPassTurn(vorState);
+  const totalPlusOne = vorState.seats.PLAYER.battlefield.reduce(
+    (acc, p) => acc + (p.counters?.plusOne ?? 0),
+    0
+  );
+  assert.equal(totalPlusOne, 7, 'A Grande Evolução Cap. II deve distribuir exatos 7 marcadores +1/+1');
+
+  // Advance to next PLAYER turn -> Cap. III (exiles and returns as Vorinclex 6/6!)
+  vorState = arenaPassTurn(vorState);
+  vorState = arenaPassTurn(vorState);
+  const backVor = vorState.seats.PLAYER.battlefield.find((p) => p.instanceId === vorPerm.instanceId)!;
+  assert.equal(backVor.isTransformed, false, 'A Grande Evolução Cap. III deve retornar como Vorinclex');
+  assert.equal(backVor.counters.charge, 0, 'Marcadores de conhecimento são zerados ao retornar');
+  console.log('✔ 18. Pacotes 1–3 (Tokens 111.10, Cycling, Station) + Vorinclex // A Grande Evolução OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
+  void arenaCastFromGraveyard;
+  void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 17 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 18 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

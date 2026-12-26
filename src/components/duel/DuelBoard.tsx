@@ -84,6 +84,7 @@ import {
   DIFFICULTY_CONFIGS,
   arenaActivateAbility,
   arenaActivateLoyalty,
+  arenaActivateToken,
   arenaActivateTowerModifier,
   arenaAdvanceUntilPlayerTurn,
   arenaAssignBlockers,
@@ -92,9 +93,11 @@ import {
   arenaCanBlock,
   arenaCanCastCommander,
   arenaCanTapMana,
+  arenaCastFromGraveyard,
   arenaChooseSmartBlockers,
   arenaChooseStartingOrder,
   arenaCrewVehicle,
+  arenaCycleCard,
   arenaDeclareAttackers,
   arenaEquipArtifact,
   arenaFlipCoin,
@@ -107,7 +110,10 @@ import {
   arenaResolveHandReveal,
   arenaResolveScry,
   arenaSpendMugic,
+  arenaStationPermanent,
   arenaTapMana,
+  arenaTransformPermanent,
+  arenaUnlockRoom,
   createArenaDuel,
   createStoryArenaDuel,
   getCardsToBottomForMulligan,
@@ -137,6 +143,16 @@ import {
   parseOracleSpellModes,
   type OracleSpellMode,
 } from '@/engine/oracleEffects';
+import {
+  getActivatableTokenSpec,
+  getStationThreshold,
+  getTransformActivationCost,
+  isRoomCard,
+  parseEscapeCost,
+  parseFlashbackCost,
+  parseRoomUnlockCost,
+  parseUnearthCost,
+} from '@/engine/mtgAdvancedMechanics';
 import { extractCardId } from '@/engine/duelTypes';
 import { formatStars } from '@/engine/towerModifiers';
 import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
@@ -2018,6 +2034,26 @@ export function DuelBoard() {
           setArena(arenaLevelUpClassSmart(arena, 'PLAYER', perm.instanceId));
           return;
         }
+        if (activatableTokenEntry) {
+          playSfx('SPELL');
+          setArena(arenaActivateToken(arena, 'PLAYER', perm.instanceId));
+          return;
+        }
+        if (canTransformNow) {
+          playSfx('SPELL');
+          setArena(arenaTransformPermanent(arena, 'PLAYER', perm.instanceId));
+          return;
+        }
+        if (canStationNow) {
+          playSfx('SPELL');
+          setArena(arenaStationPermanent(arena, 'PLAYER', perm.instanceId));
+          return;
+        }
+        if (canUnlockRoomNow) {
+          playSfx('SPELL');
+          setArena(arenaUnlockRoom(arena, 'PLAYER', perm.instanceId));
+          return;
+        }
         if (usableAbilities.length > 0) {
           const ab = usableAbilities[0];
           if (ab.targetMode === 'NONE') {
@@ -2109,6 +2145,49 @@ export function DuelBoard() {
           ? arenaGetNextClassLevel(arena, 'PLAYER', perm)
           : null;
 
+      const activatableTokenEntry =
+        !isEnemy && isHumanSeat && !isPreGamePending && !arena.winnerTeam && perm.isToken
+          ? getActivatableTokenSpec(perm.cardId)
+          : null;
+
+      const transformCostStr =
+        !isEnemy && isHumanSeat && isPlayerMain && !perm.isTransformed
+          ? getTransformActivationCost(card)
+          : null;
+      const canTransformNow = Boolean(
+        transformCostStr &&
+          arenaCanAffordWithAutoTap(arena, 'PLAYER', {
+            ...card,
+            manaCost: transformCostStr,
+            cmc: 0,
+          })
+      );
+
+      const canStationNow =
+        !isEnemy &&
+        isHumanSeat &&
+        isPlayerMain &&
+        getStationThreshold(card) !== null &&
+        seat.battlefield.some(
+          (p) =>
+            p.instanceId !== perm.instanceId &&
+            !p.tapped &&
+            CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+        );
+
+      const roomUnlockCostStr =
+        !isEnemy && isHumanSeat && isPlayerMain && isRoomCard(card) && !perm.isRoomUnlocked
+          ? parseRoomUnlockCost(card)
+          : null;
+      const canUnlockRoomNow = Boolean(
+        roomUnlockCostStr &&
+          arenaCanAffordWithAutoTap(arena, 'PLAYER', {
+            ...card,
+            manaCost: roomUnlockCostStr,
+            cmc: 0,
+          })
+      );
+
       const usableAbilities =
         !isEnemy &&
         isHumanSeat &&
@@ -2171,6 +2250,26 @@ export function DuelBoard() {
                   text: `⬆️ Nv. ${nextClassLevel.level} (${nextClassLevel.manaCost})`,
                   tone: 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white',
                 }
+              : activatableTokenEntry
+                ? {
+                    text: activatableTokenEntry.spec.activationLabel ?? 'Ativar Ficha',
+                    tone: 'bg-gradient-to-r from-amber-500 to-yellow-500 text-[#0a0d13]',
+                  }
+                : canTransformNow
+                  ? {
+                      text: `🔄 Transformar (${transformCostStr})`,
+                      tone: 'bg-gradient-to-r from-emerald-500 to-lime-400 text-[#0a0d13]',
+                    }
+                  : canStationNow
+                    ? {
+                        text: `🛸 Station`,
+                        tone: 'bg-gradient-to-r from-cyan-500 to-sky-500 text-white',
+                      }
+                    : canUnlockRoomNow
+                      ? {
+                          text: `🚪 Destrancar (${roomUnlockCostStr})`,
+                          tone: 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white',
+                        }
               : canFirebreathe
             ? { text: '🔥 {R}: +1/+0', tone: 'bg-orange-600 text-white' }
             : canActivateLoyalty
@@ -4811,9 +4910,52 @@ export function DuelBoard() {
                       {list.map((gid, i) => {
                         const c = CARDS_BY_ID.get(extractCardId(gid));
                         if (!c) return null;
+                        const isOwnGy =
+                          zoneViewer.seatId === 'PLAYER' &&
+                          zoneViewer.zone === 'GRAVEYARD' &&
+                          !arena.winnerTeam;
+                        const fbCost = isOwnGy ? parseFlashbackCost(c) : null;
+                        const ueCost = isOwnGy ? parseUnearthCost(c) : null;
+                        const escInfo = isOwnGy ? parseEscapeCost(c) : null;
                         return (
-                          <div key={`${gid}-${i}`}>
+                          <div key={`${gid}-${i}`} className="flex flex-col gap-1">
                             <RealMtgCard card={c} size="small" />
+                            {fbCost && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('SPELL');
+                                  setArena(arenaCastFromGraveyard(arena, 'PLAYER', i, 'FLASHBACK'));
+                                }}
+                                className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-indigo-500"
+                              >
+                                Recap. {fbCost}
+                              </button>
+                            )}
+                            {ueCost && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('SPELL');
+                                  setArena(arenaCastFromGraveyard(arena, 'PLAYER', i, 'UNEARTH'));
+                                }}
+                                className="rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-rose-500"
+                              >
+                                Desent. {ueCost}
+                              </button>
+                            )}
+                            {escInfo && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('SPELL');
+                                  setArena(arenaCastFromGraveyard(arena, 'PLAYER', i, 'ESCAPE'));
+                                }}
+                                className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-amber-500"
+                              >
+                                Escap. {escInfo.manaCost}
+                              </button>
+                            )}
                           </div>
                         );
                       })}

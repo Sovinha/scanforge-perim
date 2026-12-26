@@ -25,6 +25,11 @@ import {
   getPermanentSubtype,
   getSagaMaxChapter,
 } from '@/engine/permanentTypes';
+import {
+  getStationThreshold,
+  isRoomCard,
+  isVorinclexTransformCard,
+} from '@/engine/mtgAdvancedMechanics';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import type { CardDef } from '@/engine/types';
 
@@ -315,6 +320,10 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             if (equippedLabel) {
               tagText = `⚔️ ${equippedLabel}`;
               tagTone = 'border border-sky-300/70 bg-sky-950/90 text-sky-200';
+            } else if (perm.isTransformed && isVorinclexTransformCard(card)) {
+              const curCh = Math.max(1, chargeCounters || 1);
+              tagText = `📖 Grande Evol. ${formatRomanChapter(curCh)}/III`;
+              tagTone = 'border border-emerald-300/80 bg-emerald-950/92 text-emerald-100';
             } else if (isToken) {
               tagText = 'FICHA';
             } else if (subtype === 'SAGA') {
@@ -330,6 +339,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               tagTone = isCrewedVehicle
                 ? 'border border-emerald-300/80 bg-emerald-950/92 text-emerald-200'
                 : 'border border-slate-300/60 bg-slate-900/90 text-slate-200';
+            } else if (getStationThreshold(card) !== null) {
+              tagText = `🛸 ${chargeCounters}/${getStationThreshold(card)}`;
+              tagTone = 'border border-cyan-300/80 bg-cyan-950/92 text-cyan-100';
+            } else if (isRoomCard(card)) {
+              tagText = perm.isRoomUnlocked ? '🚪 Sala Aberta' : '🚪 Sala (1/2)';
+              tagTone = 'border border-violet-300/80 bg-violet-950/92 text-violet-100';
             } else if (subtype === 'AURA') {
               tagText = '✨ Aura';
               tagTone = 'border border-fuchsia-300/70 bg-fuchsia-950/90 text-fuchsia-200';

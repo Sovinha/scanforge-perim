@@ -60,6 +60,22 @@ import {
   type OracleEffectAction,
 } from './oracleEffects';
 import {
+  PREDEFINED_TOKEN_SPECS,
+  getActivatableTokenSpec,
+  getStationThreshold,
+  getTransformActivationCost,
+  isCaseCard,
+  isRoomCard,
+  isVorinclexTransformCard,
+  parseCyclingCost,
+  parseEscapeCost,
+  parseFlashbackCost,
+  parseNinjutsuCost,
+  parseRoomUnlockCost,
+  parseUnearthCost,
+  type ArenaTokenKind,
+} from './mtgAdvancedMechanics';
+import {
   formatStars,
   getSeatModifierRank,
   rollInitialTowerModifiers,
@@ -317,6 +333,10 @@ export interface ArenaPermanent {
   tempKeywords?: string[];
   preventDamageUntilTurn?: number;
   isCrewedThisTurn?: boolean;
+  isTransformed?: boolean;
+  isRoomUnlocked?: boolean;
+  isCaseSolved?: boolean;
+  attachedToPermId?: string;
   loyaltyActivatedTurn?: number;
   counters: PermanentCounters;
   isArmy?: boolean;
@@ -649,6 +669,13 @@ export function isPermanentCurrentlyCreature(
   if (getPermanentSubtype(card) === 'VEHICLE') {
     return Boolean(perm.isCrewedThisTurn);
   }
+  if (perm.isTransformed && isVorinclexTransformCard(card)) {
+    return false; // Back face "A Grande Evolução" is an Enchantment — Saga
+  }
+  const stationNeed = getStationThreshold(card);
+  if (stationNeed !== null && !card.type.includes('CREATURE')) {
+    return (perm.counters?.charge ?? 0) >= stationNeed;
+  }
   return card.type === 'CREATURE';
 }
 
@@ -830,6 +857,36 @@ export function enforceLegendRuleSba(
   state: ArenaDuelState,
   seatId: SeatId
 ): ArenaDuelState {
+  // Also enforce Rule 704.5m: unattached/orphaned Auras go to their owner's graveyard
+  const allLiveIds = new Set<string>();
+  for (const sid of state.seatOrder) {
+    for (const p of state.seats[sid].battlefield) {
+      allLiveIds.add(p.instanceId);
+    }
+  }
+  const sCur = state.seats[seatId];
+  const orphanedAuras = sCur.battlefield.filter(
+    (p) => p.attachedToPermId && !allLiveIds.has(p.attachedToPermId)
+  );
+  if (orphanedAuras.length > 0) {
+    const orphanIds = new Set(orphanedAuras.map((p) => p.instanceId));
+    state = {
+      ...state,
+      seats: {
+        ...state.seats,
+        [seatId]: {
+          ...sCur,
+          battlefield: sCur.battlefield.filter((p) => !orphanIds.has(p.instanceId)),
+          graveyard: [...sCur.graveyard, ...orphanedAuras.map((p) => extractCardId(p.cardId))],
+        },
+      },
+      log: [
+        ...state.log,
+        `⚖️ [Aura · Regra 704.5m] ${orphanedAuras.length} Aura(s) sem criatura anexada foi(ram) ao cemitério.`,
+      ],
+    };
+  }
+
   const seat = state.seats[seatId];
   if (!seat) return state;
   const seen = new Map<string, string>();
@@ -1804,6 +1861,45 @@ function applyEtbTriggers(
       break;
     }
     default: {
+      if (isVorinclexTransformCard(card)) {
+        // Official Vorinclex ETB: search library for up to 2 Forest cards and put them into your hand
+        const curSeat = next.seats[seatId];
+        const deckCopy = [...curSeat.deck];
+        const foundForests: string[] = [];
+        for (let i = 0; i < 2; i += 1) {
+          const fIdx = deckCopy.findIndex((cid) => {
+            const base = extractCardId(cid);
+            const cDef = CARDS_BY_ID.get(base);
+            return (
+              cDef?.type === 'LAND' &&
+              (base === 'forest' || cDef.name.toLowerCase().includes('forest'))
+            );
+          });
+          if (fIdx < 0) break;
+          foundForests.push(deckCopy.splice(fIdx, 1)[0]);
+        }
+        if (foundForests.length > 0) {
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [seatId]: {
+                ...curSeat,
+                deck: deckCopy,
+                hand: [...curSeat.hand, ...foundForests],
+              },
+            },
+          };
+        }
+        next = pushTrigger(
+          next,
+          'ETB',
+          card.name,
+          seat.name,
+          `Buscou ${foundForests.length} card(s) de Floresta no grimório para a mão!`
+        );
+        break;
+      }
       const oracleEtbs = parseOracleEtbEffects(card);
       if (oracleEtbs.length > 0) {
         next = executeOracleActions(next, seatId, card, oracleEtbs, {
@@ -5468,7 +5564,9 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   const sagasToAdvance = withTower.seats[nextSeatId].battlefield.filter((p) => {
     if (p.isToken) return false;
     const c = CARDS_BY_ID.get(extractCardId(p.cardId));
-    return Boolean(c && getPermanentSubtype(c) === 'SAGA');
+    if (!c) return false;
+    if (p.isTransformed && isVorinclexTransformCard(c)) return true;
+    return getPermanentSubtype(c) === 'SAGA';
   });
 
   for (const sagaPerm of sagasToAdvance) {
@@ -5477,6 +5575,101 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
     const curSeat = withTower.seats[nextSeatId];
     const livePerm = curSeat.battlefield.find((p) => p.instanceId === sagaPerm.instanceId);
     if (!livePerm) continue;
+
+    // Special TDFC Saga back face: Vorinclex // A Grande Evolução (The Grand Evolution)
+    if (livePerm.isTransformed && isVorinclexTransformCard(sagaCard)) {
+      const nextLore = (livePerm.counters?.charge ?? 0) + 1;
+      withTower = {
+        ...withTower,
+        seats: {
+          ...withTower.seats,
+          [nextSeatId]: {
+            ...curSeat,
+            battlefield: curSeat.battlefield.map((p) =>
+              p.instanceId === sagaPerm.instanceId
+                ? {
+                    ...p,
+                    counters: normalizeCounters({ ...p.counters, charge: nextLore }),
+                  }
+                : p
+            ),
+          },
+        },
+        log: [
+          ...withTower.log,
+          `📖 [A Grande Evolução] Capítulo ${formatRomanChapter(nextLore)}/III!`,
+        ],
+      };
+
+      if (nextLore === 2) {
+        // Chapter II: Distribute seven +1/+1 counters among creatures you control
+        const s2 = withTower.seats[nextSeatId];
+        const myCreatures = s2.battlefield.filter((p) =>
+          isPermanentCurrentlyCreature(withTower, p)
+        );
+        if (myCreatures.length > 0) {
+          const per = Math.floor(7 / myCreatures.length);
+          let rem = 7 % myCreatures.length;
+          const addMap = new Map<string, number>();
+          for (const cr of myCreatures) {
+            const add = per + (rem > 0 ? 1 : 0);
+            if (rem > 0) rem -= 1;
+            addMap.set(cr.instanceId, add);
+          }
+          withTower = {
+            ...withTower,
+            seats: {
+              ...withTower.seats,
+              [nextSeatId]: {
+                ...s2,
+                battlefield: s2.battlefield.map((p) =>
+                  addMap.has(p.instanceId)
+                    ? {
+                        ...p,
+                        counters: normalizeCounters({
+                          ...p.counters,
+                          plusOne: p.counters.plusOne + (addMap.get(p.instanceId) ?? 0),
+                        }),
+                      }
+                    : p
+                ),
+              },
+            },
+            log: [
+              ...withTower.log,
+              `💚 [A Grande Evolução · Cap. II] Distribuiu 7 marcadores +1/+1 entre ${myCreatures.length} criatura(s)!`,
+            ],
+          };
+        }
+      } else if (nextLore >= 3) {
+        // Chapter III: Exile this Saga, return front-face up (Vorinclex)
+        const s3 = withTower.seats[nextSeatId];
+        withTower = {
+          ...withTower,
+          seats: {
+            ...withTower.seats,
+            [nextSeatId]: {
+              ...s3,
+              battlefield: s3.battlefield.map((p) =>
+                p.instanceId === sagaPerm.instanceId
+                  ? {
+                      ...p,
+                      isTransformed: false,
+                      summoningSickness: true,
+                      counters: normalizeCounters({ ...p.counters, charge: 0 }),
+                    }
+                  : p
+              ),
+            },
+          },
+          log: [
+            ...withTower.log,
+            `⚔️ [A Grande Evolução · Cap. III] Criaturas ganharam Luta! A Saga foi exilada e retornou como Vorinclex (6/6)!`,
+          ],
+        };
+      }
+      continue;
+    }
 
     const nextLore = (livePerm.counters?.charge ?? 0) + 1;
     const maxChap = getSagaMaxChapter(sagaCard);
@@ -5646,6 +5839,7 @@ export function arenaActivateTowerModifier(
 
   return state;
 }
+
 
 export function arenaRunAiSeatTurn(state: ArenaDuelState): ArenaDuelState {
   if (state.winnerTeam) return state;
@@ -5915,73 +6109,31 @@ export function arenaAdvanceUntilPlayerTurn(
 export function arenaCreateToken(
   state: ArenaDuelState,
   seatId: SeatId,
-  tokenKind:
-    | 'SOLDIER'
-    | 'ZOMBIE'
-    | 'BEAST'
-    | 'WURM_DEATHTOUCH'
-    | 'WURM_LIFELINK'
-    | 'TREASURE'
+  tokenKind: ArenaTokenKind
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   if (!seat || seat.eliminated) return state;
 
-  const TOKEN_SPECS: Record<
-    typeof tokenKind,
-    { cardId: string; label: string; power: number; toughness: number; keywords: string[] }
-  > = {
-    SOLDIER: {
-      cardId: 'token-soldier',
-      label: 'Ficha Soldado 1/1',
-      power: 1,
-      toughness: 1,
-      keywords: [],
-    },
-    ZOMBIE: {
-      cardId: 'token-zombie',
-      label: 'Ficha Zumbi 2/2',
-      power: 2,
-      toughness: 2,
-      keywords: [],
-    },
-    BEAST: {
-      cardId: 'token-beast',
-      label: 'Ficha Besta 3/3',
-      power: 3,
-      toughness: 3,
-      keywords: [],
-    },
-    WURM_DEATHTOUCH: {
-      cardId: 'token-wurm-deathtouch',
-      label: 'Ficha Vorme 3/3 (Toque Mortífero)',
-      power: 3,
-      toughness: 3,
-      keywords: ['Deathtouch', 'Artifact'],
-    },
-    WURM_LIFELINK: {
-      cardId: 'token-wurm-lifelink',
-      label: 'Ficha Vorme 3/3 (Vínculo com a Vida)',
-      power: 3,
-      toughness: 3,
-      keywords: ['Lifelink', 'Artifact'],
-    },
-    TREASURE: {
-      cardId: 'token-treasure',
-      label: 'Ficha Tesouro',
-      power: 0,
-      toughness: 0,
-      keywords: ['Artifact'],
-    },
-  };
-
-  const spec = TOKEN_SPECS[tokenKind];
+  const spec = PREDEFINED_TOKEN_SPECS[tokenKind];
+  const nonCreatureTokens = new Set<ArenaTokenKind>([
+    'TREASURE',
+    'FOOD',
+    'CLUE',
+    'BLOOD',
+    'MAP',
+    'JUNK',
+    'POWERSTONE',
+    'GOLD',
+    'INCUBATOR',
+    'LANDER',
+  ]);
 
   const tokenPerm: ArenaPermanent = {
     instanceId: `tok_${tokenKind.toLowerCase()}_${state.turn}_${Math.random().toString(36).slice(2, 7)}`,
     cardId: spec.cardId,
     controller: seatId,
     tapped: false,
-    summoningSickness: tokenKind !== 'TREASURE',
+    summoningSickness: !nonCreatureTokens.has(tokenKind),
     tempPowerMod: 0,
     tempToughnessMod: 0,
     isToken: true,
@@ -5989,7 +6141,10 @@ export function arenaCreateToken(
     tokenPower: spec.power,
     tokenToughness: spec.toughness,
     tokenKeywords: spec.keywords,
-    counters: emptyCounters(),
+    counters:
+      tokenKind === 'INCUBATOR'
+        ? normalizeCounters({ ...emptyCounters(), plusOne: 2 })
+        : emptyCounters(),
   };
 
   return {
@@ -8149,4 +8304,612 @@ export function arenaCheckAiStackResponses(
   }
 
   return state;
+}
+
+/**
+ * Helper to create a minimal cost-only CardDef for paying arbitrary mana cost strings.
+ */
+function makeCostStub(id: string, manaCost: string): CardDef {
+  return {
+    id,
+    name: id,
+    colors: ['C'],
+    manaCost,
+    cmc: 0,
+    type: 'ARTIFACT',
+    keywords: [],
+    rulesId: 'VANILLA_KEYWORDS',
+    realBrlRef: 0,
+    goldPrice: 0,
+    tierCap: 'COMMON',
+    regionTag: 'COST',
+  };
+}
+
+/**
+ * Package 1 — Predefined Tokens (CR 111.10) activation:
+ * Supports Treasure, Gold, Powerstone, Food, Clue, Blood, Map, Junk, Incubator, Lander.
+ */
+export function arenaActivateToken(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  tokenPermId: string
+): ArenaDuelState {
+  if (state.winnerTeam) return state;
+  const seat = state.seats[seatId];
+  if (!seat || seat.eliminated) return state;
+  const perm = seat.battlefield.find((p) => p.instanceId === tokenPermId);
+  if (!perm || !perm.isToken) return state;
+  const entry = getActivatableTokenSpec(perm.cardId);
+  if (!entry) return state;
+  const { spec } = entry;
+  if (spec.requiresTap && perm.tapped) return state;
+  if (
+    spec.sorceryOnly &&
+    (state.activeSeatId !== seatId ||
+      (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') ||
+      state.stack.length > 0)
+  ) {
+    return state;
+  }
+  if (spec.requiresDiscard && seat.hand.length === 0) return state;
+
+  let nextPool = seat.manaPool;
+  if (spec.manaCost) {
+    const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`tok_cost_${perm.cardId}`, spec.manaCost), state);
+    if (!paid) return state;
+    nextPool = paid;
+  }
+
+  let nextBf = spec.requiresSacrifice
+    ? seat.battlefield.filter((p) => p.instanceId !== tokenPermId)
+    : seat.battlefield.map((p) =>
+        p.instanceId === tokenPermId && spec.requiresTap ? { ...p, tapped: true } : p
+      );
+  let nextHand = seat.hand;
+  let nextGy = seat.graveyard;
+  if (spec.requiresDiscard && nextHand.length > 0) {
+    const dropped = nextHand[nextHand.length - 1];
+    nextHand = nextHand.slice(0, -1);
+    nextGy = [...nextGy, extractCardId(dropped)];
+  }
+
+  let next: ArenaDuelState = {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: nextPool,
+        battlefield: nextBf,
+        hand: nextHand,
+        graveyard: nextGy,
+      },
+    },
+    turnFlags: spec.requiresSacrifice
+      ? { ...state.turnFlags, revoltActiveThisTurn: true }
+      : state.turnFlags,
+  };
+
+  switch (spec.activationEffect) {
+    case 'ADD_ANY_COLOR': {
+      const col = pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], next.seats[seatId]);
+      const s = next.seats[seatId];
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: { ...s, manaPool: { ...s.manaPool, [col]: s.manaPool[col] + 1 } },
+        },
+        log: [...next.log, `💰 ${seat.name} sacrificou ${spec.label} para +{${col}}!`],
+      };
+      break;
+    }
+    case 'ADD_COLORLESS_ARTIFACT': {
+      const s = next.seats[seatId];
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: { ...s, manaPool: { ...s.manaPool, C: s.manaPool.C + 1 } },
+        },
+        log: [...next.log, `💎 ${seat.name} virou ${spec.label} para +{C} (artefatos/habilidades)!`],
+      };
+      break;
+    }
+    case 'GAIN_3_LIFE': {
+      next = applyHpDelta(next, seatId, 3, spec.label);
+      break;
+    }
+    case 'DRAW_1': {
+      const s = next.seats[seatId];
+      next = {
+        ...next,
+        seats: { ...next.seats, [seatId]: drawFromSeat(s, 1) },
+        log: [...next.log, `🔍 ${seat.name} ativou ${spec.label} e comprou 1 carta!`],
+      };
+      break;
+    }
+    case 'EXPLORE': {
+      const s = next.seats[seatId];
+      const creature = s.battlefield.find((p) => isPermanentCurrentlyCreature(next, p));
+      if (s.deck.length > 0 && creature) {
+        const top = s.deck[0];
+        const topCard = CARDS_BY_ID.get(extractCardId(top));
+        if (topCard?.type === 'LAND') {
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [seatId]: { ...s, deck: s.deck.slice(1), hand: [...s.hand, top] },
+            },
+            log: [...next.log, `🗺️ [Explorar] Revelou terreno ${topCard.name} e colocou na mão!`],
+          };
+        } else {
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [seatId]: {
+                ...s,
+                battlefield: s.battlefield.map((p) =>
+                  p.instanceId === creature.instanceId
+                    ? { ...p, counters: normalizeCounters({ ...p.counters, plusOne: p.counters.plusOne + 1 }) }
+                    : p
+                ),
+              },
+            },
+            log: [...next.log, `🗺️ [Explorar] Colocou +1/+1 em uma criatura!`],
+          };
+        }
+      }
+      break;
+    }
+    case 'EXILE_TOP_DRAW': {
+      const s = next.seats[seatId];
+      next = {
+        ...next,
+        seats: { ...next.seats, [seatId]: drawFromSeat(s, 1) },
+        log: [...next.log, `⚙️ ${seat.name} sacrificou ${spec.label} (acesso ao topo do grimório)!`],
+      };
+      break;
+    }
+    case 'TRANSFORM_PHYREXIAN': {
+      const s = next.seats[seatId];
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...s,
+            battlefield: s.battlefield.map((p) =>
+              p.instanceId === tokenPermId
+                ? {
+                    ...p,
+                    tokenName: 'Ficha Phyrexiano 0/0',
+                    tokenPower: 0,
+                    tokenToughness: 0,
+                    isTransformed: true,
+                    summoningSickness: false,
+                  }
+                : p
+            ),
+          },
+        },
+        log: [...next.log, `🥚 ${seat.name} transformou ${spec.label} em criatura Phyrexiano!`],
+      };
+      break;
+    }
+    case 'FETCH_BASIC_LAND_TAPPED': {
+      const s = next.seats[seatId];
+      const landIdx = s.deck.findIndex((cid) => CARDS_BY_ID.get(extractCardId(cid))?.type === 'LAND');
+      if (landIdx >= 0) {
+        const foundId = s.deck[landIdx];
+        const foundCard = CARDS_BY_ID.get(extractCardId(foundId));
+        next = {
+          ...next,
+          nextInstanceSeq: next.nextInstanceSeq + 1,
+          seats: {
+            ...next.seats,
+            [seatId]: {
+              ...s,
+              deck: [...s.deck.slice(0, landIdx), ...s.deck.slice(landIdx + 1)],
+              battlefield: [
+                ...s.battlefield,
+                {
+                  instanceId: `ap_lander_${next.nextInstanceSeq}`,
+                  cardId: extractCardId(foundId),
+                  controller: seatId,
+                  tapped: true,
+                  summoningSickness: false,
+                  tempPowerMod: 0,
+                  tempToughnessMod: 0,
+                  counters: emptyCounters(),
+                },
+              ],
+            },
+          },
+          log: [...next.log, `🚀 ${seat.name} ativou Lander e buscou ${foundCard?.name ?? 'terreno básico'} virado!`],
+        };
+      }
+      break;
+    }
+  }
+
+  return checkArenaWinner(next);
+}
+
+/**
+ * Package 2 — Off-Board Actions: Cycling (from hand), Flashback/Unearth/Escape (from graveyard), Ninjutsu.
+ */
+export function arenaCycleCard(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  handCardInstanceId: string
+): ArenaDuelState {
+  if (state.winnerTeam) return state;
+  const seat = state.seats[seatId];
+  const idx = seat.hand.indexOf(handCardInstanceId);
+  if (idx < 0) return state;
+  const card = CARDS_BY_ID.get(extractCardId(handCardInstanceId));
+  if (!card) return state;
+  const cycleCost = parseCyclingCost(card);
+  if (!cycleCost) return state;
+  const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`cyc_${card.id}`, cycleCost), state);
+  if (!paid) return state;
+
+  const updatedSeat = drawFromSeat(
+    {
+      ...seat,
+      manaPool: paid,
+      hand: [...seat.hand.slice(0, idx), ...seat.hand.slice(idx + 1)],
+      graveyard: [...seat.graveyard, card.id],
+    },
+    1
+  );
+  return {
+    ...state,
+    seats: { ...state.seats, [seatId]: updatedSeat },
+    log: [...state.log, `♻️ ${seat.name} reciclou ${card.name} (${cycleCost}) e comprou 1 carta!`],
+  };
+}
+
+export function arenaCastFromGraveyard(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  graveyardIndex: number,
+  kind: 'FLASHBACK' | 'UNEARTH' | 'ESCAPE'
+): ArenaDuelState {
+  if (state.winnerTeam) return state;
+  const seat = state.seats[seatId];
+  if (graveyardIndex < 0 || graveyardIndex >= seat.graveyard.length) return state;
+  const cardId = extractCardId(seat.graveyard[graveyardIndex]);
+  const card = CARDS_BY_ID.get(cardId);
+  if (!card) return state;
+
+  let costStr: string | null = null;
+  let exileOthers = 0;
+  if (kind === 'FLASHBACK') costStr = parseFlashbackCost(card);
+  else if (kind === 'UNEARTH') costStr = parseUnearthCost(card);
+  else if (kind === 'ESCAPE') {
+    const esc = parseEscapeCost(card);
+    costStr = esc?.manaCost ?? null;
+    exileOthers = esc?.exileCount ?? 0;
+  }
+  if (!costStr) return state;
+  if (exileOthers > 0 && seat.graveyard.length - 1 < exileOthers) return state;
+
+  const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`gy_${kind}_${card.id}`, costStr), state);
+  if (!paid) return state;
+
+  // Remove target card from graveyard (+ optional Escape exiles)
+  const remaining = seat.graveyard.filter((_, i) => i !== graveyardIndex);
+  const exiled = exileOthers > 0 ? remaining.slice(0, exileOthers) : [];
+  const nextGy = exileOthers > 0 ? remaining.slice(exileOthers) : remaining;
+
+  let next: ArenaDuelState = {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: paid,
+        graveyard: nextGy,
+        exile:
+          kind === 'FLASHBACK'
+            ? [...seat.exile, ...exiled, card.id]
+            : [...seat.exile, ...exiled],
+        hand: kind === 'FLASHBACK' ? [...seat.hand, card.id] : seat.hand,
+      },
+    },
+    log: [
+      ...state.log,
+      `⚰️ ${seat.name} ativou ${kind} em ${card.name} (${costStr}) do cemitério!`,
+    ],
+  };
+
+  if (kind === 'UNEARTH' || kind === 'ESCAPE') {
+    next = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [seatId]: {
+          ...next.seats[seatId],
+          battlefield: [
+            ...next.seats[seatId].battlefield,
+            {
+              instanceId: `ap_gy_${next.nextInstanceSeq}`,
+              cardId: card.id,
+              controller: seatId,
+              tapped: false,
+              summoningSickness: kind !== 'UNEARTH',
+              tempPowerMod: 0,
+              tempToughnessMod: 0,
+              tempKeywords: kind === 'UNEARTH' ? ['Haste'] : undefined,
+              counters: emptyCounters(),
+            },
+          ],
+        },
+      },
+    };
+  }
+  return checkArenaWinner(next);
+}
+
+export function arenaNinjutsuSwap(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  handCardInstanceId: string,
+  unblockedAttackerPermId: string
+): ArenaDuelState {
+  if (state.winnerTeam || state.phase !== 'COMBAT_DECLARE_BLOCKERS') return state;
+  const seat = state.seats[seatId];
+  const hIdx = seat.hand.indexOf(handCardInstanceId);
+  const attacker = seat.battlefield.find((p) => p.instanceId === unblockedAttackerPermId);
+  if (hIdx < 0 || !attacker) return state;
+  const ninjaCard = CARDS_BY_ID.get(extractCardId(handCardInstanceId));
+  if (!ninjaCard) return state;
+  const nCost = parseNinjutsuCost(ninjaCard);
+  if (!nCost) return state;
+  const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`nin_${ninjaCard.id}`, nCost), state);
+  if (!paid) return state;
+
+  const ninjaPerm: ArenaPermanent = {
+    instanceId: `ap_nin_${state.nextInstanceSeq}`,
+    cardId: ninjaCard.id,
+    controller: seatId,
+    tapped: true,
+    summoningSickness: false,
+    tempPowerMod: 0,
+    tempToughnessMod: 0,
+    counters: emptyCounters(),
+  };
+
+  return {
+    ...state,
+    nextInstanceSeq: state.nextInstanceSeq + 1,
+    combat: {
+      ...state.combat,
+      attackers: state.combat.attackers.map((id) =>
+        id === unblockedAttackerPermId ? ninjaPerm.instanceId : id
+      ),
+    },
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: paid,
+        hand: [
+          ...seat.hand.slice(0, hIdx),
+          ...seat.hand.slice(hIdx + 1),
+          extractCardId(attacker.cardId),
+        ],
+        battlefield: [
+          ...seat.battlefield.filter((p) => p.instanceId !== unblockedAttackerPermId),
+          ninjaPerm,
+        ],
+      },
+    },
+    log: [
+      ...state.log,
+      `🥷 [Ninjutsu] ${seat.name} trocou atacante não bloqueado por ${ninjaCard.name} (${nCost}) virado e atacando!`,
+    ],
+  };
+}
+
+/**
+ * Package 3 — 2025–2026 Subtypes: Station (Spacecraft/Planet), Room Unlock, and Case Solve.
+ */
+export function arenaStationPermanent(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  stationPermId: string
+): ArenaDuelState {
+  if (state.winnerTeam || state.activeSeatId !== seatId) return state;
+  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return state;
+  const seat = state.seats[seatId];
+  const stPerm = seat.battlefield.find((p) => p.instanceId === stationPermId);
+  if (!stPerm) return state;
+  const card = CARDS_BY_ID.get(extractCardId(stPerm.cardId));
+  if (!card || getStationThreshold(card) === null) return state;
+
+  const pilot = seat.battlefield.find(
+    (p) =>
+      p.instanceId !== stationPermId &&
+      !p.tapped &&
+      isPermanentCurrentlyCreature(state, p) &&
+      arenaGetEffectiveStats(state, p).power > 0
+  );
+  if (!pilot) return state;
+  const pwr = arenaGetEffectiveStats(state, pilot).power;
+  const threshold = getStationThreshold(card) ?? 8;
+  const nextCharge = (stPerm.counters?.charge ?? 0) + pwr;
+
+  return {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        battlefield: seat.battlefield.map((p) => {
+          if (p.instanceId === pilot.instanceId) return { ...p, tapped: true };
+          if (p.instanceId === stationPermId) {
+            return {
+              ...p,
+              counters: normalizeCounters({ ...p.counters, charge: nextCharge }),
+            };
+          }
+          return p;
+        }),
+      },
+    },
+    log: [
+      ...state.log,
+      `🛸 [Station] ${seat.name} virou criatura de poder ${pwr}: ${card.name} agora tem ${nextCharge}/${threshold} cargas!`,
+    ],
+  };
+}
+
+export function arenaUnlockRoom(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  roomPermId: string
+): ArenaDuelState {
+  if (state.winnerTeam || state.activeSeatId !== seatId) return state;
+  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2' || state.stack.length > 0) {
+    return state;
+  }
+  const seat = state.seats[seatId];
+  const perm = seat.battlefield.find((p) => p.instanceId === roomPermId);
+  if (!perm || perm.isRoomUnlocked) return state;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card || !isRoomCard(card)) return state;
+  const unlockCost = parseRoomUnlockCost(card);
+  const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`room_${card.id}`, unlockCost), state);
+  if (!paid) return state;
+
+  return {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: paid,
+        battlefield: seat.battlefield.map((p) =>
+          p.instanceId === roomPermId ? { ...p, isRoomUnlocked: true } : p
+        ),
+      },
+    },
+    log: [...state.log, `🚪 [Sala · 116.2m] ${seat.name} destrancou a outra metade de ${card.name} (${unlockCost})!`],
+  };
+}
+
+/**
+ * Transforming Double-Faced Card (TDFC) Activation — e.g. Vorinclex // A Grande Evolução:
+ * - Pays {6}{G}{G} at sorcery speed.
+ * - Exiles Vorinclex and returns it transformed as Saga "A Grande Evolução" (Lore = 1).
+ * - Immediately triggers Chapter I: Mill 10 cards, put up to 2 creature cards onto the battlefield!
+ */
+export function arenaTransformPermanent(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  permId: string
+): ArenaDuelState {
+  if (state.winnerTeam || state.activeSeatId !== seatId) return state;
+  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2' || state.stack.length > 0) {
+    return state;
+  }
+  const seat = state.seats[seatId];
+  const perm = seat.battlefield.find((p) => p.instanceId === permId);
+  if (!perm || perm.isTransformed) return state;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card) return state;
+  const costStr = getTransformActivationCost(card);
+  if (!costStr) return state;
+
+  const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`trf_${card.id}`, costStr), state);
+  if (!paid) return state;
+
+  if (isVorinclexTransformCard(card)) {
+    // Mill 10 cards -> put up to 2 creature cards from among the milled cards onto the battlefield!
+    const millCount = Math.min(10, seat.deck.length);
+    const milledIds = seat.deck.slice(0, millCount);
+    const remainingDeck = seat.deck.slice(millCount);
+    const putOnBf: ArenaPermanent[] = [];
+    const stayInGy: string[] = [];
+    let seq = state.nextInstanceSeq;
+    const putNames: string[] = [];
+
+    for (const mid of milledIds) {
+      const base = extractCardId(mid);
+      const mc = CARDS_BY_ID.get(base);
+      if (mc?.type === 'CREATURE' && putOnBf.length < 2) {
+        const hasHaste = mc.keywords.some((k) => k.toLowerCase() === 'haste');
+        putOnBf.push({
+          instanceId: `ap_evo_${seq}`,
+          cardId: base,
+          controller: seatId,
+          tapped: false,
+          summoningSickness: !hasHaste,
+          tempPowerMod: 0,
+          tempToughnessMod: 0,
+          counters: emptyCounters(),
+        });
+        putNames.push(mc.name);
+        seq += 1;
+      } else {
+        stayInGy.push(base);
+      }
+    }
+
+    return {
+      ...state,
+      nextInstanceSeq: seq,
+      seats: {
+        ...state.seats,
+        [seatId]: {
+          ...seat,
+          manaPool: paid,
+          deck: remainingDeck,
+          graveyard: [...seat.graveyard, ...stayInGy],
+          battlefield: [
+            ...seat.battlefield.map((p) =>
+              p.instanceId === permId
+                ? {
+                    ...p,
+                    isTransformed: true,
+                    tapped: false,
+                    counters: normalizeCounters({ ...p.counters, charge: 1 }),
+                  }
+                : p
+            ),
+            ...putOnBf,
+          ],
+        },
+      },
+      log: [
+        ...state.log,
+        `🔄 ${seat.name} transformou ${card.name} em 📖 A Grande Evolução (Cap. I/III)!`,
+        `📖 [A Grande Evolução · Cap. I] Triturou ${millCount} carta(s) e colocou ${putOnBf.length} criatura(s) em campo${putNames.length > 0 ? `: ${putNames.join(', ')}` : ''}.`,
+      ],
+    };
+  }
+
+  return {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        manaPool: paid,
+        battlefield: seat.battlefield.map((p) =>
+          p.instanceId === permId
+            ? { ...p, isTransformed: true, counters: normalizeCounters({ ...p.counters, charge: 1 }) }
+            : p
+        ),
+      },
+    },
+    log: [...state.log, `🔄 ${seat.name} transformou ${card.name} (${costStr})!`],
+  };
 }
