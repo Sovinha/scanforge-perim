@@ -626,3 +626,219 @@
     transition: none !important;
   }
 }
+
+/* ============================================================================
+ * MTG ARENA-STYLE DUEL POLISH: Ambient Motes, Rune Ring, Card Lift,
+ * Foil Sweep, Turn Flash & Mobile Safe-Area Ergonomics
+ * ============================================================================ */
+
+/* 1. Ambient mana dust / ember motes --------------------------------------- */
+@keyframes arena-mote-drift {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.7);
+  }
+  15% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 0.55;
+    transform: translate3d(14px, -46px, 0) scale(1);
+  }
+  85% {
+    opacity: 0.35;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-10px, -110px, 0) scale(0.55);
+  }
+}
+
+.arena-mote {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  background: radial-gradient(
+    circle,
+    rgba(242, 207, 132, 0.95) 0%,
+    rgba(214, 169, 84, 0.55) 45%,
+    rgba(214, 169, 84, 0) 72%
+  );
+  box-shadow: 0 0 8px rgba(242, 207, 132, 0.55);
+  animation: arena-mote-drift 9s ease-in-out infinite;
+}
+
+.arena-mote--ice {
+  background: radial-gradient(
+    circle,
+    rgba(94, 194, 230, 0.95) 0%,
+    rgba(47, 158, 201, 0.5) 45%,
+    rgba(47, 158, 201, 0) 72%
+  );
+  box-shadow: 0 0 8px rgba(94, 194, 230, 0.55);
+}
+
+/* 2. Ultra-slow playmat rune ring rotation --------------------------------- */
+@keyframes arena-rune-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.arena-rune-spin {
+  animation: arena-rune-spin 120s linear infinite;
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+
+/* 3. Card lift for hand & battlefield -------------------------------------- */
+.arena-card-lift {
+  position: relative;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms ease,
+    filter 200ms ease;
+  will-change: transform;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .arena-card-lift:hover {
+    transform: translate3d(0, -8px, 0) scale(1.02);
+    box-shadow:
+      0 18px 34px -10px rgba(0, 0, 0, 0.72),
+      0 0 22px rgba(214, 169, 84, 0.28),
+      0 0 34px rgba(94, 194, 230, 0.14);
+    filter: brightness(1.05);
+    z-index: 5;
+  }
+}
+
+.arena-card-lift:active {
+  transform: translate3d(0, -3px, 0) scale(1.01);
+  box-shadow:
+    0 10px 22px -8px rgba(0, 0, 0, 0.7),
+    0 0 16px rgba(214, 169, 84, 0.22);
+}
+
+/* 4. Foil sheen sweep for rare / mythic / commander / ultimate-ready ------- */
+@keyframes arena-foil-sweep {
+  0% {
+    transform: translate3d(-130%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  55% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(230%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.arena-foil-sweep {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.arena-foil-sweep::after {
+  content: "";
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 42%;
+  pointer-events: none;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 250, 224, 0.06) 22%,
+    rgba(242, 207, 132, 0.42) 46%,
+    rgba(255, 255, 255, 0.55) 52%,
+    rgba(94, 194, 230, 0.34) 62%,
+    transparent 100%
+  );
+  mix-blend-mode: screen;
+  transform: translate3d(-130%, 0, 0) skewX(-18deg);
+  animation: arena-foil-sweep 4.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* 5. Turn / combat phase advance light sweep ------------------------------- */
+@keyframes arena-turn-flash {
+  0% {
+    opacity: 0;
+    transform: translate3d(-100%, 0, 0);
+  }
+  18% {
+    opacity: 0.95;
+  }
+  60% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+.arena-turn-flash {
+  position: relative;
+  overflow: hidden;
+}
+
+.arena-turn-flash::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(242, 207, 132, 0.05) 18%,
+    rgba(242, 207, 132, 0.55) 48%,
+    rgba(255, 255, 255, 0.75) 52%,
+    rgba(94, 194, 230, 0.45) 62%,
+    transparent 100%
+  );
+  transform: translate3d(-100%, 0, 0);
+  animation: arena-turn-flash 900ms cubic-bezier(0.22, 1, 0.36, 1) 1 both;
+  will-change: transform, opacity;
+}
+
+/* 6. Mobile safe-area bottom padding --------------------------------------- */
+.arena-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/* 7. Reduced-motion respect for all new animations ------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  .arena-mote,
+  .arena-rune-spin,
+  .arena-foil-sweep::after,
+  .arena-turn-flash::before {
+    animation: none !important;
+  }
+
+  .arena-card-lift,
+  .arena-card-lift:hover,
+  .arena-card-lift:active {
+    transition: none !important;
+    transform: none !important;
+  }
+
+  .arena-foil-sweep::after,
+  .arena-turn-flash::before {
+    opacity: 0 !important;
+  }
+}

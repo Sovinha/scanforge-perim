@@ -137,12 +137,16 @@ function getPopupTone(ev: CombatEvent): ActivePopup['tone'] {
 }
 
 const POPUP_STYLES: Record<ActivePopup['tone'], string> = {
-  damage: 'border-rose-400/90 bg-rose-950/95 text-rose-100',
-  buff: 'border-emerald-400/90 bg-emerald-950/95 text-emerald-100',
-  shield: 'border-[#d6a954] bg-[#2a1f0b]/95 text-[#f8df9c]',
-  trigger: 'border-[#5ec2e6]/90 bg-[#0c1c29]/95 text-[#bae6fd]',
-  ko: 'border-rose-300 bg-rose-700 text-white scale-110',
-  mana: 'border-white/25 bg-[#0a0d13]/95 text-white',
+  damage:
+    'border-rose-300/90 bg-gradient-to-b from-rose-600/95 to-rose-900/95 text-rose-50 shadow-[0_0_18px_rgba(244,63,94,0.65),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-rose-200/40',
+  buff:
+    'border-emerald-300/90 bg-gradient-to-b from-emerald-500/95 to-emerald-900/95 text-emerald-50 shadow-[0_0_18px_rgba(16,185,129,0.6),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-emerald-200/40',
+  shield:
+    'border-[#f0cb7f] bg-gradient-to-b from-[#3a2a0d]/95 to-[#1a1206]/95 text-[#fbe7b0] shadow-[0_0_18px_rgba(214,169,84,0.65),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-[#f0cb7f]/40',
+  trigger:
+    'border-[#7dd3fc]/90 bg-gradient-to-b from-[#0f2a3f]/95 to-[#07131f]/95 text-[#cdeeff] shadow-[0_0_18px_rgba(94,194,230,0.55),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-[#7dd3fc]/40',
+  ko: 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white scale-110 shadow-[0_0_26px_rgba(244,63,94,0.85),0_6px_14px_rgba(0,0,0,0.6)] ring-2 ring-rose-100/60',
+  mana: 'border-white/30 bg-gradient-to-b from-[#141a24]/95 to-[#070a10]/95 text-white shadow-[0_0_16px_rgba(255,255,255,0.25),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-white/20',
 };
 
 /**
@@ -438,13 +442,20 @@ export const CombatStageFx = memo(function CombatStageFx({
         aria-hidden="true"
       >
         <defs>
+          <filter id="fx-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="4" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
           <marker
             id="fx-arrow-gold"
             viewBox="0 0 10 10"
             refX="8"
             refY="5"
-            markerWidth="6"
-            markerHeight="6"
+            markerWidth="7"
+            markerHeight="7"
             orient="auto-start-reverse"
           >
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#d6a954" />
@@ -454,8 +465,8 @@ export const CombatStageFx = memo(function CombatStageFx({
             viewBox="0 0 10 10"
             refX="8"
             refY="5"
-            markerWidth="6"
-            markerHeight="6"
+            markerWidth="7"
+            markerHeight="7"
             orient="auto-start-reverse"
           >
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb7185" />
@@ -465,8 +476,8 @@ export const CombatStageFx = memo(function CombatStageFx({
             viewBox="0 0 10 10"
             refX="8"
             refY="5"
-            markerWidth="6"
-            markerHeight="6"
+            markerWidth="7"
+            markerHeight="7"
             orient="auto-start-reverse"
           >
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#5ec2e6" />
@@ -476,8 +487,8 @@ export const CombatStageFx = memo(function CombatStageFx({
             viewBox="0 0 10 10"
             refX="8"
             refY="5"
-            markerWidth="6"
-            markerHeight="6"
+            markerWidth="7"
+            markerHeight="7"
             orient="auto-start-reverse"
           >
             <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
@@ -501,16 +512,17 @@ export const CombatStageFx = memo(function CombatStageFx({
                 d={`M ${b.from.x} ${b.from.y} Q ${mx} ${my} ${b.to.x} ${b.to.y}`}
                 fill="none"
                 stroke={b.color}
-                strokeWidth={b.dashed ? 3 : 4.5}
-                strokeOpacity={b.dashed ? 0.55 : 0.28}
+                strokeWidth={b.dashed ? 4 : 6}
+                strokeOpacity={b.dashed ? 0.35 : 0.22}
                 strokeLinecap="round"
+                filter="url(#fx-glow)"
               />
               <path
                 d={`M ${b.from.x} ${b.from.y} Q ${mx} ${my} ${b.to.x} ${b.to.y}`}
                 fill="none"
                 stroke={b.color}
-                strokeWidth={b.dashed ? 2.2 : 2.8}
-                strokeDasharray={b.dashed ? '6 5' : undefined}
+                strokeWidth={b.dashed ? 2.4 : 3}
+                strokeDasharray={b.dashed ? '7 6' : undefined}
                 strokeLinecap="round"
                 markerEnd={marker}
                 className={b.dashed ? '' : 'fx-beam-line'}
@@ -526,11 +538,11 @@ export const CombatStageFx = memo(function CombatStageFx({
           <div
             key={p.id}
             style={{ left: p.at.x, top: p.at.y }}
-            className={`fx-float-up absolute inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-xs font-extrabold shadow-xl whitespace-nowrap ${POPUP_STYLES[p.tone]}`}
+            className={`fx-float-up absolute inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] sm:text-xs font-black tracking-tight shadow-xl whitespace-nowrap backdrop-blur-sm ${POPUP_STYLES[p.tone]}`}
           >
             {p.manaColor ? (
               <>
-                <span className="text-emerald-300">+</span>
+                <span className="text-emerald-300 drop-shadow">+</span>
                 {Array.from({ length: Math.min(3, p.manaAmount ?? 1) }).map(
                   (_, i) => (
                     <MtgManaIcon
@@ -542,7 +554,9 @@ export const CombatStageFx = memo(function CombatStageFx({
                 )}
               </>
             ) : (
-              p.text
+              <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]">
+                {p.text}
+              </span>
             )}
           </div>
         ))}
@@ -551,8 +565,8 @@ export const CombatStageFx = memo(function CombatStageFx({
       {/* MTG ARENA CENTERED BATTLEFIELD PROMPT (e.g. "Escolha bloqueadores." — Screenshot 3!) */}
       {centerPrompt && (
         <div className="pointer-events-none absolute left-1/2 top-[43%] z-30 -translate-x-1/2 -translate-y-1/2">
-          <div className="rounded-md bg-black/72 px-6 py-1.5 text-center shadow-2xl backdrop-blur-sm border border-white/10">
-            <p className="font-display text-sm sm:text-base font-bold tracking-wide text-white drop-shadow">
+          <div className="fx-banner-in rounded-lg border border-[#d6a954]/50 bg-gradient-to-b from-black/85 to-black/70 px-5 sm:px-7 py-1.5 sm:py-2 text-center shadow-[0_0_28px_rgba(214,169,84,0.35),0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
+            <p className="font-display text-sm sm:text-base font-bold tracking-wide text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
               {centerPrompt}
             </p>
           </div>
@@ -567,35 +581,46 @@ export const CombatStageFx = memo(function CombatStageFx({
           ? getScryfallCardImageUrl(topCard.id, 'art_crop')
           : null;
         return (
-          <div className="absolute right-2 sm:right-3 top-1/2 z-40 flex w-[176px] sm:w-[225px] -translate-y-1/2 flex-col gap-2">
+          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 z-40 flex w-[148px] sm:w-[225px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
             {/* Stacked-behind indicator if >1 spell on stack */}
             {stack.length > 1 && (
-              <div className="flex items-center justify-between rounded-lg border border-[#38bdf8]/45 bg-[#0a1220]/92 px-2.5 py-1 text-[10px]">
+              <div className="flex items-center justify-between rounded-lg border border-[#38bdf8]/50 bg-[#0a1220]/92 px-2 py-1 text-[9px] sm:text-[10px] shadow-[0_0_14px_rgba(56,189,248,0.35)] backdrop-blur-md">
                 <span className="font-mono font-bold text-[#7dd3fc]">
-                  A Pilha · {stack.length} mágicas
+                  A Pilha · {stack.length}
                 </span>
-                <span className="truncate max-w-[95px] text-slate-400">
+                <span className="truncate max-w-[70px] sm:max-w-[95px] text-slate-400">
                   +{stack.length - 1} abaixo
                 </span>
               </div>
             )}
 
             <div
-              className={`overflow-hidden rounded-2xl border-2 bg-[#0d1421]/96 shadow-[0_0_32px_rgba(56,189,248,0.55)] backdrop-blur-md ${
+              className={`pointer-events-auto overflow-hidden rounded-xl sm:rounded-2xl border-2 bg-gradient-to-b from-[#0f1828]/96 to-[#0a111d]/96 backdrop-blur-md transition-shadow ${
                 topItem.countered
-                  ? 'border-rose-500/80 opacity-80'
+                  ? 'border-rose-500/80 opacity-85 shadow-[0_0_20px_rgba(244,63,94,0.45)]'
                   : playerCanRespondToStack
-                    ? 'border-[#7dd3fc] animate-[stack-pulse_1.6s_ease-in-out_infinite]'
-                    : 'border-[#38bdf8]'
+                    ? 'border-[#7dd3fc] shadow-[0_0_28px_rgba(125,211,252,0.75),0_0_60px_rgba(56,189,248,0.35)] animate-[stack-pulse_1.6s_ease-in-out_infinite]'
+                    : 'border-[#38bdf8] shadow-[0_0_24px_rgba(56,189,248,0.55),0_0_48px_rgba(56,189,248,0.22)]'
               }`}
             >
+              {/* Golden top-of-stack ring */}
+              {!topItem.countered && (
+                <div
+                  className={`h-[3px] w-full ${
+                    playerCanRespondToStack
+                      ? 'bg-gradient-to-r from-[#f0cb7f] via-[#fbe7b0] to-[#f0cb7f]'
+                      : 'bg-gradient-to-r from-[#38bdf8] via-[#7dd3fc] to-[#38bdf8]'
+                  }`}
+                />
+              )}
+
               {/* Header Bar */}
-              <div className="flex items-center justify-between gap-1 bg-gradient-to-r from-[#183354] to-[#0e1e36] px-3 py-1.5 border-b border-white/10">
-                <p className="truncate font-display text-xs font-bold text-white">
+              <div className="flex items-center justify-between gap-1 bg-gradient-to-r from-[#183354] to-[#0e1e36] px-2 sm:px-3 py-1 sm:py-1.5 border-b border-white/10">
+                <p className="truncate font-display text-[10px] sm:text-xs font-bold text-white">
                   {topItem.cardName}
                 </p>
                 {topItem.countered && (
-                  <span className="rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[9px] font-black uppercase text-white">
+                  <span className="rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[8px] sm:text-[9px] font-black uppercase text-white">
                     Anulada
                   </span>
                 )}
@@ -609,16 +634,16 @@ export const CombatStageFx = memo(function CombatStageFx({
                   alt={topItem.cardName}
                   loading="lazy"
                   decoding="async"
-                  className="h-[104px] w-full object-cover"
+                  className="h-[72px] sm:h-[104px] w-full object-cover"
                 />
               ) : topCard ? (
-                <div className="mx-auto w-24 py-1">
+                <div className="mx-auto w-16 sm:w-24 py-1">
                   <RealMtgCard card={topCard} size="small" />
                 </div>
               ) : null}
 
               {/* Type Line */}
-              <div className="border-y border-white/10 bg-[#121c2e] px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-wider text-[#7dd3fc]">
+              <div className="border-y border-white/10 bg-[#121c2e] px-2 sm:px-3 py-0.5 sm:py-1 font-mono text-[8px] sm:text-[10px] font-bold uppercase tracking-wider text-[#7dd3fc]">
                 {topItem.kind === 'COMMANDER'
                   ? 'Comandante'
                   : topCard?.type === 'INSTANT'
@@ -631,8 +656,8 @@ export const CombatStageFx = memo(function CombatStageFx({
               </div>
 
               {/* Clean Readable Rules Box */}
-              <div className="px-3 py-2.5 space-y-2">
-                <p className="font-readable text-[11px] leading-snug text-slate-100">
+              <div className="px-2 sm:px-3 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
+                <p className="font-readable text-[9px] sm:text-[11px] leading-snug text-slate-100 line-clamp-3 sm:line-clamp-none">
                   {topItem.countered
                     ? 'Esta mágica foi anulada na Pilha e irá para o cemitério.'
                     : topCard
@@ -641,7 +666,7 @@ export const CombatStageFx = memo(function CombatStageFx({
                 </p>
 
                 {playerCanRespondToStack && (
-                  <p className="rounded-md border border-[#38bdf8]/45 bg-[#38bdf8]/12 px-2 py-1 text-center font-display text-[10px] font-semibold text-[#bae6fd]">
+                  <p className="rounded-md border border-[#38bdf8]/45 bg-[#38bdf8]/12 px-2 py-0.5 sm:py-1 text-center font-display text-[9px] sm:text-[10px] font-semibold text-[#bae6fd]">
                     Responda com Instantânea ou resolva
                   </p>
                 )}
@@ -650,7 +675,7 @@ export const CombatStageFx = memo(function CombatStageFx({
                   <button
                     type="button"
                     onClick={onResolveStackTop}
-                    className="w-full min-h-[38px] rounded-lg bg-[#38bdf8] py-2 font-display text-xs font-extrabold uppercase text-[#07111e] shadow hover:brightness-110 active:scale-[0.99]"
+                    className="w-full min-h-[38px] rounded-lg bg-gradient-to-b from-[#7dd3fc] to-[#38bdf8] py-2 font-display text-[11px] sm:text-xs font-extrabold uppercase text-[#07111e] shadow-[0_4px_12px_rgba(56,189,248,0.45)] hover:brightness-110 active:scale-[0.98] transition-transform"
                   >
                     {playerCanRespondToStack ? 'Deixar Resolver' : 'Resolver'}
                   </button>
@@ -663,7 +688,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
       {/* NPC Action Spotlight Card (Right side, shown only when Stack is empty!) */}
       {stack.length === 0 && aiSpotlight && spotlightCard && (
-        <div className="pointer-events-none absolute right-3 top-1/2 z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-[#0a0d13]/92 p-2 shadow-2xl backdrop-blur-md sm:flex">
+        <div className="pointer-events-none absolute right-3 top-1/2 z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-[#0a0d13]/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex">
           <span className="truncate font-mono text-[9px] font-bold uppercase text-[#f0cb7f]">
             {aiSpotlight.actorName}
           </span>
