@@ -257,7 +257,7 @@ function runOfficialMtgRulesTests() {
     false,
     'Serra Angel morre no passo de Iniciativa (510.4)'
   );
-  assert.equal(combat.seats.PLAYER.life, 24, 'Baneslayer Angel cura +4 HP (dano causado a Serra 4/4) via Lifelink');
+  assert.equal(combat.seats.PLAYER.life, 25, 'Baneslayer Angel (5/5) cura +5 HP (todo seu poder causado a Serra 4/4) via Lifelink oficial');
   console.log('✔ 6. First Strike (510.4), Questing Beast e Lifelink com HP exato OK');
 
   // 6. Token displayName isolation (NEVER Savannah Lions / Rastejador)
@@ -1584,12 +1584,210 @@ function runOfficialMtgRulesTests() {
   assert.equal(backVor.counters.charge, 0, 'Marcadores de conhecimento são zerados ao retornar');
   console.log('✔ 18. Pacotes 1–3 (Tokens 111.10, Cycling, Station) + Vorinclex // A Grande Evolução OK');
 
+  // 19. Audit Round 2 Fixes: First Strike vs Trample, Full Lifelink on Deathtouch,
+  // Damage removing Planeswalker loyalty, and Legend Rule preserving isCommander
+  // 19A: First Strike blocker (Baneslayer 5/5) kills 5/4 Trample attacker -> 0 Trample damage!
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_trample-5-4-test',
+          name: 'Cinder Titan Test',
+          colors: ['B', 'R'],
+          manaCost: '{3}{B}{R}',
+          cmc: 5,
+          type: 'CREATURE',
+          power: 5,
+          toughness: 4,
+          keywords: ['Trample'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 10,
+          goldPrice: 30,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Cinder Titan Test',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'TST',
+        collectorNumber: '1',
+        oracleText: 'Trample',
+        typeLine: 'Creature — Giant',
+      },
+    ],
+    false
+  );
+  let r2State = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  r2State = {
+    ...r2State,
+    activeSeatId: 'AI_1',
+    phase: 'COMBAT_DECLARE_ATTACKERS',
+    seats: {
+      ...r2State.seats,
+      PLAYER: {
+        ...r2State.seats.PLAYER,
+        life: 20,
+        battlefield: [makePerm('bs-blk', 'baneslayer-angel', 'PLAYER')], // 5/5 First Strike Lifelink
+      },
+      AI_1: {
+        ...r2State.seats.AI_1,
+        life: 20,
+        battlefield: [
+          {
+            ...makePerm('trk-atk', 'sf_trample-5-4-test', 'AI_1'), // 5/4 Trample
+            summoningSickness: false,
+          },
+        ],
+      },
+    },
+  };
+  r2State = arenaDeclareAttackers(r2State, ['trk-atk'], 'PLAYER');
+  r2State = arenaAssignBlockers(r2State, [
+    { attackerId: 'trk-atk', blockerId: 'bs-blk' },
+  ]);
+  r2State = arenaResolveCombat(r2State);
+  assert.equal(
+    r2State.seats.PLAYER.life,
+    25,
+    'Baneslayer Angel (First Strike + Lifelink) deve matar o atacante 5/4 ANTES do Atropelar e curar +5 (20 → 25, 0 dano sofrido!)'
+  );
+
+  // 19B: Wurmcoil Engine (6/6 Deathtouch + Lifelink) single-blocked heals FULL +6 HP (NOT +1!)
+  let llState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  llState = {
+    ...llState,
+    activeSeatId: 'PLAYER',
+    phase: 'COMBAT_DECLARE_ATTACKERS',
+    seats: {
+      ...llState.seats,
+      PLAYER: {
+        ...llState.seats.PLAYER,
+        life: 20,
+        battlefield: [
+          {
+            ...makePerm('wc-atk', 'wurmcoil-engine-perim', 'PLAYER'),
+            summoningSickness: false,
+          },
+        ],
+      },
+      AI_1: {
+        ...llState.seats.AI_1,
+        battlefield: [makePerm('chump', 'llanowar-elves', 'AI_1')], // 1/1
+      },
+    },
+  };
+  llState = arenaDeclareAttackers(llState, ['wc-atk'], 'AI_1');
+  llState = arenaAssignBlockers(llState, [{ attackerId: 'wc-atk', blockerId: 'chump' }]);
+  llState = arenaResolveCombat(llState);
+  assert.equal(
+    llState.seats.PLAYER.life,
+    26,
+    'Wurmcoil Engine (6/6 Deathtouch + Lifelink) bloqueado por 1/1 deve curar +6 HP (não +1!)'
+  );
+
+  // 19C: Torch the Tower removes loyalty from Planeswalker (Rule 120.3c)
+  let pwDmgState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('mountain'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  pwDmgState = {
+    ...pwDmgState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...pwDmgState.seats,
+      PLAYER: {
+        ...pwDmgState.seats.PLAYER,
+        hand: ['torch-the-tower'],
+        manaPool: { W: 0, U: 0, B: 0, R: 1, G: 0, C: 0 },
+      },
+      AI_1: {
+        ...pwDmgState.seats.AI_1,
+        battlefield: [
+          {
+            ...makePerm('jace-pw', 'jace-wielder-of-mysteries', 'AI_1'),
+            counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 6, charge: 0 },
+          },
+        ],
+      },
+    },
+  };
+  pwDmgState = arenaResolveTopOfStack(
+    arenaPushSpellToStack(pwDmgState, 'PLAYER', 'torch-the-tower', {
+      seatId: 'AI_1',
+      permanentId: 'jace-pw',
+    })
+  );
+  assert.equal(
+    pwDmgState.seats.AI_1.battlefield.find((p) => p.instanceId === 'jace-pw')?.counters.loyalty,
+    4,
+    'Torch the Tower (2 dano) deve remover 2 de lealdade de Jace (6 → 4)'
+  );
+
+  // 19D: Legend Rule 704.5j preserves isCommander === true instance
+  let cmdLegState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'COMMANDER_40',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('forest'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  cmdLegState = {
+    ...cmdLegState,
+    seats: {
+      ...cmdLegState.seats,
+      PLAYER: {
+        ...cmdLegState.seats.PLAYER,
+        battlefield: [
+          { ...makePerm('sh-clone', 'sheoldred-apocalypse', 'PLAYER'), isCommander: false },
+          { ...makePerm('sh-cmd', 'sheoldred-apocalypse', 'PLAYER'), isCommander: true },
+        ],
+      },
+    },
+  };
+  cmdLegState = enforceLegendRuleSba(cmdLegState, 'PLAYER');
+  assert.equal(cmdLegState.seats.PLAYER.battlefield.length, 1);
+  assert.equal(
+    cmdLegState.seats.PLAYER.battlefield[0].instanceId,
+    'sh-cmd',
+    'Regra das Lendas 704.5j deve SEMPRE preservar a instância isCommander === true'
+  );
+  console.log('✔ 19. Auditoria Rodada 2 (First Strike vs Trample, Lifelink +6, Dano em PW e Lendas/Comandante) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 18 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 19 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

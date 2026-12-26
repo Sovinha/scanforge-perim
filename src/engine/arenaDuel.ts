@@ -645,6 +645,33 @@ function drawFromSeat(seat: ArenaSeatState, count: number): ArenaSeatState {
   return { ...seat, deck, hand };
 }
 
+/**
+ * Triggers Sheoldred, the Apocalypse (+2 life for controller / -2 life for opponents) on ANY card draw.
+ */
+function applySheoldredOnDraw(
+  state: ArenaDuelState,
+  drawerSeatId: SeatId,
+  drawQty: number
+): ArenaDuelState {
+  if (drawQty <= 0) return state;
+  let next = state;
+  for (const sid of next.seatOrder) {
+    const holder = next.seats[sid];
+    if (!holder || holder.eliminated) continue;
+    const sheoldredCount = holder.battlefield.filter(
+      (p) => !p.isToken && extractCardId(p.cardId) === 'sheoldred-apocalypse'
+    ).length;
+    if (sheoldredCount === 0) continue;
+    const delta = 2 * drawQty * sheoldredCount;
+    if (sid === drawerSeatId) {
+      next = applyHpDelta(next, drawerSeatId, delta, 'Sheoldred (compra)');
+    } else {
+      next = applyHpDelta(next, drawerSeatId, -delta, 'Sheoldred (compra)');
+    }
+  }
+  return next;
+}
+
 export function getEnemySeatIds(state: ArenaDuelState, seatId: SeatId): SeatId[] {
   const myTeam = state.seats[seatId]?.teamId;
   return state.seatOrder.filter((id) => {
@@ -891,17 +918,29 @@ export function enforceLegendRuleSba(
 
   const seat = state.seats[seatId];
   if (!seat) return state;
-  const seen = new Map<string, string>();
-  const toGraveyard: ArenaPermanent[] = [];
+  const byName = new Map<string, ArenaPermanent[]>();
 
   for (const perm of seat.battlefield) {
     if (perm.isToken) continue;
     const cid = extractCardId(perm.cardId);
     if (!LEGENDARY_CARD_IDS.has(cid)) continue;
-    if (seen.has(cid)) {
-      toGraveyard.push(perm);
-    } else {
-      seen.set(cid, perm.instanceId);
+    const list = byName.get(cid) ?? [];
+    list.push(perm);
+    byName.set(cid, list);
+  }
+
+  const toGraveyard: ArenaPermanent[] = [];
+  for (const list of byName.values()) {
+    if (list.length <= 1) continue;
+    // Always preserve the actual Commander instance (Rule 704.5j + 903.10a)!
+    const sorted = [...list].sort((a, b) => {
+      if (Boolean(a.isCommander) !== Boolean(b.isCommander)) {
+        return a.isCommander ? -1 : 1;
+      }
+      return 0;
+    });
+    for (let i = 1; i < sorted.length; i += 1) {
+      toGraveyard.push(sorted[i]);
     }
   }
 
@@ -1483,7 +1522,7 @@ function killArenaCreature(
       }
     }
 
-    // 2. Liliana, Dreadhorde General draws 1 card whenever a friendly creature dies!
+    // 2. Liliana, Dreadhorde General draws 1 card whenever a friendly creature (including tokens!) dies!
     const hasLiliana = next.seats[seatId].battlefield.some(
       (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.rulesId === 'WOTS_LILIANA_DREADHORDE'
     );
@@ -1495,6 +1534,7 @@ function killArenaCreature(
           [seatId]: drawFromSeat(next.seats[seatId], 1),
         },
       };
+      next = applySheoldredOnDraw(next, seatId, 1);
       next = pushTrigger(
         next,
         'DEATH',
@@ -1669,11 +1709,21 @@ function applyEtbTriggers(
       break;
     }
     case 'ETB_GRANT_FLASHBACK_GRAVEYARD': {
-      next = {
-        ...next,
-        seats: { ...next.seats, [seatId]: drawFromSeat(next.seats[seatId], 1) },
-      };
-      next = pushTrigger(next, 'ETB', card.name, seat.name, 'Comprou 1 carta de vantagem tática!');
+      if (next.rulesMode !== 'OFFICIAL_MTG') {
+        next = {
+          ...next,
+          seats: { ...next.seats, [seatId]: drawFromSeat(next.seats[seatId], 1) },
+        };
+        next = pushTrigger(next, 'ETB', card.name, seat.name, 'Comprou 1 carta de vantagem tática!');
+      } else {
+        next = pushTrigger(
+          next,
+          'ETB',
+          card.name,
+          seat.name,
+          'Concedeu Recapitular (Flashback) à instantânea/feitiço alvo no cemitério!'
+        );
+      }
       break;
     }
     case 'WOTS_SPARK_DOUBLE': {
@@ -3216,7 +3266,7 @@ function applySpellCastTriggers(
         },
       };
       next = pushTrigger(next, 'CAST', c.name, seat.name, 'Destreza: ganhou +1/+1 até o fim do turno!');
-    } else if (c.rulesId === 'WOTS_KEFNET_ETERNAL') {
+    } else if (next.rulesMode !== 'OFFICIAL_MTG' && c.rulesId === 'WOTS_KEFNET_ETERNAL') {
       next = addCounterToPermanent(next, seatId, perm.instanceId, { plusOne: 1 });
       next = pushTrigger(next, 'CAST', c.name, seat.name, 'Ganhou marcador +1/+1 ao conjurar mágica!');
     } else if (
@@ -3822,6 +3872,57 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     }
 
     if (targetPerm) {
+      const targetCard = CARDS_BY_ID.get(extractCardId(targetPerm.cardId));
+      const isNonCreaturePw =
+        next.rulesMode === 'OFFICIAL_MTG' &&
+        targetCard &&
+        isPlaneswalkerCard(targetCard) &&
+        !isPermanentCurrentlyCreature(next, targetPerm);
+
+      // Official MTG Rule 120.3c: Damage dealt to a Planeswalker removes that many loyalty counters!
+      if (isNonCreaturePw) {
+        const curLoy = targetPerm.counters?.loyalty ?? 0;
+        const nextLoy = Math.max(0, curLoy - dmg);
+        const pwName = targetCard?.name ?? 'Planeswalker';
+        const tSeat = next.seats[targetSeatId];
+        const nextBf =
+          nextLoy <= 0
+            ? tSeat.battlefield.filter((p) => p.instanceId !== targetPerm.instanceId)
+            : tSeat.battlefield.map((p) =>
+                p.instanceId === targetPerm.instanceId
+                  ? { ...p, counters: normalizeCounters({ ...p.counters, loyalty: nextLoy }) }
+                  : p
+              );
+        const nextGy =
+          nextLoy <= 0 && !targetPerm.isToken
+            ? [...tSeat.graveyard, targetPerm.cardId]
+            : tSeat.graveyard;
+        return emitEvent(
+          {
+            ...next,
+            seats: {
+              ...next.seats,
+              [targetSeatId]: { ...tSeat, battlefield: nextBf, graveyard: nextGy },
+            },
+            log: [
+              ...next.log,
+              `🔥 ${card.name} causou ${dmg} de dano em ${pwName} (Lealdade: ${curLoy} → ${nextLoy})${nextLoy <= 0 ? ' — enviado ao cemitério!' : ''}!`,
+            ],
+          },
+          {
+            type: 'STRIKE_DAMAGE',
+            seatId,
+            targetSeatId,
+            targetPermId: targetPerm.instanceId,
+            cardId: card.id,
+            label: `${card.name} (${dmg} dano em ${pwName})`,
+            popupText: `-${dmg}`,
+            value: -dmg,
+            heavy: dmg >= 4,
+          }
+        );
+      }
+
       const st = arenaGetEffectiveStats(next, targetPerm);
       next = emitEvent(
         {
@@ -4693,7 +4794,7 @@ export function arenaDeclareAttackers(
         active.name,
         'Criou 2 fichas de Zumbi 2/2 ao atacar!'
       );
-    } else if (card.rulesId === 'WOTS_GIDEON_BLACKBLADE') {
+    } else if (state.rulesMode !== 'OFFICIAL_MTG' && card.rulesId === 'WOTS_GIDEON_BLACKBLADE') {
       const targetId = valid.find((x) => x !== aid) ?? aid;
       next = addCounterToPermanent(next, state.activeSeatId, targetId, {
         plusOne: 1,
@@ -5046,7 +5147,10 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
     let dmgToAtk = 0;
     let atkHitDeathtouch = false;
 
-    for (const blkId of blkIds) {
+    let atkKilledFirst = false;
+    for (let bIdx = 0; bIdx < blkIds.length; bIdx += 1) {
+      const blkId = blkIds[bIdx];
+      const isLastBlocker = bIdx === blkIds.length - 1;
       const blk = next.seats[defSeatId].battlefield.find(
         (p) => p.instanceId === blkId
       );
@@ -5059,7 +5163,7 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
       const bDeathtouch = arenaHasKeyword(blk, 'deathtouch');
 
       // Official MTG Rule 510.4 (First Strike): if blocker has First Strike and attacker does NOT,
-      // blocker deals lethal damage first and attacker deals 0 damage if it dies!
+      // blocker deals lethal damage first and attacker deals 0 damage (NO Trample, NO Commander dmg!) if it dies!
       const blockerStrikesFirst = bFirst && !aFirst;
       const blockerKillsAtkFirst =
         blockerStrikesFirst &&
@@ -5068,9 +5172,20 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
         bSt.power > 0 &&
         (bDeathtouch || bSt.power >= aSt.toughness);
 
-      const needed = aDeathtouch ? 1 : bSt.toughness;
-      const dealt = blockerKillsAtkFirst ? 0 : Math.min(remDmg, needed);
-      remDmg -= dealt;
+      if (blockerKillsAtkFirst) {
+        atkKilledFirst = true;
+      }
+
+      // Only assign minimum 1 deathtouch damage if attacker has Trample OR more blockers remain;
+      // otherwise assign ALL remaining power so Lifelink heals the exact full damage dealt!
+      const needed =
+        aDeathtouch && (aTrample || !isLastBlocker)
+          ? 1
+          : !aTrample && isLastBlocker
+            ? remDmg
+            : bSt.toughness;
+      const dealt = atkKilledFirst ? 0 : Math.min(remDmg, needed);
+      remDmg = atkKilledFirst ? 0 : remDmg - dealt;
 
       if (dealt > 0) {
         next = emitEvent(next, {
@@ -5129,7 +5244,7 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
       }
     }
 
-    if (aTrample && remDmg > 0) {
+    if (aTrample && !atkKilledFirst && remDmg > 0) {
       next = applyHpDelta(next, defSeatId, -remDmg, `Atropelar: ${aName}`);
       if (aLifelink) {
         next = applyHpDelta(next, atkSeatId, remDmg, `Vínculo com a Vida: ${aName}`);
@@ -5252,22 +5367,25 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
         ],
       };
     }
-    cleanedSeats[nextSeatId] = {
-      ...activeSeat,
-      eliminated: true,
-      life: 0,
-    };
-    return checkArenaWinner({
+    const deckOutLoss = -activeSeat.life;
+    let deckOutState: ArenaDuelState = {
       ...state,
       turn: nextTurn,
       activeSeatId: nextSeatId,
-      seats: cleanedSeats,
+      seats: {
+        ...cleanedSeats,
+        [nextSeatId]: { ...activeSeat, eliminated: true },
+      },
       log: [
         ...state.log,
         ...cleanupLogs,
         `📚 [Regra 704.5b] ${activeSeat.name} tentou comprar com o grimório vazio e perdeu o jogo!`,
       ],
-    });
+    };
+    if (deckOutLoss < 0) {
+      deckOutState = applyHpDelta(deckOutState, nextSeatId, deckOutLoss, 'Regra 704.5b (Grimório Vazio)');
+    }
+    return checkArenaWinner(deckOutState);
   }
 
   const stunLogs: string[] = [];
