@@ -4281,6 +4281,11 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     );
     const attachedGearId =
       seat.creatureGearId && !alreadyEquipped ? seat.creatureGearId : undefined;
+    // Dynamic Planeswalkers from Scryfall enter with their printed starting loyalty
+    const dynamicStartingLoyalty =
+      next.rulesMode === 'OFFICIAL_MTG' && isPlaneswalkerCard(card)
+        ? getDynamicCardRecord(card.id)?.startingLoyalty
+        : undefined;
 
     const perm: ArenaPermanent = {
       instanceId:
@@ -4295,9 +4300,15 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       tempToughnessMod: 0,
       attachedGearId,
       tempKeywords: hasTurnEtbBuff ? ['Haste'] : undefined,
-      counters: hasTurnEtbBuff
-        ? normalizeCounters({ ...emptyCounters(), plusOne: 1 })
-        : emptyCounters(),
+      counters: dynamicStartingLoyalty
+        ? normalizeCounters({
+            ...emptyCounters(),
+            loyalty: dynamicStartingLoyalty,
+            ...(hasTurnEtbBuff ? { plusOne: 1 } : {}),
+          })
+        : hasTurnEtbBuff
+          ? normalizeCounters({ ...emptyCounters(), plusOne: 1 })
+          : emptyCounters(),
       isCommander: item.kind === 'COMMANDER',
     };
 

@@ -422,6 +422,34 @@ function registerReportedCards(): void {
       },
       {
         card: {
+          id: 'sf_test-pw',
+          name: 'Test Walker',
+          colors: ['W'],
+          manaCost: '{2}{W}{W}',
+          cmc: 4,
+          type: 'CREATURE',
+          power: 0,
+          toughness: 4,
+          keywords: ['Planeswalker'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 4,
+          goldPrice: 4,
+          tierCap: 'MYTHIC',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Walker',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '11',
+        oracleText:
+          '+1: Create a 1/1 white Soldier creature token.\n-2: Draw a card. Test Walker deals 2 damage to any target.',
+        typeLine: 'Legendary Planeswalker — Test',
+        startingLoyalty: 4,
+      },
+      {
+        card: {
           id: 'sf_everflowing-chalice',
           name: 'Everflowing Chalice',
           colors: ['C'],
@@ -1127,6 +1155,30 @@ function runCardEffectsAudit(): void {
     'ETB da criatura piscada deve comprar 1 carta (Test Owl)'
   );
   console.log('✔ 17. ETB de blink (Restoration Angel) escolhe criatura própria e refaz o ETB OK');
+
+  // 18. Dynamic Planeswalker (Scryfall) enters with its printed starting loyalty
+  const pwBase = makeDuel();
+  let pwDuel: ArenaDuelState = {
+    ...pwBase,
+    seats: {
+      ...pwBase.seats,
+      PLAYER: {
+        ...pwBase.seats.PLAYER,
+        hand: ['sf_test-pw#p1'],
+        manaPool: { W: 4, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  pwDuel = arenaPushSpellToStack(pwDuel, 'PLAYER', 'sf_test-pw#p1');
+  pwDuel = arenaResolveTopOfStack(pwDuel);
+  const walker = pwDuel.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_test-pw');
+  assert.ok(walker, 'Planeswalker dinâmico deve entrar em campo');
+  assert.equal(
+    walker!.counters.loyalty,
+    4,
+    'Planeswalker importado do Scryfall deve entrar com a lealdade inicial impressa (4)'
+  );
+  console.log('✔ 18. Planeswalker dinâmico entra com lealdade inicial do Scryfall OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }
