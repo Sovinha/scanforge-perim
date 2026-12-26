@@ -162,7 +162,13 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   onMouseLeave,
 }: ArenaPermanentTileProps) {
   const [imgFailed, setImgFailed] = useState(false);
+  const [fullCardFailed, setFullCardFailed] = useState(false);
   const isToken = Boolean(perm.isToken || card.id.startsWith('token-'));
+  // MTG Arena style: battlefield permanents render the full official card face.
+  const fullCardUrl =
+    !isToken && !fullCardFailed
+      ? getScryfallCardImageUrl(card.id, 'small')
+      : null;
   const artUrl =
     !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
   const isLand = card.type === 'LAND';
@@ -229,18 +235,23 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       })
   );
 
-  // MTG Arena square proportions: creatures larger in front, lands/artifacts crisp in back
+  // MTG Arena vertical card proportions (5:7); width-only, height from aspect-ratio
   const sizeClass = isLand
     ? compact
-      ? 'w-[78px] h-[64px] sm:w-[90px] sm:h-[74px]'
-      : 'w-[90px] h-[74px] sm:w-[106px] sm:h-[84px] lg:w-[114px] lg:h-[90px]'
+      ? 'w-[46px] sm:w-[54px]'
+      : 'w-[54px] sm:w-[60px] lg:w-[66px]'
     : isArtifact
       ? compact
-        ? 'w-[80px] h-[66px] sm:w-[92px] sm:h-[76px]'
-        : 'w-[92px] h-[76px] sm:w-[108px] sm:h-[86px] lg:w-[116px] lg:h-[92px]'
+        ? 'w-[52px] sm:w-[60px]'
+        : 'w-[60px] sm:w-[68px] lg:w-[74px]'
       : compact
-        ? 'w-[98px] h-[86px] sm:w-[114px] sm:h-[98px]'
-        : 'w-[112px] h-[98px] sm:w-[132px] sm:h-[114px] lg:w-[144px] lg:h-[124px]';
+        ? 'w-[56px] sm:w-[64px]'
+        : 'w-[66px] sm:w-[74px] lg:w-[82px]';
+
+  const hasLoyaltyActions = Boolean(
+    loyaltyQuickActions && loyaltyQuickActions.length > 0
+  );
+  const showAbilityPill = Boolean(abilityPill && !hasLoyaltyActions);
 
   // Visual ring / aura priority (exact MTG Arena visual cues)
   const auraClass = isValidSpellTarget
@@ -259,7 +270,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                 ? 'ring-2 ring-[#d6a954] shadow-[0_0_20px_rgba(214,169,84,0.85)]'
                 : hasReadyUltimate
                   ? 'ring-2 ring-fuchsia-400 shadow-[0_0_22px_rgba(232,121,249,0.9)] animate-pulse'
-                  : abilityPill
+                  : showAbilityPill
                     ? 'ring-2 ring-[#5ec2e6] shadow-[0_0_16px_rgba(94,194,230,0.7)]'
                     : canTapMana
                       ? 'ring-1 ring-[#5ec2e6]/70 shadow-[0_0_10px_rgba(94,194,230,0.45)]'
@@ -274,8 +285,8 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       onMouseLeave={onMouseLeave}
       className={`group relative select-none cursor-pointer touch-manipulation animate-[card-enter_260ms_ease-out] transition-transform duration-200 ease-out ${sizeClass} ${
         perm.tapped
-          ? 'rotate-[8deg] translate-y-0.5'
-          : 'hover:-translate-y-1.5 hover:z-20'
+          ? 'rotate-[9deg] translate-y-0.5'
+          : 'hover:-translate-y-1.5 hover:z-30'
       }`}
     >
       {/* Fanned back layers for stacked identical lands (like Floresta x3 in MTG Arena) */}
@@ -292,13 +303,34 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         />
       )}
 
-      {/* Main MTG Arena Permanent Tile Frame */}
+      {/* Main MTG Arena Full-Card Face (vertical 5:7 like the real Arena battlefield) */}
       <div
-        className={`relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] shadow-[0_8px_18px_rgba(0,0,0,0.82)] transition-shadow duration-200 ${frameCls} ${auraClass}`}
+        className={`relative z-10 aspect-[5/7] w-full overflow-hidden shadow-[0_8px_18px_rgba(0,0,0,0.82)] transition-shadow duration-200 ${
+          fullCardUrl
+            ? 'rounded-[7%] bg-black'
+            : `rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
+        } ${auraClass}`}
       >
-        {/* Inner Black Bezel + Full-Bleed Art */}
-        <div className="relative flex-1 overflow-hidden rounded-[5px] bg-[#0b0f17]">
-          {artUrl ? (
+        {/* Inner Bezel + Full-Bleed Art */}
+        <div
+          className={`relative h-full w-full overflow-hidden bg-[#0b0f17] ${
+            fullCardUrl ? 'rounded-[7%]' : 'rounded-[5px]'
+          }`}
+        >
+          {fullCardUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={fullCardUrl}
+              alt={card.name}
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onError={() => setFullCardFailed(true)}
+              className={`h-full w-full object-cover transition-[filter] duration-200 ease-out ${
+                perm.tapped ? 'brightness-[0.62] saturate-[0.8]' : 'brightness-100'
+              }`}
+            />
+          ) : artUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={artUrl}
@@ -330,12 +362,27 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             </div>
           )}
 
-          {/* Top Crisp Nameplate (MTG Arena style) */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/65 to-transparent px-1.5 pb-2 pt-0.5">
-            <p className="truncate font-display text-[10px] sm:text-[11px] font-bold leading-tight text-white drop-shadow">
-              {card.name}
-            </p>
-          </div>
+          {fullCardUrl && (
+            <>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 rounded-[7%] ring-1 ring-inset ring-white/25"
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute inset-0 rounded-[7%] bg-[linear-gradient(135deg,rgba(255,255,255,0.14)_0%,transparent_38%)] opacity-60 mix-blend-overlay"
+              />
+            </>
+          )}
+
+          {/* Top Crisp Nameplate — fallback tiles only (full card already shows its title) */}
+          {!fullCardUrl && (
+            <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/65 to-transparent px-1.5 pb-2 pt-0.5">
+              <p className="truncate font-display text-[10px] sm:text-[11px] font-bold leading-tight text-white drop-shadow">
+                {card.name}
+              </p>
+            </div>
+          )}
 
           {/* Token / Equipment / Permanent Subtype Status Tag */}
           {(() => {
@@ -379,7 +426,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             if (!tagText) return null;
             return (
               <span
-                className={`pointer-events-none absolute left-1 top-4 z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${tagTone}`}
+                className={`pointer-events-none absolute left-1 ${
+                  fullCardUrl ? 'top-1' : 'top-4'
+                } z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${tagTone}`}
               >
                 {tagText}
               </span>
@@ -423,24 +472,31 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             ))}
           </div>
 
-          {/* Bottom-Right Large Crisp P/T Box or Planeswalker Loyalty Shield */}
+          {/* Bottom-Right Crisp P/T Box or Authentic MTG Arena Planeswalker Loyalty Shield */}
           {isPlaneswalker && loyaltyCounters > 0 && isNonCreaturePw ? (
             <div
               title={`Lealdade: ${loyaltyCounters}`}
-              className="pointer-events-none absolute bottom-0.5 right-0.5 flex items-center gap-0.5 rounded-[7px] border border-amber-300/90 bg-gradient-to-b from-rose-900 via-rose-950 to-black px-2 py-0.5 font-display text-[12px] sm:text-[13px] font-black leading-none text-amber-100 shadow-xl tabular-nums"
+              className="pointer-events-none absolute bottom-1 right-1 z-20 flex flex-col items-center"
             >
-              <span className="text-[10px] text-amber-300">◈</span>
-              {loyaltyCounters}
+              <span
+                className={`flex h-7 w-7 items-center justify-center rounded-[42%_42%_50%_50%/34%_34%_72%_72%] border-2 font-display text-[13px] font-black leading-none text-white shadow-[0_3px_10px_rgba(0,0,0,0.85)] tabular-nums ${
+                  hasReadyUltimate
+                    ? 'animate-pulse border-amber-200 bg-gradient-to-b from-amber-400 via-rose-600 to-rose-950 ring-2 ring-amber-300/80'
+                    : 'border-amber-200/90 bg-gradient-to-b from-rose-600 via-rose-800 to-[#1a0308]'
+                }`}
+              >
+                {loyaltyCounters}
+              </span>
             </div>
           ) : (
             isCreature && (
               <div
-                className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none shadow-md tabular-nums ${
+                className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[4px] border px-1 py-0.5 font-display text-[10px] font-black leading-none shadow-[0_2px_6px_rgba(0,0,0,0.7)] tabular-nums ${
                   isDamaged
-                    ? 'border-rose-400 bg-rose-950/95 text-rose-200'
+                    ? 'border-rose-300 bg-rose-900/95 text-rose-100'
                     : isBuffed
-                      ? 'border-emerald-300 bg-emerald-950/95 text-emerald-200'
-                      : 'border-white/30 bg-[#10151f]/95 text-white'
+                      ? 'border-emerald-300 bg-emerald-800/95 text-emerald-50'
+                      : 'border-white/45 bg-black/85 text-white'
                 }`}
               >
                 {effP}/{effT}
@@ -602,13 +658,19 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         </span>
       )}
 
-      {/* Direct 1-Click Inline Planeswalker Loyalty Buttons (+1 / -4) */}
-      {loyaltyQuickActions && loyaltyQuickActions.length > 0 && (
+      {/* MTG Arena style Planeswalker Loyalty Buttons: compact vertical stack on the
+          left edge (hover-reveal on desktop, always visible on touch/ultimate ready).
+          Never overlaps the bottom-right loyalty shield. */}
+      {hasLoyaltyActions && (
         <div
-          className="absolute -bottom-3.5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1"
+          className={`absolute left-1 top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-1 transition-opacity duration-150 ${
+            hasReadyUltimate
+              ? 'opacity-100'
+              : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100'
+          }`}
           onClick={(e) => e.stopPropagation()}
         >
-          {loyaltyQuickActions.map((act) => {
+          {loyaltyQuickActions!.map((act) => {
             const isPlus = act.costLabel.startsWith('+');
             const absCost = Math.abs(Number.parseInt(act.costLabel, 10) || 0);
             const isUltReady = !isPlus && absCost >= 6 && act.canPay;
@@ -622,12 +684,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                   e.stopPropagation();
                   act.onActivate();
                 }}
-                className={`min-h-[30px] min-w-[36px] whitespace-nowrap rounded-full border px-2.5 py-1 font-display text-[11px] font-black shadow-lg transition-transform duration-150 ease-out hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 touch-manipulation ${
+                className={`min-h-[26px] min-w-[30px] rounded-lg border px-1.5 py-0.5 font-display text-[11px] font-black leading-none shadow-[0_3px_8px_rgba(0,0,0,0.8)] transition-transform duration-150 ease-out hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 touch-manipulation ${
                   isPlus
-                    ? 'border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 text-white'
+                    ? 'border-emerald-200/90 bg-gradient-to-b from-emerald-500 to-emerald-800 text-white'
                     : isUltReady
                       ? 'animate-pulse border-amber-200 bg-gradient-to-b from-amber-400 to-rose-600 text-[#0a0d13] ring-2 ring-amber-300'
-                      : 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white'
+                      : 'border-rose-200/90 bg-gradient-to-b from-rose-500 to-rose-800 text-white'
                 }`}
               >
                 {isUltReady ? `★${act.costLabel}` : act.costLabel}
@@ -638,13 +700,13 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       )}
 
       {/* Activated Ability Action Pill */}
-      {abilityPill &&
-        !(loyaltyQuickActions && loyaltyQuickActions.length > 0) &&
+      {showAbilityPill &&
+        abilityPill &&
         !matchupPreview &&
         !canBlockNow &&
         !isAttacking && (
         <span
-          className={`pointer-events-none absolute -bottom-3 left-1/2 z-30 flex min-h-[28px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-3 py-1 font-mono text-[10px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 ${abilityPill.tone}`}
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 flex min-h-[24px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 ${abilityPill.tone}`}
         >
           {abilityPill.text}
         </span>
