@@ -2582,7 +2582,7 @@ export function DuelBoard() {
             - Opponent: Back Row (Lands Left / Artifacts Right) ABOVE Front Row (Creatures facing center)
             - Player:   Front Row (Creatures facing center) ABOVE Back Row (Lands Left / Artifacts Right) */}
         <div
-          className={`relative z-10 flex flex-1 flex-col gap-2 overflow-y-auto px-2 py-1.5 ${
+          className={`relative z-10 flex flex-1 flex-col gap-2 overflow-visible px-2 py-1.5 ${
             isHumanSeat ? 'justify-between pt-2.5' : 'justify-between pb-2.5'
           }`}
         >

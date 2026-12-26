@@ -18,10 +18,13 @@ export type ChapterEffectKind =
   | 'DEAL_DAMAGE'
   | 'DESTROY_OR_EXILE'
   | 'ADD_PLUS_ONE'
+  | 'GRANT_ETB_PLUS_ONE_HASTE_TURN'
   | 'GAIN_LIFE'
   | 'DISCARD_OPPONENT'
   | 'RETURN_FROM_GY'
   | 'SEARCH_LAND'
+  | 'SEARCH_LAND_TO_BATTLEFIELD'
+  | 'SACRIFICE_OWN_LAND'
   | 'GENERIC';
 
 export interface SagaChapterDef {
@@ -29,6 +32,8 @@ export interface SagaChapterDef {
   text: string;
   effectKind: ChapterEffectKind;
   amount: number;
+  tapped?: boolean;
+  landSubtype?: string;
 }
 
 export interface ClassLevelDef {
@@ -76,9 +81,35 @@ export function getPermanentSubtype(card: CardDef): PermanentSubtype {
 export function classifyOracleEffectSimple(text: string): {
   effectKind: ChapterEffectKind;
   amount: number;
+  tapped?: boolean;
+  landSubtype?: string;
 } {
   const low = text.toLowerCase();
 
+  if (
+    /search your library for a.*?(?:land|plains|island|swamp|mountain|forest)/i.test(low)
+  ) {
+    const subMatch = low.match(/\b(plains|island|swamp|mountain|forest)\b/i);
+    const landSubtype = subMatch ? subMatch[1].toLowerCase() : undefined;
+    if (low.includes('onto the battlefield')) {
+      return {
+        effectKind: 'SEARCH_LAND_TO_BATTLEFIELD',
+        amount: 1,
+        tapped: low.includes('tapped'),
+        landSubtype,
+      };
+    }
+    return { effectKind: 'SEARCH_LAND', amount: 1, landSubtype };
+  }
+  if (/sacrifice a land|sacrifique um terreno/i.test(low)) {
+    return { effectKind: 'SACRIFICE_OWN_LAND', amount: 1 };
+  }
+  if (
+    low.includes('whenever a creature you control enters this turn') &&
+    low.includes('+1/+1 counter')
+  ) {
+    return { effectKind: 'GRANT_ETB_PLUS_ONE_HASTE_TURN', amount: 1 };
+  }
   if (low.includes('create a') && low.includes('token')) {
     const two = low.includes('two') || low.includes('2 ');
     return { effectKind: 'CREATE_TOKEN', amount: two ? 2 : 1 };
@@ -99,9 +130,6 @@ export function classifyOracleEffectSimple(text: string): {
   }
   if (low.includes('return') && low.includes('graveyard')) {
     return { effectKind: 'RETURN_FROM_GY', amount: 1 };
-  }
-  if (low.includes('search your library for a') && low.includes('land')) {
-    return { effectKind: 'SEARCH_LAND', amount: 1 };
   }
   if (low.includes('draw')) {
     const two = low.includes('two') || low.includes('draw 2');
@@ -137,6 +165,8 @@ export function parseSagaChapters(card: CardDef): SagaChapterDef[] {
           text,
           effectKind: classified.effectKind,
           amount: classified.amount,
+          tapped: classified.tapped,
+          landSubtype: classified.landSubtype,
         });
       }
     }

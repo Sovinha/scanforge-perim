@@ -774,6 +774,93 @@ function runOfficialMtgRulesTests() {
     'Saga sacrificada deve ir para o cemitério'
   );
 
+  // 15A-2: The Naked Time (Cap I -> Mountain tapped on battlefield, Cap II -> ETB +1/+1 & Haste, Cap III -> Sacrifice land)
+  registerDynamicCards(
+    [
+      {
+        card: {
+          id: 'sf_the-naked-time',
+          name: 'The Naked Time',
+          colors: ['R'],
+          manaCost: '{1}{R}',
+          cmc: 2,
+          type: 'ENCHANTMENT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 10,
+          goldPrice: 30,
+          tierCap: 'UNCOMMON',
+          regionTag: 'STR',
+        },
+        exactName: 'The Naked Time',
+        imageSmall: '',
+        imageNormal: '',
+        imageArtCrop: '',
+        setCode: 'STR',
+        collectorNumber: '99',
+        oracleText:
+          '(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — Search your library for a basic Mountain card, put it onto the battlefield tapped, then shuffle.\nII — Whenever a creature you control enters this turn, put a +1/+1 counter on it and it gains haste until end of turn.\nIII — Sacrifice a land.',
+        typeLine: 'Enchantment — Saga',
+      },
+    ],
+    false
+  );
+  let ntState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('mountain'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  ntState = {
+    ...ntState,
+    seats: {
+      ...ntState.seats,
+      PLAYER: {
+        ...ntState.seats.PLAYER,
+        hand: ['sf_the-naked-time', 'savannah-lions'],
+        manaPool: { W: 1, U: 0, B: 0, R: 2, G: 0, C: 0 },
+      },
+    },
+  };
+  ntState = arenaResolveTopOfStack(arenaPushSpellToStack(ntState, 'PLAYER', 'sf_the-naked-time'));
+  const rampedMtn = ntState.seats.PLAYER.battlefield.find((p) => p.cardId === 'mountain');
+  assert.ok(rampedMtn, 'The Naked Time Cap. I deve buscar uma Mountain do grimório e colocar no campo');
+  assert.equal(rampedMtn.tapped, true, 'Mountain buscada por The Naked Time Cap. I entra virada');
+  // Next player turn -> Cap II (creatures entering this turn get +1/+1 counter & Haste!)
+  ntState = arenaPassTurn(ntState);
+  ntState = arenaPassTurn(ntState);
+  ntState = {
+    ...ntState,
+    seats: {
+      ...ntState.seats,
+      PLAYER: {
+        ...ntState.seats.PLAYER,
+        manaPool: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  ntState = arenaResolveTopOfStack(arenaPushSpellToStack(ntState, 'PLAYER', 'savannah-lions'));
+  const lion = ntState.seats.PLAYER.battlefield.find((p) => p.cardId === 'savannah-lions')!;
+  assert.equal(lion.counters.plusOne, 1, 'The Naked Time Cap. II deve dar marcador +1/+1 à criatura que entra');
+  assert.equal(lion.summoningSickness, false, 'The Naked Time Cap. II deve conceder Ímpeto à criatura que entra');
+  // Next player turn -> Cap III (Sacrifice a land + Saga sacrifices itself)
+  ntState = arenaPassTurn(ntState);
+  ntState = arenaPassTurn(ntState);
+  assert.equal(
+    ntState.seats.PLAYER.battlefield.some((p) => p.cardId === 'mountain'),
+    false,
+    'The Naked Time Cap. III deve sacrificar 1 terreno'
+  );
+  assert.equal(
+    ntState.seats.PLAYER.battlefield.some((p) => p.cardId === 'sf_the-naked-time'),
+    false,
+    'The Naked Time deve se sacrificar após Cap. III'
+  );
+
   // 15B: Vehicle Crew 1 -> becomes creature -> reverts on passTurn
   let vehState = createArenaDuel({
     format: '1V1',

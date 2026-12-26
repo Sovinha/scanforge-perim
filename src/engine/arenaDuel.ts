@@ -416,6 +416,7 @@ export interface ArenaDuelState {
     creaturesDiedThisTurn: boolean;
     revoltActiveThisTurn?: boolean;
     spellsCastBySeat?: Partial<Record<SeatId, number>>;
+    etbPlusOneHasteBySeat?: Partial<Record<SeatId, boolean>>;
   };
   rulesMode: RulesMode;
   mtgFormat?: MtgFormatId;
@@ -3313,7 +3314,9 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   }
 
   if (card.type === 'CREATURE') {
-    const hasHaste = card.keywords.some((k) => k.toLowerCase() === 'haste');
+    const hasTurnEtbBuff = Boolean(next.turnFlags.etbPlusOneHasteBySeat?.[seatId]);
+    const hasHaste =
+      hasTurnEtbBuff || card.keywords.some((k) => k.toLowerCase() === 'haste');
     const alreadyEquipped = next.seats[seatId].battlefield.some(
       (p) => p.attachedGearId === seat.creatureGearId
     );
@@ -3332,7 +3335,10 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       tempPowerMod: 0,
       tempToughnessMod: 0,
       attachedGearId,
-      counters: emptyCounters(),
+      tempKeywords: hasTurnEtbBuff ? ['Haste'] : undefined,
+      counters: hasTurnEtbBuff
+        ? normalizeCounters({ ...emptyCounters(), plusOne: 1 })
+        : emptyCounters(),
       isCommander: item.kind === 'COMMANDER',
     };
 
@@ -3446,7 +3452,8 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
           card,
           ch.effectKind,
           ch.amount,
-          `📖 [${card.name} · Cap. I]`
+          `📖 [${card.name} · Cap. I]`,
+          { tapped: ch.tapped, landSubtype: ch.landSubtype }
         );
       }
       if (getSagaMaxChapter(card) <= 1) {
@@ -5507,7 +5514,8 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
         sagaCard,
         ch.effectKind,
         ch.amount,
-        `📖 [${sagaCard.name} · Cap. ${formatRomanChapter(nextLore)}]`
+        `📖 [${sagaCard.name} · Cap. ${formatRomanChapter(nextLore)}]`,
+        { tapped: ch.tapped, landSubtype: ch.landSubtype }
       );
     }
 
@@ -7324,7 +7332,8 @@ function executeChapterOrEtbEffect(
   card: CardDef,
   effectKind: ChapterEffectKind,
   amount: number,
-  label: string
+  label: string,
+  extra?: { tapped?: boolean; landSubtype?: string }
 ): ArenaDuelState {
   let next = state;
   const seat = next.seats[seatId];
@@ -7449,14 +7458,58 @@ function executeChapterOrEtbEffect(
         log: [...next.log, `${label} retornou 1 carta do cemitério para a mão de ${seat.name}!`],
       };
     }
-    case 'SEARCH_LAND': {
-      const landIdx = seat.deck.findIndex((cid) => {
-        const d = CARDS_BY_ID.get(extractCardId(cid));
-        return d?.type === 'LAND';
-      });
+    case 'SEARCH_LAND':
+    case 'SEARCH_LAND_TO_BATTLEFIELD': {
+      const sub = extra?.landSubtype?.toLowerCase();
+      let landIdx = -1;
+      if (sub) {
+        landIdx = seat.deck.findIndex((cid) => {
+          const base = extractCardId(cid);
+          const d = CARDS_BY_ID.get(base);
+          return (
+            d?.type === 'LAND' &&
+            (base === sub || d.name.toLowerCase().includes(sub))
+          );
+        });
+      }
+      if (landIdx < 0) {
+        landIdx = seat.deck.findIndex((cid) => {
+          const d = CARDS_BY_ID.get(extractCardId(cid));
+          return d?.type === 'LAND';
+        });
+      }
       if (landIdx < 0) return next;
       const foundId = seat.deck[landIdx];
+      const foundCard = CARDS_BY_ID.get(extractCardId(foundId));
       const nextDeck = [...seat.deck.slice(0, landIdx), ...seat.deck.slice(landIdx + 1)];
+      if (effectKind === 'SEARCH_LAND_TO_BATTLEFIELD') {
+        const landPerm: ArenaPermanent = {
+          instanceId: `ap_saga_land_${next.nextInstanceSeq}`,
+          cardId: extractCardId(foundId),
+          controller: seatId,
+          tapped: Boolean(extra?.tapped),
+          summoningSickness: false,
+          tempPowerMod: 0,
+          tempToughnessMod: 0,
+          counters: emptyCounters(),
+        };
+        return {
+          ...next,
+          nextInstanceSeq: next.nextInstanceSeq + 1,
+          seats: {
+            ...next.seats,
+            [seatId]: {
+              ...seat,
+              deck: nextDeck,
+              battlefield: [...seat.battlefield, landPerm],
+            },
+          },
+          log: [
+            ...next.log,
+            `🏔️ ${label} buscou ${foundCard?.name ?? 'terreno'} no grimório e colocou no campo${extra?.tapped ? ' virado' : ''}!`,
+          ],
+        };
+      }
       return {
         ...next,
         seats: {
@@ -7467,7 +7520,43 @@ function executeChapterOrEtbEffect(
             hand: [...seat.hand, foundId],
           },
         },
-        log: [...next.log, `${label} buscou 1 terreno no grimório para a mão de ${seat.name}!`],
+        log: [...next.log, `${label} buscou ${foundCard?.name ?? '1 terreno'} no grimório para a mão de ${seat.name}!`],
+      };
+    }
+    case 'SACRIFICE_OWN_LAND': {
+      const myLand = seat.battlefield.find(
+        (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+      );
+      if (!myLand) return next;
+      const lName =
+        myLand.tokenName ?? CARDS_BY_ID.get(extractCardId(myLand.cardId))?.name ?? 'terreno';
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...seat,
+            battlefield: seat.battlefield.filter((p) => p.instanceId !== myLand.instanceId),
+            graveyard: myLand.isToken ? seat.graveyard : [...seat.graveyard, myLand.cardId],
+          },
+        },
+        log: [...next.log, `🌋 ${label} ${seat.name} sacrificou ${lName}.`],
+      };
+    }
+    case 'GRANT_ETB_PLUS_ONE_HASTE_TURN': {
+      return {
+        ...next,
+        turnFlags: {
+          ...next.turnFlags,
+          etbPlusOneHasteBySeat: {
+            ...(next.turnFlags.etbPlusOneHasteBySeat ?? {}),
+            [seatId]: true,
+          },
+        },
+        log: [
+          ...next.log,
+          `⚡ ${label} criaturas que entrarem sob controle de ${seat.name} neste turno ganham +1/+1 e Ímpeto!`,
+        ],
       };
     }
     default:
