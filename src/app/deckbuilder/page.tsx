@@ -115,6 +115,11 @@ export default function DeckbuilderPage() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [isDragOverDeck, setIsDragOverDeck] = useState(false);
   const [showRefs, setShowRefs] = useState(true);
+  const [deckViewMode, setDeckViewMode] = useState<
+    'CATALOG' | 'VISUAL_GRID' | 'CURVE_STACKS'
+  >('CATALOG');
+  const [addTarget, setAddTarget] = useState<'MAIN' | 'SIDEBOARD'>('MAIN');
+  const [sidebarSection, setSidebarSection] = useState<'ALL' | 'MAIN' | 'SIDEBOARD'>('ALL');
 
   // Filters (Editor)
   const [cardSearch, setCardSearch] = useState('');
@@ -285,6 +290,108 @@ export default function DeckbuilderPage() {
     saveDeck({ ...activeDeck, entries: nextEntries });
   };
 
+  const mutateSideboard = (cardIdOrName: string, delta: number, explicitCardId?: string) => {
+    if (!activeDeck) return;
+    const card =
+      (explicitCardId ? CARDS_BY_ID.get(explicitCardId) : undefined) ??
+      CARDS_BY_ID.get(cardIdOrName) ??
+      officialCards.find((c) => c.name.toLowerCase() === cardIdOrName.toLowerCase());
+    const matchName = card?.name ?? cardIdOrName;
+    const matchCardId = card?.id ?? explicitCardId;
+    const curSb = activeDeck.sideboard ?? [];
+    const totalSb = curSb.reduce((s, r) => s + r.qty, 0);
+    if (delta > 0 && totalSb >= 15) {
+      toast('Sideboard cheio (máximo 15 cartas).');
+      return;
+    }
+
+    const existing = curSb.find(
+      (r) =>
+        (matchCardId && r.cardId === matchCardId) ||
+        r.name.toLowerCase() === matchName.toLowerCase()
+    );
+    const nextQty = Math.min(
+      card?.type === 'LAND' ? 15 : 4,
+      Math.max(0, (existing?.qty ?? 0) + delta)
+    );
+    const nextSb =
+      nextQty === 0
+        ? curSb.filter((r) => r !== existing)
+        : existing
+          ? curSb.map((r) =>
+              r === existing ? { ...r, qty: nextQty, cardId: r.cardId ?? matchCardId } : r
+            )
+          : [...curSb, { name: matchName, qty: nextQty, cardId: matchCardId }];
+
+    saveDeck({ ...activeDeck, sideboard: nextSb });
+  };
+
+  const moveMainToSideboard = (cardId: string) => {
+    if (!activeDeck) return;
+    const card = CARDS_BY_ID.get(cardId);
+    if (!card) return;
+    const curSb = activeDeck.sideboard ?? [];
+    const totalSb = curSb.reduce((s, r) => s + r.qty, 0);
+    if (totalSb >= 15) {
+      toast('Sideboard cheio (máximo 15 cartas).');
+      return;
+    }
+    const existingMain = activeDeck.entries.find((e) => e.cardId === cardId);
+    if (!existingMain || existingMain.qty <= 0) return;
+
+    const nextEntries =
+      existingMain.qty <= 1
+        ? activeDeck.entries.filter((e) => e.cardId !== cardId)
+        : activeDeck.entries.map((e) =>
+            e.cardId === cardId ? { ...e, qty: e.qty - 1 } : e
+          );
+    const existingSb = curSb.find(
+      (r) => r.cardId === cardId || r.name.toLowerCase() === card.name.toLowerCase()
+    );
+    const nextSb = existingSb
+      ? curSb.map((r) =>
+          r === existingSb ? { ...r, qty: r.qty + 1, cardId } : r
+        )
+      : [...curSb, { name: card.name, qty: 1, cardId }];
+
+    saveDeck({ ...activeDeck, entries: nextEntries, sideboard: nextSb });
+    toast(`↓ ${card.name} movida para o Sideboard`);
+  };
+
+  const moveSideboardToMain = (sbName: string, sbCardId?: string) => {
+    if (!activeDeck) return;
+    const card =
+      (sbCardId ? CARDS_BY_ID.get(sbCardId) : undefined) ??
+      officialCards.find((c) => c.name.toLowerCase() === sbName.toLowerCase());
+    if (!card) {
+      toast(`"${sbName}" ainda não está resolvida no catálogo.`);
+      return;
+    }
+    const curSb = activeDeck.sideboard ?? [];
+    const existingSb = curSb.find(
+      (r) =>
+        (sbCardId && r.cardId === sbCardId) ||
+        r.name.toLowerCase() === sbName.toLowerCase()
+    );
+    if (!existingSb || existingSb.qty <= 0) return;
+
+    const nextSb =
+      existingSb.qty <= 1
+        ? curSb.filter((r) => r !== existingSb)
+        : curSb.map((r) => (r === existingSb ? { ...r, qty: r.qty - 1 } : r));
+
+    const maxCopy = card.type === 'LAND' ? 24 : 4;
+    const existingMain = activeDeck.entries.find((e) => e.cardId === card.id);
+    const nextEntries = existingMain
+      ? activeDeck.entries.map((e) =>
+          e.cardId === card.id ? { ...e, qty: Math.min(maxCopy, e.qty + 1) } : e
+        )
+      : [...activeDeck.entries, { cardId: card.id, qty: 1 }];
+
+    saveDeck({ ...activeDeck, entries: nextEntries, sideboard: nextSb });
+    toast(`↑ ${card.name} movida para o Deck Principal`);
+  };
+
   const addByName = (name: string) => {
     if (!activeDeck) return;
     const localMatch = officialCards.find(
@@ -397,7 +504,11 @@ export default function DeckbuilderPage() {
         }}
         onClick={() => {
           playSfx('CLICK');
-          mutateEntry(card.id, 1);
+          if (addTarget === 'SIDEBOARD') {
+            mutateSideboard(card.id, 1, card.id);
+          } else {
+            mutateEntry(card.id, 1);
+          }
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -717,9 +828,212 @@ export default function DeckbuilderPage() {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-                {filteredCards.map(renderCatalogCard)}
-              </div>
+              {deckViewMode === 'CATALOG' && (
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                  {filteredCards.map(renderCatalogCard)}
+                </div>
+              )}
+
+              {deckViewMode === 'VISUAL_GRID' && (
+                <div className="space-y-5">
+                  <div>
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <h3 className="font-display text-sm font-extrabold text-[#f6e4ba]">
+                        Deck Principal ({deckStats.playable} cartas)
+                      </h3>
+                      <span className="font-mono text-[10.5px] text-slate-400">
+                        Mouse 2s para ampliar · Use - / + ou ↓SB em cada carta
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                      {sortedDeckEntries.map((entry) => {
+                        const card = CARDS_BY_ID.get(entry.cardId);
+                        if (!card) return null;
+                        return (
+                          <div key={entry.cardId} className="group relative flex flex-col gap-1">
+                            <div className="relative overflow-hidden rounded-[7px] shadow-lg">
+                              <RealMtgCard card={card} size="normal" />
+                              <span className="absolute right-1.5 top-1.5 rounded-md border border-[#f2cf84]/75 bg-black/85 px-1.5 py-0.5 font-mono text-[11px] font-black text-[#f6dc9c] shadow">
+                                ×{entry.qty}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('CLICK');
+                                  mutateEntry(entry.cardId, -1);
+                                }}
+                                className="flex h-6 flex-1 items-center justify-center rounded border border-white/15 bg-black/60 text-slate-200 hover:border-rose-400 hover:text-rose-300"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('CLICK');
+                                  mutateEntry(entry.cardId, 1);
+                                }}
+                                className="flex h-6 flex-1 items-center justify-center rounded border border-white/15 bg-black/60 text-slate-200 hover:border-emerald-400 hover:text-emerald-300"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Mover 1 cópia para o Sideboard"
+                                onClick={() => {
+                                  playSfx('CLICK');
+                                  moveMainToSideboard(entry.cardId);
+                                }}
+                                className="flex h-6 items-center justify-center rounded border border-sky-400/45 bg-sky-950/60 px-2 font-mono text-[9.5px] font-bold text-sky-200 hover:bg-sky-900/70"
+                              >
+                                ↓SB
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Visual Sideboard Grid */}
+                  <div className="border-t border-sky-400/25 pt-4">
+                    <div className="mb-2.5 flex items-center justify-between">
+                      <h3 className="font-display text-sm font-extrabold text-sky-300">
+                        Sideboard ({deckStats.sb}/15)
+                      </h3>
+                    </div>
+                    {(activeDeck.sideboard ?? []).length === 0 ? (
+                      <p className="rounded-lg border border-dashed border-white/15 py-6 text-center text-xs text-slate-400">
+                        Nenhuma carta no Sideboard. Use ↓SB nas cartas do deck ou adicione pelo catálogo.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+                        {(activeDeck.sideboard ?? []).map((sb) => {
+                          const card =
+                            (sb.cardId ? CARDS_BY_ID.get(sb.cardId) : undefined) ??
+                            officialCards.find(
+                              (c) => c.name.toLowerCase() === sb.name.toLowerCase()
+                            );
+                          return (
+                            <div key={sb.name} className="flex flex-col gap-1">
+                              <div className="relative overflow-hidden rounded-[7px] shadow-lg">
+                                {card ? (
+                                  <RealMtgCard card={card} size="normal" />
+                                ) : (
+                                  <div className="flex aspect-[5/7] items-center justify-center rounded-[7px] border border-sky-400/30 bg-sky-950/30 p-2 text-center font-display text-xs font-bold text-sky-100">
+                                    {sb.name}
+                                  </div>
+                                )}
+                                <span className="absolute right-1.5 top-1.5 rounded-md border border-sky-300/75 bg-black/85 px-1.5 py-0.5 font-mono text-[11px] font-black text-sky-200 shadow">
+                                  ×{sb.qty}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playSfx('CLICK');
+                                    mutateSideboard(sb.name, -1, sb.cardId);
+                                  }}
+                                  className="flex h-6 flex-1 items-center justify-center rounded border border-white/15 bg-black/60 text-slate-200 hover:border-rose-400"
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    playSfx('CLICK');
+                                    mutateSideboard(sb.name, 1, sb.cardId);
+                                  }}
+                                  className="flex h-6 flex-1 items-center justify-center rounded border border-white/15 bg-black/60 text-slate-200 hover:border-emerald-400"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Mover 1 cópia para o Deck Principal"
+                                  onClick={() => {
+                                    playSfx('CLICK');
+                                    moveSideboardToMain(sb.name, sb.cardId);
+                                  }}
+                                  className="flex h-6 items-center justify-center rounded border border-emerald-400/45 bg-emerald-950/60 px-2 font-mono text-[9.5px] font-bold text-emerald-200 hover:bg-emerald-900/70"
+                                >
+                                  ↑Deck
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {deckViewMode === 'CURVE_STACKS' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h3 className="font-display text-sm font-extrabold text-[#f6e4ba]">
+                      Visualização por Curva de Mana (Estilo MTG Arena)
+                    </h3>
+                    <span className="font-mono text-[10.5px] text-slate-400">
+                      Clique para remover (-1) · Mouse 2s para ampliar
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+                    {(
+                      [
+                        { label: 'CMC 0–1', match: (c: CardDef) => c.type !== 'LAND' && c.cmc <= 1 },
+                        { label: 'CMC 2', match: (c: CardDef) => c.type !== 'LAND' && c.cmc === 2 },
+                        { label: 'CMC 3', match: (c: CardDef) => c.type !== 'LAND' && c.cmc === 3 },
+                        { label: 'CMC 4', match: (c: CardDef) => c.type !== 'LAND' && c.cmc === 4 },
+                        { label: 'CMC 5+', match: (c: CardDef) => c.type !== 'LAND' && c.cmc >= 5 },
+                        { label: 'Terrenos', match: (c: CardDef) => c.type === 'LAND' },
+                      ] as const
+                    ).map((col) => {
+                      const colEntries = sortedDeckEntries.filter((e) => {
+                        const c = CARDS_BY_ID.get(e.cardId);
+                        return c ? col.match(c) : false;
+                      });
+                      const colTotal = colEntries.reduce((s, e) => s + e.qty, 0);
+                      return (
+                        <div
+                          key={col.label}
+                          className="flex flex-col rounded-xl border border-white/10 bg-black/40 p-2"
+                        >
+                          <div className="mb-2 flex items-center justify-between border-b border-white/10 pb-1 font-mono text-[10px] font-bold">
+                            <span className="text-[#f2cf84]">{col.label}</span>
+                            <span className="text-slate-400">{colTotal}</span>
+                          </div>
+                          <div className="flex flex-col">
+                            {colEntries.map((entry, idx) => {
+                              const card = CARDS_BY_ID.get(entry.cardId);
+                              if (!card) return null;
+                              return (
+                                <div
+                                  key={entry.cardId}
+                                  style={{ marginTop: idx === 0 ? 0 : -112 }}
+                                  onClick={() => {
+                                    playSfx('CLICK');
+                                    mutateEntry(entry.cardId, -1);
+                                  }}
+                                  className="relative cursor-pointer transition-transform hover:z-30 hover:-translate-y-2"
+                                >
+                                  <RealMtgCard card={card} size="small" />
+                                  <span className="absolute right-1 top-1 rounded bg-black/85 px-1 font-mono text-[9.5px] font-black text-[#f6dc9c]">
+                                    ×{entry.qty}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </section>
 
@@ -746,7 +1060,7 @@ export default function DeckbuilderPage() {
               </div>
             )}
 
-            {/* MTG Arena Deck Header + Mana Curve Toggle */}
+            {/* MTG Arena Deck Header + View Modes + Target Toggle */}
             <div className="space-y-2 border-b border-[#c99a45]/30 bg-gradient-to-b from-[#171d29] to-[#0d1119] p-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -756,6 +1070,7 @@ export default function DeckbuilderPage() {
                   <p className="font-mono text-[11px] text-slate-300">
                     {deckStats.total}/
                     {deckLegality.format.hasCommanderZone ? 100 : 60} Cartas ·{' '}
+                    <span className="text-sky-300">SB {deckStats.sb}/15</span> ·{' '}
                     <span className="text-[#f2cf84]">
                       {deckLegality.format.shortLabel}
                     </span>
@@ -768,7 +1083,7 @@ export default function DeckbuilderPage() {
                     playSfx('CLICK');
                     setShowManaCurve((v) => !v);
                   }}
-                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border transition ${
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border transition ${
                     showManaCurve
                       ? 'border-[#f2cf84] bg-[#2e2310] text-[#f2cf84]'
                       : 'border-white/15 bg-black/50 text-amber-300 hover:border-[#f2cf84]/70'
@@ -776,6 +1091,80 @@ export default function DeckbuilderPage() {
                 >
                   <BarChart3 className="h-4 w-4" />
                 </button>
+              </div>
+
+              {/* 3 Visualização Modes */}
+              <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/10 bg-black/50 p-0.5 font-display text-[10px] font-bold">
+                {(
+                  [
+                    ['CATALOG', '📋 Catálogo'],
+                    ['VISUAL_GRID', '🃏 Grade Deck'],
+                    ['CURVE_STACKS', '📊 Curva'],
+                  ] as const
+                ).map(([vm, label]) => (
+                  <button
+                    key={vm}
+                    type="button"
+                    onClick={() => {
+                      playSfx('CLICK');
+                      setDeckViewMode(vm);
+                    }}
+                    className={`rounded-md py-1 transition ${
+                      deckViewMode === vm
+                        ? 'bg-[#d6a954] text-[#0a0d13]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Add Target + Sidebar Section Filter (Deck Principal vs Sideboard) */}
+              <div className="flex items-center justify-between gap-1.5">
+                <div className="grid flex-1 grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/50 p-0.5 font-mono text-[9.5px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('CLICK');
+                      setAddTarget('MAIN');
+                    }}
+                    className={`rounded py-1 transition ${
+                      addTarget === 'MAIN'
+                        ? 'bg-emerald-500/25 text-emerald-200 ring-1 ring-emerald-400/50'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    + Add Deck
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('CLICK');
+                      setAddTarget('SIDEBOARD');
+                    }}
+                    className={`rounded py-1 transition ${
+                      addTarget === 'SIDEBOARD'
+                        ? 'bg-sky-500/25 text-sky-200 ring-1 ring-sky-400/50'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    + Add SB ({deckStats.sb}/15)
+                  </button>
+                </div>
+
+                <select
+                  aria-label="Filtrar lista lateral"
+                  value={sidebarSection}
+                  onChange={(e) =>
+                    setSidebarSection(e.target.value as 'ALL' | 'MAIN' | 'SIDEBOARD')
+                  }
+                  className="rounded-md border border-white/15 bg-black/60 px-1.5 py-1 font-mono text-[9.5px] font-bold text-slate-200"
+                >
+                  <option value="ALL">Tudo</option>
+                  <option value="MAIN">Só Deck</option>
+                  <option value="SIDEBOARD">Só SB</option>
+                </select>
               </div>
 
               {showManaCurve && (
@@ -830,7 +1219,7 @@ export default function DeckbuilderPage() {
                 </p>
               )}
 
-              {sortedDeckEntries.map((entry) => {
+              {sidebarSection !== 'SIDEBOARD' && sortedDeckEntries.map((entry) => {
                 const card = CARDS_BY_ID.get(entry.cardId);
                 if (!card) return null;
                 const isCom = activeDeck.commanderCardId === card.id;
@@ -899,6 +1288,18 @@ export default function DeckbuilderPage() {
                               <Crown className="h-3 w-3" />
                             </button>
                           )}
+                        <button
+                          type="button"
+                          title="Mover 1 cópia para o Sideboard"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playSfx('CLICK');
+                            moveMainToSideboard(entry.cardId);
+                          }}
+                          className="flex h-5 items-center justify-center rounded bg-sky-950/90 px-1 font-mono text-[9px] font-bold text-sky-200 hover:bg-sky-800"
+                        >
+                          ↓SB
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -974,25 +1375,93 @@ export default function DeckbuilderPage() {
                 </div>
               )}
 
-              {/* Compact Sideboard Section */}
-              {(activeDeck.sideboard ?? []).length > 0 && (
+              {/* Full Interactive Sideboard Section */}
+              {sidebarSection !== 'MAIN' && (
                 <div className="border-t border-sky-400/25 pt-2">
-                  <p className="mb-1 px-1 font-display text-[10.5px] font-bold uppercase text-sky-300">
-                    Sideboard ({deckStats.sb})
-                  </p>
-                  <div className="space-y-1">
-                    {(activeDeck.sideboard ?? []).map((sb) => (
-                      <div
-                        key={sb.name}
-                        className="flex items-center justify-between rounded-[5px] border border-sky-400/20 bg-sky-950/20 px-2.5 py-1 text-xs"
-                      >
-                        <span className="truncate text-slate-200">{sb.name}</span>
-                        <span className="font-mono text-[11px] font-bold text-sky-300">
-                          ×{sb.qty}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="mb-1.5 flex items-center justify-between px-1">
+                    <p className="font-display text-[10.5px] font-bold uppercase text-sky-300">
+                      Sideboard ({deckStats.sb}/15)
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('CLICK');
+                        setAddTarget((t) => (t === 'SIDEBOARD' ? 'MAIN' : 'SIDEBOARD'));
+                      }}
+                      className="font-mono text-[9.5px] font-bold text-sky-300/90 hover:text-white"
+                    >
+                      {addTarget === 'SIDEBOARD' ? '✓ Adicionando aqui' : '+ Add pelo catálogo'}
+                    </button>
                   </div>
+                  {(activeDeck.sideboard ?? []).length === 0 ? (
+                    <p className="rounded border border-dashed border-sky-400/20 bg-sky-950/10 py-3 text-center text-[10.5px] text-slate-400">
+                      Sideboard vazio (opcional, máx. 15). Use ↓SB ou &quot;+ Add SB&quot;.
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      {(activeDeck.sideboard ?? []).map((sb) => {
+                        const resolvedCard =
+                          (sb.cardId ? CARDS_BY_ID.get(sb.cardId) : undefined) ??
+                          officialCards.find(
+                            (c) => c.name.toLowerCase() === sb.name.toLowerCase()
+                          );
+                        return (
+                          <div
+                            key={sb.name}
+                            data-hover-card-id={resolvedCard?.id}
+                            onContextMenu={(e) => {
+                              if (!resolvedCard) return;
+                              e.preventDefault();
+                              setPreviewCard(resolvedCard);
+                            }}
+                            className="group flex items-center justify-between gap-1.5 rounded-[5px] border border-sky-400/25 bg-sky-950/25 px-2 py-1 text-xs transition hover:border-sky-300/60 hover:bg-sky-950/45"
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                              <span className="flex h-5 w-6 shrink-0 items-center justify-center rounded bg-black/70 font-mono text-[10.5px] font-extrabold text-sky-200">
+                                {sb.qty}x
+                              </span>
+                              <span className="truncate font-semibold text-slate-100">
+                                {sb.name}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-0.5">
+                              <button
+                                type="button"
+                                title="Mover 1 cópia para o Deck Principal"
+                                onClick={() => {
+                                  playSfx('CLICK');
+                                  moveSideboardToMain(sb.name, sb.cardId ?? resolvedCard?.id);
+                                }}
+                                className="flex h-5 items-center justify-center rounded bg-emerald-950/90 px-1.5 font-mono text-[9px] font-bold text-emerald-200 hover:bg-emerald-800"
+                              >
+                                ↑Deck
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('CLICK');
+                                  mutateSideboard(sb.name, -1, sb.cardId ?? resolvedCard?.id);
+                                }}
+                                className="flex h-5 w-5 items-center justify-center rounded bg-black/70 text-slate-200 hover:text-rose-300"
+                              >
+                                <Minus className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  playSfx('CLICK');
+                                  mutateSideboard(sb.name, 1, sb.cardId ?? resolvedCard?.id);
+                                }}
+                                className="flex h-5 w-5 items-center justify-center rounded bg-black/70 text-slate-200 hover:text-emerald-300"
+                              >
+                                <Plus className="h-3 w-3" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
