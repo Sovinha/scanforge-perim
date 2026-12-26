@@ -183,6 +183,7 @@ import type { CardDef, ManaColor, NpcDef, ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
+import { AbilityActionMenu } from '@/components/duel/AbilityActionMenu';
 import {
   PlaymatBackdrop,
   getPlaymatThemeForSeat,
@@ -441,6 +442,12 @@ export function DuelBoard() {
     x: number;
     y: number;
   } | null>(null);
+  const [abilityMenu, setAbilityMenu] = useState<{
+    permId: string;
+    card: CardDef;
+    x: number;
+    y: number;
+  } | null>(null);
   const [pendingPlaneswalker, setPendingPlaneswalker] = useState<{
     permId: string;
     card: CardDef;
@@ -482,9 +489,10 @@ export function DuelBoard() {
     zone: 'GRAVEYARD' | 'EXILE';
   } | null>(null);
 
-  const [autoPrefs, setAutoPrefs] = useState<AutomationPrefs>(
-    DEFAULT_AUTOMATION_PREFS
-  );
+  const [autoPrefs, setAutoPrefs] = useState<AutomationPrefs>({
+    ...DEFAULT_AUTOMATION_PREFS,
+    autoAbilities: true,
+  });
   const [shaking, setShaking] = useState(false);
   const [activeFxHighlight, setActiveFxHighlight] = useState<{
     seatId?: SeatId;
@@ -2148,7 +2156,24 @@ export function DuelBoard() {
           setArena(arenaUnlockRoom(arena, 'PLAYER', perm.instanceId));
           return;
         }
-        if (usableAbilities.length > 0) {
+        if (usableAbilities.length > 1) {
+          playSfx('CLICK');
+          const rect = document
+            .querySelector(`[data-perm-id="${perm.instanceId}"]`)
+            ?.getBoundingClientRect();
+          const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+          const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
+          setAbilityMenu({
+            permId: perm.instanceId,
+            card,
+            x: rect
+              ? Math.min(vw - 170, Math.max(170, rect.left + rect.width / 2))
+              : vw / 2,
+            y: rect ? rect.top + rect.height / 2 : vh / 2,
+          });
+          return;
+        }
+        if (usableAbilities.length === 1) {
           const ab = usableAbilities[0];
           if (ab.targetMode === 'NONE') {
             playSfx('SPELL');
@@ -2371,11 +2396,16 @@ export function DuelBoard() {
                   text: '◈ Usar Lealdade',
                   tone: 'bg-gradient-to-r from-amber-400 to-rose-400 text-[#0a0d13]',
                 }
-              : usableAbilities.length > 0
+              : usableAbilities.length > 1
                 ? {
-                    text: `⚡ ${usableAbilities[0].shortLabel}`,
-                    tone: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
+                    text: `⚡ ${usableAbilities.length} Habilidades · escolher`,
+                    tone: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white',
                   }
+                : usableAbilities.length === 1
+                  ? {
+                      text: `⚡ ${usableAbilities[0].shortLabel}`,
+                      tone: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
+                    }
               : canEquipNow
                 ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-500 text-white' }
                 : canMana && card.rulesId === 'TAP_ADD_G'
@@ -4127,6 +4157,20 @@ export function DuelBoard() {
                 }`}
               >
                 Resolver Tudo
+              </button>
+              <button
+                type="button"
+                title="Ativa automaticamente habilidades benéficas sem alvo (ex.: +1/+1, comprar carta, ganhar vida) usando o mana disponível com segurança."
+                onClick={() =>
+                  setAutoPrefs((p) => ({ ...p, autoAbilities: !p.autoAbilities }))
+                }
+                className={`rounded-md border px-2 py-0.5 font-display text-[11px] font-semibold transition ${
+                  autoPrefs.autoAbilities
+                    ? 'border-amber-400/70 bg-amber-500/15 text-[#f0cb7f]'
+                    : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                ⚡ Auto-Habilidades
               </button>
               <button
                 type="button"
@@ -5995,6 +6039,50 @@ export function DuelBoard() {
           </button>
         </div>
       )}
+
+      {/* Activated Ability Quick Picker (complex cards with multiple abilities) */}
+      {abilityMenu && arena && (() => {
+        const menuPerm = arena.seats.PLAYER.battlefield.find(
+          (p) => p.instanceId === abilityMenu.permId
+        );
+        const allAbilities = parseCardActivatedAbilities(abilityMenu.card);
+        return (
+          <AbilityActionMenu
+            card={abilityMenu.card}
+            abilities={allAbilities}
+            anchor={{ x: abilityMenu.x, y: abilityMenu.y }}
+            isAffordable={(ab) =>
+              Boolean(menuPerm) &&
+              arenaCanAffordActivatedAbility(arena, 'PLAYER', menuPerm!, ab)
+            }
+            onClose={() => setAbilityMenu(null)}
+            onSelect={(ab) => {
+              setAbilityMenu(null);
+              if (!menuPerm) return;
+              if (ab.targetMode === 'NONE') {
+                playSfx('SPELL');
+                setArena(
+                  arenaActivateCardAbilitySmart(
+                    arena,
+                    'PLAYER',
+                    menuPerm.instanceId,
+                    ab
+                  )
+                );
+              } else {
+                playSfx('CLICK');
+                setPendingTarget({
+                  kind: 'ACTIVATED_ABILITY',
+                  permId: menuPerm.instanceId,
+                  card: abilityMenu.card,
+                  ability: ab,
+                  allowFace: ab.targetMode === 'ANY_TARGET',
+                });
+              }
+            }}
+          />
+        );
+      })()}
 
       {/* Interactive Planeswalker Loyalty Ability Picker Modal */}
       {pendingPlaneswalker && arena && (

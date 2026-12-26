@@ -806,6 +806,103 @@ function runArenaAutomationTests(): void {
   );
 
   console.log('✔ Regras Oficiais de Torneio: Bloqueio Manual, Voar/Alcance, Instantâneas em Combate & Counterspell na Pilha OK');
+
+  // ---------------------------------------------------------------------------
+  // 7. Auto-Habilidades (opt-in), Burst FX Event & Multi-Ability Safety
+  // ---------------------------------------------------------------------------
+  const mkAutoState = (hand: string[]) => {
+    const base = createArenaDuel({
+      format: '1V1',
+      difficulty: 2,
+      playerDeckCardIds: ['mountain', 'lightning-bolt'],
+      primaryOpponent: baseNpc,
+      activeLocation: loc,
+      rng: () => 0.4,
+    });
+    return {
+      ...base,
+      activeSeatId: 'PLAYER' as const,
+      phase: 'MAIN_2' as const,
+      stack: [],
+      coinFlip: { ...base.coinFlip, status: 'DONE' as const },
+      mulligan: { ...base.mulligan, status: 'DONE' as const },
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand,
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
+          battlefield: [
+            {
+              instanceId: 'p_dragon',
+              cardId: 'shivan-dragon',
+              controller: 'PLAYER' as const,
+              tapped: false,
+              summoningSickness: false,
+              tempPowerMod: 0,
+              tempToughnessMod: 0,
+              counters: emptyCounters(),
+            },
+            {
+              instanceId: 'p_mountain',
+              cardId: 'mountain',
+              controller: 'PLAYER' as const,
+              tapped: false,
+              summoningSickness: false,
+              tempPowerMod: 0,
+              tempToughnessMod: 0,
+              counters: emptyCounters(),
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  // 7a. Disabled by default: Smart Auto Step must NOT fire abilities when toggle is off
+  const autoOff = arenaSmartAutoStep(mkAutoState([]), {
+    ...DEFAULT_AUTOMATION_PREFS,
+    autoAbilities: false,
+  });
+  assert.equal(
+    autoOff.seats.PLAYER.battlefield.find((p) => p.instanceId === 'p_mountain')?.tapped,
+    false,
+    'Auto-Habilidades desligado não deve gastar mana automaticamente'
+  );
+
+  // 7b. Enabled: fires the beneficial non-targeted ability (+1/+0) and emits ABILITY_ACTIVATED FX event
+  const autoOn = arenaSmartAutoStep(mkAutoState([]), {
+    ...DEFAULT_AUTOMATION_PREFS,
+    autoAbilities: true,
+  });
+  assert.equal(
+    autoOn.seats.PLAYER.battlefield.find((p) => p.instanceId === 'p_mountain')?.tapped,
+    true,
+    'Auto-Habilidades deve gastar o mana disponível na habilidade benéfica'
+  );
+  assert.equal(
+    autoOn.seats.PLAYER.battlefield.find((p) => p.instanceId === 'p_dragon')?.tempPowerMod,
+    1,
+    'Habilidade de Firebreathing (+1/+0) deve ser aplicada automaticamente'
+  );
+  assert.equal(
+    autoOn.eventQueue[autoOn.eventQueue.length - 1]?.type,
+    'ABILITY_ACTIVATED',
+    'Ativação de habilidade deve emitir evento ABILITY_ACTIVATED para o FX da arena'
+  );
+
+  // 7c. Safety: must NOT spend mana while a spell is still castable from hand
+  const autoHoldMana = arenaSmartAutoStep(mkAutoState(['lightning-bolt#h_bolt']), {
+    ...DEFAULT_AUTOMATION_PREFS,
+    autoAbilities: true,
+  });
+  assert.equal(
+    autoHoldMana.seats.PLAYER.battlefield.find((p) => p.instanceId === 'p_mountain')?.tapped,
+    false,
+    'Auto-Habilidades não deve gastar o mana se ainda há mágica conjurável na mão'
+  );
+
+  console.log('✔ Auto-Habilidades (opt-in), Evento de FX ABILITY_ACTIVATED & Proteção de Mana OK');
   console.log('=== TODOS OS TESTES DE AUTOMACAO DA ARENA PASSARAM ===');
 }
 

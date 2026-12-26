@@ -2,6 +2,7 @@ import { CARDS_BY_ID } from './catalog';
 import { extractCardId } from './duelTypes';
 import {
   makeAbilityCostCard,
+  parseCardActivatedAbilities,
   type ParsedActivatedAbility,
 } from './activatedAbilities';
 import {
@@ -67,7 +68,8 @@ export type CombatEventType =
   | 'POISON_TICK'
   | 'ZONE_MOVE'
   | 'ELIMINATION'
-  | 'PHASE_CHANGE';
+  | 'PHASE_CHANGE'
+  | 'ABILITY_ACTIVATED';
 
 export interface CombatEvent {
   id: string;
@@ -92,6 +94,7 @@ export interface AutomationPrefs {
   autoPassTurn: boolean;
   resolveAll: boolean;
   holdPriority: boolean;
+  autoAbilities: boolean;
   speed: AnimationSpeed;
 }
 
@@ -99,6 +102,7 @@ export const DEFAULT_AUTOMATION_PREFS: AutomationPrefs = {
   autoPassTurn: false,
   resolveAll: false,
   holdPriority: false,
+  autoAbilities: false,
   speed: '1x',
 };
 
@@ -161,6 +165,9 @@ export function getEventDurationMs(
     case 'CMD_DAMAGE':
     case 'TRIGGER_FIRED':
       base = 880;
+      break;
+    case 'ABILITY_ACTIVATED':
+      base = 720;
       break;
     case 'ELIMINATION':
     case 'SUMMON_COMMANDER':
@@ -533,6 +540,77 @@ export function arenaExecuteSingleAiStep(
     }
 
     const enemiesNow = getEnemySeatIds(state, seatId);
+
+    // AI Activated Abilities (pingers, pumpers, card draw, tokens, graveyard hate...)
+    if (state.difficulty >= 2 && enemiesNow.length > 0) {
+      const enemyCreatures = enemiesNow.flatMap((eid) =>
+        state.seats[eid].battlefield
+          .filter(
+            (p) =>
+              isPermanentCurrentlyCreature(state, p) &&
+              !arenaHasKeyword(p, 'hexproof')
+          )
+          .map((p) => ({ seatId: eid, perm: p }))
+      );
+      const byThreat = (
+        a: { seatId: SeatId; perm: ArenaPermanent },
+        b: { seatId: SeatId; perm: ArenaPermanent }
+      ) => {
+        const sa = arenaGetEffectiveStats(state, a.perm);
+        const sb = arenaGetEffectiveStats(state, b.perm);
+        return sb.power * 2 + sb.toughness - (sa.power * 2 + sa.toughness);
+      };
+      for (const perm of seat.battlefield) {
+        const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+        if (!card || card.type === 'LAND' || perm.isToken) continue;
+        for (const ab of parseCardActivatedAbilities(card)) {
+          if (ab.requiresSacrificeSelf) continue;
+          // Never tap a creature before attacking (keeps the AI's combat plan intact)
+          if (ab.requiresTap && card.type === 'CREATURE') continue;
+          if (!arenaCanAffordActivatedAbility(state, seatId, perm, ab)) continue;
+          let target: ArenaTarget | undefined;
+          if (ab.targetMode === 'TARGET_CREATURE') {
+            if (enemyCreatures.length === 0) continue;
+            const best = [...enemyCreatures].sort(byThreat)[0];
+            target = { seatId: best.seatId, permanentId: best.perm.instanceId };
+          } else if (ab.targetMode === 'ANY_TARGET') {
+            const isDamage =
+              ab.effectKind === 'DAMAGE_FIXED' ||
+              ab.effectKind === 'DAMAGE_CREATURES_COUNT';
+            if (!isDamage) continue;
+            if (enemyCreatures.length > 0) {
+              const best = [...enemyCreatures].sort(byThreat)[0];
+              target = { seatId: best.seatId, permanentId: best.perm.instanceId };
+            } else {
+              const low = [...enemiesNow].sort(
+                (a, b) => state.seats[a].life - state.seats[b].life
+              )[0];
+              target = { seatId: low };
+            }
+          }
+          const activated = arenaActivateCardAbilitySmart(
+            state,
+            seatId,
+            perm.instanceId,
+            ab,
+            target
+          );
+          if (activated !== state) {
+            return {
+              nextState: activated,
+              nextStage: 'MUGIC',
+              castsDone,
+              acted: true,
+              actionLabel: `⚡ ${seat.name} ativou ${card.name} (${ab.shortLabel})`,
+              spotlightCardId: card.id,
+              actorSeatId: seatId,
+              delayMs: getAiStepDelayMs('MUGIC', speed),
+            };
+          }
+        }
+      }
+    }
+
     if (
       state.rulesMode !== 'OFFICIAL_MTG' &&
       seat.mugicCharges > 0 &&
@@ -1615,6 +1693,92 @@ export function arenaLevelUpClassSmart(
   return arenaLevelUpClass(next, seatId, permId);
 }
 
+const AUTO_SAFE_ABILITY_KINDS: ReadonlySet<ParsedActivatedAbility['effectKind']> =
+  new Set([
+    'DAMAGE_CREATURES_COUNT',
+    'DAMAGE_FIXED',
+    'PUMP_SELF',
+    'ADD_PLUS_ONE_ALL_ARTIFACTS',
+    'ADD_PLUS_ONE_SELF',
+    'DRAW_CARD',
+    'EXILE_GRAVEYARD_PUMP',
+    'CREATE_TOKEN',
+    'GAIN_LIFE',
+    'ANIMATE_SELF',
+  ]);
+
+function playerHasCastableSpell(state: ArenaDuelState): boolean {
+  const p = state.seats.PLAYER;
+  if (!p || p.eliminated) return false;
+  for (const h of p.hand) {
+    const c = CARDS_BY_ID.get(extractCardId(h));
+    if (!c || c.type === 'LAND') continue;
+    if (
+      arenaCanAffordWithAutoTap(state, 'PLAYER', c, {
+        excludeHandInstanceId: h,
+      })
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Auto-Habilidades (opt-in): automatically fires at most ONE safe, beneficial
+ * non-targeted activated ability of the human player during a Main phase.
+ * Heuristics that protect the player:
+ * - Never sacrifices own permanents;
+ * - Never spends mana while a spell is still castable from hand;
+ * - Never taps a creature during Main 1 (it may be needed to attack/block).
+ */
+export function arenaAutoActivatePlayerAbilities(
+  state: ArenaDuelState
+): ArenaDuelState {
+  if (state.winnerTeam || state.activeSeatId !== 'PLAYER') return state;
+  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return state;
+  if (state.stack.length > 0) return state;
+  if (
+    state.pendingHandReveal ||
+    state.pendingScry ||
+    state.coinFlip.status !== 'DONE' ||
+    state.mulligan.status !== 'DONE'
+  ) {
+    return state;
+  }
+  const seat = state.seats.PLAYER;
+  if (!seat || seat.eliminated) return state;
+
+  const canSpendMana = !playerHasCastableSpell(state);
+
+  for (const perm of seat.battlefield) {
+    const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+    if (!card || card.type === 'LAND' || perm.isToken) continue;
+    for (const ab of parseCardActivatedAbilities(card)) {
+      if (ab.targetMode !== 'NONE') continue;
+      if (ab.requiresSacrificeSelf) continue;
+      if (!AUTO_SAFE_ABILITY_KINDS.has(ab.effectKind)) continue;
+      if (
+        ab.requiresTap &&
+        state.phase === 'MAIN_1' &&
+        card.type === 'CREATURE'
+      ) {
+        continue;
+      }
+      if (ab.manaCost && !canSpendMana) continue;
+      if (!arenaCanAffordActivatedAbility(state, 'PLAYER', perm, ab)) continue;
+      const next = arenaActivateCardAbilitySmart(
+        state,
+        'PLAYER',
+        perm.instanceId,
+        ab
+      );
+      if (next !== state) return next;
+    }
+  }
+  return state;
+}
+
 /**
  * Safe, bounded Smart Priority / Auto-Pass step:
  * - Never runs when holdPriority is active, coinFlip is pending, or match ended.
@@ -1642,9 +1806,20 @@ export function arenaSmartAutoStep(
   let next = state;
   let guard = 0;
   let fullPasses = 0;
+  let autoAbilityUses = 0;
 
   while (guard < 6 && !next.winnerTeam && next.activeSeatId === 'PLAYER') {
     guard += 1;
+
+    // 0. Auto-Habilidades: fire safe non-targeted activated abilities (bounded to 2 per settle)
+    if (prefs.autoAbilities && autoAbilityUses < 2) {
+      const autoActivated = arenaAutoActivatePlayerAbilities(next);
+      if (autoActivated !== next) {
+        next = autoActivated;
+        autoAbilityUses += 1;
+        continue;
+      }
+    }
 
     // 1. Auto-skip combat if player has 0 legal attackers
     if (

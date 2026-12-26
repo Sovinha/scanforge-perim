@@ -37,6 +37,12 @@ interface ActivePopup {
   manaAmount?: number;
 }
 
+interface ActiveBurst {
+  id: string;
+  at: Point;
+  text: string;
+}
+
 export interface CombatStageFxProps {
   containerRef: RefObject<HTMLDivElement | null>;
   eventQueue: CombatEvent[];
@@ -105,6 +111,7 @@ function getEventColor(ev: CombatEvent): string {
     case 'SHIELD_ABSORB':
     case 'SUMMON_COMMANDER':
     case 'CMD_DAMAGE':
+    case 'ABILITY_ACTIVATED':
       return '#d6a954';
     case 'ELIMINATION':
       return '#e11d48';
@@ -180,6 +187,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
   const [beams, setBeams] = useState<ActiveBeam[]>([]);
   const [popups, setPopups] = useState<ActivePopup[]>([]);
+  const [bursts, setBursts] = useState<ActiveBurst[]>([]);
   const [previewBeams, setPreviewBeams] = useState<ActiveBeam[]>([]);
   const [liveCombatBeams, setLiveCombatBeams] = useState<ActiveBeam[]>([]);
   const [blockerBeams, setBlockerBeams] = useState<ActiveBeam[]>([]);
@@ -326,6 +334,8 @@ export const CombatStageFx = memo(function CombatStageFx({
     else if (nextEv.type === 'SHIELD_ABSORB') playSfx('MANA');
     else if (nextEv.type === 'TRIGGER_FIRED' || nextEv.type === 'CMD_DAMAGE') {
       playSfx('MUGIC');
+    } else if (nextEv.type === 'ABILITY_ACTIVATED') {
+      playSfx('SPELL');
     } else if (nextEv.type === 'ELIMINATION') {
       playSfx('DEFEAT');
     }
@@ -371,6 +381,19 @@ export const CombatStageFx = memo(function CombatStageFx({
       }, 960);
     }
 
+    // Golden rune-burst ring on the source permanent whenever an ability is activated
+    if (nextEv.type === 'ABILITY_ACTIVATED' && fromPt) {
+      const burst: ActiveBurst = {
+        id: `burst_${nextEv.id}`,
+        at: fromPt,
+        text: nextEv.popupText ?? '⚡',
+      };
+      setBursts((prev) => [...prev.slice(-4), burst]);
+      window.setTimeout(() => {
+        setBursts((prev) => prev.filter((b) => b.id !== burst.id));
+      }, 860);
+    }
+
     const duration = getEventDurationMs(nextEv, speed);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
@@ -409,6 +432,7 @@ export const CombatStageFx = memo(function CombatStageFx({
     }
     setBeams([]);
     setPopups([]);
+    setBursts([]);
     onHighlightChange?.(null);
     onTickerUpdate?.({ current: null, history: historyRef.current });
   }, [skipNonce, onHighlightChange, onTickerUpdate]);
@@ -534,6 +558,18 @@ export const CombatStageFx = memo(function CombatStageFx({
 
       {/* Floating Popups over Exact Cards & Seats (with authentic MTG Mana Symbols!) */}
       <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+        {bursts.map((b) => (
+          <div
+            key={b.id}
+            style={{ left: b.at.x, top: b.at.y }}
+            className="pointer-events-none absolute z-20"
+          >
+            <span className="fx-ability-burst absolute left-0 top-0 h-24 w-24 rounded-full border-2 border-[#f0cb7f]/85 shadow-[0_0_24px_rgba(214,169,84,0.75),inset_0_0_18px_rgba(240,203,127,0.4)]" />
+            <span className="fx-ability-rune absolute left-0 top-0 whitespace-nowrap rounded-full border border-[#f0cb7f]/80 bg-[#1a1206]/92 px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-[#fbe7b0] shadow-lg">
+              ⚡ {b.text}
+            </span>
+          </div>
+        ))}
         {popups.map((p) => (
           <div
             key={p.id}

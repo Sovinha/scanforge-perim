@@ -4885,22 +4885,32 @@ export function arenaActivateAbility(
   ) {
     return state;
   }
-  return {
-    ...state,
-    seats: {
-      ...state.seats,
-      [seatId]: {
-        ...seat,
-        manaPool: { ...seat.manaPool, R: seat.manaPool.R - 1 },
-        battlefield: seat.battlefield.map((p) =>
-          p.instanceId === permanentInstanceId
-            ? { ...p, tempPowerMod: p.tempPowerMod + 1 }
-            : p
-        ),
+  return emitEvent(
+    {
+      ...state,
+      seats: {
+        ...state.seats,
+        [seatId]: {
+          ...seat,
+          manaPool: { ...seat.manaPool, R: seat.manaPool.R - 1 },
+          battlefield: seat.battlefield.map((p) =>
+            p.instanceId === permanentInstanceId
+              ? { ...p, tempPowerMod: p.tempPowerMod + 1 }
+              : p
+          ),
+        },
       },
+      log: [...state.log, `🔥 ${seat.name} pagou {R}: ${card.name} ganhou +1/+0!`],
     },
-    log: [...state.log, `🔥 ${seat.name} pagou {R}: ${card.name} ganhou +1/+0!`],
-  };
+    {
+      type: 'ABILITY_ACTIVATED',
+      seatId,
+      sourcePermId: permanentInstanceId,
+      cardId: card.id,
+      label: `🔥 ${seat.name} ativou ${card.name} ({R}: +1/+0)`,
+      popupText: '+1/+0',
+    }
+  );
 }
 
 export function arenaMulligan(
@@ -7222,6 +7232,17 @@ export function arenaActivateCardAbility(
     }
   }
 
+  next = emitEvent(next, {
+    type: 'ABILITY_ACTIVATED',
+    seatId,
+    sourcePermId: permId,
+    targetSeatId: target?.seatId,
+    targetPermId: target?.permanentId,
+    cardId: card.id,
+    label: `⚡ ${seat.name} ativou ${card.name} (${ab.shortLabel})`,
+    popupText: ab.shortLabel,
+  });
+
   return checkArenaWinner(next);
 }
 
@@ -8926,6 +8947,17 @@ export function arenaActivateLoyalty(
         }
       }
     }
+
+    next = emitEvent(next, {
+      type: 'ABILITY_ACTIVATED',
+      seatId,
+      sourcePermId: pwPermId,
+      targetSeatId: target?.seatId,
+      targetPermId: target?.permanentId,
+      cardId: pwCard?.id,
+      label: `🌟 ${seat.name} ativou Lealdade (${label}) de ${pwName}`,
+      popupText: `◈ ${label}`,
+    });
 
     return checkArenaWinner(next);
   }
