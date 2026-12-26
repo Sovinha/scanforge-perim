@@ -165,18 +165,18 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const shieldCounters = perm.counters?.shield ?? 0;
   const loyaltyCounters = perm.counters?.loyalty ?? 0;
 
-  // Compact MTG Arena square proportions: creatures larger in front, lands/artifacts neat in back!
+  // MTG Arena square proportions: creatures larger in front, lands/artifacts crisp in back
   const sizeClass = isLand
     ? compact
-      ? 'w-[66px] h-[54px] sm:w-[74px] sm:h-[60px]'
-      : 'w-[76px] h-[62px] sm:w-[88px] sm:h-[70px]'
+      ? 'w-[78px] h-[64px] sm:w-[90px] sm:h-[74px]'
+      : 'w-[90px] h-[74px] sm:w-[106px] sm:h-[84px] lg:w-[114px] lg:h-[90px]'
     : isArtifact
       ? compact
-        ? 'w-[68px] h-[56px] sm:w-[76px] sm:h-[62px]'
-        : 'w-[78px] h-[64px] sm:w-[90px] sm:h-[72px]'
+        ? 'w-[80px] h-[66px] sm:w-[92px] sm:h-[76px]'
+        : 'w-[92px] h-[76px] sm:w-[108px] sm:h-[86px] lg:w-[116px] lg:h-[92px]'
       : compact
-        ? 'w-[84px] h-[74px] sm:w-[96px] sm:h-[84px]'
-        : 'w-[98px] h-[86px] sm:w-[114px] sm:h-[98px] lg:w-[122px] lg:h-[104px]';
+        ? 'w-[98px] h-[86px] sm:w-[114px] sm:h-[98px]'
+        : 'w-[112px] h-[98px] sm:w-[132px] sm:h-[114px] lg:w-[144px] lg:h-[124px]';
 
   // Visual ring / aura priority (exact MTG Arena visual cues)
   const auraClass = isValidSpellTarget
@@ -251,7 +251,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
           {/* Top Crisp Nameplate (MTG Arena style) */}
           <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/65 to-transparent px-1.5 pb-2 pt-0.5">
-            <p className="truncate font-display text-[9px] sm:text-[10px] font-bold leading-tight text-white drop-shadow">
+            <p className="truncate font-display text-[10px] sm:text-[11px] font-bold leading-tight text-white drop-shadow">
               {card.name}
             </p>
           </div>

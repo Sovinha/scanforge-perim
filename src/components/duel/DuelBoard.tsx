@@ -2314,20 +2314,20 @@ export function DuelBoard() {
                             idx === 0
                               ? 0
                               : arena.format === '1V1'
-                                ? -14
-                                : -26,
+                                ? -18
+                                : -24,
                         }}
                         className={`relative shrink-0 cursor-pointer transition-all duration-150 active:scale-95 hover:-translate-y-4 sm:hover:-translate-y-6 hover:z-40 hover:scale-105 ${
                           arena.format === '1V1'
-                            ? 'w-[74px] sm:w-[96px] lg:w-[108px]'
-                            : 'w-[66px] sm:w-[76px] lg:w-[82px]'
+                            ? 'w-[90px] sm:w-[118px] lg:w-[132px]'
+                            : 'w-[78px] sm:w-[92px] lg:w-[102px]'
                         } ${
                           canDrop || canCast
                             ? '-translate-y-2 ring-2 ring-[#38bdf8] rounded-[7px] shadow-[0_0_18px_rgba(56,189,248,0.75)]'
                             : 'translate-y-1 opacity-95'
                         } ${scan?.quality === 'PRISMATIC' ? 'ring-[#d6a954]' : ''}`}
                       >
-                        <RealMtgCard card={card} size="small" />
+                        <RealMtgCard card={card} size="normal" />
                       </div>
                     );
                   })}
@@ -2358,7 +2358,7 @@ export function DuelBoard() {
                   👑 COM{seat.commanderTax > 0 ? `+${seat.commanderTax}` : ''}
                 </span>
                 <div
-                  className={`w-[64px] sm:w-[76px] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
+                  className={`w-[76px] sm:w-[92px] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
                     canCastMyCommander && arena.stack.length === 0
                       ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] -translate-y-2 cursor-pointer'
                       : seat.commanderInZone
@@ -2366,7 +2366,7 @@ export function DuelBoard() {
                         : 'border-slate-700 opacity-35'
                   }`}
                 >
-                  <RealMtgCard card={commanderCard} size="small" />
+                  <RealMtgCard card={commanderCard} size="normal" />
                 </div>
               </button>
             </div>
