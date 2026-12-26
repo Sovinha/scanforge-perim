@@ -134,6 +134,8 @@ export function SideboardModal({
                 <button
                   key={g.cardId}
                   type="button"
+                  data-hover-card-id={g.cardId}
+                  data-allow-hover-zoom="true"
                   disabled={sbIds.length >= MAX_SIDEBOARD_CARDS || waitingForRival}
                   onClick={() => moveOneToSideboard(g.cardId)}
                   className="flex w-full items-center justify-between rounded border border-white/10 bg-white/[0.03] px-2.5 py-1.5 text-left text-xs text-slate-100 transition hover:border-amber-400/60 hover:bg-amber-500/10 disabled:opacity-45"
@@ -176,6 +178,8 @@ export function SideboardModal({
                   <button
                     key={g.cardId}
                     type="button"
+                    data-hover-card-id={g.cardId}
+                    data-allow-hover-zoom="true"
                     disabled={waitingForRival}
                     onClick={() => moveOneToMain(g.cardId)}
                     className="flex w-full items-center justify-between rounded border border-cyan-400/25 bg-cyan-950/30 px-2.5 py-1.5 text-left text-xs text-cyan-100 transition hover:border-emerald-400/60 hover:bg-emerald-500/15 disabled:opacity-45"

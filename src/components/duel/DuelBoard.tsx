@@ -2541,7 +2541,7 @@ export function DuelBoard() {
   };
 
   return (
-    <div className="space-y-2.5">
+    <div data-duel-board="true" className="space-y-2.5">
       {/* In-Game Menu Drawer (only during a live match) */}
       {arena && showConfigDrawer && (
         <section className="game-surface-gold rounded-[9px] p-4 space-y-3.5">

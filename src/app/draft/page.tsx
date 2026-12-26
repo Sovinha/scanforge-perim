@@ -45,7 +45,10 @@ import {
   type LimitedBotSkill,
   type LimitedModeId,
 } from '@/engine/boosterDraft';
-import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
+import {
+  getCharacterPortraitUrl,
+  getScryfallCardImageUrl,
+} from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef, ManaColor } from '@/engine/types';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
@@ -175,6 +178,10 @@ export default function BoosterDraftPage() {
   const [showBreadHints, setShowBreadHints] = useState(true);
   const [pickTimerLeft, setPickTimerLeft] = useState<number | null>(null);
   const [rewardToast, setRewardToast] = useState<string | null>(null);
+  const [poolFilterScope, setPoolFilterScope] = useState<'ALL' | 'IN_DECK' | 'SIDEBOARD'>('ALL');
+  const [poolFilterColor, setPoolFilterColor] = useState<'ALL' | ManaColor>('ALL');
+  const [poolFilterType, setPoolFilterType] = useState<'ALL' | 'CREATURE' | 'SPELL' | 'LAND'>('ALL');
+  const [rightPanelTab, setRightPanelTab] = useState<'MAIN' | 'SIDEBOARD'>('MAIN');
 
   useEffect(() => {
     setState(loadDraftState());
@@ -233,16 +240,32 @@ export default function BoosterDraftPage() {
     let spells = 0;
     let nonBasicLands = 0;
     const activeColors = new Set<ManaColor>();
+    const curve: [number, number, number, number, number] = [0, 0, 0, 0, 0];
+    const colorCounts: Record<'W' | 'U' | 'B' | 'R' | 'G', number> = {
+      W: 0,
+      U: 0,
+      B: 0,
+      R: 0,
+      G: 0,
+    };
 
     if (draft) {
       for (const e of draft.playerMainNonLands) {
         const c = CARDS_BY_ID.get(e.cardId);
         if (!c) continue;
-        if (c.type === 'LAND') nonBasicLands += e.qty;
-        else if (c.type === 'CREATURE') creatures += e.qty;
-        else spells += e.qty;
+        if (c.type === 'LAND') {
+          nonBasicLands += e.qty;
+        } else {
+          if (c.type === 'CREATURE') creatures += e.qty;
+          else spells += e.qty;
+          const bucket = c.cmc <= 1 ? 0 : c.cmc === 2 ? 1 : c.cmc === 3 ? 2 : c.cmc === 4 ? 3 : 4;
+          curve[bucket] += e.qty;
+        }
         for (const col of c.colors) {
-          if (col !== 'C') activeColors.add(col);
+          if (col === 'W' || col === 'U' || col === 'B' || col === 'R' || col === 'G') {
+            activeColors.add(col);
+            colorCounts[col] += e.qty;
+          }
         }
       }
     }
@@ -262,6 +285,8 @@ export default function BoosterDraftPage() {
       totalNonLands,
       total,
       colorCount: activeColors.size,
+      curve,
+      colorCounts,
     };
   }, [draft]);
 
@@ -815,27 +840,155 @@ export default function BoosterDraftPage() {
     };
 
     const canLock = deckBreakdown.total >= DRAFT_MIN_DECK_SIZE;
-    const sideboardCount = draft.playerPool.length - deckBreakdown.totalNonLands;
+    const sideboardCount = Math.max(0, draft.playerPool.length - deckBreakdown.totalNonLands - (deckBreakdown.totalLands - deckBreakdown.basicLands));
+    const maxCurve = Math.max(1, ...deckBreakdown.curve);
+
+    const filteredPoolCards = uniquePoolCards.filter(({ card, poolQty, inMainQty }) => {
+      if (poolFilterScope === 'IN_DECK' && inMainQty <= 0) return false;
+      if (poolFilterScope === 'SIDEBOARD' && poolQty - inMainQty <= 0) return false;
+      if (poolFilterColor !== 'ALL' && !card.colors.includes(poolFilterColor)) return false;
+      if (poolFilterType === 'CREATURE' && card.type !== 'CREATURE') return false;
+      if (poolFilterType === 'LAND' && card.type !== 'LAND') return false;
+      if (
+        poolFilterType === 'SPELL' &&
+        (card.type === 'CREATURE' || card.type === 'LAND')
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    const sideboardEntries = uniquePoolCards
+      .filter(({ poolQty, inMainQty }) => poolQty - inMainQty > 0)
+      .map(({ card, poolQty, inMainQty }) => ({
+        card,
+        qty: poolQty - inMainQty,
+        poolQty,
+        inMainQty,
+      }));
+
+    const renderManaPipsCompact = (manaCost: string) => {
+      const tokens = manaCost.match(/\{([^}]+)\}/g) ?? [];
+      if (tokens.length === 0) return null;
+      return (
+        <span className="inline-flex shrink-0 items-center gap-0.5">
+          {tokens.map((raw, idx) => {
+            const sym = raw.slice(1, -1).toUpperCase();
+            if (sym === 'W' || sym === 'U' || sym === 'B' || sym === 'R' || sym === 'G' || sym === 'C') {
+              return <MtgManaIcon key={`${sym}-${idx}`} color={sym as ManaColor} size="xs" />;
+            }
+            return (
+              <span
+                key={`${sym}-${idx}`}
+                className="inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-slate-500/60 bg-slate-800 px-1 font-mono text-[9px] font-black text-slate-100"
+              >
+                {sym}
+              </span>
+            );
+          })}
+        </span>
+      );
+    };
+
+    const TYPE_SHORT_PT: Record<CardDef['type'], string> = {
+      CREATURE: 'Criatura',
+      INSTANT: 'Instantânea',
+      SORCERY: 'Feitiço',
+      LAND: 'Terreno',
+      ARTIFACT: 'Artefato',
+      ENCHANTMENT: 'Encantamento',
+    };
+
+    const COLOR_BORDER: Record<string, string> = {
+      W: 'border-l-amber-200/80',
+      U: 'border-l-sky-400/85',
+      B: 'border-l-purple-400/85',
+      R: 'border-l-rose-400/85',
+      G: 'border-l-emerald-400/85',
+      C: 'border-l-slate-400/75',
+    };
 
     return (
       <div className="space-y-4">
-        <header className="game-surface-gold space-y-2.5 rounded-xl px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="font-display text-lg font-extrabold text-[#f6e4ba]">
-                {modeDef?.name} — Montagem do Deck Limitado (Mín.{' '}
-                {DRAFT_MIN_DECK_SIZE} Cartas)
+        {/* Redesigned Executive Top Menu */}
+        <header className="game-surface-gold space-y-3 rounded-2xl border border-[#d6a954]/45 px-4 py-3.5 shadow-xl">
+          <div className="grid grid-cols-1 items-center gap-3 lg:grid-cols-12">
+            {/* Left: Mode Title & Quick Guide */}
+            <div className="space-y-1 lg:col-span-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-md border border-[#d6a954]/60 bg-[#d6a954]/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-[#f6dc9c]">
+                  {modeDef?.name ?? 'Limited'}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Mín. {DRAFT_MIN_DECK_SIZE} cartas · Sem limite de 4 cópias
+                </span>
+              </div>
+              <h1 className="font-display text-lg font-extrabold leading-tight text-[#f6e4ba]">
+                Montagem do Deck Limitado
               </h1>
-              <p className="text-xs text-slate-300">
-                Sem limite de 4 cópias · Cartas fora do deck principal ficam no{' '}
-                <strong className="text-sky-300">
-                  Sideboard ({Math.max(0, sideboardCount)})
-                </strong>
-                .
+              <p className="text-[11px] text-slate-300">
+                Clique para mover entre Deck e{' '}
+                <strong className="text-sky-300">Sideboard ({sideboardCount})</strong> ·
+                Deixe o mouse <strong className="text-amber-200">2s</strong> em qualquer carta para abrir detalhes.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Center: Live Mana Curve & Active Colors */}
+            <div className="flex flex-wrap items-center justify-start gap-4 rounded-xl border border-white/10 bg-black/45 px-3 py-2 lg:col-span-4 lg:justify-center">
+              {/* Mini Mana Curve */}
+              <div className="flex items-end gap-1.5">
+                {(['0-1', '2', '3', '4', '5+'] as const).map((label, idx) => {
+                  const val = deckBreakdown.curve[idx];
+                  const pct = Math.round((val / maxCurve) * 100);
+                  return (
+                    <div key={label} className="flex flex-col items-center gap-0.5">
+                      <span className="font-mono text-[9px] font-bold text-slate-300">
+                        {val}
+                      </span>
+                      <div className="flex h-8 w-4 items-end rounded-sm bg-white/5 p-[1px]">
+                        <div
+                          style={{ height: `${Math.max(val > 0 ? 18 : 4, pct)}%` }}
+                          className="w-full rounded-sm bg-gradient-to-t from-[#d6a954] to-[#fde68a]"
+                        />
+                      </div>
+                      <span className="font-mono text-[8.5px] text-slate-400">
+                        {label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="h-10 w-px bg-white/10" />
+
+              {/* Active Color Distribution */}
+              <div className="flex flex-col gap-1">
+                <span className="font-mono text-[9px] uppercase tracking-wider text-slate-400">
+                  Cores no Deck
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {(['W', 'U', 'B', 'R', 'G'] as const).map((col) => {
+                    const count = deckBreakdown.colorCounts[col];
+                    return (
+                      <div
+                        key={col}
+                        className={`flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                          count > 0
+                            ? 'border-white/20 bg-white/10 text-white'
+                            : 'border-white/5 bg-black/30 text-slate-500 opacity-50'
+                        }`}
+                      >
+                        <MtgManaIcon color={col} size="xs" />
+                        <span>{count}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Primary Actions */}
+            <div className="flex flex-wrap items-center justify-start gap-2 lg:col-span-3 lg:justify-end">
               <button
                 type="button"
                 disabled={!canLock}
@@ -843,10 +996,10 @@ export default function BoosterDraftPage() {
                   playSfx('QUEST_CLAIM');
                   setState(lockDraftDeckAndEnterTournament());
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border-b-[3px] border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c] px-5 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
+                className="inline-flex items-center gap-1.5 rounded-xl border-b-[3px] border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c] px-4 py-2.5 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg transition hover:brightness-110 disabled:opacity-45"
               >
                 <Swords className="h-4 w-4" />
-                Confirmar Deck & Jogar
+                Confirmar &amp; Jogar
               </button>
               <GameButton
                 variant="danger"
@@ -862,61 +1015,151 @@ export default function BoosterDraftPage() {
             </div>
           </div>
 
-          {/* Live Recommended Limited Skeleton Bar */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-2 font-mono text-[10.5px]">
-            <span
-              className={`rounded border px-2 py-0.5 font-bold ${
-                deckBreakdown.total === 40
-                  ? 'border-emerald-400/60 bg-emerald-950/60 text-emerald-200'
-                  : deckBreakdown.total > 40
-                    ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
-                    : 'border-rose-400/60 bg-rose-950/60 text-rose-200'
-              }`}
-            >
-              Deck: {deckBreakdown.total}/40 (ideal 40)
-            </span>
-            <span
-              className={`rounded border px-2 py-0.5 ${
-                deckBreakdown.totalLands >= 16 && deckBreakdown.totalLands <= 18
-                  ? 'border-emerald-400/45 bg-emerald-950/40 text-emerald-200'
-                  : 'border-white/15 bg-black/45 text-slate-300'
-              }`}
-            >
-              Terrenos: {deckBreakdown.totalLands} (ideal 17)
-            </span>
-            <span
-              className={`rounded border px-2 py-0.5 ${
-                deckBreakdown.creatures >= 14 && deckBreakdown.creatures <= 18
-                  ? 'border-emerald-400/45 bg-emerald-950/40 text-emerald-200'
-                  : 'border-white/15 bg-black/45 text-slate-300'
-              }`}
-            >
-              Criaturas: {deckBreakdown.creatures} (ideal 15–17)
-            </span>
-            <span className="rounded border border-white/15 bg-black/45 px-2 py-0.5 text-slate-300">
-              Mágicas: {deckBreakdown.spells} (ideal 6–8)
-            </span>
-            <span
-              className={`rounded border px-2 py-0.5 ${
-                deckBreakdown.colorCount <= 2
-                  ? 'border-sky-400/45 bg-sky-950/40 text-sky-200'
-                  : 'border-amber-400/60 bg-amber-950/50 text-amber-200'
-              }`}
-            >
-              Cores: {deckBreakdown.colorCount} (ideal 2)
-            </span>
+          {/* Row 2: Structured Skeleton Metrics + Pool Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 pt-2.5">
+            {/* Skeleton KPIs */}
+            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px]">
+              <span
+                className={`rounded-md border px-2 py-1 font-bold ${
+                  deckBreakdown.total === 40
+                    ? 'border-emerald-400/60 bg-emerald-950/60 text-emerald-200'
+                    : deckBreakdown.total > 40
+                      ? 'border-amber-400/60 bg-amber-950/60 text-amber-200'
+                      : 'border-rose-400/60 bg-rose-950/60 text-rose-200'
+                }`}
+              >
+                Deck: {deckBreakdown.total}/40
+              </span>
+              <span
+                className={`rounded-md border px-2 py-1 ${
+                  deckBreakdown.totalLands >= 16 && deckBreakdown.totalLands <= 18
+                    ? 'border-emerald-400/45 bg-emerald-950/40 text-emerald-200'
+                    : 'border-white/15 bg-black/45 text-slate-300'
+                }`}
+              >
+                Terrenos: {deckBreakdown.totalLands} <span className="text-slate-400">(17)</span>
+              </span>
+              <span
+                className={`rounded-md border px-2 py-1 ${
+                  deckBreakdown.creatures >= 14 && deckBreakdown.creatures <= 18
+                    ? 'border-emerald-400/45 bg-emerald-950/40 text-emerald-200'
+                    : 'border-white/15 bg-black/45 text-slate-300'
+                }`}
+              >
+                Criaturas: {deckBreakdown.creatures} <span className="text-slate-400">(15–17)</span>
+              </span>
+              <span className="rounded-md border border-white/15 bg-black/45 px-2 py-1 text-slate-300">
+                Mágicas: {deckBreakdown.spells} <span className="text-slate-400">(6–8)</span>
+              </span>
+              <span
+                className={`rounded-md border px-2 py-1 ${
+                  deckBreakdown.colorCount <= 2
+                    ? 'border-sky-400/45 bg-sky-950/40 text-sky-200'
+                    : 'border-amber-400/60 bg-amber-950/50 text-amber-200'
+                }`}
+              >
+                Cores: {deckBreakdown.colorCount} <span className="opacity-75">(ideal 2)</span>
+              </span>
+            </div>
+
+            {/* Pool Filter Chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center rounded-lg border border-white/10 bg-black/50 p-0.5 text-[10px] font-bold">
+                {(
+                  [
+                    ['ALL', 'Todas'],
+                    ['IN_DECK', 'No Deck'],
+                    ['SIDEBOARD', 'Sideboard'],
+                  ] as const
+                ).map(([scope, label]) => (
+                  <button
+                    key={scope}
+                    type="button"
+                    onClick={() => setPoolFilterScope(scope)}
+                    className={`rounded-md px-2 py-1 transition ${
+                      poolFilterScope === scope
+                        ? 'bg-[#d6a954] text-[#0a0d13]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/10 bg-black/50 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setPoolFilterColor('ALL')}
+                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                    poolFilterColor === 'ALL'
+                      ? 'bg-sky-500/30 text-sky-200'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  All
+                </button>
+                {(['W', 'U', 'B', 'R', 'G', 'C'] as const).map((col) => (
+                  <button
+                    key={col}
+                    type="button"
+                    onClick={() =>
+                      setPoolFilterColor((cur) => (cur === col ? 'ALL' : col))
+                    }
+                    className={`rounded p-0.5 transition ${
+                      poolFilterColor === col
+                        ? 'bg-white/20 ring-1 ring-[#d6a954]'
+                        : 'opacity-65 hover:opacity-100'
+                    }`}
+                  >
+                    <MtgManaIcon color={col} size="xs" />
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center rounded-lg border border-white/10 bg-black/50 p-0.5 text-[10px] font-bold">
+                {(
+                  [
+                    ['ALL', 'Tipo'],
+                    ['CREATURE', 'Criaturas'],
+                    ['SPELL', 'Mágicas'],
+                    ['LAND', 'Terrenos'],
+                  ] as const
+                ).map(([tp, label]) => (
+                  <button
+                    key={tp}
+                    type="button"
+                    onClick={() => setPoolFilterType(tp)}
+                    className={`rounded-md px-2 py-1 transition ${
+                      poolFilterType === tp
+                        ? 'bg-sky-500/30 text-sky-200'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </header>
 
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* Left: Pool / Sideboard */}
           <section className="game-surface rounded-xl p-4 lg:col-span-8">
-            <h2 className="mb-3 font-display text-sm font-bold text-[#f6e4ba]">
-              Pool {modeDef?.isSealed ? 'Selado (6 Play Boosters · 84c)' : 'Draftado (42c)'}{' '}
-              — clique para adicionar ao Deck (o restante vira Sideboard)
-            </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-display text-sm font-bold text-[#f6e4ba]">
+                Pool {modeDef?.isSealed ? 'Selado (6 Play Boosters · 84c)' : 'Draftado (42c)'}{' '}
+                <span className="font-mono text-xs font-normal text-slate-400">
+                  ({filteredPoolCards.length} exibidas)
+                </span>
+              </h2>
+              <span className="font-mono text-[10.5px] text-slate-400">
+                Clique esquerdo: +1 no Deck · Mouse 2s ou clique direito: detalhes
+              </span>
+            </div>
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-              {uniquePoolCards.map(({ card, poolQty, inMainQty }) => {
+              {filteredPoolCards.map(({ card, poolQty, inMainQty }) => {
                 const remaining = poolQty - inMainQty;
                 return (
                   <div
@@ -947,8 +1190,8 @@ export default function BoosterDraftPage() {
             </div>
           </section>
 
-          {/* Right: Maindeck + Unlimited Basic Lands */}
-          <aside className="game-surface-gold flex max-h-[75vh] flex-col overflow-hidden rounded-xl lg:col-span-4">
+          {/* Right: Maindeck & Sideboard Picked Cards with Rich Card Info + Basic Lands */}
+          <aside className="game-surface-gold flex max-h-[78vh] flex-col overflow-hidden rounded-xl lg:col-span-4">
             <div className="space-y-2 border-b border-[#c99a45]/30 bg-black/55 p-3">
               <div className="flex items-center justify-between">
                 <span className="font-display text-xs font-bold uppercase text-[#f2cf84]">
@@ -1001,33 +1244,191 @@ export default function BoosterDraftPage() {
               </div>
             </div>
 
-            <div className="flex-1 space-y-1 overflow-y-auto p-2.5">
-              {draft.playerMainNonLands.map((entry) => {
-                const card = CARDS_BY_ID.get(entry.cardId);
-                if (!card) return null;
-                return (
-                  <div
-                    key={entry.cardId}
-                    onClick={() => {
-                      playSfx('CLICK');
-                      mutateMainCard(entry.cardId, -1);
-                    }}
-                    className="flex cursor-pointer items-center justify-between rounded border border-white/10 bg-black/45 px-2.5 py-1 text-xs hover:border-rose-400/55"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="font-mono text-[10px] font-bold text-[#f2cf84]">
-                        {entry.qty}×
-                      </span>
-                      <span className="truncate font-semibold text-slate-100">
-                        {card.name}
-                      </span>
-                    </span>
-                    <span className="font-mono text-[10px] text-slate-400">
-                      {card.manaCost.replace(/[{}]/g, '')}
-                    </span>
-                  </div>
-                );
-              })}
+            {/* Tabs: Deck Principal vs Sideboard */}
+            <div className="grid grid-cols-2 border-b border-white/10 bg-black/45 p-1 text-[11px] font-display font-bold">
+              <button
+                type="button"
+                onClick={() => setRightPanelTab('MAIN')}
+                className={`rounded-lg py-1.5 transition ${
+                  rightPanelTab === 'MAIN'
+                    ? 'bg-[#d6a954]/25 text-[#f6dc9c] ring-1 ring-[#d6a954]/60'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Cartas Escolhidas ({deckBreakdown.total - deckBreakdown.basicLands})
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightPanelTab('SIDEBOARD')}
+                className={`rounded-lg py-1.5 transition ${
+                  rightPanelTab === 'SIDEBOARD'
+                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/50'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                Sideboard ({sideboardCount})
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-1.5 overflow-y-auto p-2.5">
+              {rightPanelTab === 'MAIN' ? (
+                draft.playerMainNonLands.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-slate-400">
+                    Clique nas cartas do pool à esquerda para montar seu deck.
+                  </p>
+                ) : (
+                  draft.playerMainNonLands.map((entry) => {
+                    const card = CARDS_BY_ID.get(entry.cardId);
+                    if (!card) return null;
+                    const poolQty = poolCounts.get(card.id) ?? entry.qty;
+                    const bread = classifyCardBread(card);
+                    const artUrl = getScryfallCardImageUrl(card.id, 'art_crop');
+                    const borderColor =
+                      COLOR_BORDER[card.colors[0] ?? 'C'] ?? COLOR_BORDER.C;
+                    const ptStr =
+                      card.type === 'CREATURE' &&
+                      card.power !== undefined &&
+                      card.toughness !== undefined
+                        ? ` ${card.power}/${card.toughness}`
+                        : '';
+                    const kwText = card.keywords.slice(0, 2).join(' · ');
+
+                    return (
+                      <div
+                        key={entry.cardId}
+                        data-hover-card-id={card.id}
+                        onContextMenu={(e) => {
+                          e.preventDefault();
+                          setPreviewCard(card);
+                        }}
+                        className={`group flex items-center gap-2 rounded-lg border border-white/10 border-l-[3px] ${borderColor} bg-black/55 p-1.5 transition hover:border-white/30 hover:bg-black/75`}
+                      >
+                        {/* Mini Card Art Thumbnail */}
+                        <div className="h-10 w-12 shrink-0 overflow-hidden rounded border border-white/15 bg-slate-900">
+                          {artUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={artUrl}
+                              alt={card.name}
+                              loading="lazy"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center font-mono text-[9px] text-slate-500">
+                              MTG
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Rich Card Info */}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="flex min-w-0 items-center gap-1.5">
+                              <span className="rounded bg-[#d6a954]/20 px-1 font-mono text-[10px] font-black text-[#f6dc9c]">
+                                {entry.qty}×
+                              </span>
+                              <span className="truncate font-display text-xs font-bold text-slate-100">
+                                {card.name}
+                              </span>
+                            </span>
+                            {renderManaPipsCompact(card.manaCost)}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1 font-mono text-[9.5px] text-slate-400">
+                            <span className="text-slate-300">
+                              {TYPE_SHORT_PT[card.type]}
+                              {ptStr}
+                            </span>
+                            {kwText && (
+                              <span className="truncate text-sky-300/90">
+                                · {kwText}
+                              </span>
+                            )}
+                            <span className={`rounded border px-1 text-[8.5px] font-bold ${bread.badgeClass}`}>
+                              {bread.letter} · {bread.label}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Inline - / + Controls */}
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            title="Remover 1 cópia para o Sideboard"
+                            onClick={() => {
+                              playSfx('CLICK');
+                              mutateMainCard(entry.cardId, -1);
+                            }}
+                            className="flex h-6 w-6 items-center justify-center rounded border border-white/15 bg-white/5 text-slate-200 hover:border-rose-400/60 hover:bg-rose-500/25"
+                          >
+                            <Minus className="h-3 w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={entry.qty >= poolQty}
+                            title="Adicionar mais 1 cópia do pool"
+                            onClick={() => {
+                              playSfx('CLICK');
+                              mutateMainCard(entry.cardId, 1);
+                            }}
+                            className="flex h-6 w-6 items-center justify-center rounded border border-white/15 bg-white/5 text-slate-200 hover:border-emerald-400/60 hover:bg-emerald-500/25 disabled:opacity-30"
+                          >
+                            <Plus className="h-3 w-3" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )
+              ) : sideboardEntries.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  Todas as cartas do pool estão no deck principal.
+                </p>
+              ) : (
+                sideboardEntries.map(({ card, qty }) => {
+                  const artUrl = getScryfallCardImageUrl(card.id, 'art_crop');
+                  const borderColor =
+                    COLOR_BORDER[card.colors[0] ?? 'C'] ?? COLOR_BORDER.C;
+                  return (
+                    <div
+                      key={card.id}
+                      data-hover-card-id={card.id}
+                      onClick={() => {
+                        playSfx('CLICK');
+                        mutateMainCard(card.id, 1);
+                      }}
+                      className={`flex cursor-pointer items-center gap-2 rounded-lg border border-white/10 border-l-[3px] ${borderColor} bg-black/45 p-1.5 transition hover:border-emerald-400/50 hover:bg-black/70`}
+                    >
+                      <div className="h-9 w-11 shrink-0 overflow-hidden rounded border border-white/15 bg-slate-900">
+                        {artUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={artUrl}
+                            alt={card.name}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="flex min-w-0 items-center gap-1">
+                            <span className="font-mono text-[10px] font-bold text-sky-300">
+                              {qty}×
+                            </span>
+                            <span className="truncate text-xs font-semibold text-slate-200">
+                              {card.name}
+                            </span>
+                          </span>
+                          {renderManaPipsCompact(card.manaCost)}
+                        </div>
+                        <p className="font-mono text-[9.5px] text-slate-400">
+                          {TYPE_SHORT_PT[card.type]} · clique para mover ao Deck
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </aside>
         </div>

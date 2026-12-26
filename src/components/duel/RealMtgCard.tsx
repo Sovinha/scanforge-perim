@@ -26,6 +26,7 @@ export interface RealMtgCardProps {
   size?: 'small' | 'normal';
   className?: string;
   showFullRulesInFallback?: boolean;
+  disableHoverZoom?: boolean;
 }
 
 /**
@@ -38,6 +39,7 @@ export const RealMtgCard = memo(function RealMtgCard({
   size = 'normal',
   className = '',
   showFullRulesInFallback = false,
+  disableHoverZoom = false,
 }: RealMtgCardProps) {
   const scryfallUrl = getScryfallCardImageUrl(card.id, size);
   const [useFallback, setUseFallback] = useState<boolean>(!scryfallUrl);
@@ -72,6 +74,7 @@ export const RealMtgCard = memo(function RealMtgCard({
       <img
         src={scryfallUrl}
         alt={card.name}
+        data-hover-card-id={disableHoverZoom ? undefined : card.id}
         loading="lazy"
         decoding="async"
         draggable={false}
@@ -90,6 +93,7 @@ export const RealMtgCard = memo(function RealMtgCard({
 
   return (
     <div
+      data-hover-card-id={disableHoverZoom ? undefined : card.id}
       className={`aspect-[5/7] w-full overflow-hidden rounded-[4.8%] border-[3px] border-[#111214] bg-gradient-to-b p-[5%] flex flex-col justify-between select-none ${frameClass} ${className}`}
     >
       {/* Card Name + Mana Bar */}

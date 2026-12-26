@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter, Oxanium } from 'next/font/google';
 import { TopNav } from '@/components/TopNav';
+import { GlobalCardHoverZoom } from '@/components/ui/GlobalCardHoverZoom';
 import './globals.css';
 
 const oxanium = Oxanium({
@@ -51,6 +52,7 @@ export default function RootLayout({
         <main className="page-enter mx-auto w-full max-w-[1680px] px-2.5 py-3 sm:px-4 sm:py-4">
           {children}
         </main>
+        <GlobalCardHoverZoom />
       </body>
     </html>
   );

@@ -839,6 +839,7 @@ export default function DeckbuilderPage() {
                 return (
                   <div
                     key={entry.cardId}
+                    data-hover-card-id={entry.cardId}
                     onClick={() => {
                       playSfx('CLICK');
                       mutateEntry(entry.cardId, -1);
