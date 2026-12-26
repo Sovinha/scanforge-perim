@@ -148,6 +148,7 @@ async function handleStart(chatId) {
     '/tarefa <descrição> — adiciona uma tarefa à fila segura (TELEGRAM_TASKS.md)',
     '/tarefas — lista todas as tarefas pendentes na fila',
     '/limpar — limpa a fila de tarefas',
+    '/aplicar <arquivo> <ordem> — edita arquivo em src/ com DeepSeek, testa typecheck+build e faz rollback automático se der erro',
     '',
     'Qualquer outra mensagem de texto é enviada ao assistente DeepSeek.',
   ].join('\n');
@@ -283,6 +284,140 @@ async function handleListTasks(chatId) {
   );
 }
 
+let isApplying = false;
+
+function stripCodeFences(raw) {
+  let out = String(raw || '').trim();
+  const match = out.match(/^```[a-zA-Z0-9_-]*\r?\n([\s\S]*?)\r?\n```$/);
+  if (match) out = match[1];
+  return out;
+}
+
+async function askDeepSeekCodeEdit(relPath, currentContent, instruction) {
+  const res = await fetch(`${DEEPSEEK_BASE_URL.replace(/\/$/, '')}/v1/chat/completions`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${DEEPSEEK_API_KEY}`,
+    },
+    body: JSON.stringify({
+      model: DEEPSEEK_MODEL,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Você é um engenheiro TypeScript/Next.js sênior editando um arquivo real em produção. ' +
+            'Retorne EXCLUSIVAMENTE o conteúdo COMPLETO atualizado do arquivo, sem markdown, sem crases, sem explicações antes ou depois. ' +
+            'Preserve imports, tipos e compatibilidade com o projeto ScanForge: Planeswalker\'s Perim.',
+        },
+        {
+          role: 'user',
+          content: `ARQUIVO: ${relPath}\n\nINSTRUÇÃO:\n${instruction}\n\nCONTEÚDO ATUAL:\n${currentContent}`,
+        },
+      ],
+      stream: false,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`DeepSeek HTTP ${res.status}: ${body.slice(0, 260)}`);
+  }
+  const data = await res.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content) throw new Error('DeepSeek retornou resposta vazia.');
+  return stripCodeFences(content);
+}
+
+async function handleApplyEdit(chatId, argsText) {
+  if (isApplying) {
+    await sendMessage(chatId, '⏳ Já existe um /aplicar em andamento. Aguarde concluir!');
+    return;
+  }
+  const spaceIdx = argsText.indexOf(' ');
+  if (spaceIdx < 0) {
+    await sendMessage(
+      chatId,
+      'Uso: /aplicar <arquivo-em-src> <ordem>\nExemplo:\n/aplicar src/app/page.tsx Melhore o título da tela inicial com efeito dourado'
+    );
+    return;
+  }
+  const relPath = argsText.slice(0, spaceIdx).trim().replace(/\\/g, '/');
+  const instruction = argsText.slice(spaceIdx + 1).trim();
+  if (!relPath.startsWith('src/') || relPath.includes('..') || !instruction) {
+    await sendMessage(
+      chatId,
+      '🚫 Por segurança, /aplicar só pode editar arquivos dentro de src/ (sem "..").'
+    );
+    return;
+  }
+
+  const rootDir = process.cwd();
+  const absPath = path.resolve(rootDir, relPath);
+  if (!absPath.startsWith(path.resolve(rootDir, 'src') + path.sep)) {
+    await sendMessage(chatId, '🚫 Caminho fora de src/ bloqueado.');
+    return;
+  }
+  if (!fs.existsSync(absPath)) {
+    await sendMessage(chatId, `🚫 Arquivo não encontrado: ${relPath}`);
+    return;
+  }
+
+  isApplying = true;
+  const originalContent = fs.readFileSync(absPath, 'utf8');
+  try {
+    await sendMessage(
+      chatId,
+      `🛠️ Iniciando /aplicar em ${relPath}...\n1/3 Gerando código com DeepSeek...`
+    );
+    await sendChatAction(chatId, 'typing');
+    const updatedContent = await askDeepSeekCodeEdit(relPath, originalContent, instruction);
+    if (!updatedContent || updatedContent.length < 20) {
+      throw new Error('Código retornado vazio ou curto demais.');
+    }
+
+    fs.writeFileSync(absPath, updatedContent, 'utf8');
+
+    await sendMessage(chatId, '2/3 Validando TypeScript (`npm run typecheck`)...');
+    await execFileAsync('npm', ['run', 'typecheck'], {
+      cwd: rootDir,
+      timeout: 120000,
+    });
+
+    await sendMessage(chatId, '3/3 Gerando build de produção (`npm run build`)...');
+    await execFileAsync('npm', ['run', 'build'], {
+      cwd: rootDir,
+      timeout: 240000,
+      env: { ...process.env, NODE_OPTIONS: '--max-old-space-size=1536' },
+    });
+
+    await execFileAsync('pm2', ['restart', 'scanforge-perim'], {
+      cwd: rootDir,
+      timeout: 30000,
+    });
+    await execFileAsync('git', ['add', relPath], { cwd: rootDir, timeout: 15000 }).catch(() => {});
+    await execFileAsync(
+      'git',
+      ['commit', '-m', `feat(telegram): apply edit to ${relPath}`],
+      { cwd: rootDir, timeout: 15000 }
+    ).catch(() => {});
+
+    await sendMessage(
+      chatId,
+      `✅ No ar!\nArquivo atualizado: ${relPath}\nTypecheck + Build OK e site reiniciado.\n${SITE_URL}`
+    );
+  } catch (err) {
+    // Automatic rollback — live site stays completely untouched!
+    fs.writeFileSync(absPath, originalContent, 'utf8');
+    const detail = String(err?.stderr || err?.stdout || err?.message || err).slice(0, 900);
+    await sendMessage(
+      chatId,
+      `❌ Falhou — rollback automático aplicado em ${relPath} (site intacto!):\n\n${detail}`
+    );
+  } finally {
+    isApplying = false;
+  }
+}
+
 async function handleClearTasks(chatId) {
   fs.writeFileSync(
     TASKS_FILE,
@@ -322,6 +457,11 @@ async function handleMessage(msg) {
   }
   if (command === '/limpar') {
     await handleClearTasks(chatId);
+    return;
+  }
+  if (command === '/aplicar') {
+    const args = text.slice(text.indexOf(' ') >= 0 ? text.indexOf(' ') + 1 : text.length).trim();
+    await handleApplyEdit(chatId, args);
     return;
   }
 
