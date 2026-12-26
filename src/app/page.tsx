@@ -182,9 +182,12 @@ export default function DashboardPage() {
                 {levelInfo.currentLevelXp}/{levelInfo.nextLevelXp} XP
               </span>
             </div>
-            <h1 className="font-display text-2xl font-bold tracking-tight text-[#f2eee7] sm:text-3xl">
+            <h1 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#f2eee7] drop-shadow-[0_2px_10px_rgba(214,169,84,0.35)] sm:text-4xl lg:text-5xl">
               ScanForge: Planeswalker&apos;s Perim
             </h1>
+            <p className="font-display text-sm font-semibold tracking-wide text-[#d6a954] drop-shadow-[0_1px_6px_rgba(214,169,84,0.3)] sm:text-base">
+              Domine o Multiverso · Regras Oficiais MTG 2026
+            </p>
             <div className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/[0.07]">
               <div
                 className="h-full rounded-full bg-[#d6a954] transition-all"
