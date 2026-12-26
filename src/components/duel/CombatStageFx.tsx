@@ -567,7 +567,7 @@ export const CombatStageFx = memo(function CombatStageFx({
           ? getScryfallCardImageUrl(topCard.id, 'art_crop')
           : null;
         return (
-          <div className="absolute right-3 top-1/2 z-40 flex w-[205px] sm:w-[225px] -translate-y-1/2 flex-col gap-2">
+          <div className="absolute right-2 sm:right-3 top-1/2 z-40 flex w-[176px] sm:w-[225px] -translate-y-1/2 flex-col gap-2">
             {/* Stacked-behind indicator if >1 spell on stack */}
             {stack.length > 1 && (
               <div className="flex items-center justify-between rounded-lg border border-[#38bdf8]/45 bg-[#0a1220]/92 px-2.5 py-1 text-[10px]">
@@ -584,7 +584,9 @@ export const CombatStageFx = memo(function CombatStageFx({
               className={`overflow-hidden rounded-2xl border-2 bg-[#0d1421]/96 shadow-[0_0_32px_rgba(56,189,248,0.55)] backdrop-blur-md ${
                 topItem.countered
                   ? 'border-rose-500/80 opacity-80'
-                  : 'border-[#38bdf8]'
+                  : playerCanRespondToStack
+                    ? 'border-[#7dd3fc] animate-[stack-pulse_1.6s_ease-in-out_infinite]'
+                    : 'border-[#38bdf8]'
               }`}
             >
               {/* Header Bar */}
@@ -648,7 +650,7 @@ export const CombatStageFx = memo(function CombatStageFx({
                   <button
                     type="button"
                     onClick={onResolveStackTop}
-                    className="w-full rounded-lg bg-[#38bdf8] py-1.5 font-display text-xs font-extrabold uppercase text-[#07111e] shadow hover:brightness-110"
+                    className="w-full min-h-[38px] rounded-lg bg-[#38bdf8] py-2 font-display text-xs font-extrabold uppercase text-[#07111e] shadow hover:brightness-110 active:scale-[0.99]"
                   >
                     {playerCanRespondToStack ? 'Deixar Resolver' : 'Resolver'}
                   </button>

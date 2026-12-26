@@ -260,7 +260,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       onPointerDown={onPointerDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`group relative select-none cursor-pointer touch-none transition-all duration-200 ${sizeClass} ${
+      className={`group relative select-none cursor-pointer touch-manipulation animate-[card-enter_260ms_ease-out] transition-all duration-200 ${sizeClass} ${
         perm.tapped
           ? 'rotate-[8deg] translate-y-0.5'
           : 'hover:-translate-y-1.5 hover:z-20'
@@ -293,7 +293,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               alt={card.name}
               loading="lazy"
               onError={() => setImgFailed(true)}
-              className={`h-full w-full object-cover object-center transition-opacity ${
+              className={`h-full w-full object-cover transition-opacity ${
+                isCreature ? 'object-[center_30%]' : 'object-center'
+              } ${
                 perm.tapped ? 'opacity-45 saturate-50' : 'opacity-100'
               }`}
             />
@@ -383,7 +385,10 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
           {/* Summoning Sickness subtle mist indicator */}
           {!perm.tapped && perm.summoningSickness && isCreature && (
-            <span className="pointer-events-none absolute right-1 top-4 rounded bg-black/80 px-1 py-0.5 font-mono text-[8px] font-bold text-slate-300">
+            <span
+              title="Enjoo de invocação: não pode atacar nem ativar {T} neste turno"
+              className="pointer-events-none absolute right-1 top-1 z-20 rounded bg-black/85 px-1 py-0.5 font-mono text-[8px] font-bold text-slate-200 shadow"
+            >
               ZZZ
             </span>
           )}
@@ -603,7 +608,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                   e.stopPropagation();
                   act.onActivate();
                 }}
-                className={`whitespace-nowrap rounded-full border px-2 py-0.5 font-display text-[9.5px] font-black shadow-lg transition hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                className={`min-h-[28px] min-w-[34px] whitespace-nowrap rounded-full border px-2.5 py-1 font-display text-[10.5px] font-black shadow-lg transition hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
                   isPlus
                     ? 'border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 text-white'
                     : 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white'

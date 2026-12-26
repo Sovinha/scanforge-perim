@@ -152,16 +152,17 @@ export function ArenaInspectOverlay({
         </div>
       </div>
 
-      {/* Mobile Tap-to-Inspect Modal */}
+      {/* Mobile Tap-to-Inspect Bottom Sheet */}
       <div
         onClick={onCloseMobile}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/78 p-4 backdrop-blur-sm sm:hidden"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/75 backdrop-blur-sm sm:hidden"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="flex max-h-[88dvh] w-full max-w-[300px] flex-col gap-2 overflow-y-auto"
+          className="flex max-h-[78dvh] w-full flex-col gap-3 overflow-y-auto rounded-t-2xl border-t-2 border-[#d6a954]/60 bg-[#0c1019] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-20px_50px_rgba(0,0,0,0.85)]"
         >
-          <div className="mx-auto w-[230px] overflow-hidden rounded-[13px] border-2 border-black shadow-2xl">
+          <div className="mx-auto h-1 w-10 rounded-full bg-white/20" />
+          <div className="mx-auto w-[210px] overflow-hidden rounded-[13px] border-2 border-black shadow-2xl">
             <RealMtgCard card={card} size="normal" showFullRulesInFallback />
           </div>
 
@@ -174,7 +175,7 @@ export function ArenaInspectOverlay({
               <button
                 type="button"
                 onClick={onCloseMobile}
-                className="rounded border border-white/15 px-2 py-0.5 text-[10px] text-slate-300"
+                className="min-h-[34px] rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 font-display text-xs font-bold text-white"
               >
                 Fechar
               </button>
