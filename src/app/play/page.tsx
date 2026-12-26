@@ -7,25 +7,13 @@ import MmoPerimWorld from '@/components/overworld/MmoPerimWorld';
 import { OverworldCanvas } from '@/components/overworld/OverworldCanvas';
 
 export default function PlayPage() {
-  const [view, setView] = useState<'MMO' | 'ATLAS' | 'CANVAS'>('MMO');
+  const [view, setView] = useState<'ATLAS' | 'CANVAS' | 'MMO'>('ATLAS');
 
   return (
     <div className="space-y-3">
-      {/* Compact Mode Toggle between MMO 3D, Atlas do Perim & Classic Interactive Map */}
+      {/* Compact Mode Toggle between Atlas do Perim, Classic Interactive Map & MMO 3D */}
       <div className="flex items-center justify-end gap-1.5">
         <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[#d6a954]/35 bg-[#080c15]/90 p-1 shadow-lg">
-          <button
-            type="button"
-            onClick={() => setView('MMO')}
-            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-display text-[11px] font-extrabold uppercase tracking-wider transition ${
-              view === 'MMO'
-                ? 'border border-amber-300/80 bg-gradient-to-b from-amber-500/30 to-amber-900/40 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
-                : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
-            }`}
-          >
-            <Swords className="h-3.5 w-3.5" />
-            MMO Perim (3D)
-          </button>
           <button
             type="button"
             onClick={() => setView('ATLAS')}
@@ -50,15 +38,27 @@ export default function PlayPage() {
             <MapIcon className="h-3.5 w-3.5" />
             Mapa Clássico
           </button>
+          <button
+            type="button"
+            onClick={() => setView('MMO')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 font-display text-[11px] font-extrabold uppercase tracking-wider transition ${
+              view === 'MMO'
+                ? 'border border-amber-300/80 bg-gradient-to-b from-amber-500/30 to-amber-900/40 text-amber-200 shadow-[0_0_12px_rgba(245,158,11,0.25)]'
+                : 'text-slate-400 hover:bg-white/[0.04] hover:text-slate-200'
+            }`}
+          >
+            <Swords className="h-3.5 w-3.5" />
+            MMO Perim (3D)
+          </button>
         </div>
       </div>
 
-      {view === 'MMO' ? (
-        <MmoPerimWorld />
-      ) : view === 'ATLAS' ? (
+      {view === 'ATLAS' ? (
         <AtlasOfPerim />
-      ) : (
+      ) : view === 'CANVAS' ? (
         <OverworldCanvas />
+      ) : (
+        <MmoPerimWorld />
       )}
     </div>
   );
