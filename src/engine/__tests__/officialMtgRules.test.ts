@@ -1661,6 +1661,16 @@ function runOfficialMtgRulesTests() {
     25,
     'Baneslayer Angel (First Strike + Lifelink) deve matar o atacante 5/4 ANTES do Atropelar e curar +5 (20 → 25, 0 dano sofrido!)'
   );
+  assert.equal(
+    r2State.seats.PLAYER.battlefield.some((p) => p.instanceId === 'bs-blk'),
+    true,
+    'Baneslayer Angel deve sobreviver em campo após matar o 5/4 na Iniciativa'
+  );
+  assert.equal(
+    r2State.seats.PLAYER.commanderDamageTaken?.AI_1 ?? 0,
+    0,
+    'Atacante morto na Iniciativa não pode causar dano de Comandante'
+  );
 
   // 19B: Wurmcoil Engine (6/6 Deathtouch + Lifelink) single-blocked heals FULL +6 HP (NOT +1!)
   let llState = createArenaDuel({
@@ -1702,6 +1712,11 @@ function runOfficialMtgRulesTests() {
     llState.seats.PLAYER.life,
     26,
     'Wurmcoil Engine (6/6 Deathtouch + Lifelink) bloqueado por 1/1 deve curar +6 HP (não +1!)'
+  );
+  assert.equal(
+    llState.seats.AI_1.battlefield.some((p) => p.instanceId === 'chump'),
+    false,
+    'Bloqueador chump 1/1 deve morrer ao bloquear Wurmcoil Engine 6/6'
   );
 
   // 19C: Torch the Tower removes loyalty from Planeswalker (Rule 120.3c)
@@ -2114,12 +2129,250 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 20. Auditoria Scryfall Commander 1v1 (Mana incolor, Chalice 0, Treasure Map, Menace, Starfall Wipe, Boros Charm 4 dano) OK');
 
+  // 21. Whitelist negativa (Fatal Push vs PW) + First Strike vs Deathtouch real (510.4)
+  const fatalPushDef = CARDS_BY_ID.get('fatal-push')!;
+  const jaceDef = CARDS_BY_ID.get('jace-wielder-of-mysteries')!;
+  assert.equal(
+    isLegalRemovalTarget(fatalPushDef, jaceDef, {
+      revoltActive: true,
+      targetIsCurrentlyCreature: false,
+      targetIsPlaneswalker: true,
+    }),
+    false,
+    'Fatal Push não pode dar alvo em Planeswalker mesmo com Revolta'
+  );
+
+  let fsDt = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  fsDt = {
+    ...fsDt,
+    activeSeatId: 'AI_1',
+    phase: 'COMBAT_DECLARE_ATTACKERS',
+    seats: {
+      ...fsDt.seats,
+      PLAYER: {
+        ...fsDt.seats.PLAYER,
+        life: 20,
+        battlefield: [{ ...makePerm('bs-fs', 'baneslayer-angel', 'PLAYER'), summoningSickness: false }],
+      },
+      AI_1: {
+        ...fsDt.seats.AI_1,
+        life: 20,
+        battlefield: [{ ...makePerm('sh-dt', 'sheoldred-apocalypse', 'AI_1'), summoningSickness: false }],
+      },
+    },
+  };
+  fsDt = arenaResolveCombat(
+    arenaAssignBlockers(arenaDeclareAttackers(fsDt, ['sh-dt'], 'PLAYER'), [
+      { attackerId: 'sh-dt', blockerId: 'bs-fs' },
+    ])
+  );
+  assert.equal(
+    fsDt.seats.PLAYER.battlefield.some((p) => p.instanceId === 'bs-fs'),
+    true,
+    'Baneslayer vence Sheoldred por Iniciativa (510.4)'
+  );
+  assert.equal(
+    fsDt.seats.AI_1.battlefield.some((p) => p.instanceId === 'sh-dt'),
+    false,
+    'Sheoldred morre antes de causar dano de Toque Mortífero'
+  );
+  assert.equal(fsDt.seats.PLAYER.life, 25, 'Baneslayer cura +5 HP');
+  console.log('✔ 21. Whitelist negativa (Fatal Push vs PW) + First Strike vs Deathtouch real (510.4) OK');
+
+  // 22. Dovin (-1) previne dano real da permanente alvo até o próximo turno
+  let dovState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  dovState = {
+    ...dovState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...dovState.seats,
+      PLAYER: {
+        ...dovState.seats.PLAYER,
+        life: 20,
+        battlefield: [
+          {
+            ...makePerm('dov-1', 'dovin-hand-of-control', 'PLAYER'),
+            counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 5, charge: 0 },
+          },
+        ],
+      },
+      AI_1: {
+        ...dovState.seats.AI_1,
+        battlefield: [{ ...makePerm('serra-ai', 'serra-angel', 'AI_1'), summoningSickness: false }],
+      },
+    },
+  };
+  dovState = arenaActivateLoyalty(dovState, 'PLAYER', 'dov-1', 'MINUS_2', {
+    seatId: 'AI_1',
+    permanentId: 'serra-ai',
+  });
+  dovState = arenaPassTurn(dovState);
+  dovState = arenaResolveCombat(arenaDeclareAttackers(dovState, ['serra-ai'], 'PLAYER'));
+  assert.equal(
+    dovState.seats.PLAYER.life,
+    20,
+    'Dovin (-1) deve prevenir todo dano da permanente alvo até o próximo turno'
+  );
+  console.log('✔ 22. Dovin (-1) prevenção real de dano em combate OK');
+
+  // 23. Sheoldred dispara em compras fora da draw step (ex.: Brainstorm)
+  let shDraw = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  shDraw = {
+    ...shDraw,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...shDraw.seats,
+      PLAYER: {
+        ...shDraw.seats.PLAYER,
+        life: 20,
+        hand: ['brainstorm'],
+        manaPool: { W: 0, U: 1, B: 0, R: 0, G: 0, C: 0 },
+      },
+      AI_1: {
+        ...shDraw.seats.AI_1,
+        battlefield: [makePerm('sh-opp-1', 'sheoldred-apocalypse', 'AI_1')],
+      },
+    },
+  };
+  shDraw = arenaResolveTopOfStack(arenaPushSpellToStack(shDraw, 'PLAYER', 'brainstorm'));
+  assert.equal(
+    shDraw.seats.PLAYER.life,
+    14,
+    'Brainstorm (3 compras) com Sheoldred inimiga deve causar -6 HP (20 → 14)'
+  );
+  console.log('✔ 23. Sheoldred dispara em compras fora da draw step (Brainstorm -6 HP) OK');
+
+  // 24. Shockland cobra -2 HP se entrar desvirada (ou entra virada) + limite de 1 terreno/turno
+  let shockState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('swamp'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  shockState = {
+    ...shockState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...shockState.seats,
+      PLAYER: {
+        ...shockState.seats.PLAYER,
+        life: 20,
+        hand: ['overgrown-tomb', 'swamp'],
+      },
+    },
+  };
+  shockState = arenaPlayLand(shockState, 'PLAYER', 'overgrown-tomb');
+  const tomb = shockState.seats.PLAYER.battlefield.find((p) => p.cardId === 'overgrown-tomb')!;
+  assert.ok(tomb, 'Overgrown Tomb deve entrar em campo');
+  assert.ok(
+    tomb.tapped || shockState.seats.PLAYER.life === 18,
+    'Shockland deve entrar virada OU descontar 2 HP para entrar desvirada'
+  );
+  const countAfter1 = shockState.seats.PLAYER.battlefield.length;
+  shockState = arenaPlayLand(shockState, 'PLAYER', 'swamp');
+  assert.equal(
+    shockState.seats.PLAYER.battlefield.length,
+    countAfter1,
+    'Limite oficial de 1 terreno por turno'
+  );
+  console.log('✔ 24. Shockland (-2 HP ou virada) + limite oficial de 1 terreno/turno OK');
+
+  // 25. Treasure Map (face frontal Artifact) não entra via arenaPlayLand
+  let tmState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  tmState = {
+    ...tmState,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...tmState.seats,
+      PLAYER: {
+        ...tmState.seats.PLAYER,
+        hand: ['sf_treasure-map-treasure-cove'],
+      },
+    },
+  };
+  tmState = arenaPlayLand(tmState, 'PLAYER', 'sf_treasure-map-treasure-cove');
+  assert.equal(
+    tmState.seats.PLAYER.battlefield.length,
+    0,
+    'Treasure Map (face frontal Artifact) não pode ser baixada via arenaPlayLand'
+  );
+  console.log('✔ 25. Treasure Map (face frontal Artifact) bloqueada em arenaPlayLand OK');
+
+  // 26. Commander não-lendário rejeitado (903.3) + 2HG derrota compartilhada (810.4 / 810.8a)
+  assert.equal(
+    validateCommanderDeckOfficial([{ cardId: 'plains', qty: 39 }], 'wurmcoil-engine-perim').valid,
+    false,
+    'Wurmcoil Engine (não-lendário) deve ser rejeitado como Comandante (903.3)'
+  );
+  let thgLoss = createArenaDuel({
+    format: '2V2',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    twoHeadedGiant: true,
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  thgLoss = applyHpDelta(thgLoss, 'PLAYER', -30, 'Dano letal 2HG');
+  assert.equal(thgLoss.seats.PLAYER.life, 0);
+  assert.equal(
+    thgLoss.seats.ALLY.life,
+    0,
+    '2HG 810.4/810.8a: vida e derrota são compartilhadas'
+  );
+  console.log('✔ 26. Commander não-lendário (903.3) + 2HG vida/derrota compartilhada (810.8a) OK');
+
   // Ensure unused imports stay clean
-  void arenaPlayLand;
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 20 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 26 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

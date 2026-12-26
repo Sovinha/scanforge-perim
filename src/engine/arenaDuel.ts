@@ -2977,6 +2977,12 @@ export function arenaPlayLand(
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type !== 'LAND') return state;
 
+  // Official Shockland rule (e.g., Overgrown Tomb, Stomping Ground, Blood Crypt):
+  // Must pay 2 life to enter untapped, otherwise enters tapped!
+  const isShockland =
+    card.rulesId.startsWith('SHOCK_LAND_') && state.rulesMode === 'OFFICIAL_MTG';
+  const payShock = isShockland && seat.life > 2;
+
   // Official Fastland rule (e.g., Blooming Marsh): enters tapped if you control 3+ other lands
   const existingLands = seat.battlefield.filter(
     (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
@@ -2985,7 +2991,10 @@ export function arenaPlayLand(
     card.rulesId.startsWith('FAST_LAND_') || card.id === 'blooming-marsh';
   const p01ExtraTapped = p01Rank >= 2 && seat.landsPlayedThisTurn >= 1;
   const entersTapped =
-    (isFastland && existingLands >= 3) || n02Rank === 2 || p01ExtraTapped;
+    (isFastland && existingLands >= 3) ||
+    (isShockland && !payShock) ||
+    n02Rank === 2 ||
+    p01ExtraTapped;
 
   const perm: ArenaPermanent = {
     instanceId: `ap_${seatId.toLowerCase()}_${state.nextInstanceSeq}`,
@@ -2998,7 +3007,7 @@ export function arenaPlayLand(
     counters: emptyCounters(),
   };
 
-  return {
+  let nextState: ArenaDuelState = {
     ...state,
     nextInstanceSeq: state.nextInstanceSeq + 1,
     seats: {
@@ -3012,11 +3021,18 @@ export function arenaPlayLand(
     },
     log: [
       ...state.log,
-      entersTapped
-        ? `🌿 ${seat.name} baixou ${card.name} (entrou virada — 3+ outros terrenos).`
-        : `🌿 ${seat.name} baixou ${card.name}.`,
+      payShock
+        ? `🌿 ${seat.name} baixou ${card.name} desvirada (pagou 2 HP).`
+        : entersTapped
+          ? `🌿 ${seat.name} baixou ${card.name} (entrou virada).`
+          : `🌿 ${seat.name} baixou ${card.name}.`,
     ],
   };
+
+  if (payShock) {
+    nextState = applyHpDelta(nextState, seatId, -2, `Shockland: ${card.name}`);
+  }
+  return nextState;
 }
 
 const WUBRG_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G'];
@@ -4314,7 +4330,9 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
 
   // Draw spells (Official Brainstorm: draw 3, put 2 back on top of library; Opt/Consider/Ponder: draw 1)
   if (card.id === 'brainstorm') {
+    const beforeDeck = next.seats[seatId].deck.length;
     const afterDraw = drawFromSeat(next.seats[seatId], 3);
+    const drawnQty = Math.max(0, beforeDeck - afterDraw.deck.length);
     const putBackCount = Math.min(2, afterDraw.hand.length);
     const putBack = afterDraw.hand.slice(-putBackCount);
     const keptHand = afterDraw.hand.slice(0, afterDraw.hand.length - putBackCount);
@@ -4323,14 +4341,18 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       hand: keptHand,
       deck: [...putBack, ...afterDraw.deck],
     };
-    return {
+    let bsState: ArenaDuelState = {
       ...next,
       seats: { ...next.seats, [seatId]: updated },
       log: [
         ...next.log,
-        `🧠 ${seat.name} resolveu Brainstorm: comprou 3 cartas e devolveu ${putBackCount} ao topo do grimório.`,
+        `🧠 ${seat.name} resolveu Brainstorm: comprou ${drawnQty} cartas e devolveu ${putBackCount} ao topo do grimório.`,
       ],
     };
+    if (drawnQty > 0) {
+      bsState = applySheoldredOnDraw(bsState, seatId, drawnQty);
+    }
+    return checkArenaWinner(bsState);
   }
 
   // Universal Oracle Instant/Sorcery & Modal Spell Resolution (Scryfall / Dynamic / Set Cards)
@@ -4434,15 +4456,21 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     card.id === 'opt' || card.id === 'consider' || card.id === 'ponder-scroll'
       ? 1
       : 2;
+  const beforeDeck = next.seats[seatId].deck.length;
   const updated = drawFromSeat(next.seats[seatId], drawCount);
-  return {
+  const drawnQty = Math.max(0, beforeDeck - updated.deck.length);
+  let drawnState: ArenaDuelState = {
     ...next,
     seats: { ...next.seats, [seatId]: updated },
     log: [
       ...next.log,
-      `🧠 ${seat.name} resolveu ${card.name} e comprou ${drawCount} carta(s).`,
+      `🧠 ${seat.name} resolveu ${card.name} e comprou ${drawnQty} carta(s).`,
     ],
   };
+  if (drawnQty > 0) {
+    drawnState = applySheoldredOnDraw(drawnState, seatId, drawnQty);
+  }
+  return checkArenaWinner(drawnState);
 }
 
 /**
@@ -5222,6 +5250,21 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
     const blkIds = state.combat.blockers
       .filter((b) => b.attackerId === atkId)
       .map((b) => b.blockerId);
+
+    // Dovin, Hand of Control (-1) damage prevention
+    if (
+      atk.preventDamageUntilTurn !== undefined &&
+      atk.preventDamageUntilTurn >= next.turn
+    ) {
+      next = {
+        ...next,
+        log: [
+          ...next.log,
+          `⚖️ [Dovin] Todo o dano de ${aName} foi prevenido!`,
+        ],
+      };
+      continue;
+    }
 
     if (blkIds.length === 0) {
       if (aSt.power > 0) {
@@ -8273,7 +8316,8 @@ export function arenaActivateLoyalty(
   state: ArenaDuelState,
   seatId: SeatId,
   pwPermId: string,
-  mode: 'PLUS_1' | 'MINUS_2'
+  mode: 'PLUS_1' | 'MINUS_2',
+  target?: ArenaTarget
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   if (!seat || seat.eliminated || state.activeSeatId !== seatId) return state;
@@ -8501,10 +8545,47 @@ export function arenaActivateLoyalty(
         }
       }
     } else if (cid === 'dovin-hand-of-control') {
-      next = {
-        ...next,
-        log: [...next.log, `⚖️ Dovin (-1): preveniu dano da permanente alvo até seu próximo turno.`],
-      };
+      const targetSeatId =
+        target?.seatId && !next.seats[target.seatId]?.eliminated
+          ? target.seatId
+          : enemyId;
+      if (targetSeatId) {
+        const eSeat = next.seats[targetSeatId];
+        const targetPerm =
+          (target?.permanentId
+            ? eSeat.battlefield.find((p) => p.instanceId === target.permanentId)
+            : undefined) ??
+          eSeat.battlefield.find((p) => isPermanentCurrentlyCreature(next, p));
+        if (targetPerm) {
+          const tName =
+            targetPerm.tokenName ??
+            CARDS_BY_ID.get(extractCardId(targetPerm.cardId))?.name ??
+            'permanente';
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [targetSeatId]: {
+                ...eSeat,
+                battlefield: eSeat.battlefield.map((p) =>
+                  p.instanceId === targetPerm.instanceId
+                    ? { ...p, preventDamageUntilTurn: state.turn + 1 }
+                    : p
+                ),
+              },
+            },
+            log: [
+              ...next.log,
+              `⚖️ Dovin (-1): preveniu todo dano de ${tName} até seu próximo turno.`,
+            ],
+          };
+        } else {
+          next = {
+            ...next,
+            log: [...next.log, `⚖️ Dovin (-1): sem alvo válido para prevenir dano.`],
+          };
+        }
+      }
     }
 
     return checkArenaWinner(next);
