@@ -219,6 +219,16 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
     perm.tempKeywords?.some((k) => k.toLowerCase() === 'hexproof')
   );
 
+  // Planeswalker ultimate readiness (costLabel <= -6 and canPay)
+  const hasReadyUltimate = Boolean(
+    loyaltyQuickActions &&
+      loyaltyQuickActions.some((act) => {
+        const isPlus = act.costLabel.startsWith('+');
+        const absCost = Math.abs(Number.parseInt(act.costLabel, 10) || 0);
+        return !isPlus && absCost >= 6 && act.canPay;
+      })
+  );
+
   // MTG Arena square proportions: creatures larger in front, lands/artifacts crisp in back
   const sizeClass = isLand
     ? compact
@@ -234,24 +244,26 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
   // Visual ring / aura priority (exact MTG Arena visual cues)
   const auraClass = isValidSpellTarget
-    ? 'ring-2 ring-rose-400 shadow-[0_0_20px_rgba(244,63,94,0.85)]'
+    ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] animate-pulse'
     : isBlockableEnemyAttacker
       ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] animate-pulse'
       : isSelectedBlocker
-        ? 'ring-2 ring-[#38bdf8] shadow-[0_0_24px_rgba(56,189,248,0.95)] -translate-y-2'
+        ? 'ring-2 ring-amber-300 shadow-[0_0_26px_rgba(251,191,36,0.95)] -translate-y-2'
         : isAssignedBlocker
-          ? 'ring-2 ring-emerald-400 shadow-[0_0_18px_rgba(52,211,153,0.8)]'
+          ? 'ring-2 ring-amber-400 shadow-[0_0_20px_rgba(251,191,36,0.85)]'
           : canBlockNow
-            ? 'ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.8)]'
+            ? 'ring-2 ring-sky-300 shadow-[0_0_20px_rgba(56,189,248,0.85)]'
             : isAttacking
-              ? 'ring-2 ring-orange-400 shadow-[0_0_20px_rgba(251,146,60,0.8)]'
+              ? 'ring-2 ring-amber-400 shadow-[0_0_22px_rgba(251,191,36,0.85)]'
               : isFxHighlighted
                 ? 'ring-2 ring-[#d6a954] shadow-[0_0_20px_rgba(214,169,84,0.85)]'
-                : abilityPill
-                  ? 'ring-2 ring-[#5ec2e6] shadow-[0_0_14px_rgba(94,194,230,0.65)]'
-                  : canTapMana && !isLand
-                    ? 'ring-1 ring-[#5ec2e6]/80'
-                    : '';
+                : hasReadyUltimate
+                  ? 'ring-2 ring-fuchsia-400 shadow-[0_0_22px_rgba(232,121,249,0.9)] animate-pulse'
+                  : abilityPill
+                    ? 'ring-2 ring-[#5ec2e6] shadow-[0_0_16px_rgba(94,194,230,0.7)]'
+                    : canTapMana
+                      ? 'ring-1 ring-[#5ec2e6]/70 shadow-[0_0_10px_rgba(94,194,230,0.45)]'
+                      : '';
 
   return (
     <div
@@ -260,7 +272,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       onPointerDown={onPointerDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`group relative select-none cursor-pointer touch-manipulation animate-[card-enter_260ms_ease-out] transition-all duration-200 ${sizeClass} ${
+      className={`group relative select-none cursor-pointer touch-manipulation animate-[card-enter_260ms_ease-out] transition-transform duration-200 ease-out ${sizeClass} ${
         perm.tapped
           ? 'rotate-[8deg] translate-y-0.5'
           : 'hover:-translate-y-1.5 hover:z-20'
@@ -282,7 +294,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
       {/* Main MTG Arena Permanent Tile Frame */}
       <div
-        className={`relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] shadow-[0_8px_18px_rgba(0,0,0,0.82)] ${frameCls} ${auraClass}`}
+        className={`relative z-10 flex h-full w-full flex-col overflow-hidden rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] shadow-[0_8px_18px_rgba(0,0,0,0.82)] transition-shadow duration-200 ${frameCls} ${auraClass}`}
       >
         {/* Inner Black Bezel + Full-Bleed Art */}
         <div className="relative flex-1 overflow-hidden rounded-[5px] bg-[#0b0f17]">
@@ -293,7 +305,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               alt={card.name}
               loading="lazy"
               onError={() => setImgFailed(true)}
-              className={`h-full w-full object-cover transition-opacity ${
+              className={`h-full w-full object-cover transition-opacity duration-200 ${
                 isCreature ? 'object-[center_30%]' : 'object-center'
               } ${
                 perm.tapped ? 'opacity-45 saturate-50' : 'opacity-100'
@@ -415,7 +427,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {isPlaneswalker && loyaltyCounters > 0 && isNonCreaturePw ? (
             <div
               title={`Lealdade: ${loyaltyCounters}`}
-              className="pointer-events-none absolute bottom-0.5 right-0.5 flex items-center gap-0.5 rounded-[7px] border border-amber-300/90 bg-gradient-to-b from-rose-900 via-rose-950 to-black px-2 py-0.5 font-display text-[12px] sm:text-[13px] font-black leading-none text-amber-100 shadow-xl"
+              className="pointer-events-none absolute bottom-0.5 right-0.5 flex items-center gap-0.5 rounded-[7px] border border-amber-300/90 bg-gradient-to-b from-rose-900 via-rose-950 to-black px-2 py-0.5 font-display text-[12px] sm:text-[13px] font-black leading-none text-amber-100 shadow-xl tabular-nums"
             >
               <span className="text-[10px] text-amber-300">◈</span>
               {loyaltyCounters}
@@ -423,11 +435,11 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           ) : (
             isCreature && (
               <div
-                className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none shadow-md ${
+                className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border px-1.5 py-0.5 font-display text-[11px] sm:text-xs font-black leading-none shadow-md tabular-nums ${
                   isDamaged
                     ? 'border-rose-400 bg-rose-950/95 text-rose-200'
                     : isBuffed
-                      ? 'border-[#38bdf8] bg-[#0b2740]/95 text-[#7dd3fc]'
+                      ? 'border-emerald-300 bg-emerald-950/95 text-emerald-200'
                       : 'border-white/30 bg-[#10151f]/95 text-white'
                 }`}
               >
@@ -438,7 +450,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
           {/* Stacked Land Counter Badge (×N) */}
           {stackCount > 1 && (
-            <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border border-[#d6a954] bg-[#0a0d13]/95 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-[#f0cb7f] shadow">
+            <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border border-[#d6a954] bg-[#0a0d13]/95 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-[#f0cb7f] shadow tabular-nums">
               ×{stackCount}
             </span>
           )}
@@ -457,7 +469,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {plusCounters > 0 && (
             <span
               title={`${plusCounters} marcador(es) +1/+1`}
-              className="flex h-5 items-center justify-center rounded-full border border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 px-1.5 font-mono text-[9.5px] font-black text-white shadow-lg"
+              className="flex h-5 items-center justify-center rounded-full border border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 px-1.5 font-mono text-[9.5px] font-black text-white shadow-lg tabular-nums"
             >
               +{plusCounters}/+{plusCounters}
             </span>
@@ -465,7 +477,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {minusCounters > 0 && (
             <span
               title={`${minusCounters} marcador(es) -1/-1`}
-              className="flex h-5 items-center justify-center rounded-full border border-purple-200 bg-purple-700 px-1.5 font-mono text-[9.5px] font-black text-white shadow-lg"
+              className="flex h-5 items-center justify-center rounded-full border border-purple-200 bg-purple-700 px-1.5 font-mono text-[9.5px] font-black text-white shadow-lg tabular-nums"
             >
               -{minusCounters}/-{minusCounters}
             </span>
@@ -473,7 +485,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {shieldCounters > 0 && (
             <span
               title={`${shieldCounters} marcador(es) de Escudo`}
-              className="flex h-5 items-center justify-center rounded-full border border-amber-100 bg-[#d6a954] px-1.5 font-mono text-[9px] font-black text-[#0a0d13] shadow-lg"
+              className="flex h-5 items-center justify-center rounded-full border border-amber-100 bg-[#d6a954] px-1.5 font-mono text-[9px] font-black text-[#0a0d13] shadow-lg tabular-nums"
             >
               🛡️{shieldCounters}
             </span>
@@ -481,7 +493,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {chargeCounters > 0 && subtype !== 'SAGA' && subtype !== 'CLASS' && (
             <span
               title={`${chargeCounters} marcador(es) de Carga`}
-              className="flex h-5 items-center justify-center rounded-full border border-sky-200 bg-sky-600 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
+              className="flex h-5 items-center justify-center rounded-full border border-sky-200 bg-sky-600 px-1.5 font-mono text-[9px] font-black text-white shadow-lg tabular-nums"
             >
               ⚡{chargeCounters}
             </span>
@@ -489,7 +501,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {stunCounters > 0 && (
             <span
               title={`${stunCounters} marcador(es) de Atordoamento (não desvira)`}
-              className="flex h-5 items-center justify-center rounded-full border border-cyan-200 bg-cyan-700 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
+              className="flex h-5 items-center justify-center rounded-full border border-cyan-200 bg-cyan-700 px-1.5 font-mono text-[9px] font-black text-white shadow-lg tabular-nums"
             >
               💫{stunCounters}
             </span>
@@ -505,7 +517,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {loyaltyCounters > 0 && !isNonCreaturePw && (
             <span
               title={`Lealdade: ${loyaltyCounters}`}
-              className="flex h-5 items-center justify-center rounded-full border border-amber-200 bg-rose-800 px-1.5 font-mono text-[9px] font-black text-white shadow-lg"
+              className="flex h-5 items-center justify-center rounded-full border border-amber-200 bg-rose-800 px-1.5 font-mono text-[9px] font-black text-white shadow-lg tabular-nums"
             >
               ◈{loyaltyCounters}
             </span>
@@ -564,9 +576,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         <span
           className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg ${
             isAssignedBlocker
-              ? 'bg-emerald-400 text-[#041811]'
+              ? 'bg-amber-400 text-[#041811]'
               : isSelectedBlocker
-                ? 'bg-[#38bdf8] text-[#0a0d13]'
+                ? 'bg-amber-300 text-[#0a0d13]'
                 : 'bg-[#0b2740]/95 text-[#bae6fd] border border-[#38bdf8]/80'
           }`}
         >
@@ -610,7 +622,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                   e.stopPropagation();
                   act.onActivate();
                 }}
-                className={`min-h-[28px] min-w-[34px] whitespace-nowrap rounded-full border px-2.5 py-1 font-display text-[10.5px] font-black shadow-lg transition hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 ${
+                className={`min-h-[30px] min-w-[36px] whitespace-nowrap rounded-full border px-2.5 py-1 font-display text-[11px] font-black shadow-lg transition-transform duration-150 ease-out hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 touch-manipulation ${
                   isPlus
                     ? 'border-emerald-200 bg-gradient-to-b from-emerald-500 to-teal-700 text-white'
                     : isUltReady
@@ -632,7 +644,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         !canBlockNow &&
         !isAttacking && (
         <span
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black shadow-lg ${abilityPill.tone}`}
+          className={`pointer-events-none absolute -bottom-3 left-1/2 z-30 flex min-h-[28px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-3 py-1 font-mono text-[10px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 ${abilityPill.tone}`}
         >
           {abilityPill.text}
         </span>
