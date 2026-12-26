@@ -750,10 +750,11 @@ export function applyHpDelta(
     hpAfter > 0
   ) {
     const startHp = nextState.startingHpBySeat?.[targetSeatId] ?? target.maxLife;
-    if (hpAfter <= Math.floor(startHp * 0.5)) {
+    const ratio = nextState.towerModifiers.slot3TriggerHpRatio ?? 0.5;
+    if (hpAfter <= Math.floor(startHp * ratio)) {
       nextState = triggerTowerMidMatchAnomaly(
         nextState,
-        `${target.name} caiu para ≤ 50% de vida (${hpAfter}/${startHp})`
+        `Gatilho surpresa: ${target.name} caiu para ${hpAfter}/${startHp} HP`
       );
     }
   }
@@ -5451,9 +5452,10 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
       }
     }
 
-    // Slot 3 Mid-Match Anomaly Trigger: Start of Turn 5!
-    if (withTower.towerModifiers && !withTower.towerModifiers.slot3Triggered && withTower.turn >= 5) {
-      withTower = triggerTowerMidMatchAnomaly(withTower, 'Início do Turno 5');
+    // Slot 3 Unpredictable Mid-Match Anomaly Trigger (secret random turn 2..7!)
+    const trigTurn = withTower.towerModifiers?.slot3TriggerTurn ?? 5;
+    if (withTower.towerModifiers && !withTower.towerModifiers.slot3Triggered && withTower.turn >= trigTurn) {
+      withTower = triggerTowerMidMatchAnomaly(withTower, `Gatilho surpresa no Turno ${withTower.turn}`);
     }
 
     const inSeatId = nextSeatId;

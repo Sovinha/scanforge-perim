@@ -33,6 +33,12 @@ export interface TowerMatchModifiersState {
   slot3: RolledTowerModifier | null;
   slot3Triggered: boolean;
   slot3TriggerReason?: string;
+  /** Secret randomized per-match trigger turn (2..7) */
+  slot3TriggerTurn?: number;
+  /** Secret randomized per-match HP threshold ratio (0.35..0.75) */
+  slot3TriggerHpRatio?: number;
+  /** Secret randomized target bias mode */
+  slot3TargetMode?: 'PURE_RANDOM' | 'LEADER' | 'TRAILING';
   /** Tracks per-turn activation counters for interactive modifiers like P07, P09, P17 */
   usedThisTurn: Record<string, number>;
 }
@@ -683,12 +689,21 @@ export function rollInitialTowerModifiers(
     rank2 = 2;
   }
 
+  const targetModes: Array<'PURE_RANDOM' | 'LEADER' | 'TRAILING'> = [
+    'PURE_RANDOM',
+    'LEADER',
+    'TRAILING',
+  ];
+
   return {
     enabled: true,
     slot1: makeRolled(1, def1, rank1, playerSeatId, 0),
     slot2: makeRolled(2, def2, rank2, opponentSeatId, 0),
     slot3: null,
     slot3Triggered: false,
+    slot3TriggerTurn: 2 + Math.floor(rollTrueRandom() * 6), // Random Turn 2..7
+    slot3TriggerHpRatio: 0.35 + rollTrueRandom() * 0.4, // Random 35%..75% HP
+    slot3TargetMode: targetModes[Math.floor(rollTrueRandom() * targetModes.length)],
     usedThisTurn: {},
   };
 }
@@ -710,16 +725,25 @@ export function rollMidMatchAnomaly(
   const def = pickRandomModifier(used, polarity);
   const rank = rollRankForSlot(3);
 
-  // Target selection: 60% weight on HP leader (50/50 if tied)
+  // Unpredictable Target Selection based on secret per-match mode
   const sorted = [...seatLives].sort((a, b) => b.life - a.life);
-  let targetSeatId = sorted[0].seatId;
+  let targetSeatId = sorted[Math.floor(rollTrueRandom() * sorted.length)].seatId;
   if (sorted.length >= 2) {
-    const isTied = sorted[0].life === sorted[1].life;
-    const leaderWeight = isTied ? 0.5 : 0.6;
-    targetSeatId =
-      rollTrueRandom() < leaderWeight
-        ? sorted[0].seatId
-        : sorted[1 + Math.floor(rollTrueRandom() * (sorted.length - 1))].seatId;
+    const mode = mods.slot3TargetMode ?? 'PURE_RANDOM';
+    if (mode === 'PURE_RANDOM') {
+      targetSeatId = sorted[Math.floor(rollTrueRandom() * sorted.length)].seatId;
+    } else if (mode === 'LEADER') {
+      targetSeatId =
+        rollTrueRandom() < 0.7
+          ? sorted[0].seatId
+          : sorted[1 + Math.floor(rollTrueRandom() * (sorted.length - 1))].seatId;
+    } else {
+      // TRAILING
+      targetSeatId =
+        rollTrueRandom() < 0.7
+          ? sorted[sorted.length - 1].seatId
+          : sorted[Math.floor(rollTrueRandom() * (sorted.length - 1))].seatId;
+    }
   }
 
   return {

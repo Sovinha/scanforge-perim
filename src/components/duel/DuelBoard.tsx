@@ -4164,26 +4164,32 @@ export function DuelBoard() {
                   <div
                     key={`slot-${mod.slot}`}
                     title={`${mod.modifierId} ${mod.name} (${formatStars(mod.rank)} · ${mod.kind === 'PULSE' ? 'Pulso a cada 3 turnos' : 'Fixo'}): ${mod.effectText}`}
-                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10.5px] ${
+                    className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-1.5 shadow-lg ${
                       isPos
-                        ? 'border-emerald-400/40 bg-emerald-950/35 text-emerald-100'
-                        : 'border-rose-400/40 bg-rose-950/35 text-rose-100'
+                        ? 'border-emerald-400/75 bg-[#072118]/95 text-emerald-50'
+                        : 'border-rose-400/75 bg-[#240a14]/95 text-rose-50'
                     }`}
                   >
                     <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1 font-mono text-[9.5px] font-bold">
-                        <span className="rounded bg-black/50 px-1 text-slate-300">
+                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] font-extrabold">
+                        <span
+                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-black tracking-wide ${
+                            isMine
+                              ? 'bg-amber-400 text-[#0a0d13]'
+                              : 'bg-slate-200 text-[#0a0d13]'
+                          }`}
+                        >
                           {isMine ? 'VOCÊ' : 'NPC'}
                         </span>
-                        <span className={isPos ? 'text-emerald-300' : 'text-rose-300'}>
+                        <span className={isPos ? 'text-emerald-200' : 'text-rose-200'}>
                           {mod.modifierId} · {mod.name}
                         </span>
                         <span className="text-amber-300">{formatStars(mod.rank)}</span>
-                        <span className="text-[8.5px] text-slate-400">
-                          [{mod.kind === 'PULSE' ? 'Pulso 3T' : 'Fixo'}]
+                        <span className="rounded bg-black/50 px-1 text-[9px] text-slate-200">
+                          {mod.kind === 'PULSE' ? 'Pulso 3T' : 'Fixo'}
                         </span>
                       </div>
-                      <p className="truncate font-readable text-[10px] text-slate-300">
+                      <p className="mt-0.5 whitespace-normal font-readable text-[11.5px] font-medium leading-snug text-white">
                         {mod.effectText}
                       </p>
                     </div>
@@ -4221,23 +4227,23 @@ export function DuelBoard() {
                   return (
                     <div
                       title={`Slot 3 (${arena.towerModifiers.slot3TriggerReason ?? 'Meio de Partida'}) em ${targetName}: ${s3.effectText}`}
-                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10.5px] shadow-[0_0_16px_rgba(251,191,36,0.28)] ${
+                      className={`flex items-center justify-between gap-2.5 rounded-xl border-2 px-3 py-1.5 shadow-[0_0_20px_rgba(251,191,36,0.35)] ${
                         isPos
-                          ? 'border-amber-300/75 bg-amber-950/45 text-amber-100'
-                          : 'border-fuchsia-400/75 bg-fuchsia-950/45 text-fuchsia-100'
+                          ? 'border-amber-300 bg-[#2a1d06]/95 text-amber-50'
+                          : 'border-fuchsia-400 bg-[#26092b]/95 text-fuchsia-50'
                       }`}
                     >
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1 font-mono text-[9.5px] font-bold">
-                          <span className="rounded bg-amber-400/25 px-1 text-amber-200">
+                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] font-extrabold">
+                          <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9.5px] font-black text-[#0a0d13]">
                             ⚡ ANOMALIA → {targetName}
                           </span>
-                          <span>
+                          <span className="text-white">
                             {s3.modifierId} · {s3.name}
                           </span>
                           <span className="text-amber-300">{formatStars(s3.rank)}</span>
                         </div>
-                        <p className="truncate font-readable text-[10px] text-slate-200">
+                        <p className="mt-0.5 whitespace-normal font-readable text-[11.5px] font-medium leading-snug text-white">
                           {s3.effectText}
                         </p>
                       </div>
@@ -4245,13 +4251,13 @@ export function DuelBoard() {
                   );
                 })()
               ) : (
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-amber-400/35 bg-black/40 px-2.5 py-1 text-[10.5px] text-slate-300">
+                <div className="flex items-center justify-between gap-2.5 rounded-xl border border-dashed border-amber-300/75 bg-[#12101a]/95 px-3 py-1.5 shadow-lg">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1 font-mono text-[9.5px] font-bold text-amber-300">
-                      <span>⚡ SLOT 3 · ANOMALIA SELADA</span>
+                    <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-extrabold text-amber-300">
+                      <span>⚡ SLOT 3 · ANOMALIA IMPREVISÍVEL</span>
                     </div>
-                    <p className="truncate font-readable text-[10px] text-slate-400">
-                      Dispara no Turno 5 ou quando alguém cair para ≤ 50% HP
+                    <p className="mt-0.5 whitespace-normal font-readable text-[11.5px] font-medium leading-snug text-slate-100">
+                      Gatilho oculto por partida (Turno ?, HP ?, Alvo aleatório)
                     </p>
                   </div>
                 </div>

@@ -496,11 +496,21 @@ function runOfficialMtgRulesTests() {
   });
   assert.ok(towerDuel.towerModifiers?.enabled, 'Modificadores da Torre devem estar ativos');
   assert.equal(towerDuel.towerModifiers?.slot3Triggered, false, 'Slot 3 deve começar selado');
-  // Dropping PLAYER from 20 to 10 (<= 50% HP) must trigger Slot 3 Mid-Match Anomaly immediately!
-  const afterHalfHp = applyHpDelta(towerDuel, 'PLAYER', -10, 'Teste Anomalia 50%');
-  assert.equal(afterHalfHp.towerModifiers?.slot3Triggered, true, 'Slot 3 deve disparar ao atingir ≤ 50% HP');
-  assert.ok(afterHalfHp.towerModifiers?.slot3, 'Slot 3 deve estar preenchido com uma Anomalia sorteada');
-  console.log('✔ 12. Modificadores Roguelike da Torre (50 efeitos, 3 slots, Anomalia ≤50% HP) OK');
+  assert.ok(
+    (towerDuel.towerModifiers?.slot3TriggerTurn ?? 0) >= 2 &&
+      (towerDuel.towerModifiers?.slot3TriggerTurn ?? 0) <= 7,
+    'Turno secreto da Anomalia (Slot 3) deve estar entre 2 e 7'
+  );
+  assert.ok(
+    (towerDuel.towerModifiers?.slot3TriggerHpRatio ?? 0) >= 0.35 &&
+      (towerDuel.towerModifiers?.slot3TriggerHpRatio ?? 0) <= 0.75,
+    'Limiar secreto de HP da Anomalia (Slot 3) deve estar entre 35% e 75%'
+  );
+  // Dropping PLAYER from 20 to 6 (30% HP, guaranteed <= any random ratio 35%..75%) must trigger Slot 3!
+  const afterDropHp = applyHpDelta(towerDuel, 'PLAYER', -14, 'Teste Anomalia Imprevisível');
+  assert.equal(afterDropHp.towerModifiers?.slot3Triggered, true, 'Slot 3 deve disparar ao cruzar o limiar secreto de HP');
+  assert.ok(afterDropHp.towerModifiers?.slot3, 'Slot 3 deve estar preenchido com uma Anomalia sorteada');
+  console.log('✔ 12. Modificadores Roguelike da Torre (50 efeitos, 3 slots, Anomalia imprevisível) OK');
 
   // 13. Strict Format Enforcement for NPC Decks across PAUPER, STANDARD, MODERN, LEGACY, COMMANDER
   const dirtyNpcCards = [
