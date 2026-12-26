@@ -598,12 +598,27 @@ export function arenaExecuteSingleAiStep(
 
   // Stage 4: Declare Attackers (visible pause BEFORE combat damage resolves!)
   if (stage === 'DECLARE_ATTACK') {
+    // AI Automation: Level Up affordable Classes & Crew Vehicles before combat!
+    let preCombatState = state;
+    for (const perm of preCombatState.seats[seatId].battlefield) {
+      const nextLvl = arenaGetNextClassLevel(preCombatState, seatId, perm);
+      if (nextLvl?.canAfford) {
+        preCombatState = arenaLevelUpClassSmart(preCombatState, seatId, perm.instanceId);
+      }
+    }
+    for (const perm of preCombatState.seats[seatId].battlefield) {
+      if (arenaCanCrewVehicle(preCombatState, seatId, perm)) {
+        preCombatState = arenaCrewVehicle(preCombatState, seatId, perm.instanceId);
+      }
+    }
+    state = preCombatState;
+    const activeSeatNow = state.seats[seatId];
     const enemiesCombat = getEnemySeatIds(state, seatId);
     if (enemiesCombat.length > 0) {
       const targetDefSeat = [...enemiesCombat].sort(
         (a, b) => state.seats[a].life - state.seats[b].life
       )[0];
-      const readyPerms = seat.battlefield.filter(
+      const readyPerms = activeSeatNow.battlefield.filter(
         (p) =>
           arenaCanAttack(p, state) && arenaGetEffectiveStats(state, p).power > 0
       );
@@ -1239,7 +1254,8 @@ export function arenaPushSpellToStackSmart(
   state: ArenaDuelState,
   seatId: SeatId,
   cardInstanceId: string,
-  target?: ArenaTarget
+  target?: ArenaTarget,
+  chosenModeIndex?: number
 ): ArenaDuelState {
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
@@ -1252,7 +1268,7 @@ export function arenaPushSpellToStackSmart(
   for (const step of plan.tapChoices) {
     next = arenaTapMana(next, seatId, step.permId, step.color);
   }
-  return arenaPushSpellToStack(next, seatId, cardInstanceId, target);
+  return arenaPushSpellToStack(next, seatId, cardInstanceId, target, chosenModeIndex);
 }
 
 /**
@@ -1616,6 +1632,7 @@ export function arenaSmartAutoStep(
     isIncomingAttackLethal(state) ||
     state.winnerTeam ||
     state.pendingHandReveal ||
+    state.pendingScry ||
     state.coinFlip.status !== 'DONE' ||
     state.mulligan.status !== 'DONE'
   ) {

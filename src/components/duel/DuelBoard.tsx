@@ -105,6 +105,7 @@ import {
   arenaPlayerTakeLondonMulligan,
   arenaResolveCombat,
   arenaResolveHandReveal,
+  arenaResolveScry,
   arenaSpendMugic,
   arenaTapMana,
   createArenaDuel,
@@ -130,7 +131,12 @@ import {
   type ParsedActivatedAbility,
 } from '@/engine/activatedAbilities';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
-import { hasFlashSpeed, isPureCounterspell } from '@/engine/oracleEffects';
+import {
+  hasFlashSpeed,
+  isPureCounterspell,
+  parseOracleSpellModes,
+  type OracleSpellMode,
+} from '@/engine/oracleEffects';
 import { extractCardId } from '@/engine/duelTypes';
 import { formatStars } from '@/engine/towerModifiers';
 import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
@@ -359,6 +365,17 @@ export function DuelBoard() {
   const [selectedGearId, setSelectedGearId] = useState<string>(
     storeGearId || ALL_GEARS[0]?.id || ''
   );
+  const [rulesMode, setRulesMode] = useState<'OFFICIAL_MTG' | 'SCANFORGE_HYBRID'>(
+    'OFFICIAL_MTG'
+  );
+  const [pendingModalSpell, setPendingModalSpell] = useState<{
+    handId: string;
+    card: CardDef;
+    modes: OracleSpellMode[];
+  } | null>(null);
+  const [scryDecisions, setScryDecisions] = useState<
+    Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>
+  >({});
 
   const [arena, setArena] = useState<ArenaDuelState | null>(null);
   const [coinFlipping, setCoinFlipping] = useState(false);
@@ -1105,9 +1122,16 @@ export function DuelBoard() {
           playerCommanderId: activeDeck?.commanderCardId,
           playerDeckCardIds: deckCardIds,
           primaryOpponent: effectiveOpponent,
-          activeLocation,
-          playerGearId: selectedGear?.id,
+          activeLocation:
+            rulesMode === 'OFFICIAL_MTG' && !activeTowerRun
+              ? null
+              : activeLocation,
+          playerGearId:
+            rulesMode === 'OFFICIAL_MTG' && !activeTowerRun
+              ? undefined
+              : selectedGear?.id,
           mode: activeCupRound ? 'CUP' : 'FREE',
+          rulesMode: activeTowerRun ? 'SCANFORGE_HYBRID' : rulesMode,
           mtgFormat: activeTowerRun || activeDraftMatch ? 'CASUAL' : mtgFormat,
           enableTowerModifiers: Boolean(activeTowerRun),
           requireCoinFlip: true,
@@ -2713,6 +2737,19 @@ export function DuelBoard() {
                         return;
                       }
                       if (canCast) {
+                        const modalModes =
+                          card.type === 'INSTANT' || card.type === 'SORCERY'
+                            ? parseOracleSpellModes(card)
+                            : [];
+                        if (modalModes.length >= 2) {
+                          playSfx('CLICK');
+                          setPendingModalSpell({
+                            handId,
+                            card,
+                            modes: modalModes,
+                          });
+                          return;
+                        }
                         const req = getSpellTargetRequirement(card);
                         if (req === 'NONE') {
                           playSfx('SPELL');
@@ -3489,6 +3526,26 @@ export function DuelBoard() {
                         {sf.label}
                       </button>
                     ))}
+                    <span className="mx-1 text-slate-600">|</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('CLICK');
+                        setRulesMode((prev) =>
+                          prev === 'OFFICIAL_MTG'
+                            ? 'SCANFORGE_HYBRID'
+                            : 'OFFICIAL_MTG'
+                        );
+                      }}
+                      title="Alterna entre Regras Oficiais MTG 2026 (sem Locais/Mugic) e Híbrido Perim"
+                      className={`rounded-[4px] border px-2 py-1 font-mono text-[11px] font-bold transition ${
+                        rulesMode === 'OFFICIAL_MTG'
+                          ? 'border-emerald-400/80 bg-emerald-950/60 text-emerald-200'
+                          : 'border-amber-400/70 bg-amber-950/50 text-amber-200'
+                      }`}
+                    >
+                      {rulesMode === 'OFFICIAL_MTG' ? '⚖️ MTG Oficial' : '🌀 Híbrido'}
+                    </button>
                   </div>
                 )}
 
@@ -5306,9 +5363,12 @@ export function DuelBoard() {
               playerCommanderId: activeDeck?.commanderCardId,
               playerDeckCardIds: nextMainIds,
               primaryOpponent: arena.primaryOpponent,
-              activeLocation,
-              playerGearId: selectedGear?.id,
+              activeLocation:
+                arena.rulesMode === 'OFFICIAL_MTG' ? null : activeLocation,
+              playerGearId:
+                arena.rulesMode === 'OFFICIAL_MTG' ? undefined : selectedGear?.id,
               mode: arena.mode,
+              rulesMode: arena.rulesMode,
               mtgFormat: arena.mtgFormat,
               requireCoinFlip: true,
               customOpponents:
@@ -5341,6 +5401,171 @@ export function DuelBoard() {
           }}
         />
       )}
+      {/* Interactive Modal Spell Picker (Escolha um — • ...) */}
+      {pendingModalSpell && arena && (
+        <div
+          className="fixed inset-0 z-[84] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => setPendingModalSpell(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-amber-400/70 bg-[#090e1a]/98 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.92)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div>
+                <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                  ⚡ Mágica Modal — Escolha Um
+                </p>
+                <h3 className="font-display text-base font-extrabold text-white">
+                  {pendingModalSpell.card.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingModalSpell(null)}
+                className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
+              >
+                Cancelar
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {pendingModalSpell.modes.map((m, idx) => {
+                const isCounter = m.actions.some((a) => a.kind === 'COUNTER_SPELL');
+                const hasEnemyOnStack = arena.stack.some(
+                  (s) => s.controller !== 'PLAYER' && !s.countered
+                );
+                const disabled = isCounter && !hasEnemyOnStack;
+                return (
+                  <button
+                    key={`${m.label}_${idx}`}
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => {
+                      if (disabled) return;
+                      playSfx('SPELL');
+                      setArena(
+                        arenaPushSpellToStackSmart(
+                          arena,
+                          'PLAYER',
+                          pendingModalSpell.handId,
+                          undefined,
+                          idx
+                        )
+                      );
+                      setPendingModalSpell(null);
+                    }}
+                    className={`w-full rounded-xl border p-3 text-left transition-all ${
+                      disabled
+                        ? 'cursor-not-allowed border-white/10 bg-white/5 opacity-45'
+                        : 'cursor-pointer border-amber-400/45 bg-amber-500/10 hover:border-amber-300 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    <p className="font-display text-xs font-extrabold text-amber-200">
+                      • {m.label}
+                      {disabled ? ' (sem mágica inimiga na pilha)' : ''}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                      {m.text}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Scry / Surveil Modal (Vidência N / Vigiar N) */}
+      {arena?.pendingScry &&
+        arena.pendingScry.seatId === 'PLAYER' &&
+        (() => {
+          const scry = arena.pendingScry!;
+          const isSurveil = scry.kind === 'SURVEIL';
+          return (
+            <div className="fixed inset-0 z-[83] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+              <div className="w-full max-w-2xl rounded-2xl border border-sky-400/70 bg-[#090e1a]/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-sky-300">
+                      🔮 {isSurveil ? 'Vigiar' : 'Vidência'} {scry.cardIds.length} ·{' '}
+                      {scry.sourceCardName}
+                    </p>
+                    <h3 className="font-display text-base font-extrabold text-white">
+                      Escolha onde colocar o topo do grimório
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('SPELL');
+                      setArena(arenaResolveScry(arena, scryDecisions));
+                      setScryDecisions({});
+                    }}
+                    className="rounded-lg border border-sky-300/70 bg-sky-500/25 px-4 py-2 font-display text-xs font-extrabold text-sky-100 hover:bg-sky-500/40"
+                  >
+                    ✓ Confirmar{scry.drawAfter ? ` e Comprar ${scry.drawAfter}` : ''}
+                  </button>
+                </div>
+                <div className="mt-4 flex flex-wrap justify-center gap-3">
+                  {scry.cardIds.map((cid, idx) => {
+                    const card = CARDS_BY_ID.get(extractCardId(cid));
+                    if (!card) return null;
+                    const choice = scryDecisions[idx] ?? 'TOP';
+                    const imgUrl = getScryfallCardImageUrl(card.id, 'normal');
+                    return (
+                      <div
+                        key={`${cid}_${idx}`}
+                        data-hover-card-id={card.id}
+                        className="flex w-[148px] flex-col overflow-hidden rounded-xl border border-white/20 bg-[#0d1424]"
+                      >
+                        <div className="relative aspect-[488/680] w-full bg-[#090d16]">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={imgUrl ?? MTG_CARD_BACK_SVG}
+                            alt={card.name}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-1 p-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setScryDecisions((prev) => ({ ...prev, [idx]: 'TOP' }))
+                            }
+                            className={`rounded py-1 font-mono text-[10px] font-black ${
+                              choice === 'TOP'
+                                ? 'bg-sky-500 text-white'
+                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                            }`}
+                          >
+                            ⬆️ Topo
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setScryDecisions((prev) => ({
+                                ...prev,
+                                [idx]: isSurveil ? 'GRAVEYARD' : 'BOTTOM',
+                              }))
+                            }
+                            className={`rounded py-1 font-mono text-[10px] font-black ${
+                              choice !== 'TOP'
+                                ? 'bg-amber-500 text-[#0a0d13]'
+                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
+                            }`}
+                          >
+                            {isSurveil ? '⚰️ Cem.' : '⬇️ Fundo'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
       {/* Interactive Opponent Hand Reveal Modal (Thoughtseize, Duress, Zero, Deep-Cavern Bat, Peek, etc.) */}
       {arena?.pendingHandReveal &&
         arena.pendingHandReveal.viewerSeatId === 'PLAYER' &&

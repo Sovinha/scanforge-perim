@@ -16,6 +16,7 @@ import {
   arenaPushSpellToStack,
   arenaResolveCombat,
   arenaResolveHandReveal,
+  arenaResolveScry,
   arenaResolveTopOfStack,
   arenaTapMana,
   createArenaDuel,
@@ -1175,10 +1176,93 @@ function runOfficialMtgRulesTests() {
   assert.equal(planetToken.tapped, true, 'Ficha Novo Planeta entra virada');
   console.log('✔ 16. Motor Oracle Universal (Lampejo, ETB Virar/Hexproof/Exílio, Modais, Atordoamento, Reforçar e Ficha Terreno) OK');
 
+  // 17. Official Match Automation: Interactive Scry/Surveil (Opt), Modal Mode Choice,
+  // Cleanup Hand Size 7 (Rule 514.1), Empty-Library Loss (Rule 704.5b) & Jace Win
+  let offState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  offState = {
+    ...offState,
+    seats: {
+      ...offState.seats,
+      PLAYER: {
+        ...offState.seats.PLAYER,
+        hand: ['opt'],
+        deck: ['island', 'lightning-bolt', 'mountain'],
+        manaPool: { W: 0, U: 1, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  offState = arenaResolveTopOfStack(arenaPushSpellToStack(offState, 'PLAYER', 'opt'));
+  assert.ok(offState.pendingScry, 'Opt deve abrir Vidência 1 interativa para PLAYER');
+  assert.equal(offState.pendingScry.cardIds[0], 'island');
+  offState = arenaResolveScry(offState, { 0: 'BOTTOM' });
+  assert.equal(offState.pendingScry, null, 'Modal de Vidência fecha após confirmação');
+  assert.ok(
+    offState.seats.PLAYER.hand.includes('lightning-bolt'),
+    'Após colocar a 1ª carta no fundo, Opt deve comprar a 2ª carta (lightning-bolt)'
+  );
+
+  // Rule 514.1: Cleanup trims 9-card hand to 7
+  offState = {
+    ...offState,
+    seats: {
+      ...offState.seats,
+      PLAYER: {
+        ...offState.seats.PLAYER,
+        hand: Array(9).fill('island'),
+      },
+    },
+  };
+  offState = arenaPassTurn(offState);
+  assert.equal(
+    offState.seats.PLAYER.hand.length,
+    7,
+    'Limpeza oficial (Regra 514.1) deve reduzir mão de 9 para 7 cartas no fim do turno'
+  );
+
+  // Rule 704.5b: Empty library deck-out vs Jace, Wielder of Mysteries win
+  let jaceWinState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  jaceWinState = {
+    ...jaceWinState,
+    activeSeatId: 'AI_1',
+    seats: {
+      ...jaceWinState.seats,
+      PLAYER: {
+        ...jaceWinState.seats.PLAYER,
+        deck: [],
+        battlefield: [makePerm('jace-win', 'jace-wielder-of-mysteries', 'PLAYER')],
+      },
+    },
+  };
+  jaceWinState = arenaPassTurn(jaceWinState);
+  assert.equal(
+    jaceWinState.winnerTeam,
+    'A',
+    'Jace, Manipulador de Mistérios deve vencer o jogo ao comprar de grimório vazio'
+  );
+  console.log('✔ 17. Automação Oficial Completa (Vidência Interativa, Limpeza 7 cartas 514.1 e Grimório Vazio/Jace 704.5b) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
 
-  console.log('=== TODOS OS 16 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 17 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

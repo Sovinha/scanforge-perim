@@ -369,8 +369,18 @@ export interface StackItem {
   cardId: string;
   cardName: string;
   target?: ArenaTarget;
+  chosenModeIndex?: number;
   description: string;
   countered?: boolean;
+}
+
+export interface PendingScryState {
+  id: string;
+  seatId: SeatId;
+  sourceCardName: string;
+  kind: 'SCRY' | 'SURVEIL';
+  cardIds: string[];
+  drawAfter?: number;
 }
 
 export interface PendingHandReveal {
@@ -412,6 +422,7 @@ export interface ArenaDuelState {
   twoHeadedGiant?: boolean;
   towerModifiers?: TowerMatchModifiersState;
   pendingHandReveal?: PendingHandReveal | null;
+  pendingScry?: PendingScryState | null;
   startingHpBySeat?: Partial<Record<SeatId, number>>;
   hpHistory: HpDeltaEvent[];
   coinFlip: CoinFlipState;
@@ -3147,7 +3158,8 @@ export function arenaPushSpellToStack(
   state: ArenaDuelState,
   seatId: SeatId,
   cardInstanceId: string,
-  target?: ArenaTarget
+  target?: ArenaTarget,
+  chosenModeIndex?: number
 ): ArenaDuelState {
   if (state.winnerTeam) return state;
   const seat = state.seats[seatId];
@@ -3175,6 +3187,7 @@ export function arenaPushSpellToStack(
     cardId: card.id,
     cardName: card.name,
     target,
+    ...(chosenModeIndex !== undefined ? { chosenModeIndex } : {}),
     description:
       card.type === 'CREATURE'
         ? `Invocar ${card.name} (${card.power ?? 0}/${card.toughness ?? 0})`
@@ -4038,8 +4051,11 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   ) {
     const modes = parseOracleSpellModes(card);
     if (modes.length > 0) {
-      let chosenMode = modes[0];
-      if (modes.length >= 2) {
+      let chosenMode =
+        item.chosenModeIndex !== undefined && modes[item.chosenModeIndex]
+          ? modes[item.chosenModeIndex]
+          : modes[0];
+      if (item.chosenModeIndex === undefined && modes.length >= 2) {
         const hasEnemyOnStack = next.stack.some(
           (s) => s.controller !== seatId && !s.countered
         );
@@ -4086,6 +4102,27 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
         })
       );
     }
+  }
+
+  // Interactive Scry 1 / Surveil 1 for Opt / Consider when cast by human PLAYER
+  if ((card.id === 'opt' || card.id === 'consider') && seatId === 'PLAYER' && next.seats[seatId].deck.length > 0) {
+    const isSurveil = card.id === 'consider';
+    const topCard = next.seats[seatId].deck[0];
+    return {
+      ...next,
+      pendingScry: {
+        id: `scry_${next.nextInstanceSeq}`,
+        seatId,
+        sourceCardName: card.name,
+        kind: isSurveil ? 'SURVEIL' : 'SCRY',
+        cardIds: [topCard],
+        drawAfter: 1,
+      },
+      log: [
+        ...next.log,
+        `🔮 ${seat.name} conjurou ${card.name}: escolha Topo ou ${isSurveil ? 'Cemitério' : 'Fundo'} (e depois compra 1).`,
+      ],
+    };
   }
 
   const drawCount =
@@ -5020,11 +5057,30 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   if (state.winnerTeam) return state;
 
   const cleanedSeats = { ...state.seats };
+  const cleanupLogs: string[] = [];
   for (const sid of state.seatOrder) {
     const s = cleanedSeats[sid];
+    let nextHand = s.hand;
+    let nextGy = s.graveyard;
+    // Official MTG Rule 514.1: Cleanup Step max hand size = 7 for active seat ending its turn
+    if (
+      state.rulesMode === 'OFFICIAL_MTG' &&
+      sid === state.activeSeatId &&
+      s.hand.length > 7
+    ) {
+      const excess = s.hand.length - 7;
+      const dropped = s.hand.slice(-excess);
+      nextHand = s.hand.slice(0, 7);
+      nextGy = [...s.graveyard, ...dropped.map((h) => extractCardId(h))];
+      cleanupLogs.push(
+        `✋ [Limpeza · Regra 514.1] ${s.name} descartou ${excess} carta(s) para o limite de 7 na mão.`
+      );
+    }
     cleanedSeats[sid] = {
       ...s,
       manaPool: createEmptyManaPool(),
+      hand: nextHand,
+      graveyard: nextGy,
       battlefield: s.battlefield.map((p) => ({
         ...p,
         tempPowerMod: 0,
@@ -5052,6 +5108,44 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   const nextTurn = wrappedTurn ? state.turn + 1 : state.turn;
   const activeSeat = cleanedSeats[nextSeatId];
   const drawQty = 1 + activeSeat.extraDrawPerTurn;
+
+  // Official MTG Rule 704.5b: Drawing from an empty library loses the game
+  // (unless controlling Jace, Wielder of Mysteries — wins the game instead!)
+  if (state.rulesMode === 'OFFICIAL_MTG' && activeSeat.deck.length === 0 && drawQty > 0) {
+    const hasJaceWin = activeSeat.battlefield.some(
+      (p) => !p.isToken && extractCardId(p.cardId) === 'jace-wielder-of-mysteries'
+    );
+    if (hasJaceWin) {
+      return {
+        ...state,
+        turn: nextTurn,
+        activeSeatId: nextSeatId,
+        seats: cleanedSeats,
+        winnerTeam: activeSeat.teamId,
+        log: [
+          ...state.log,
+          ...cleanupLogs,
+          `🏆 [Jace, Manipulador de Mistérios] ${activeSeat.name} tentou comprar com grimório vazio e VENCEU o jogo!`,
+        ],
+      };
+    }
+    cleanedSeats[nextSeatId] = {
+      ...activeSeat,
+      eliminated: true,
+      life: 0,
+    };
+    return checkArenaWinner({
+      ...state,
+      turn: nextTurn,
+      activeSeatId: nextSeatId,
+      seats: cleanedSeats,
+      log: [
+        ...state.log,
+        ...cleanupLogs,
+        `📚 [Regra 704.5b] ${activeSeat.name} tentou comprar com o grimório vazio e perdeu o jogo!`,
+      ],
+    });
+  }
 
   const stunLogs: string[] = [];
   let refreshedSeat = drawFromSeat(
@@ -5088,6 +5182,7 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
 
   const logs = [
     ...state.log,
+    ...cleanupLogs,
     `--- Turno ${nextTurn} · Vez de ${refreshedSeat.name} ---`,
     ...stunLogs,
   ];
@@ -7043,10 +7138,31 @@ function executeOracleActions(
       }
 
       case 'SCRY_OR_SURVEIL': {
-        next = {
-          ...next,
-          log: [...next.log, `🔮 ${prefix} ${seat.name} fez Vidência/Vigiar ${act.amount ?? 1}.`],
-        };
+        const qty = Math.min(4, Math.max(1, act.amount ?? 1));
+        const curSeat = next.seats[seatId];
+        const isSurveil = /surveil|vigiar/i.test(card.name + ' ' + (getDynamicCardRecord(card.id)?.oracleText ?? ''));
+        if (seatId === 'PLAYER' && curSeat.deck.length > 0) {
+          const topCards = curSeat.deck.slice(0, qty);
+          next = {
+            ...next,
+            pendingScry: {
+              id: `scry_${next.nextInstanceSeq}`,
+              seatId,
+              sourceCardName: card.name,
+              kind: isSurveil ? 'SURVEIL' : 'SCRY',
+              cardIds: topCards,
+            },
+            log: [
+              ...next.log,
+              `🔮 ${prefix} ${seat.name} abriu ${isSurveil ? 'Vigiar' : 'Vidência'} ${topCards.length}.`,
+            ],
+          };
+        } else {
+          next = {
+            ...next,
+            log: [...next.log, `🔮 ${prefix} ${seat.name} fez ${isSurveil ? 'Vigiar' : 'Vidência'} ${qty}.`],
+          };
+        }
         break;
       }
     }
@@ -7141,6 +7257,62 @@ export function arenaResolveHandReveal(
   }
 
   return checkArenaWinner(next);
+}
+
+/**
+ * Resolves an interactive Scry N (Topo / Fundo) or Surveil N (Topo / Cemitério) modal,
+ * and performs any queued drawAfter (e.g. Opt / Consider).
+ */
+export function arenaResolveScry(
+  state: ArenaDuelState,
+  decisions: Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>
+): ArenaDuelState {
+  const scry = state.pendingScry;
+  if (!scry) return state;
+  const seat = state.seats[scry.seatId];
+  if (!seat) return { ...state, pendingScry: null };
+
+  const count = Math.min(scry.cardIds.length, seat.deck.length);
+  const inspected = seat.deck.slice(0, count);
+  const restDeck = seat.deck.slice(count);
+
+  const toTop: string[] = [];
+  const toBottom: string[] = [];
+  const toGy: string[] = [];
+
+  inspected.forEach((cid, idx) => {
+    const choice = decisions[idx] ?? 'TOP';
+    if (choice === 'GRAVEYARD' && scry.kind === 'SURVEIL') {
+      toGy.push(extractCardId(cid));
+    } else if (choice === 'BOTTOM') {
+      toBottom.push(cid);
+    } else {
+      toTop.push(cid);
+    }
+  });
+
+  let updatedSeat: ArenaSeatState = {
+    ...seat,
+    deck: [...toTop, ...restDeck, ...toBottom],
+    graveyard: [...seat.graveyard, ...toGy],
+  };
+
+  if (scry.drawAfter && scry.drawAfter > 0) {
+    updatedSeat = drawFromSeat(updatedSeat, scry.drawAfter);
+  }
+
+  return {
+    ...state,
+    pendingScry: null,
+    seats: {
+      ...state.seats,
+      [scry.seatId]: updatedSeat,
+    },
+    log: [
+      ...state.log,
+      `🔮 [${scry.sourceCardName}] ${seat.name} concluiu ${scry.kind === 'SURVEIL' ? 'Vigiar' : 'Vidência'}: ${toTop.length} no topo${toBottom.length > 0 ? `, ${toBottom.length} no fundo` : ''}${toGy.length > 0 ? `, ${toGy.length} no cemitério` : ''}${scry.drawAfter ? ` e comprou ${scry.drawAfter} carta(s)` : ''}.`,
+    ],
+  };
 }
 
 /**
