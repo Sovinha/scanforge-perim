@@ -494,6 +494,30 @@ export default function TowerRoguelikePage() {
                   </span>
                 </div>
 
+                {/* Roguelike 3-Slot Random Modifiers Preview */}
+                <div className="rounded-xl border border-amber-400/30 bg-black/50 p-3 text-left">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-wider text-amber-300">
+                      <Dices className="h-3.5 w-3.5" />
+                      Modificadores Roguelike (50 Efeitos · 1★–3★)
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-400">
+                      Sorteio real a cada duelo
+                    </span>
+                  </div>
+                  <div className="mt-2 grid grid-cols-1 gap-1.5 font-mono text-[10.5px] sm:grid-cols-3">
+                    <div className="rounded-lg border border-emerald-400/25 bg-emerald-950/25 px-2.5 py-1.5 text-slate-200">
+                      <strong className="text-emerald-300">Slot 1 (Você):</strong> 1 modificador aleatório (Positivo ou Negativo) desde o Turno 0.
+                    </div>
+                    <div className="rounded-lg border border-rose-400/25 bg-rose-950/25 px-2.5 py-1.5 text-slate-200">
+                      <strong className="text-rose-300">Slot 2 (NPC):</strong> 1 modificador aleatório vinculado ao inimigo desde o Turno 0.
+                    </div>
+                    <div className="rounded-lg border border-amber-400/35 bg-amber-950/25 px-2.5 py-1.5 text-slate-200">
+                      <strong className="text-amber-300">Slot 3 (Anomalia):</strong> cai em 1 jogador no <strong>Turno 5</strong> ou ao atingir <strong>≤ 50% HP</strong>!
+                    </div>
+                  </div>
+                </div>
+
                 <div className="pt-1">
                   <button
                     type="button"

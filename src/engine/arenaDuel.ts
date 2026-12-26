@@ -29,6 +29,13 @@ import {
   type HpDeltaEvent,
   type RulesMode,
 } from './officialMtgRules';
+import {
+  formatStars,
+  getSeatModifierRank,
+  rollInitialTowerModifiers,
+  rollMidMatchAnomaly,
+  type TowerMatchModifiersState,
+} from './towerModifiers';
 import type {
   AiProfile,
   CardDef,
@@ -356,6 +363,7 @@ export interface ArenaDuelState {
   };
   rulesMode: RulesMode;
   twoHeadedGiant?: boolean;
+  towerModifiers?: TowerMatchModifiersState;
   startingHpBySeat?: Partial<Record<SeatId, number>>;
   hpHistory: HpDeltaEvent[];
   coinFlip: CoinFlipState;
@@ -383,6 +391,7 @@ export interface CreateArenaDuelOptions {
   mode?: 'FREE' | 'STORY' | 'CUP';
   rulesMode?: RulesMode;
   twoHeadedGiant?: boolean;
+  enableTowerModifiers?: boolean;
   storyChapterId?: string;
   requireCoinFlip?: boolean;
   customAlly?: StoryCharacterDef;
@@ -584,8 +593,27 @@ export function applyHpDelta(
   if (delta === 0) return state;
   const target = state.seats[targetSeatId];
   if (!target) return state;
+
+  // Tower Modifier N24 — Interferência de Cura
+  let effectiveDelta = delta;
+  if (effectiveDelta > 0 && state.towerModifiers?.enabled) {
+    const n24 = getSeatModifierRank(state.towerModifiers, targetSeatId, 'N24', state.turn);
+    if (n24 === 1) effectiveDelta = Math.max(0, effectiveDelta - 1);
+    else if (n24 === 2) effectiveDelta = Math.floor(effectiveDelta / 2);
+    else if (n24 === 3) effectiveDelta = 0;
+    if (effectiveDelta === 0) {
+      return {
+        ...state,
+        log: [
+          ...state.log,
+          `🚫 [N24 Interferência de Cura] Ganho de vida de ${target.name} bloqueado!`,
+        ],
+      };
+    }
+  }
+
   const hpBefore = target.life;
-  const hpAfter = hpBefore + delta;
+  const hpAfter = hpBefore + effectiveDelta;
   const updatedSeats = { ...state.seats };
 
   if (state.twoHeadedGiant) {
@@ -604,20 +632,130 @@ export function applyHpDelta(
     source,
     targetSeatId,
     targetName: target.name,
-    delta,
+    delta: effectiveDelta,
     hpBefore,
     hpAfter,
   };
 
-  return {
+  let nextState: ArenaDuelState = {
     ...state,
     seats: updatedSeats,
     hpHistory: [...(state.hpHistory ?? []), ev],
     log: [
       ...state.log,
-      `📊 [HP] ${target.name}: ${hpBefore} -> ${hpAfter} (${delta > 0 ? '+' : ''}${delta} · ${source})`,
+      `📊 [HP] ${target.name}: ${hpBefore} -> ${hpAfter} (${effectiveDelta > 0 ? '+' : ''}${effectiveDelta} · ${source})`,
     ],
   };
+
+  // Trigger Slot 3 Mid-Match Anomaly immediately if any player drops to <= 50% starting HP!
+  if (
+    nextState.towerModifiers?.enabled &&
+    !nextState.towerModifiers.slot3Triggered &&
+    hpAfter > 0
+  ) {
+    const startHp = nextState.startingHpBySeat?.[targetSeatId] ?? target.maxLife;
+    if (hpAfter <= Math.floor(startHp * 0.5)) {
+      nextState = triggerTowerMidMatchAnomaly(
+        nextState,
+        `${target.name} caiu para ≤ 50% de vida (${hpAfter}/${startHp})`
+      );
+    }
+  }
+
+  return nextState;
+}
+
+/**
+ * Triggers Slot 3 (Mid-Match Wildcard Anomaly) and executes immediate [Pulso] effects if applicable.
+ */
+function triggerTowerMidMatchAnomaly(
+  state: ArenaDuelState,
+  reason: string
+): ArenaDuelState {
+  if (!state.towerModifiers?.enabled || state.towerModifiers.slot3Triggered) {
+    return state;
+  }
+  const aliveLives = state.seatOrder
+    .filter((sid) => !state.seats[sid].eliminated)
+    .map((sid) => ({ seatId: sid, life: state.seats[sid].life }));
+  if (aliveLives.length === 0) return state;
+
+  const updatedMods = rollMidMatchAnomaly(
+    state.towerModifiers,
+    state.turn,
+    aliveLives,
+    reason
+  );
+  const s3 = updatedMods.slot3;
+  if (!s3) return state;
+
+  const targetSeat = state.seats[s3.seatId];
+  let next: ArenaDuelState = emitEvent(
+    {
+      ...state,
+      towerModifiers: updatedMods,
+      log: [
+        ...state.log,
+        `⚡ [ANOMALIA SLOT 3 · ${reason}] Caiu em ${targetSeat.name}: ${s3.modifierId} ${s3.name} ${formatStars(s3.rank)} [${s3.kind === 'PULSE' ? 'Pulso' : 'Fixo'}] — ${s3.effectText}!`,
+      ],
+    },
+    {
+      type: 'PHASE_CHANGE',
+      seatId: s3.seatId,
+      label: `⚡ Anomalia: ${s3.name} ${formatStars(s3.rank)} (${targetSeat.name})`,
+      popupText: `⚡ ${s3.modifierId} ${formatStars(s3.rank)}`,
+      heavy: true,
+    }
+  );
+
+  // Execute immediate one-shot [Pulso] effects right when Slot 3 drops
+  if (s3.kind === 'PULSE') {
+    if (s3.modifierId === 'P18') {
+      for (let i = 0; i < s3.rank; i += 1) {
+        next = arenaCreateToken(next, s3.seatId, 'SOLDIER');
+      }
+    } else if (s3.modifierId === 'P15') {
+      const s = next.seats[s3.seatId];
+      const bestCol = pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], s);
+      next = {
+        ...next,
+        seats: {
+          ...next.seats,
+          [s3.seatId]: {
+            ...s,
+            manaPool: { ...s.manaPool, [bestCol]: s.manaPool[bestCol] + s3.rank },
+          },
+        },
+        log: [
+          ...next.log,
+          `💰 [P15 Mão de Tesouros] ${s.name} recebeu +${s3.rank}{${bestCol}}!`,
+        ],
+      };
+    } else if (s3.modifierId === 'N22') {
+      const s = next.seats[s3.seatId];
+      const canDiscard = Math.max(0, Math.min(s3.rank, s.hand.length - 1));
+      if (canDiscard > 0) {
+        const discarded = s.hand.slice(-canDiscard);
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [s3.seatId]: {
+              ...s,
+              hand: s.hand.slice(0, s.hand.length - canDiscard),
+              graveyard: [...s.graveyard, ...discarded.map((h) => extractCardId(h))],
+            },
+          },
+          log: [
+            ...next.log,
+            `🌫️ [N22 Névoa da Hesitação] ${s.name} descartou ${canDiscard} carta(s) (piso de 1 na mão).`,
+          ],
+        };
+      }
+    }
+  }
+
+  return next;
 }
 
 export function enforceLegendRuleSba(
@@ -1789,6 +1927,7 @@ export function createArenaDuel({
   mode = 'FREE',
   rulesMode = 'SCANFORGE_HYBRID',
   twoHeadedGiant = false,
+  enableTowerModifiers = false,
   storyChapterId,
   requireCoinFlip = false,
   customAlly,
@@ -2102,6 +2241,19 @@ export function createArenaDuel({
   }
 
   const freeMulliganAvailable = isCommander40 || format !== '1V1';
+  const towerModifiers = enableTowerModifiers
+    ? rollInitialTowerModifiers('PLAYER', 'AI_1')
+    : undefined;
+
+  if (towerModifiers) {
+    const s1 = towerModifiers.slot1;
+    const s2 = towerModifiers.slot2;
+    log.push(
+      `🎲 [Torre · Slot 1] ${seats.PLAYER.name}: ${s1.modifierId} ${s1.name} ${formatStars(s1.rank)} [${s1.kind === 'PULSE' ? 'Pulso' : 'Fixo'}] — ${s1.effectText}`,
+      `🎲 [Torre · Slot 2] ${seats.AI_1.name}: ${s2.modifierId} ${s2.name} ${formatStars(s2.rank)} [${s2.kind === 'PULSE' ? 'Pulso' : 'Fixo'}] — ${s2.effectText}`,
+      `⚡ [Torre · Slot 3] Anomalia selada: dispara no Turno 5 ou quando alguém cair para ≤ 50% de vida!`
+    );
+  }
 
   return {
     format,
@@ -2109,6 +2261,7 @@ export function createArenaDuel({
     mode,
     rulesMode,
     twoHeadedGiant,
+    towerModifiers,
     startingHpBySeat,
     hpHistory: [],
     storyChapterId,
@@ -2555,7 +2708,11 @@ export function arenaPlayLand(
   if (state.winnerTeam || state.activeSeatId !== seatId) return state;
   if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return state;
   const seat = state.seats[seatId];
-  if (seat.landsPlayedThisTurn >= 1) return state;
+  const p01Rank = getSeatModifierRank(state.towerModifiers, seatId, 'P01', state.turn);
+  const n02Rank = getSeatModifierRank(state.towerModifiers, seatId, 'N02', state.turn);
+  if (n02Rank === 3) return state; // N02 3★: cannot play lands this turn
+  const maxLandsPerTurn = n02Rank === 1 ? 1 : 1 + p01Rank;
+  if (seat.landsPlayedThisTurn >= maxLandsPerTurn) return state;
 
   const idx = seat.hand.indexOf(cardInstanceId);
   if (idx < 0) return state;
@@ -2568,7 +2725,9 @@ export function arenaPlayLand(
   ).length;
   const isFastland =
     card.rulesId.startsWith('FAST_LAND_') || card.id === 'blooming-marsh';
-  const entersTapped = isFastland && existingLands >= 3;
+  const p01ExtraTapped = p01Rank >= 2 && seat.landsPlayedThisTurn >= 1;
+  const entersTapped =
+    (isFastland && existingLands >= 3) || n02Rank === 2 || p01ExtraTapped;
 
   const perm: ArenaPermanent = {
     instanceId: `ap_${seatId.toLowerCase()}_${state.nextInstanceSeq}`,
@@ -3870,10 +4029,19 @@ export function arenaDeclareAttackers(
 ): ArenaDuelState {
   if (state.winnerTeam) return state;
   const active = state.seats[state.activeSeatId];
-  const valid = attackerIds.filter((id) => {
-    const p = active.battlefield.find((x) => x.instanceId === id);
-    return p ? arenaCanAttack(p) : false;
-  });
+  const n03Rank = getSeatModifierRank(
+    state.towerModifiers,
+    state.activeSeatId,
+    'N03',
+    state.turn
+  );
+  const maxAttackers = n03Rank > 0 ? Math.max(1, 4 - n03Rank) : 99;
+  const valid = attackerIds
+    .filter((id) => {
+      const p = active.battlefield.find((x) => x.instanceId === id);
+      return p ? arenaCanAttack(p) : false;
+    })
+    .slice(0, maxAttackers);
 
   if (valid.length === 0 || state.seats[defenderSeatId]?.eliminated) {
     return {
@@ -3884,11 +4052,33 @@ export function arenaDeclareAttackers(
     };
   }
 
-  const nextBf = active.battlefield.map((p) =>
-    valid.includes(p.instanceId) && !arenaHasKeyword(p, 'vigilance')
-      ? { ...p, tapped: true }
-      : p
-  );
+  const p06Rank = getSeatModifierRank(state.towerModifiers, state.activeSeatId, 'P06', state.turn);
+  const p11Rank = getSeatModifierRank(state.towerModifiers, state.activeSeatId, 'P11', state.turn);
+  const p13Rank = getSeatModifierRank(state.towerModifiers, state.activeSeatId, 'P13', state.turn);
+  const p14Rank = getSeatModifierRank(state.towerModifiers, state.activeSeatId, 'P14', state.turn);
+  const n11Rank = getSeatModifierRank(state.towerModifiers, state.activeSeatId, 'N11', state.turn);
+  const n17Rank = getSeatModifierRank(state.towerModifiers, state.activeSeatId, 'N17', state.turn);
+
+  const p06Set = new Set(valid.slice(0, p06Rank));
+  const p11Set = new Set(valid.slice(0, p11Rank));
+  const p13Set = new Set(valid.slice(0, p13Rank));
+  const p14Set = new Set(valid.slice(0, p14Rank));
+  const n11Set = new Set(valid.slice(0, n11Rank));
+
+  const nextBf = active.battlefield.map((p) => {
+    if (!valid.includes(p.instanceId)) return p;
+    const hasVig = arenaHasKeyword(p, 'vigilance') || p11Set.has(p.instanceId);
+    const extraKw = [...(p.tempKeywords ?? [])];
+    if (p13Set.has(p.instanceId)) extraKw.push('Trample');
+    if (p14Set.has(p.instanceId)) extraKw.push('Lifelink');
+    const powerDelta = (p06Set.has(p.instanceId) ? 1 : 0) - (n11Set.has(p.instanceId) ? 1 : 0);
+    return {
+      ...p,
+      tapped: !hasVig,
+      tempPowerMod: p.tempPowerMod + powerDelta,
+      tempKeywords: extraKw.length > 0 ? extraKw : p.tempKeywords,
+    };
+  });
 
   let next: ArenaDuelState = emitEvent(
     {
@@ -3917,6 +4107,15 @@ export function arenaDeclareAttackers(
       popupText: `ATK ×${valid.length}`,
     }
   );
+
+  // Tower Modifier N17 — Pedágio de Sangue (1x/combate ao atacar, perde 1/2/3 vida, para em 1)
+  if (n17Rank > 0 && valid.length > 0) {
+    const curLife = next.seats[state.activeSeatId].life;
+    const loss = Math.min(n17Rank, Math.max(0, curLife - 1));
+    if (loss > 0) {
+      next = applyHpDelta(next, state.activeSeatId, -loss, 'N17 Pedágio de Sangue');
+    }
+  }
 
   // AUTOMATIC ATTACK TRIGGERS
   for (const aid of valid) {
@@ -4597,11 +4796,299 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   }
 
   const afterUpkeep = checkArenaWinner(applyUpkeepTriggers(turnedState, nextSeatId));
-  // If the newly active seat died on its own draw/upkeep step (e.g. Sheoldred) and game continues, advance!
-  if (!afterUpkeep.winnerTeam && afterUpkeep.seats[nextSeatId]?.eliminated) {
-    return arenaPassTurn(afterUpkeep);
+  // Apply Roguelike Tower Modifiers (Mid-match Slot 3 check at Turn 5 + Upkeep/End-step modifiers)
+  let withTower = afterUpkeep;
+  if (withTower.towerModifiers?.enabled && !withTower.winnerTeam) {
+    withTower = {
+      ...withTower,
+      towerModifiers: { ...withTower.towerModifiers, usedThisTurn: {} },
+    };
+
+    const outSeatId = state.activeSeatId;
+    const p23Rank = getSeatModifierRank(withTower.towerModifiers, outSeatId, 'P23', state.turn);
+    if (p23Rank > 0) {
+      let untapped = 0;
+      const outSeat = withTower.seats[outSeatId];
+      const nextBf = outSeat.battlefield.map((p) => {
+        if (
+          untapped < p23Rank &&
+          p.tapped &&
+          CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+        ) {
+          untapped += 1;
+          return { ...p, tapped: false };
+        }
+        return p;
+      });
+      if (untapped > 0) {
+        withTower = {
+          ...withTower,
+          seats: { ...withTower.seats, [outSeatId]: { ...outSeat, battlefield: nextBf } },
+          log: [
+            ...withTower.log,
+            `🌊 [P23 Maré Residual] ${outSeat.name} desvirou ${untapped} terreno(s) na etapa final.`,
+          ],
+        };
+      }
+    }
+    const n10Rank = getSeatModifierRank(withTower.towerModifiers, outSeatId, 'N10', state.turn);
+    if (n10Rank > 0) {
+      const maxHand = Math.max(4, 7 - n10Rank);
+      const outSeat = withTower.seats[outSeatId];
+      if (outSeat.hand.length > maxHand) {
+        const dropCount = outSeat.hand.length - maxHand;
+        const dropped = outSeat.hand.slice(-dropCount);
+        withTower = {
+          ...withTower,
+          seats: {
+            ...withTower.seats,
+            [outSeatId]: {
+              ...outSeat,
+              hand: outSeat.hand.slice(0, maxHand),
+              graveyard: [...outSeat.graveyard, ...dropped.map((h) => extractCardId(h))],
+            },
+          },
+          log: [
+            ...withTower.log,
+            `✋ [N10 Mão Apertada] ${outSeat.name} descartou ${dropCount} carta(s) (limite ${maxHand}).`,
+          ],
+        };
+      }
+    }
+
+    // Slot 3 Mid-Match Anomaly Trigger: Start of Turn 5!
+    if (withTower.towerModifiers && !withTower.towerModifiers.slot3Triggered && withTower.turn >= 5) {
+      withTower = triggerTowerMidMatchAnomaly(withTower, 'Início do Turno 5');
+    }
+
+    const inSeatId = nextSeatId;
+    const t = withTower.turn;
+    const p10 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'P10', t);
+    if (p10 > 0) {
+      withTower = applyHpDelta(withTower, inSeatId, p10, 'P10 Reserva de Vitalidade');
+    }
+    const n09 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'N09', t);
+    if (n09 > 0) {
+      const curHp = withTower.seats[inSeatId].life;
+      const loss = Math.min(n09, Math.max(0, curHp - 1));
+      if (loss > 0) {
+        withTower = applyHpDelta(withTower, inSeatId, -loss, 'N09 Dreno de Manutenção');
+      }
+    }
+    const n13 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'N13', t);
+    if (n13 > 0) {
+      const s = withTower.seats[inSeatId];
+      const milled = s.deck.slice(0, n13);
+      if (milled.length > 0) {
+        withTower = {
+          ...withTower,
+          seats: {
+            ...withTower.seats,
+            [inSeatId]: {
+              ...s,
+              deck: s.deck.slice(milled.length),
+              graveyard: [...s.graveyard, ...milled.map((h) => extractCardId(h))],
+            },
+          },
+          log: [
+            ...withTower.log,
+            `📖 [N13 Fome do Grimório] ${s.name} triturou ${milled.length} carta(s).`,
+          ],
+        };
+      }
+    }
+    const p04 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'P04', t);
+    if (p04 > 0) {
+      const s = withTower.seats[inSeatId];
+      if (s.deck.length >= 2) {
+        withTower = {
+          ...withTower,
+          log: [...withTower.log, `🔮 [P04 Visão do Oráculo] ${s.name} fez Vidência ${p04}.`],
+        };
+      }
+    }
+    const p18 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'P18', t);
+    if (p18 > 0) {
+      for (let i = 0; i < p18; i += 1) {
+        withTower = arenaCreateToken(withTower, inSeatId, 'SOLDIER');
+      }
+    }
+    const p15 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'P15', t);
+    if (p15 > 0) {
+      const s = withTower.seats[inSeatId];
+      const bestCol = pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], s);
+      withTower = {
+        ...withTower,
+        seats: {
+          ...withTower.seats,
+          [inSeatId]: {
+            ...s,
+            manaPool: { ...s.manaPool, [bestCol]: s.manaPool[bestCol] + p15 },
+          },
+        },
+        log: [
+          ...withTower.log,
+          `💰 [P15 Mão de Tesouros] ${s.name} recebeu +${p15}{${bestCol}}!`,
+        ],
+      };
+    }
+    const n15 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'N15', t);
+    if (n15 > 0) {
+      const s = withTower.seats[inSeatId];
+      const untappedLands = s.battlefield.filter(
+        (p) => !p.tapped && CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+      );
+      const keepTapped = Math.min(n15, Math.max(0, untappedLands.length - 1));
+      if (keepTapped > 0) {
+        const tapIds = new Set(untappedLands.slice(0, keepTapped).map((p) => p.instanceId));
+        withTower = {
+          ...withTower,
+          seats: {
+            ...withTower.seats,
+            [inSeatId]: {
+              ...s,
+              battlefield: s.battlefield.map((p) =>
+                tapIds.has(p.instanceId) ? { ...p, tapped: true } : p
+              ),
+            },
+          },
+          log: [
+            ...withTower.log,
+            `⛓️ [N15 Marcha Exaustiva] ${keepTapped} terreno(s) de ${s.name} não desviraram (mín. 1 livre).`,
+          ],
+        };
+      }
+    }
+    const n22 = getSeatModifierRank(withTower.towerModifiers, inSeatId, 'N22', t);
+    if (n22 > 0) {
+      const s = withTower.seats[inSeatId];
+      const dropQty = Math.max(0, Math.min(n22, s.hand.length - 1));
+      if (dropQty > 0) {
+        const dropped = s.hand.slice(-dropQty);
+        withTower = {
+          ...withTower,
+          seats: {
+            ...withTower.seats,
+            [inSeatId]: {
+              ...s,
+              hand: s.hand.slice(0, s.hand.length - dropQty),
+              graveyard: [...s.graveyard, ...dropped.map((h) => extractCardId(h))],
+            },
+          },
+          log: [
+            ...withTower.log,
+            `🌫️ [N22 Névoa da Hesitação] ${s.name} descartou ${dropQty} carta(s) (piso 1).`,
+          ],
+        };
+      }
+    }
   }
-  return afterUpkeep;
+
+  const finalAfterUpkeep = checkArenaWinner(withTower);
+  // If the newly active seat died on its own draw/upkeep step (e.g. Sheoldred) and game continues, advance!
+  if (!finalAfterUpkeep.winnerTeam && finalAfterUpkeep.seats[nextSeatId]?.eliminated) {
+    return arenaPassTurn(finalAfterUpkeep);
+  }
+  return finalAfterUpkeep;
+}
+
+/**
+ * Interactive player activation for Tower Modifiers with manual triggers:
+ * - P07 Brisa da Reciclagem: discard 1 -> draw 1 (up to rank×/turn)
+ * - P09 Eco Raso: return 1 card with MV <= rank from graveyard to hand (1×/turn)
+ * - P17 Pacto Favorável: pay 2 life -> +1 mana of needed color (up to rank×/turn)
+ */
+export function arenaActivateTowerModifier(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  modifierId: 'P07' | 'P09' | 'P17'
+): ArenaDuelState {
+  if (state.winnerTeam || !state.towerModifiers?.enabled) return state;
+  if (state.activeSeatId !== seatId) return state;
+  const rank = getSeatModifierRank(state.towerModifiers, seatId, modifierId, state.turn);
+  if (rank === 0) return state;
+
+  const used = state.towerModifiers.usedThisTurn[modifierId] ?? 0;
+  const seat = state.seats[seatId];
+
+  if (modifierId === 'P17') {
+    if (used >= rank || seat.life <= 2) return state;
+    const bestCol = pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], seat);
+    let next = applyHpDelta(state, seatId, -2, 'P17 Pacto Favorável');
+    const cur = next.seats[seatId];
+    next = {
+      ...next,
+      seats: {
+        ...next.seats,
+        [seatId]: {
+          ...cur,
+          manaPool: { ...cur.manaPool, [bestCol]: cur.manaPool[bestCol] + 1 },
+        },
+      },
+      towerModifiers: {
+        ...next.towerModifiers!,
+        usedThisTurn: { ...next.towerModifiers!.usedThisTurn, P17: used + 1 },
+      },
+      log: [...next.log, `🩸 [P17 Pacto Favorável] ${cur.name} pagou 2 vida e gerou {${bestCol}}!`],
+    };
+    return next;
+  }
+
+  if (modifierId === 'P07') {
+    if (used >= rank || seat.hand.length === 0 || seat.deck.length === 0) return state;
+    const dropped = seat.hand[seat.hand.length - 1];
+    const afterDiscard = {
+      ...seat,
+      hand: seat.hand.slice(0, -1),
+      graveyard: [...seat.graveyard, extractCardId(dropped)],
+    };
+    const afterDraw = drawFromSeat(afterDiscard, 1);
+    return {
+      ...state,
+      seats: { ...state.seats, [seatId]: afterDraw },
+      towerModifiers: {
+        ...state.towerModifiers,
+        usedThisTurn: { ...state.towerModifiers.usedThisTurn, P07: used + 1 },
+      },
+      log: [
+        ...state.log,
+        `🍃 [P07 Brisa da Reciclagem] ${seat.name} reciclou 1 carta da mão e comprou 1 nova!`,
+      ],
+    };
+  }
+
+  if (modifierId === 'P09') {
+    if (used >= 1) return state;
+    const gyIdx = seat.graveyard.findIndex((cid) => {
+      const def = CARDS_BY_ID.get(extractCardId(cid));
+      return def && def.type !== 'LAND' && def.cmc <= rank;
+    });
+    if (gyIdx < 0) return state;
+    const recoveredId = seat.graveyard[gyIdx];
+    const recoveredName = CARDS_BY_ID.get(extractCardId(recoveredId))?.name ?? recoveredId;
+    return {
+      ...state,
+      nextInstanceSeq: state.nextInstanceSeq + 1,
+      seats: {
+        ...state.seats,
+        [seatId]: {
+          ...seat,
+          graveyard: seat.graveyard.filter((_, i) => i !== gyIdx),
+          hand: [...seat.hand, `${extractCardId(recoveredId)}#eco_${state.nextInstanceSeq}`],
+        },
+      },
+      towerModifiers: {
+        ...state.towerModifiers,
+        usedThisTurn: { ...state.towerModifiers.usedThisTurn, P09: used + 1 },
+      },
+      log: [
+        ...state.log,
+        `👻 [P09 Eco Raso] ${seat.name} recuperou ${recoveredName} (MV ≤ ${rank}) do cemitério!`,
+      ],
+    };
+  }
+
+  return state;
 }
 
 export function arenaRunAiSeatTurn(state: ArenaDuelState): ArenaDuelState {

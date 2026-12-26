@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import {
+  applyHpDelta,
   arenaActivateLoyalty,
   arenaAssignBlockers,
   arenaCanAttack,
@@ -22,6 +23,12 @@ import {
 } from '../arenaDuel';
 import { planSmartAutoTap } from '../arenaAutomation';
 import { registerDynamicCards } from '../dynamicCards';
+import {
+  ALL_TOWER_MODIFIERS,
+  NEGATIVE_TOWER_MODIFIERS,
+  POSITIVE_TOWER_MODIFIERS,
+  rollInitialTowerModifiers,
+} from '../towerModifiers';
 import {
   isPlaneswalkerCard,
   validateCommanderDeckOfficial,
@@ -439,11 +446,42 @@ function runOfficialMtgRulesTests() {
   );
   console.log('✔ 11. Terras Duplas / Multicoloridas (Undercity Sewers {U}/{B}) + Smart Auto-Tap OK');
 
+  // 12. Roguelike Tower 3-Slot Random Modifiers (50 Modifiers: P01-P25 & N01-N25, Slot 3 Mid-Match Anomaly)
+  assert.equal(POSITIVE_TOWER_MODIFIERS.length, 25, 'Devem existir 25 modificadores positivos (P01–P25)');
+  assert.equal(NEGATIVE_TOWER_MODIFIERS.length, 25, 'Devem existir 25 modificadores negativos (N01–N25)');
+  assert.equal(ALL_TOWER_MODIFIERS.length, 50, 'Total de 50 modificadores da Torre');
+  for (let i = 0; i < 40; i += 1) {
+    const rolled = rollInitialTowerModifiers('PLAYER', 'AI_1');
+    assert.notEqual(rolled.slot1.modifierId, rolled.slot2.modifierId, 'Slots 1 e 2 nunca repetem o mesmo modificador');
+    assert.ok(
+      !(rolled.slot1.rank === 3 && rolled.slot2.rank === 3 && rolled.slot1.polarity !== rolled.slot2.polarity),
+      'Guarda de equilíbrio: nunca 3★ Negativo contra 3★ Positivo no setup inicial'
+    );
+  }
+  const towerDuel = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    enableTowerModifiers: true,
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  assert.ok(towerDuel.towerModifiers?.enabled, 'Modificadores da Torre devem estar ativos');
+  assert.equal(towerDuel.towerModifiers?.slot3Triggered, false, 'Slot 3 deve começar selado');
+  // Dropping PLAYER from 20 to 10 (<= 50% HP) must trigger Slot 3 Mid-Match Anomaly immediately!
+  const afterHalfHp = applyHpDelta(towerDuel, 'PLAYER', -10, 'Teste Anomalia 50%');
+  assert.equal(afterHalfHp.towerModifiers?.slot3Triggered, true, 'Slot 3 deve disparar ao atingir ≤ 50% HP');
+  assert.ok(afterHalfHp.towerModifiers?.slot3, 'Slot 3 deve estar preenchido com uma Anomalia sorteada');
+  console.log('✔ 12. Modificadores Roguelike da Torre (50 efeitos, 3 slots, Anomalia ≤50% HP) OK');
+
   // Ensure unused imports stay clean
   void arenaPlayLand;
   void arenaPushSpellToStack;
 
-  console.log('=== TODOS OS 11 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 12 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

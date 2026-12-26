@@ -79,6 +79,7 @@ import {
   DIFFICULTY_CONFIGS,
   arenaActivateAbility,
   arenaActivateLoyalty,
+  arenaActivateTowerModifier,
   arenaAdvanceUntilPlayerTurn,
   arenaAssignBlockers,
   arenaAutoTapAll,
@@ -117,6 +118,7 @@ import {
   type SeatId,
 } from '@/engine/arenaDuel';
 import { extractCardId } from '@/engine/duelTypes';
+import { formatStars } from '@/engine/towerModifiers';
 import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
 import {
   MTG_CARD_BACK_SVG,
@@ -1019,6 +1021,7 @@ export function DuelBoard() {
           activeLocation,
           playerGearId: selectedGear?.id,
           mode: activeCupRound ? 'CUP' : 'FREE',
+          enableTowerModifiers: Boolean(activeTowerRun),
           requireCoinFlip: true,
         });
 
@@ -1026,10 +1029,19 @@ export function DuelBoard() {
       const relicTotals = computeRelicTotals(activeTowerRun.relicIds);
       const bossBonus =
         towerEnc.kind !== 'NORMAL' ? relicTotals.bossExtraHp : 0;
-      fresh.seats.PLAYER.life = Math.max(1, activeTowerRun.hp + bossBonus);
+      const pHp = Math.max(1, activeTowerRun.hp + bossBonus);
+      const aiHp = 20 + towerEnc.enemyLifeBonus;
+      fresh.seats.PLAYER.life = pHp;
+      fresh.seats.PLAYER.maxLife = pHp;
       if (fresh.seats.AI_1) {
-        fresh.seats.AI_1.life = 20 + towerEnc.enemyLifeBonus;
+        fresh.seats.AI_1.life = aiHp;
+        fresh.seats.AI_1.maxLife = aiHp;
       }
+      fresh.startingHpBySeat = {
+        ...fresh.startingHpBySeat,
+        PLAYER: pHp,
+        AI_1: aiHp,
+      };
     }
 
     defeatLoggedRef.current = false;
@@ -3577,6 +3589,118 @@ export function DuelBoard() {
               </div>
             </div>
           </div>
+
+          {/* Roguelike Tower 3-Slot Random Modifiers Bar */}
+          {arena.towerModifiers?.enabled && (
+            <div className="grid grid-cols-1 gap-1.5 border-b border-[#d6a954]/25 bg-[#090d16]/95 px-2.5 py-1.5 sm:grid-cols-3">
+              {[arena.towerModifiers.slot1, arena.towerModifiers.slot2].map((mod) => {
+                const isPos = mod.polarity === 'POSITIVE';
+                const isMine = mod.seatId === 'PLAYER';
+                const isInteractive =
+                  isMine &&
+                  arena.activeSeatId === 'PLAYER' &&
+                  (arena.phase === 'MAIN_1' || arena.phase === 'MAIN_2') &&
+                  (mod.modifierId === 'P07' ||
+                    mod.modifierId === 'P09' ||
+                    mod.modifierId === 'P17');
+                return (
+                  <div
+                    key={`slot-${mod.slot}`}
+                    title={`${mod.modifierId} ${mod.name} (${formatStars(mod.rank)} · ${mod.kind === 'PULSE' ? 'Pulso a cada 3 turnos' : 'Fixo'}): ${mod.effectText}`}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10.5px] ${
+                      isPos
+                        ? 'border-emerald-400/40 bg-emerald-950/35 text-emerald-100'
+                        : 'border-rose-400/40 bg-rose-950/35 text-rose-100'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1 font-mono text-[9.5px] font-bold">
+                        <span className="rounded bg-black/50 px-1 text-slate-300">
+                          {isMine ? 'VOCÊ' : 'NPC'}
+                        </span>
+                        <span className={isPos ? 'text-emerald-300' : 'text-rose-300'}>
+                          {mod.modifierId} · {mod.name}
+                        </span>
+                        <span className="text-amber-300">{formatStars(mod.rank)}</span>
+                        <span className="text-[8.5px] text-slate-400">
+                          [{mod.kind === 'PULSE' ? 'Pulso 3T' : 'Fixo'}]
+                        </span>
+                      </div>
+                      <p className="truncate font-readable text-[10px] text-slate-300">
+                        {mod.effectText}
+                      </p>
+                    </div>
+                    {isInteractive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx('SPELL');
+                          setArena((cur) =>
+                            cur
+                              ? arenaActivateTowerModifier(
+                                  cur,
+                                  'PLAYER',
+                                  mod.modifierId as 'P07' | 'P09' | 'P17'
+                                )
+                              : cur
+                          );
+                        }}
+                        className="shrink-0 rounded-md border border-amber-300/60 bg-amber-500/20 px-2 py-0.5 font-display text-[10px] font-bold text-amber-200 hover:bg-amber-500/35"
+                      >
+                        Ativar
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+
+              {/* Slot 3: Mid-Match Wildcard Anomaly */}
+              {arena.towerModifiers.slot3 ? (
+                (() => {
+                  const s3 = arena.towerModifiers.slot3;
+                  const isPos = s3.polarity === 'POSITIVE';
+                  const targetName =
+                    s3.seatId === 'PLAYER' ? 'VOCÊ' : arena.seats[s3.seatId]?.name ?? 'NPC';
+                  return (
+                    <div
+                      title={`Slot 3 (${arena.towerModifiers.slot3TriggerReason ?? 'Meio de Partida'}) em ${targetName}: ${s3.effectText}`}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-[10.5px] shadow-[0_0_16px_rgba(251,191,36,0.28)] ${
+                        isPos
+                          ? 'border-amber-300/75 bg-amber-950/45 text-amber-100'
+                          : 'border-fuchsia-400/75 bg-fuchsia-950/45 text-fuchsia-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1 font-mono text-[9.5px] font-bold">
+                          <span className="rounded bg-amber-400/25 px-1 text-amber-200">
+                            ⚡ ANOMALIA → {targetName}
+                          </span>
+                          <span>
+                            {s3.modifierId} · {s3.name}
+                          </span>
+                          <span className="text-amber-300">{formatStars(s3.rank)}</span>
+                        </div>
+                        <p className="truncate font-readable text-[10px] text-slate-200">
+                          {s3.effectText}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()
+              ) : (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-amber-400/35 bg-black/40 px-2.5 py-1 text-[10.5px] text-slate-300">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 font-mono text-[9.5px] font-bold text-amber-300">
+                      <span>⚡ SLOT 3 · ANOMALIA SELADA</span>
+                    </div>
+                    <p className="truncate font-readable text-[10px] text-slate-400">
+                      Dispara no Turno 5 ou quando alguém cair para ≤ 50% HP
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Targeting Prompt Floating Top Center */}
           {pendingTarget && (
