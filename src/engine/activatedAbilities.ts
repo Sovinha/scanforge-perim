@@ -340,8 +340,8 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
  */
 export function makeAbilityCostCard(ability: ParsedActivatedAbility): CardDef {
   const colors: ManaColor[] = [];
-  for (const raw of ability.manaCost.match(/\{([WUBRG])\}/g) ?? []) {
-    const c = raw.slice(1, -1) as ManaColor;
+  for (const raw of ability.manaCost.match(/\{([WUBRG])(?:[/P][WUBRG]?)?\}/gi) ?? []) {
+    const c = raw.slice(1, 2).toUpperCase() as ManaColor;
     if (!colors.includes(c)) colors.push(c);
   }
   return {
@@ -364,7 +364,7 @@ export function makeAbilityCostCard(ability: ParsedActivatedAbility): CardDef {
  * Checks if a card has Mobilize N in its Oracle text (e.g. Stadium Headliner: Mobilize 1).
  */
 export function getMobilizeCount(card: CardDef): number {
-  const oracle = getDynamicCardOracleText(card.id) ?? '';
+  const oracle = getDynamicCardOracleText(card.id) ?? getCardRulesText(card) ?? '';
   const m = oracle.match(/\bmobilize\s+(\d+)/i);
   if (m) return Number.parseInt(m[1], 10) || 1;
   return 0;

@@ -135,15 +135,17 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     actions.push({ kind: 'PREVENT_PLAYER_DAMAGE_UNTIL_NEXT_TURN' });
   }
 
-  // 4. Look at / reveal opponent's hand (Exile nonland, Discard nonland, or Reveal only)
+  // 4. Look at / reveal opponent's hand (Reveal always emitted + Exile/Discard when present)
   const flatLow = low.replace(/\n/g, ' ');
-  if (
+  const hasReveal =
     /(?:look at|olhe a|reveals? (?:their|his or her) hand|revela a mão).*?(?:opponent's hand|mão do oponente|reveals? (?:their|his or her) hand|revela a mão)/i.test(
       flatLow
     ) ||
     /(?:look at|olhe a).*?(?:opponent's hand|mão do oponente)/i.test(flatLow) ||
-    /(?:target opponent|oponente alvo).*?(?:reveals? their hand|revela a mão)/i.test(flatLow)
-  ) {
+    /(?:target (?:opponent|player)|(?:oponente|jogador) alvo).*?(?:reveals? their hand|revela a mão)/i.test(
+      flatLow
+    );
+  if (hasReveal) {
     if (/(?:exile|exilar)/i.test(flatLow)) {
       actions.push({ kind: 'EXILE_OPPONENT_HAND_NONLAND' });
     } else if (/(?:discard|descart)/i.test(flatLow)) {
@@ -258,14 +260,21 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     !low.includes('ficha de terreno')
   ) {
     const ptMatch = low.match(/(\d+)\/(\d+)/);
+    const countMatch = low.match(/(?:create|crie)\s+(a|an|one|two|three|four|um|uma|dois|duas|três|quatro|\d+)\b/i);
+    const cTok = (countMatch?.[1] ?? '1').toLowerCase();
     const count =
-      /\bthree\b|\btrês\b|\b3\s+(?:\d+\/\d+|tapped)/i.test(low)
-        ? 3
-        : /\btwo\b|\bdois\b|\bduas\b|\b2\s+(?:\d+\/\d+|tapped)/i.test(low)
-          ? 2
-          : 1;
+      cTok === 'four' || cTok === 'quatro'
+        ? 4
+        : cTok === 'three' || cTok === 'três'
+          ? 3
+          : cTok === 'two' || cTok === 'dois' || cTok === 'duas'
+            ? 2
+            : cTok === 'a' || cTok === 'an' || cTok === 'one' || cTok === 'um' || cTok === 'uma'
+              ? 1
+              : Math.min(8, Math.max(1, Number.parseInt(cTok, 10) || 1));
     const p = ptMatch ? Number.parseInt(ptMatch[1], 10) : 1;
     const t = ptMatch ? Number.parseInt(ptMatch[2], 10) : 1;
+    const tokKwMatch = low.match(/\bwith\s+(flying|haste|vigilance|lifelink|deathtouch|trample|first strike|reach)\b/i);
     actions.push({
       kind: 'CREATE_CREATURE_TOKEN',
       amount: count,
@@ -273,6 +282,7 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
       tokenToughness: t,
       tokenName: `Ficha ${p}/${t}`,
       tapped: /tapped|virad[oa]/i.test(low),
+      ...(tokKwMatch ? { keyword: tokKwMatch[1] } : {}),
     });
   }
 

@@ -1,7 +1,7 @@
 import { CARDS_BY_ID } from './catalog';
 import type { DeckEntry } from './types';
 
-export type LegalityFormat = 'COMMANDER' | 'MODERN' | 'CASUAL';
+export type LegalityFormat = 'COMMANDER' | 'MODERN' | 'LEGACY' | 'CASUAL';
 
 export interface BanEntry {
   cardId: string;
@@ -75,7 +75,9 @@ export function isCardBannedInFormat(
 ): boolean {
   if (format === 'CASUAL') return false;
   const info = getCardBanInfo(cardId);
-  return format === 'COMMANDER' ? info.bannedInCommander : info.bannedInModern;
+  if (format === 'COMMANDER') return info.bannedInCommander;
+  if (format === 'LEGACY') return info.bannedInLegacy;
+  return info.bannedInModern;
 }
 
 export interface DeckLegalityViolation {

@@ -228,32 +228,32 @@ function getOracleAndType(card: CardDef): { oracle: string; typeLine: string } {
 export function parseCyclingCost(card: CardDef): string | null {
   const { oracle } = getOracleAndType(card);
   const m =
-    oracle.match(/\bcycling\s+((?:\{[0-9WUBRGC]\})+)/i) ??
-    oracle.match(/\breciclar\s+((?:\{[0-9WUBRGC]\})+)/i);
+    oracle.match(/\bcycling\s+((?:\{[0-9WUBRGCX/P]+\})+)/i) ??
+    oracle.match(/\breciclar\s+((?:\{[0-9WUBRGCX/P]+\})+)/i);
   return m ? m[1].toUpperCase() : null;
 }
 
 export function parseFlashbackCost(card: CardDef): string | null {
   const { oracle } = getOracleAndType(card);
   const m =
-    oracle.match(/\bflashback\s+((?:\{[0-9WUBRGC]\})+)/i) ??
-    oracle.match(/\brecapitular\s+((?:\{[0-9WUBRGC]\})+)/i);
+    oracle.match(/\bflashback\s+((?:\{[0-9WUBRGCX/P]+\})+)/i) ??
+    oracle.match(/\brecapitular\s+((?:\{[0-9WUBRGCX/P]+\})+)/i);
   return m ? m[1].toUpperCase() : null;
 }
 
 export function parseUnearthCost(card: CardDef): string | null {
   const { oracle } = getOracleAndType(card);
   const m =
-    oracle.match(/\bunearth\s+((?:\{[0-9WUBRGC]\})+)/i) ??
-    oracle.match(/\bdesenterrar\s+((?:\{[0-9WUBRGC]\})+)/i);
+    oracle.match(/\bunearth\s+((?:\{[0-9WUBRGCX/P]+\})+)/i) ??
+    oracle.match(/\bdesenterrar\s+((?:\{[0-9WUBRGCX/P]+\})+)/i);
   return m ? m[1].toUpperCase() : null;
 }
 
 export function parseEscapeCost(card: CardDef): { manaCost: string; exileCount: number } | null {
   const { oracle } = getOracleAndType(card);
   const m =
-    oracle.match(/\bescape[—\s]+((?:\{[0-9WUBRGC]\})+).*?exile\s+(\w+)\s+other/i) ??
-    oracle.match(/\bescapar[—\s]+((?:\{[0-9WUBRGC]\})+).*?exile\s+(\w+)\s+outro/i);
+    oracle.match(/\bescape[—\s]+((?:\{[0-9WUBRGCX/P]+\})+)[\s\S]*?exile\s+(\w+)\s+other/i) ??
+    oracle.match(/\bescapar[—\s]+((?:\{[0-9WUBRGCX/P]+\})+)[\s\S]*?exile\s+(\w+)\s+outro/i);
   if (!m) return null;
   const word = m[2].toLowerCase();
   const count =
@@ -271,7 +271,7 @@ export function parseEscapeCost(card: CardDef): { manaCost: string; exileCount: 
 
 export function parseNinjutsuCost(card: CardDef): string | null {
   const { oracle } = getOracleAndType(card);
-  const m = oracle.match(/\bninjutsu\s+((?:\{[0-9WUBRGC]\})+)/i);
+  const m = oracle.match(/\bninjutsu\s+((?:\{[0-9WUBRGCX/P]+\})+)/i);
   return m ? m[1].toUpperCase() : null;
 }
 
@@ -285,7 +285,7 @@ export function getStationThreshold(card: CardDef): number | null {
     typeLine.includes('planet') ||
     /\bstation\b/i.test(oracle);
   if (!hasStation) return null;
-  const m = oracle.match(/(\d+)\+\s*[—|]/);
+  const m = oracle.match(/(\d+)\+\s*[—–|-]/);
   return m ? Math.max(1, Number.parseInt(m[1], 10) || 8) : 8;
 }
 

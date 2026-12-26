@@ -57,15 +57,17 @@ export function getPermanentSubtype(card: CardDef): PermanentSubtype {
   const tl = (dyn?.typeLine ?? '').toLowerCase();
   const oracle = (dyn?.oracleText ?? getCardRulesText(card) ?? '').toLowerCase();
 
-  if (tl.includes('saga') || /\bi\s*[—-]\s*/i.test(oracle)) return 'SAGA';
+  if (tl.includes('saga') || (tl.includes('enchantment') && /\b(?:chapter\s+)?I\s*[—–-]\s*/i.test(oracle))) {
+    return 'SAGA';
+  }
   if (tl.includes('vehicle') || /\bcrew\s+\d+/i.test(oracle)) return 'VEHICLE';
-  if (tl.includes('class') && oracle.includes('level 2')) return 'CLASS';
+  if (tl.includes('class') && /\blevel\s+\d+/i.test(oracle)) return 'CLASS';
   if (tl.includes('aura') || oracle.startsWith('enchant ')) return 'AURA';
   if (tl.includes('battle')) return 'BATTLE';
   if (
     tl.includes('equipment') ||
     card.rulesId === 'EQUIPPED_PLUS_X_0_PER_ARTIFACT' ||
-    oracle.includes('equip {')
+    /\bequip\b[\s—–-]*\{/i.test(oracle)
   ) {
     return 'EQUIPMENT';
   }
@@ -110,9 +112,20 @@ export function classifyOracleEffectSimple(text: string): {
   ) {
     return { effectKind: 'GRANT_ETB_PLUS_ONE_HASTE_TURN', amount: 1 };
   }
-  if (low.includes('create a') && low.includes('token')) {
-    const two = low.includes('two') || low.includes('2 ');
-    return { effectKind: 'CREATE_TOKEN', amount: two ? 2 : 1 };
+  if (/create\s+(?:a|an|one|two|three|four|\d+)\b.*?\btoken/i.test(low)) {
+    const cm = low.match(/create\s+(a|an|one|two|three|four|\d+)\b/i);
+    const tok = (cm?.[1] ?? '1').toLowerCase();
+    const amount =
+      tok === 'four'
+        ? 4
+        : tok === 'three'
+          ? 3
+          : tok === 'two'
+            ? 2
+            : tok === 'a' || tok === 'an' || tok === 'one'
+              ? 1
+              : Math.min(8, Math.max(1, Number.parseInt(tok, 10) || 1));
+    return { effectKind: 'CREATE_TOKEN', amount };
   }
   if (low.includes('exile target') || low.includes('destroy target') || low.includes('sacrifices a creature')) {
     return { effectKind: 'DESTROY_OR_EXILE', amount: 1 };
