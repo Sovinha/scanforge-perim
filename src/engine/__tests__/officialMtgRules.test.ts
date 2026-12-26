@@ -13,6 +13,7 @@ import {
   arenaCrewVehicle,
   arenaCycleCard,
   arenaDeclareAttackers,
+  arenaGetEffectiveStats,
   arenaHasKeyword,
   arenaPassTurn,
   arenaPlayLand,
@@ -25,11 +26,15 @@ import {
   arenaTapMana,
   arenaTransformPermanent,
   arenaUnlockRoom,
+  canCastSpellAtTarget,
   createArenaDuel,
   enforceLegendRuleSba,
+  getArenaPermanentCardDef,
+  getArenaSpellTargetKind,
   getProducibleManaColors,
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
+  type ArenaDuelState,
   type ArenaPermanent,
 } from '../arenaDuel';
 import {
@@ -2844,7 +2849,223 @@ function runOfficialMtgRulesTests() {
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 29 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  // ---------------------------------------------------------------------------
+  // 30. Token rendering defs, Zombie Army IDs, Planeswalker combat, Shriekmaw,
+  //     cast-target legality, Thoughtseize, Nighthawk CDA & Eidolon triggers
+  // ---------------------------------------------------------------------------
+  // 30A. Token permanents resolve to a synthetic CardDef so they render on the board
+  const zombieDef = getArenaPermanentCardDef(
+    makePerm('z1', 'token-zombie', 'PLAYER', {
+      isToken: true,
+      tokenName: 'Ficha Zumbi 2/2',
+      tokenPower: 2,
+      tokenToughness: 2,
+      tokenKeywords: [],
+    })
+  );
+  assert.ok(
+    zombieDef && zombieDef.type === 'CREATURE' && zombieDef.name.includes('Zumbi'),
+    'Ficha Zumbi 2/2 deve resolver CardDef sintético para aparecer no campo'
+  );
+
+  // 30B. Planeswalker (Liliana) can never attack/block as a creature (even stateless helper)
+  const lilianaPerm = makePerm('lil-1', 'liliana-dreadhorde-general', 'PLAYER', {
+    counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 6, charge: 0 },
+  });
+  assert.equal(
+    arenaCanAttack(lilianaPerm),
+    false,
+    'Liliana (Planeswalker) não pode atacar mesmo sem o estado completo'
+  );
+
+  // 30C. Dreadhorde Invasion upkeep logs [HP] and Amass creates a dedicated Zombie Army
+  let invDuel = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('swamp'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  invDuel = {
+    ...invDuel,
+    activeSeatId: 'AI_1',
+    phase: 'MAIN_1',
+    seats: {
+      ...invDuel.seats,
+      PLAYER: {
+        ...invDuel.seats.PLAYER,
+        life: 20,
+        battlefield: [makePerm('inv-1', 'dreadhorde-invasion', 'PLAYER')],
+      },
+    },
+  };
+  invDuel = arenaPassTurn(invDuel);
+  const armyPerm = invDuel.seats.PLAYER.battlefield.find((p) => p.isArmy);
+  assert.ok(
+    armyPerm && armyPerm.cardId === 'token-zombie-army',
+    'Arregimentar deve criar Exército Zumbi dedicado (sem colidir com Açougueiro da Horda Medonha)'
+  );
+  assert.equal(
+    arenaGetEffectiveStats(invDuel, armyPerm!).power,
+    1,
+    'Exército Zumbi deve ser 1/1 após Arregimentar 1'
+  );
+  assert.ok(
+    invDuel.log.some((l) => l.includes('[HP]') && l.includes('Horda Medonha')),
+    'Perda de vida da Invasão da Horda Medonha deve registrar [HP] no log'
+  );
+  assert.equal(invDuel.seats.PLAYER.life, 19, 'Jogador deve perder 1 de vida na manutenção');
+
+  // 30D. Shriekmaw: nonartifact & nonblack only
+  const shriekmaw = CARDS_BY_ID.get('shriekmaw')!;
+  const ornithopter = CARDS_BY_ID.get('ornithopter')!;
+  const goblinGuide = CARDS_BY_ID.get('goblin-guide')!;
+  const blackCreature = CARDS_BY_ID.get('vampire-nighthawk')!;
+  assert.equal(
+    isLegalRemovalTarget(shriekmaw, ornithopter),
+    false,
+    'Shriekmaw não pode destruir criatura artefato'
+  );
+  assert.equal(
+    isLegalRemovalTarget(shriekmaw, blackCreature),
+    false,
+    'Shriekmaw não pode destruir criatura preta'
+  );
+  assert.equal(
+    isLegalRemovalTarget(shriekmaw, goblinGuide),
+    true,
+    'Shriekmaw pode destruir criatura não-artefato não-preta'
+  );
+
+  // 30E. Spell without a legal target cannot be put on the stack
+  let noTargetDuel: ArenaDuelState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  noTargetDuel = {
+    ...noTargetDuel,
+    activeSeatId: 'PLAYER',
+    phase: 'MAIN_1',
+    seats: {
+      ...noTargetDuel.seats,
+      PLAYER: {
+        ...noTargetDuel.seats.PLAYER,
+        hand: ['swords-to-plowshares#sw1'],
+        manaPool: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      },
+      AI_1: { ...noTargetDuel.seats.AI_1, battlefield: [] },
+    },
+  };
+  assert.equal(
+    getArenaSpellTargetKind(CARDS_BY_ID.get('swords-to-plowshares')!, {
+      rulesMode: 'OFFICIAL_MTG',
+    }),
+    'ENEMY_CREATURE',
+    'Swords to Plowshares deve exigir alvo de criatura'
+  );
+  assert.equal(
+    canCastSpellAtTarget(
+      noTargetDuel,
+      'PLAYER',
+      CARDS_BY_ID.get('swords-to-plowshares')!
+    ),
+    false,
+    'Sem criatura inimiga, não há alvo legal para Swords to Plowshares'
+  );
+  const rejectedCast = arenaPushSpellToStack(noTargetDuel, 'PLAYER', 'swords-to-plowshares#sw1');
+  assert.equal(rejectedCast.stack.length, 0, 'Remoção sem alvo legal não pode entrar na Pilha');
+  assert.equal(rejectedCast.seats.PLAYER.hand.length, 1, 'Carta deve permanecer na mão');
+
+  // 30F. Thoughtseize reveals hand and discards a nonland (no longer a counterspell/draw)
+  let tsDuel: ArenaDuelState = {
+    ...noTargetDuel,
+    seats: {
+      ...noTargetDuel.seats,
+      PLAYER: {
+        ...noTargetDuel.seats.PLAYER,
+        hand: ['thoughtseize-echo#ts1'],
+        manaPool: { W: 0, U: 0, B: 1, R: 0, G: 0, C: 0 },
+        life: 20,
+      },
+      AI_1: {
+        ...noTargetDuel.seats.AI_1,
+        hand: ['lightning-bolt#ai-bolt'],
+        graveyard: [],
+      },
+    },
+  };
+  tsDuel = arenaPushSpellToStack(tsDuel, 'PLAYER', 'thoughtseize-echo#ts1', {
+    seatId: 'AI_1',
+  });
+  assert.equal(tsDuel.stack.length, 1, 'Thoughtseize deve ir para a Pilha');
+  tsDuel = arenaResolveTopOfStack(tsDuel);
+  assert.ok(tsDuel.pendingHandReveal, 'Thoughtseize deve revelar a mão do oponente');
+  tsDuel = arenaResolveHandReveal(tsDuel, 0);
+  assert.equal(tsDuel.seats.AI_1.hand.length, 0, 'Thoughtseize deve descartar a carta escolhida');
+  assert.equal(tsDuel.seats.PLAYER.life, 18, 'Thoughtseize deve custar 2 de vida');
+
+  // 30G. Nighthawk Scavenger CDA: 1 + card types in opponents' graveyards
+  const nhDuel: ArenaDuelState = {
+    ...noTargetDuel,
+    seats: {
+      ...noTargetDuel.seats,
+      PLAYER: {
+        ...noTargetDuel.seats.PLAYER,
+        battlefield: [makePerm('nh-1', 'nighthawk-scavenger', 'PLAYER')],
+      },
+      AI_1: {
+        ...noTargetDuel.seats.AI_1,
+        graveyard: ['goblin-guide'],
+      },
+    },
+  };
+  const nhStats = arenaGetEffectiveStats(
+    nhDuel,
+    nhDuel.seats.PLAYER.battlefield[0]
+  );
+  assert.equal(nhStats.power, 2, 'Nighthawk Scavenger com 1 tipo no cemitério oponente é 2/3');
+  assert.equal(nhStats.toughness, 3);
+
+  // 30H. Eidolon of the Great Revel: 2 damage to caster of a spell with MV <= 3
+  let eidDuel: ArenaDuelState = {
+    ...noTargetDuel,
+    seats: {
+      ...noTargetDuel.seats,
+      PLAYER: {
+        ...noTargetDuel.seats.PLAYER,
+        hand: ['lightning-bolt#lb1'],
+        manaPool: { W: 0, U: 0, B: 0, R: 1, G: 0, C: 0 },
+        life: 20,
+        battlefield: [makePerm('eid-1', 'eidolon-great-revel', 'PLAYER')],
+      },
+      AI_1: {
+        ...noTargetDuel.seats.AI_1,
+        life: 20,
+      },
+    },
+  };
+  eidDuel = arenaPushSpellToStack(eidDuel, 'PLAYER', 'lightning-bolt#lb1', {
+    seatId: 'AI_1',
+    face: true,
+  });
+  assert.equal(
+    eidDuel.seats.PLAYER.life,
+    18,
+    'Eidolon da Grande Festa deve causar 2 de dano ao conjurar mágica com MV <= 3'
+  );
+
+  console.log('✔ 30. Tokens no campo, Exército Zumbi, Liliana sem atacar, Shriekmaw, Alvo obrigatório, Thoughtseize, Nighthawk & Eidolon OK');
+
+  console.log('=== TODOS OS 30 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

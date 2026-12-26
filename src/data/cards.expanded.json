@@ -222,7 +222,7 @@
     "keywords": [
       "Disruption"
     ],
-    "rulesId": "COUNTER_TARGET_SPELL",
+    "rulesId": "THOUGHTSEIZE_DISCARD_NONLAND",
     "realBrlRef": 95,
     "goldPrice": 43,
     "tierCap": "RARE",

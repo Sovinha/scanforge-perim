@@ -37,6 +37,8 @@ import {
   arenaGetEffectiveStats,
   arenaHasKeyword,
   arenaLevelUpClass,
+  canCastSpellAtTarget,
+  getArenaPermanentCardDef,
   arenaPassTurn,
   arenaPlayLand,
   arenaPushSpellToStack,
@@ -705,9 +707,7 @@ export function arenaExecuteSingleAiStep(
       // Smart MTG combat math guided by difficulty + DeepSeek attackPlan
       const defSeat = state.seats[targetDefSeat];
       const defUntappedBlockers = defSeat.battlefield.filter(
-        (p) =>
-          !p.tapped &&
-          CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+        (p) => !p.tapped && isPermanentCurrentlyCreature(state, p)
       );
 
       const effectivePlan =
@@ -1202,7 +1202,7 @@ export function previewCombatMatchups(
   for (const aid of attackerIds) {
     const atk = atkSeat.battlefield.find((p) => p.instanceId === aid);
     if (!atk) continue;
-    const card = CARDS_BY_ID.get(extractCardId(atk.cardId));
+    const card = getArenaPermanentCardDef(atk);
     const aSt = arenaGetEffectiveStats(state, atk);
     const aFirst = arenaHasKeyword(atk, 'first strike');
     const aTrample = arenaHasKeyword(atk, 'trample');
@@ -1311,6 +1311,7 @@ export function arenaCastSpellSmart(
 ): ArenaDuelState {
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
+  if (!canCastSpellAtTarget(state, seatId, card, target)) return state;
   const plan = planSmartAutoTap(state, seatId, card, {
     excludeHandInstanceId: cardInstanceId,
   });
@@ -1337,6 +1338,9 @@ export function arenaPushSpellToStackSmart(
 ): ArenaDuelState {
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
+  if (!canCastSpellAtTarget(state, seatId, card, target, chosenModeIndex)) {
+    return state;
+  }
   const plan = planSmartAutoTap(state, seatId, card, {
     excludeHandInstanceId: cardInstanceId,
   });

@@ -143,6 +143,17 @@ export function isLegalRemovalTarget(
     return isCurrentlyCreature || isPw;
   }
 
+  // Official Shriekmaw: destroy target NONARTIFACT, NONBLACK creature.
+  if (spellCard.id === 'shriekmaw') {
+    const isArtifact =
+      targetCard.type === 'ARTIFACT' ||
+      ARTIFACT_CREATURE_IDS.has(targetCard.id) ||
+      targetCard.keywords.some((k) => k.toUpperCase() === 'ARTIFACT');
+    if (isArtifact) return false;
+    if (targetCard.colors.includes('B')) return false;
+    return isCurrentlyCreature;
+  }
+
   if (!isCurrentlyCreature) return false;
 
   if (spellCard.id === 'go-for-the-throat') {
@@ -164,6 +175,293 @@ export function isLegalRemovalTarget(
     return false;
   }
   return true;
+}
+
+export type ArenaSpellTargetKind =
+  | 'NONE'
+  | 'ENEMY_CREATURE'
+  | 'ENEMY_ARTIFACT'
+  | 'ENEMY_ENCHANTMENT'
+  | 'ENEMY_CREATURE_OR_ARTIFACT'
+  | 'ENEMY_CREATURE_OR_FACE'
+  | 'ENEMY_PLAYER'
+  | 'FRIENDLY_CREATURE';
+
+function oracleActionTargetKind(
+  actions: OracleEffectAction[]
+): ArenaSpellTargetKind {
+  let enemyCreature = false;
+  let enemyArtifact = false;
+  let enemyEnchantment = false;
+  let face = false;
+  let enemyPlayer = false;
+  let friendly = false;
+  for (const a of actions) {
+    switch (a.kind) {
+      case 'DEAL_DAMAGE':
+        enemyCreature = true;
+        if (a.canTargetPlayer) face = true;
+        break;
+      case 'DESTROY_CREATURE':
+      case 'EXILE_CREATURE':
+      case 'BOUNCE_CREATURE':
+      case 'TAP_ENEMY_CREATURE':
+      case 'SHRINK_CREATURE':
+        enemyCreature = true;
+        break;
+      case 'DESTROY_ARTIFACT':
+        enemyArtifact = true;
+        break;
+      case 'DESTROY_ENCHANTMENT':
+        enemyEnchantment = true;
+        break;
+      case 'PUMP_CREATURE':
+      case 'GRANT_TEMP_KEYWORD':
+      case 'ADD_PLUS_ONE':
+        friendly = true;
+        break;
+      case 'EXILE_OPPONENT_HAND_NONLAND':
+      case 'DISCARD_OPPONENT_HAND_NONLAND':
+      case 'REVEAL_OPPONENT_HAND':
+        enemyPlayer = true;
+        break;
+      default:
+        break;
+    }
+  }
+  if (enemyCreature && face) return 'ENEMY_CREATURE_OR_FACE';
+  if (enemyCreature && enemyArtifact) return 'ENEMY_CREATURE_OR_ARTIFACT';
+  if (enemyCreature) return 'ENEMY_CREATURE';
+  if (enemyArtifact) return 'ENEMY_ARTIFACT';
+  if (enemyEnchantment) return 'ENEMY_ENCHANTMENT';
+  if (enemyPlayer) return 'ENEMY_PLAYER';
+  if (friendly) return 'FRIENDLY_CREATURE';
+  return 'NONE';
+}
+
+/**
+ * Determines whether a spell requires the player to choose a target (and which
+ * kind of target is legal). Used by the battlefield UI so spells never resolve
+ * with an automatically chosen target — the player always picks.
+ */
+export function getArenaSpellTargetKind(
+  card: CardDef,
+  opts?: { modeIndex?: number; rulesMode?: RulesMode }
+): ArenaSpellTargetKind {
+  if (card.type === 'LAND') return 'NONE';
+  // Only Instants/Sorceries choose targets at cast time in this engine
+  // (ETB triggers from creatures/artifacts/enchantments resolve automatically).
+  if (card.type !== 'INSTANT' && card.type !== 'SORCERY') return 'NONE';
+
+  // Modal spells ("Choose one — • ... • ..."): the target depends on the chosen mode
+  const modes = parseOracleSpellModes(card);
+  if (modes.length >= 2) {
+    const chosen = modes[opts?.modeIndex ?? 0];
+    if (!chosen) return 'NONE';
+    return oracleActionTargetKind(chosen.actions);
+  }
+
+  switch (card.rulesId) {
+    case 'COUNTER_TARGET_SPELL':
+    case 'SEARCH_TWO_BASIC_LANDS':
+    case 'ADD_BBB':
+    case 'DRAW_3_PUT_2_TOP':
+      return 'NONE';
+    case 'DURESS_DISCARD_NONCREATURE':
+    case 'THOUGHTSEIZE_DISCARD_NONLAND':
+      return 'ENEMY_PLAYER';
+    case 'DEAL_3_ANY_TARGET':
+      return 'ENEMY_CREATURE_OR_FACE';
+    case 'TORCH_DEAL_2_OR_3':
+      return opts?.rulesMode === 'OFFICIAL_MTG'
+        ? 'ENEMY_CREATURE'
+        : 'ENEMY_CREATURE_OR_FACE';
+    case 'DAMAGE_3_CREATURE_OR_ARTIFACT':
+      return 'ENEMY_CREATURE_OR_ARTIFACT';
+    case 'EXILE_CREATURE_GAIN_POWER_LIFE':
+    case 'DESTROY_CREATURE_CMC_2_OR_4':
+    case 'BITTER_TRIUMPH_DESTROY':
+      return 'ENEMY_CREATURE';
+    case 'DESTROY_TARGET_CREATURE': {
+      // Dynamic cards cached with this rulesId may actually be board wipes (no single target)
+      if (
+        modes.some((m) =>
+          m.actions.some(
+            (a) =>
+              a.kind === 'DESTROY_ALL_CREATURES' ||
+              a.kind === 'EXILE_ALL_CREATURES'
+          )
+        )
+      ) {
+        return 'NONE';
+      }
+      return 'ENEMY_CREATURE';
+    }
+    default:
+      break;
+  }
+
+  // Dynamic / Oracle-only spells: inspect the parsed mode actions
+  if (modes.length === 0) return 'NONE';
+  return oracleActionTargetKind(modes[0].actions);
+}
+
+function spellRequiresRemovalLegality(card: CardDef): boolean {
+  if (
+    card.id === 'shriekmaw' ||
+    card.id === 'abrade' ||
+    card.id === 'torch-the-tower' ||
+    card.id === 'bitter-triumph' ||
+    card.id === 'fatal-push' ||
+    card.id === 'go-for-the-throat' ||
+    card.id === 'doom-blade' ||
+    card.id === 'swords-to-plowshares' ||
+    card.id === 'path-to-exile'
+  ) {
+    return true;
+  }
+  return (
+    card.rulesId === 'EXILE_CREATURE_GAIN_POWER_LIFE' ||
+    card.rulesId === 'DESTROY_CREATURE_CMC_2_OR_4' ||
+    card.rulesId === 'BITTER_TRIUMPH_DESTROY' ||
+    card.rulesId === 'DESTROY_TARGET_CREATURE' ||
+    card.rulesId === 'TORCH_DEAL_2_OR_3'
+  );
+}
+
+function isValidSpellTargetChoice(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  target: ArenaTarget | undefined,
+  kind: ArenaSpellTargetKind
+): boolean {
+  if (kind === 'NONE') return true;
+  if (!target) return false;
+
+  if (kind === 'FRIENDLY_CREATURE') {
+    if (target.seatId !== seatId || !target.permanentId) return false;
+    const perm = state.seats[seatId].battlefield.find(
+      (p) => p.instanceId === target.permanentId
+    );
+    return Boolean(perm && isPermanentCurrentlyCreature(state, perm));
+  }
+
+  if (target.seatId === seatId) return false;
+  const tSeat = state.seats[target.seatId];
+  if (!tSeat || tSeat.eliminated) return false;
+
+  if (kind === 'ENEMY_PLAYER') return !target.permanentId;
+
+  if (!target.permanentId) {
+    // Choosing the player's face is only legal for "any target"/"target player" spells
+    return kind === 'ENEMY_CREATURE_OR_FACE';
+  }
+
+  const perm = tSeat.battlefield.find((p) => p.instanceId === target.permanentId);
+  if (!perm) return false;
+  const tCard = getArenaPermanentCardDef(perm);
+  if (!tCard) return false;
+
+  const legalOpts = {
+    revoltActive:
+      state.rulesMode !== 'OFFICIAL_MTG' ||
+      Boolean(state.turnFlags.revoltActiveThisTurn),
+    targetIsCurrentlyCreature: isPermanentCurrentlyCreature(state, perm),
+    targetIsPlaneswalker: isPlaneswalkerCard(tCard),
+  };
+
+  switch (kind) {
+    case 'ENEMY_CREATURE':
+      if (spellRequiresRemovalLegality(card)) {
+        return isLegalRemovalTarget(card, tCard, legalOpts);
+      }
+      return (
+        legalOpts.targetIsCurrentlyCreature ||
+        legalOpts.targetIsPlaneswalker
+      );
+    case 'ENEMY_CREATURE_OR_ARTIFACT':
+      if (tCard.type === 'ARTIFACT') return true;
+      return isLegalRemovalTarget(card, tCard, legalOpts);
+    case 'ENEMY_CREATURE_OR_FACE':
+      return (
+        legalOpts.targetIsCurrentlyCreature ||
+        legalOpts.targetIsPlaneswalker ||
+        tCard.type === 'CREATURE'
+      );
+    case 'ENEMY_ARTIFACT':
+      return tCard.type === 'ARTIFACT';
+    case 'ENEMY_ENCHANTMENT':
+      return tCard.type === 'ENCHANTMENT';
+    default:
+      return false;
+  }
+}
+
+function hasAnyLegalSpellTarget(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  kind: ArenaSpellTargetKind
+): boolean {
+  if (kind === 'NONE') return true;
+  if (kind === 'ENEMY_PLAYER' || kind === 'ENEMY_CREATURE_OR_FACE') {
+    return getEnemySeatIds(state, seatId).some(
+      (eid) => state.seats[eid] && !state.seats[eid].eliminated
+    );
+  }
+  if (kind === 'FRIENDLY_CREATURE') {
+    return state.seats[seatId].battlefield.some((p) =>
+      isValidSpellTargetChoice(
+        state,
+        seatId,
+        card,
+        { seatId, permanentId: p.instanceId },
+        kind
+      )
+    );
+  }
+  for (const eid of getEnemySeatIds(state, seatId)) {
+    const eSeat = state.seats[eid];
+    if (!eSeat || eSeat.eliminated) continue;
+    for (const p of eSeat.battlefield) {
+      if (
+        isValidSpellTargetChoice(
+          state,
+          seatId,
+          card,
+          { seatId: eid, permanentId: p.instanceId },
+          kind
+        )
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns whether `card` can legally be cast right now with the given target
+ * (or, when target is omitted, whether any legal target exists on the board).
+ * Prevents spells from being put on the stack without a legal target.
+ */
+export function canCastSpellAtTarget(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  target?: ArenaTarget,
+  chosenModeIndex?: number
+): boolean {
+  const kind = getArenaSpellTargetKind(card, {
+    modeIndex: chosenModeIndex,
+    rulesMode: state.rulesMode,
+  });
+  if (kind === 'NONE') return true;
+  if (target) {
+    return isValidSpellTargetChoice(state, seatId, card, target, kind);
+  }
+  return hasAnyLegalSpellTarget(state, seatId, card, kind);
 }
 
 export interface PermanentCounters {
@@ -487,6 +785,8 @@ export interface CreateArenaDuelOptions {
 export interface ArenaTarget {
   seatId: SeatId;
   permanentId?: string;
+  /** Explicitly targets the player's face (e.g. "any target" damage), not a permanent. */
+  face?: boolean;
 }
 
 const ALL_MANA: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
@@ -688,7 +988,9 @@ export function isPermanentCurrentlyCreature(
   perm: ArenaPermanent
 ): boolean {
   if (perm.isToken) {
-    return (perm.tokenToughness ?? 0) > 0;
+    const netCounters =
+      (perm.counters?.plusOne ?? 0) - (perm.counters?.minusOne ?? 0);
+    return (perm.tokenToughness ?? 0) + netCounters > 0;
   }
   const cid = extractCardId(perm.cardId);
   const card = CARDS_BY_ID.get(cid);
@@ -1051,6 +1353,19 @@ export function arenaGetEffectiveStats(
     toughness = types.size + 1;
   }
 
+  // Official Nighthawk Scavenger: power = 1 + number of card types in opponents' graveyards.
+  if (!perm.isToken && extractCardId(perm.cardId) === 'nighthawk-scavenger') {
+    const oppTypes = new Set<string>();
+    for (const sid of state.seatOrder) {
+      if (sid === perm.controller) continue;
+      for (const gid of state.seats[sid].graveyard) {
+        const d = CARDS_BY_ID.get(extractCardId(gid));
+        if (d) oppTypes.add(d.type);
+      }
+    }
+    power = 1 + oppTypes.size;
+  }
+
   // Official Delver of Secrets // Insectile Aberration transform (1/1 -> 3/2 Flying)
   if (!perm.isToken && extractCardId(perm.cardId) === 'delver-of-secrets' && perm.isTransformed) {
     power = 3;
@@ -1186,6 +1501,8 @@ export function arenaCanAttack(
   } else if (!perm.isToken) {
     const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
     if (!card) return false;
+    const cid = extractCardId(perm.cardId);
+    if (isPlaneswalkerCard(card) && cid !== 'gideon-blackblade') return false;
     if (getPermanentSubtype(card) === 'VEHICLE') {
       if (!perm.isCrewedThisTurn) return false;
     } else if (card.type !== 'CREATURE') {
@@ -1210,6 +1527,8 @@ export function arenaCanBlock(
   } else if (!blocker.isToken) {
     const bc = CARDS_BY_ID.get(extractCardId(blocker.cardId));
     if (!bc) return false;
+    const bcid = extractCardId(blocker.cardId);
+    if (isPlaneswalkerCard(bc) && bcid !== 'gideon-blackblade') return false;
     if (getPermanentSubtype(bc) === 'VEHICLE') {
       if (!blocker.isCrewedThisTurn) return false;
     } else if (bc.type !== 'CREATURE') {
@@ -1365,7 +1684,7 @@ function arenaAmass(
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   const existingArmy = seat.battlefield.find(
-    (p) => p.isArmy || p.cardId === 'dreadhorde-butcher'
+    (p) => p.isArmy || extractCardId(p.cardId) === 'token-zombie-army'
   );
 
   if (existingArmy) {
@@ -1383,15 +1702,20 @@ function arenaAmass(
 
   const armyPerm: ArenaPermanent = {
     instanceId: `ap_army_${seatId.toLowerCase()}_${state.nextInstanceSeq}`,
-    cardId: 'dreadhorde-butcher',
+    cardId: 'token-zombie-army',
     controller: seatId,
     tapped: false,
     summoningSickness: false,
     tempPowerMod: 0,
     tempToughnessMod: 0,
+    isToken: true,
+    tokenName: 'Exército Zumbi',
+    tokenPower: 0,
+    tokenToughness: 0,
+    tokenKeywords: ['Zombie'],
     counters: {
       ...emptyCounters(),
-      plusOne: Math.max(0, amount - 1),
+      plusOne: Math.max(0, amount),
     },
     isArmy: true,
   };
@@ -1769,9 +2093,17 @@ function applyEtbTriggers(
         const opp = next.seats[eid];
         if (!opp) continue;
         for (const p of opp.battlefield) {
-          const d = CARDS_BY_ID.get(extractCardId(p.cardId));
-          if (d?.type !== 'CREATURE') continue;
-          if (!isLegalRemovalTarget(card, d)) continue;
+          const d = getArenaPermanentCardDef(p);
+          if (!d) continue;
+          if (!isPermanentCurrentlyCreature(next, p)) continue;
+          if (
+            !isLegalRemovalTarget(card, d, {
+              targetIsCurrentlyCreature: true,
+              targetIsPlaneswalker: false,
+            })
+          ) {
+            continue;
+          }
           const pwr = arenaGetEffectiveStats(next, p).power;
           if (!bestTarget || pwr > bestTarget.power) {
             bestTarget = { enemyId: eid, perm: p, power: pwr };
@@ -2099,13 +2431,7 @@ function applyUpkeepTriggers(state: ArenaDuelState, seatId: SeatId): ArenaDuelSt
     if (!card) continue;
 
     if (card.rulesId === 'WOTS_DREADHORDE_INVASION') {
-      next = checkArenaWinner({
-        ...next,
-        seats: {
-          ...next.seats,
-          [seatId]: { ...next.seats[seatId], life: next.seats[seatId].life - 1 },
-        },
-      });
+      next = applyHpDelta(next, seatId, -1, card.name);
       if (!next.winnerTeam) {
         next = arenaAmass(next, seatId, 1, card.name);
       }
@@ -3575,6 +3901,49 @@ function applySpellCastTriggers(
 }
 
 /**
+ * Official Eidolon of the Great Revel: whenever a player casts a spell with
+ * mana value 3 or less, Eidolon deals 2 damage to that player.
+ */
+function applyEidolonTriggers(
+  state: ArenaDuelState,
+  casterSeatId: SeatId,
+  castCard: CardDef
+): ArenaDuelState {
+  if (castCard.type === 'LAND') return state;
+  let next = state;
+  for (const sid of next.seatOrder) {
+    const seat = next.seats[sid];
+    if (!seat || seat.eliminated) continue;
+    const eidolonPerm = seat.battlefield.find((p) => {
+      const c = getArenaPermanentCardDef(p);
+      if (!c) return false;
+      return (
+        c.id === 'eidolon-great-revel' ||
+        c.name.toLowerCase().trim() === 'eidolon of the great revel'
+      );
+    });
+    if (!eidolonPerm) continue;
+    const eidolonCard = getArenaPermanentCardDef(eidolonPerm);
+    const mv = castCard.cmc;
+    if (mv > 3) continue;
+    next = applyHpDelta(
+      next,
+      casterSeatId,
+      -2,
+      `${eidolonCard?.name ?? 'Eidolon of the Great Revel'} (${castCard.name})`
+    );
+    next = pushTrigger(
+      next,
+      'CAST',
+      eidolonCard?.name ?? 'Eidolon of the Great Revel',
+      seat.name,
+      `${next.seats[casterSeatId]?.name ?? 'Jogador'} conjurou ${castCard.name} (MV ${mv}) — sofreu 2 de dano!`
+    );
+  }
+  return next;
+}
+
+/**
  * Pushes a spell from hand onto A Pilha (The Stack — LIFO MTG rules).
  * Pays mana & removes card from hand immediately; effect resolves via arenaResolveTopOfStack.
  */
@@ -3591,6 +3960,29 @@ export function arenaPushSpellToStack(
   if (idx < 0) return state;
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
+
+  // Official targeting rule: spells that require a target cannot be cast without a legal target
+  const targetKind = getArenaSpellTargetKind(card, {
+    modeIndex: chosenModeIndex,
+    rulesMode: state.rulesMode,
+  });
+  if (targetKind !== 'NONE') {
+    if (target && !isValidSpellTargetChoice(state, seatId, card, target, targetKind)) {
+      return {
+        ...state,
+        log: [...state.log, `⚠️ ${card.name}: alvo escolhido é inválido.`],
+      };
+    }
+    if (!target && !hasAnyLegalSpellTarget(state, seatId, card, targetKind)) {
+      return {
+        ...state,
+        log: [
+          ...state.log,
+          `⚠️ ${card.name} não pode ser conjurada: não há alvo legal em campo.`,
+        ],
+      };
+    }
+  }
 
   // Enforce Official Format Banlist at cast time (banned cards cannot be cast in official formats!)
   if (state.rulesMode === 'OFFICIAL_MTG' && state.mtgFormat && state.mtgFormat !== 'CASUAL') {
@@ -3669,6 +4061,9 @@ export function arenaPushSpellToStack(
   if (card.type !== 'CREATURE') {
     next = applySpellCastTriggers(next, seatId);
   }
+
+  // Official Eidolon of the Great Revel: 2 damage to any player casting a spell with MV <= 3
+  next = applyEidolonTriggers(next, seatId, card);
 
   // Official Ledger Shredder Connive trigger: whenever ANY player casts their 2nd spell each turn
   if (nextCastCount === 2) {
@@ -4481,7 +4876,17 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     );
   }
 
-  if (card.id === 'thoughtseize-echo' && targetSeat.hand.length > 0) {
+  if (card.id === 'thoughtseize-echo') {
+    if (targetSeat.hand.length === 0) {
+      next = applyHpDelta(next, seatId, -2, card.name);
+      return checkArenaWinner({
+        ...next,
+        log: [
+          ...next.log,
+          `👁️ ${card.name}: ${targetSeat.name} não tinha cartas na mão — ${seat.name} perdeu 2 de vida.`,
+        ],
+      });
+    }
     if (seatId === 'PLAYER') {
       return {
         ...next,
@@ -6700,6 +7105,50 @@ export function arenaCreateToken(
 }
 
 /**
+ * Resolves the CardDef backing any battlefield permanent, including tokens.
+ * Token permanents have no entry in the static catalog, so we synthesize a
+ * faithful CardDef from the permanent's token metadata (power/toughness/name).
+ */
+export function getArenaPermanentCardDef(
+  perm: ArenaPermanent
+): CardDef | undefined {
+  const direct = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (direct) return direct;
+  if (!perm.isToken) return undefined;
+
+  const cardId = extractCardId(perm.cardId);
+  const spec = Object.values(PREDEFINED_TOKEN_SPECS).find(
+    (s) => s.cardId === cardId
+  );
+  const isLand = cardId.startsWith('token-land');
+  const isArtifactToken =
+    Boolean(spec?.keywords.some((k) => k.toLowerCase() === 'artifact')) ||
+    /^token-(treasure|gold|food|clue|blood|map|junk|powerstone|incubator|lander)/.test(
+      cardId
+    );
+  const power = perm.tokenPower ?? spec?.power ?? 0;
+  const toughness = perm.tokenToughness ?? spec?.toughness ?? 0;
+  const isCreatureToken =
+    !isLand && (!isArtifactToken || power > 0 || toughness > 0);
+  return {
+    id: perm.cardId,
+    name: perm.tokenName ?? spec?.label ?? 'Ficha',
+    colors: [],
+    manaCost: '',
+    cmc: 0,
+    type: isLand ? 'LAND' : isCreatureToken ? 'CREATURE' : 'ARTIFACT',
+    power: isCreatureToken ? power : undefined,
+    toughness: isCreatureToken ? toughness : undefined,
+    keywords: perm.tokenKeywords ?? spec?.keywords ?? [],
+    rulesId: isLand ? 'TOKEN_LAND_ANY_COLOR' : 'VANILLA_KEYWORDS',
+    realBrlRef: 0,
+    goldPrice: 0,
+    tierCap: 'COMMON',
+    regionTag: 'TOKEN',
+  };
+}
+
+/**
  * Official MTG Equip mechanic: attaches an Equipment artifact to a target creature
  * you control (costs 1 generic mana from the current pool).
  */
@@ -7626,7 +8075,8 @@ function executeOracleActions(
 
       case 'DEAL_DAMAGE': {
         const dmg = act.amount ?? 2;
-        const found = pickTargetEnemyCreature();
+        const explicitFace = Boolean(opts?.target?.face);
+        const found = explicitFace ? null : pickTargetEnemyCreature();
         if (found) {
           const { eid, perm: tPerm } = found;
           const stats = arenaGetEffectiveStats(next, tPerm);
@@ -7690,7 +8140,15 @@ function executeOracleActions(
         const wantType = act.kind === 'DESTROY_ARTIFACT' ? 'ARTIFACT' : 'ENCHANTMENT';
         if (enemyId) {
           const eSeat = next.seats[enemyId];
-          const targetPerm = eSeat.battlefield.find(
+          const chosenPerm = opts?.target?.permanentId
+            ? eSeat.battlefield.find(
+                (p) =>
+                  p.instanceId === opts.target?.permanentId &&
+                  CARDS_BY_ID.get(extractCardId(p.cardId))?.type === wantType &&
+                  !arenaHasKeyword(p, 'hexproof')
+              )
+            : undefined;
+          const targetPerm = chosenPerm ?? eSeat.battlefield.find(
             (p) =>
               !p.isToken &&
               CARDS_BY_ID.get(extractCardId(p.cardId))?.type === wantType &&

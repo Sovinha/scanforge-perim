@@ -118,6 +118,8 @@ import {
   createStoryArenaDuel,
   getCardsToBottomForMulligan,
   getEnemySeatIds,
+  getArenaPermanentCardDef,
+  getArenaSpellTargetKind,
   getPlaneswalkerAbilities,
   getProducibleManaColors,
   isCardEligibleForHandReveal,
@@ -155,7 +157,7 @@ import {
 } from '@/engine/mtgAdvancedMechanics';
 import { extractCardId } from '@/engine/duelTypes';
 import { formatStars } from '@/engine/towerModifiers';
-import { getSpellTargetRequirement, getTotalMana } from '@/engine/rules';
+import { getTotalMana } from '@/engine/rules';
 import {
   MTG_CARD_BACK_SVG,
   getCharacterPortraitUrl,
@@ -213,7 +215,14 @@ import { useGameStore } from '@/store/useGameStore';
 const MANA_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 
 type PendingTarget =
-  | { kind: 'SPELL'; cardInstanceId: string; card: CardDef; allowFace: boolean }
+  | {
+      kind: 'SPELL';
+      cardInstanceId: string;
+      card: CardDef;
+      allowFace: boolean;
+      allowFriendlyCreature?: boolean;
+      chosenModeIndex?: number;
+    }
   | {
       kind: 'ACTIVATED_ABILITY';
       permId: string;
@@ -435,6 +444,16 @@ export function DuelBoard() {
     Array<{ attackerId: string; blockerId: string }>
   >([]);
   const [pendingTarget, setPendingTarget] = useState<PendingTarget | null>(null);
+  const pendingSpellTargetKind = useMemo(
+    () =>
+      pendingTarget?.kind === 'SPELL'
+        ? getArenaSpellTargetKind(pendingTarget.card, {
+            modeIndex: pendingTarget.chosenModeIndex,
+            rulesMode: arena?.rulesMode,
+          })
+        : null,
+    [pendingTarget, arena?.rulesMode]
+  );
   const [pendingManaPicker, setPendingManaPicker] = useState<{
     permId: string;
     cardName: string;
@@ -1041,7 +1060,7 @@ export function DuelBoard() {
       // Feed match outcome into persistent AI learning memory for future duels/story
       const playerCardsSeen = [
         ...arena.seats.PLAYER.battlefield.map(
-          (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.name ?? ''
+          (p) => getArenaPermanentCardDef(p)?.name ?? ''
         ),
         ...arena.seats.PLAYER.graveyard.map(
           (cid) => CARDS_BY_ID.get(extractCardId(cid))?.name ?? ''
@@ -1734,7 +1753,8 @@ export function DuelBoard() {
           arena,
           'PLAYER',
           pendingTarget.cardInstanceId,
-          target
+          target,
+          pendingTarget.chosenModeIndex
         )
       );
     } else if (pendingTarget.kind === 'ACTIVATED_ABILITY') {
@@ -1943,20 +1963,20 @@ export function DuelBoard() {
     );
 
     const lands = seat.battlefield.filter(
-      (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
+      (p) => getArenaPermanentCardDef(p)?.type === 'LAND'
     );
     const creatures = seat.battlefield.filter(
-      (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+      (p) => getArenaPermanentCardDef(p)?.type === 'CREATURE'
     );
     const artifacts = seat.battlefield.filter((p) => {
-      const t = CARDS_BY_ID.get(extractCardId(p.cardId))?.type;
+      const t = getArenaPermanentCardDef(p)?.type;
       return t !== 'LAND' && t !== 'CREATURE';
     });
     const hasBothLanes =
       creatures.length > 0 && (lands.length > 0 || artifacts.length > 0);
 
     const renderPermanent = (perm: ArenaPermanent) => {
-      const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+      const card = getArenaPermanentCardDef(perm);
       if (!card) return null;
       const stats =
         card.type === 'CREATURE'
@@ -2015,20 +2035,38 @@ export function DuelBoard() {
           ? playerBlockPairs.filter((b) => b.attackerId === perm.instanceId).length
           : 0;
 
+      const spellAllowsEnemyCreature =
+        pendingSpellTargetKind === 'ENEMY_CREATURE' ||
+        pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT' ||
+        pendingSpellTargetKind === 'ENEMY_CREATURE_OR_FACE';
+      const spellAllowsEnemyArtifact =
+        pendingSpellTargetKind === 'ENEMY_ARTIFACT' ||
+        pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT';
+      const spellAllowsEnemyEnchantment =
+        pendingSpellTargetKind === 'ENEMY_ENCHANTMENT';
+      const isSpellTargetablePermanent =
+        (spellAllowsEnemyCreature && card.type === 'CREATURE') ||
+        (spellAllowsEnemyArtifact && card.type === 'ARTIFACT') ||
+        (spellAllowsEnemyEnchantment && card.type === 'ENCHANTMENT');
       const isValidEnemyTarget =
         isEnemy &&
-        card.type === 'CREATURE' &&
-        Boolean(
-          pendingTarget &&
-            (pendingTarget.kind === 'SPELL' ||
-              pendingTarget.kind === 'ACTIVATED_ABILITY' ||
-              pendingTarget.ability === 'PING')
-        );
+        Boolean(pendingTarget) &&
+        (pendingTarget!.kind === 'SPELL'
+          ? isSpellTargetablePermanent
+          : card.type === 'CREATURE' &&
+            (pendingTarget!.kind === 'ACTIVATED_ABILITY' ||
+              (pendingTarget!.kind === 'MUGIC' &&
+                pendingTarget!.ability === 'PING')));
       const isValidFriendlyTarget =
         isHumanSeat &&
         card.type === 'CREATURE' &&
         pendingTarget?.kind === 'MUGIC' &&
         pendingTarget.ability === 'PUMP';
+      const isValidFriendlySpellTarget =
+        isHumanSeat &&
+        card.type === 'CREATURE' &&
+        pendingTarget?.kind === 'SPELL' &&
+        Boolean(pendingTarget.allowFriendlyCreature);
       const isValidEquipTarget =
         isHumanSeat && card.type === 'CREATURE' && Boolean(pendingEquip);
 
@@ -2052,6 +2090,10 @@ export function DuelBoard() {
           return;
         }
         if (isValidFriendlyTarget) {
+          resolvePendingTarget({ seatId: 'PLAYER', permanentId: perm.instanceId });
+          return;
+        }
+        if (isValidFriendlySpellTarget) {
           resolvePendingTarget({ seatId: 'PLAYER', permanentId: perm.instanceId });
           return;
         }
@@ -2206,7 +2248,7 @@ export function DuelBoard() {
           const myCreatures = seat.battlefield.filter(
             (p) =>
               p.instanceId !== perm.instanceId &&
-              CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+              getArenaPermanentCardDef(p)?.type === 'CREATURE'
           );
           if (myCreatures.length === 1) {
             playSfx('SPELL');
@@ -2291,7 +2333,7 @@ export function DuelBoard() {
           (p) =>
             p.instanceId !== perm.instanceId &&
             !p.tapped &&
-            CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+            getArenaPermanentCardDef(p)?.type === 'CREATURE'
         );
 
       const roomUnlockCostStr =
@@ -2323,7 +2365,7 @@ export function DuelBoard() {
         ? seat.battlefield.find(
             (p) =>
               p.instanceId !== perm.instanceId &&
-              CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'CREATURE'
+              getArenaPermanentCardDef(p)?.type === 'CREATURE'
           )
         : undefined;
 
@@ -2346,7 +2388,7 @@ export function DuelBoard() {
         (p) => p.equippedToPermId === perm.instanceId
       );
       const equippedLabel = equippedToTarget
-        ? `Em ${CARDS_BY_ID.get(extractCardId(equippedToTarget.cardId))?.name ?? 'Criatura'}`
+        ? `Em ${getArenaPermanentCardDef(equippedToTarget)?.name ?? 'Criatura'}`
         : attachedEquipPerm || perm.attachedGearId
           ? `Equipado`
           : null;
@@ -2450,7 +2492,12 @@ export function DuelBoard() {
           isSelectedBlocker={isSelectedBlocker}
           isBlockableEnemyAttacker={isBlockableEnemyAttacker}
           blockersOnThisAttacker={blockersOnThisAttacker}
-          isValidSpellTarget={isValidEnemyTarget || isValidFriendlyTarget || isValidEquipTarget}
+          isValidSpellTarget={
+            isValidEnemyTarget ||
+            isValidFriendlyTarget ||
+            isValidFriendlySpellTarget ||
+            isValidEquipTarget
+          }
           isFxHighlighted={isFxHighlighted}
           matchupPreview={matchupPreview}
           abilityPill={abilityPill}
@@ -2515,9 +2562,9 @@ export function DuelBoard() {
       tapped: boolean;
       perms: ArenaPermanent[];
     }) => {
-      const card = CARDS_BY_ID.get(extractCardId(stack.cardId));
-      if (!card) return null;
       const topPerm = stack.perms[0];
+      const card = getArenaPermanentCardDef(topPerm);
+      if (!card) return null;
       const count = stack.perms.length;
       const canTapOne =
         isHumanSeat &&
@@ -2579,7 +2626,7 @@ export function DuelBoard() {
         disabled={!isEnemy || seat.eliminated}
         onClick={() => {
           if (pendingTarget?.allowFace) {
-            resolvePendingTarget({ seatId });
+            resolvePendingTarget({ seatId, face: true });
           } else {
             playSfx('CLICK');
             setTargetSeatId(seatId);
@@ -2993,18 +3040,24 @@ export function DuelBoard() {
                           });
                           return;
                         }
-                        const req = getSpellTargetRequirement(card);
+                        const req = getArenaSpellTargetKind(card, {
+                          rulesMode: arena.rulesMode,
+                        });
                         if (req === 'NONE') {
                           playSfx('SPELL');
                           setArena(
                             arenaPushSpellToStackSmart(arena, 'PLAYER', handId)
                           );
                         } else {
+                          playSfx('CLICK');
                           setPendingTarget({
                             kind: 'SPELL',
                             cardInstanceId: handId,
                             card,
-                            allowFace: req === 'ANY_CREATURE_OR_OPPONENT',
+                            allowFace:
+                              req === 'ENEMY_CREATURE_OR_FACE' ||
+                              req === 'ENEMY_PLAYER',
+                            allowFriendlyCreature: req === 'FRIENDLY_CREATURE',
                           });
                         }
                       } else {
@@ -4339,7 +4392,23 @@ export function DuelBoard() {
               <Crosshair className="h-4 w-4 shrink-0 text-rose-400" />
               <span className="font-display font-bold text-white">
                 {pendingTarget.kind === 'SPELL'
-                  ? `Alvo para ${pendingTarget.card.name}`
+                  ? `Alvo para ${pendingTarget.card.name}${
+                      pendingSpellTargetKind === 'FRIENDLY_CREATURE'
+                        ? ' — escolha uma criatura sua'
+                        : pendingSpellTargetKind === 'ENEMY_CREATURE_OR_FACE'
+                          ? ' — criatura ou jogador'
+                          : pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT'
+                            ? ' — criatura ou artefato'
+                            : pendingSpellTargetKind === 'ENEMY_ARTIFACT'
+                              ? ' — artefato alvo'
+                              : pendingSpellTargetKind === 'ENEMY_ENCHANTMENT'
+                                ? ' — encantamento alvo'
+                                : pendingSpellTargetKind === 'ENEMY_PLAYER'
+                                  ? ' — escolha o oponente'
+                                  : pendingSpellTargetKind === 'ENEMY_CREATURE'
+                                    ? ' — escolha a criatura'
+                                    : ''
+                    }`
                   : pendingTarget.kind === 'ACTIVATED_ABILITY'
                     ? `⚡ ${pendingTarget.card.name} (${pendingTarget.ability.shortLabel}) — escolha o alvo`
                     : pendingTarget.ability === 'PUMP'
@@ -4349,7 +4418,9 @@ export function DuelBoard() {
               {pendingTarget.allowFace && (
                 <button
                   type="button"
-                  onClick={() => resolvePendingTarget({ seatId: targetSeatId })}
+                  onClick={() =>
+                    resolvePendingTarget({ seatId: targetSeatId, face: true })
+                  }
                   className="rounded-md bg-[#d6a954] px-2.5 py-1 font-display text-[11px] font-bold text-[#0a0d13]"
                 >
                   Mirar em {arena.seats[targetSeatId]?.name}
@@ -5777,6 +5848,26 @@ export function DuelBoard() {
                     disabled={disabled}
                     onClick={() => {
                       if (disabled) return;
+                      const modeTargetKind = getArenaSpellTargetKind(
+                        pendingModalSpell.card,
+                        { modeIndex: idx, rulesMode: arena.rulesMode }
+                      );
+                      if (modeTargetKind !== 'NONE') {
+                        playSfx('CLICK');
+                        setPendingTarget({
+                          kind: 'SPELL',
+                          cardInstanceId: pendingModalSpell.handId,
+                          card: pendingModalSpell.card,
+                          allowFace:
+                            modeTargetKind === 'ENEMY_CREATURE_OR_FACE' ||
+                            modeTargetKind === 'ENEMY_PLAYER',
+                          allowFriendlyCreature:
+                            modeTargetKind === 'FRIENDLY_CREATURE',
+                          chosenModeIndex: idx,
+                        });
+                        setPendingModalSpell(null);
+                        return;
+                      }
                       playSfx('SPELL');
                       setArena(
                         arenaPushSpellToStackSmart(
