@@ -40,6 +40,7 @@ import {
   resolveTowerEventChoice,
   skipTowerDraft,
   startNewTowerRun,
+  startNewTowerRunWithCustomDeck,
   type TowerPersistedPayload,
 } from '@/engine/roguelikeTower';
 import {
@@ -54,6 +55,7 @@ import { useGameStore } from '@/store/useGameStore';
 
 export default function TowerRoguelikePage() {
   const router = useRouter();
+  const decks = useGameStore((s) => s.decks);
   const saveDeck = useGameStore((s) => s.saveDeck);
   const selectActiveDeck = useGameStore((s) => s.selectActiveDeck);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -220,6 +222,58 @@ export default function TowerRoguelikePage() {
             </div>
           </div>
         </section>
+
+        {/* Player's Own Decks Strip (Use Your Deck in the Tower!) */}
+        {decks.length > 0 && (
+          <section className="space-y-2.5 rounded-2xl border border-amber-400/35 bg-gradient-to-br from-amber-950/25 via-[#0a0f1c]/90 to-[#070a12]/95 p-4 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base font-extrabold text-[#f6e4ba]">
+                  🎒 Usar Meu Deck na Torre ({decks.length})
+                </h2>
+                <p className="font-mono text-[10.5px] text-slate-400">
+                  Escolha qualquer deck seu salvo ou importado para escalar os 100 Andares mantendo a progressão de Relíquias e Draft!
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2.5">
+              {decks.map((d) => {
+                const count = d.entries.reduce((acc, e) => acc + e.qty, 0);
+                return (
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => {
+                      playSfx('QUEST_CLAIM');
+                      setState(
+                        startNewTowerRunWithCustomDeck(
+                          d.name,
+                          d.entries,
+                          TOWER_STARTERS[0].startingRelicId
+                        )
+                      );
+                    }}
+                    className="group flex items-center gap-2.5 rounded-xl border border-white/15 bg-black/55 px-3.5 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-amber-400/80 hover:bg-amber-950/35"
+                  >
+                    <div className="flex items-center gap-0.5">
+                      {(d.colors && d.colors.length > 0 ? d.colors : (['C'] as const)).slice(0, 3).map((c) => (
+                        <MtgManaIcon key={c} color={c} size="xs" />
+                      ))}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="truncate font-display text-xs font-extrabold text-white group-hover:text-amber-200">
+                        {d.name}
+                      </p>
+                      <p className="font-mono text-[9.5px] text-slate-400">
+                        {count} cartas · ⚔️ Iniciar
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Choose Starter Deck with Archetype Filters & Random Run */}
         <section className="space-y-4">

@@ -903,6 +903,58 @@ export function startNewTowerRun(starterId: string): TowerPersistedPayload {
   return next;
 }
 
+/**
+ * Starts a 100-Floor Tower run using one of the player's own saved/imported decks.
+ */
+export function startNewTowerRunWithCustomDeck(
+  deckName: string,
+  entries: Array<{ cardId: string; qty: number }>,
+  startingRelicId?: string
+): TowerPersistedPayload {
+  const prev = loadTowerState();
+  const validEntries = entries.filter((e) => e.qty > 0);
+  if (validEntries.length === 0) {
+    return startNewTowerRun(TOWER_STARTERS[0].id);
+  }
+  const relicId =
+    startingRelicId && TOWER_RELICS_BY_ID.has(startingRelicId)
+      ? startingRelicId
+      : TOWER_STARTERS[0].startingRelicId;
+  const startRelic = TOWER_RELICS_BY_ID.get(relicId);
+  const maxHp = 20 + (startRelic?.extraMaxHp ?? 0);
+
+  const run: TowerRunState = {
+    runId: `tower_${Date.now().toString(36)}`,
+    active: true,
+    starterName: `${deckName} (Meu Deck)`,
+    floor: 1,
+    hp: maxHp,
+    maxHp,
+    coins: 25,
+    score: 0,
+    streak: 0,
+    phase: 'READY',
+    deckEntries: validEntries.map((e) => ({ ...e })),
+    relicIds: [relicId],
+    reviveUsed: false,
+    draftOptions: [],
+    draftFreeRerollsLeft: 0,
+    shopRelicOfferIds: [],
+    shopHealUsed: false,
+    shopRemoveUsed: false,
+  };
+
+  const next: TowerPersistedPayload = {
+    run,
+    meta: {
+      ...prev.meta,
+      totalRuns: prev.meta.totalRuns + 1,
+    },
+  };
+  saveTowerState(next);
+  return next;
+}
+
 export function recordTowerFloorVictory(
   remainingHp: number
 ): TowerPersistedPayload {

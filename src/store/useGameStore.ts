@@ -47,7 +47,7 @@ export const SAVE_SCHEMA_VERSION = 3;
 
 const STARTER_DECK: DeckArchetype = {
   id: 'deck-starter-perim',
-  name: 'Vanguarda de Perim (Inicial)',
+  name: 'Deck Básico Iniciante',
   format: 'Perim Starter',
   era: 'Sprint 1',
   tier: 'Starter',
@@ -58,15 +58,14 @@ const STARTER_DECK: DeckArchetype = {
   gearId: 'gear-mugic-conduit',
   mugicFocus: 'PUMP',
   entries: [
-    { cardId: 'forest', qty: 4 },
-    { cardId: 'mountain', qty: 4 },
+    { cardId: 'forest', qty: 6 },
+    { cardId: 'mountain', qty: 6 },
+    { cardId: 'plains', qty: 2 },
     { cardId: 'llanowar-elves', qty: 2 },
-    { cardId: 'lightning-bolt', qty: 2 },
-    { cardId: 'goblin-guide', qty: 2 },
+    { cardId: 'ornithopter', qty: 2 },
+    { cardId: 'savannah-lions', qty: 2 },
+    { cardId: 'rampant-growth', qty: 2 },
     { cardId: 'cultivate', qty: 1 },
-    { cardId: 'shivan-dragon', qty: 1 },
-    { cardId: 'sol-ring', qty: 1 },
-    { cardId: 'ornithopter', qty: 1 },
   ],
 };
 
@@ -77,33 +76,27 @@ const INITIAL_UNLOCKED_REGIONS = ALL_REGIONS.filter(
 ).map((r) => r.id);
 
 function buildInitialScans(): ScanInstance[] {
-  // Give 1 scan of each of the first 25 seed cards so player starts with full Sprint 1 baseline
-  return ALL_CARDS.slice(0, 25).map((card, index) => {
-    const serial = String(index + 1).padStart(3, '0');
-    const shortId = card.id
-      .replace(/[^a-zA-Z0-9]/g, '')
-      .slice(0, 4)
-      .toUpperCase()
-      .padEnd(4, 'X');
-
-    const quality: ScanQuality =
-      card.tierCap === 'RELIC'
-        ? 'PRISMATIC'
-        : card.tierCap === 'MYTHIC'
-          ? 'ENHANCED'
-          : 'STANDARD';
-
-    const suffix =
-      quality === 'PRISMATIC' ? 'PRM' : quality === 'ENHANCED' ? 'ENH' : 'STD';
-
-    return {
-      scanId: `seed_scan_${serial}_${card.id}`,
-      cardId: card.id,
-      scanCode: `INI-${shortId}-${serial}-${suffix}`,
-      quality,
-      lockedInDeck: STARTER_CARD_IDS.has(card.id),
-    };
-  });
+  // Start humble for Map & Story progression: only basic starter cards (upgrade via boosters!)
+  const starterUniqueIds = Array.from(STARTER_CARD_IDS);
+  return starterUniqueIds
+    .map((cid, index) => {
+      const card = ALL_CARDS.find((c) => c.id === cid);
+      if (!card) return null;
+      const serial = String(index + 1).padStart(3, '0');
+      const shortId = card.id
+        .replace(/[^a-zA-Z0-9]/g, '')
+        .slice(0, 4)
+        .toUpperCase()
+        .padEnd(4, 'X');
+      return {
+        scanId: `seed_scan_${serial}_${card.id}`,
+        cardId: card.id,
+        scanCode: `INI-${shortId}-${serial}-STD`,
+        quality: 'STANDARD' as ScanQuality,
+        lockedInDeck: true,
+      };
+    })
+    .filter((s): s is ScanInstance => s !== null);
 }
 
 function generateBlackMarketOffers(day: number): BlackMarketOffer[] {
