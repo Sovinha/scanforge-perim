@@ -34,6 +34,7 @@ import {
   validateDeckForFormat,
   type MtgFormatId,
 } from '../formats';
+import { isOfficialMtgCard } from '../scryfallArt';
 import {
   isPlaneswalkerCard,
   validateCommanderDeckOfficial,
@@ -495,8 +496,18 @@ function runOfficialMtgRulesTests() {
     'swamp',
     'island',
   ];
-  for (const fmt of ['PAUPER', 'STANDARD', 'MODERN', 'LEGACY', 'COMMANDER'] as MtgFormatId[]) {
-    const built = buildLegalNpcDeckForFormat(dirtyNpcCards, fmt);
+  for (const fmt of ['PAUPER', 'STANDARD', 'MODERN', 'LEGACY', 'COMMANDER', 'CASUAL'] as MtgFormatId[]) {
+    const built = buildLegalNpcDeckForFormat(
+      [...dirtyNpcCards, 'sensei-das-sombras-do-esgoto'],
+      fmt
+    );
+    for (const cid of built.deckCardIds) {
+      assert.equal(
+        isOfficialMtgCard(cid),
+        true,
+        `NPC em ${fmt} nunca deve usar carta inventada (${cid})`
+      );
+    }
     const counts = new Map<string, number>();
     for (const cid of built.deckCardIds) counts.set(cid, (counts.get(cid) ?? 0) + 1);
     const entries = Array.from(counts.entries()).map(([cardId, qty]) => ({ cardId, qty }));

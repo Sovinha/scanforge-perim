@@ -13,7 +13,10 @@ import {
   type DuelPhase,
   type MugicAbility,
 } from './duelTypes';
-import { getCharacterPortraitUrl } from './scryfallArt';
+import {
+  getCharacterPortraitUrl,
+  isOfficialMtgCard,
+} from './scryfallArt';
 import { getDynamicCardRecord } from './dynamicCards';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
@@ -549,9 +552,12 @@ function expandArchetype(deckId: string): string[] {
   if (!arch) return ['mountain', 'goblin-guide', 'lightning-bolt', 'shivan-dragon'];
   const out: string[] = [];
   for (const e of arch.entries) {
+    if (!isOfficialMtgCard(e.cardId)) continue;
     for (let i = 0; i < e.qty; i += 1) out.push(e.cardId);
   }
-  return out;
+  return out.length > 0
+    ? out
+    : ['mountain', 'goblin-guide', 'lightning-bolt', 'shivan-dragon'];
 }
 
 function drawFromSeat(seat: ArenaSeatState, count: number): ArenaSeatState {
@@ -1828,17 +1834,16 @@ function buildSeat(params: {
   seqStart: number;
 }): { seat: ArenaSeatState; nextSeq: number } {
   let seq = params.seqStart;
-  const normalizedNpc =
-    !params.isHuman && params.mtgFormat && params.mtgFormat !== 'CASUAL'
-      ? buildLegalNpcDeckForFormat(
-          params.rawCardIds,
-          params.mtgFormat,
-          params.preferredCommanderId
-        )
-      : {
-          deckCardIds: params.rawCardIds,
-          commanderCardId: params.preferredCommanderId,
-        };
+  const normalizedNpc = !params.isHuman
+    ? buildLegalNpcDeckForFormat(
+        params.rawCardIds,
+        params.mtgFormat ?? 'CASUAL',
+        params.preferredCommanderId
+      )
+    : {
+        deckCardIds: params.rawCardIds,
+        commanderCardId: params.preferredCommanderId,
+      };
   const shuffled = shuffle(
     buildDeckIds(normalizedNpc.deckCardIds, params.seatId.toLowerCase()),
     params.rng

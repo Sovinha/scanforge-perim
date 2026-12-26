@@ -4,6 +4,7 @@ import {
   ALL_LEGENDARY_CARD_IDS,
   isPlaneswalkerCard,
 } from './officialMtgRules';
+import { isOfficialMtgCard } from './scryfallArt';
 import type { CardDef, DeckEntry, ManaColor } from './types';
 
 export type MtgFormatId =
@@ -167,8 +168,9 @@ export function isCardLegalInFormat(
   cardId: string,
   formatId: MtgFormatId
 ): boolean {
-  if (formatId === 'CASUAL') return true;
   if (BASIC_LAND_IDS.has(cardId)) return true;
+  if (!isOfficialMtgCard(cardId)) return false;
+  if (formatId === 'CASUAL') return true;
   const card = CARDS_BY_ID.get(cardId);
   if (!card) return false;
 
@@ -192,6 +194,7 @@ export function isCardLegalInFormat(
 }
 
 export function isLegalCommanderCard(cardId: string): boolean {
+  if (!isOfficialMtgCard(cardId)) return false;
   const card = CARDS_BY_ID.get(cardId);
   if (!card) return false;
   if (card.type !== 'CREATURE') return false;
@@ -348,9 +351,8 @@ export function buildLegalNpcDeckForFormat(
   targetSize = 40
 ): { deckCardIds: string[]; commanderCardId?: string } {
   const format = MTG_FORMATS_BY_ID.get(formatId) ?? MTG_FORMATS[0];
-  if (formatId === 'CASUAL') {
-    return { deckCardIds: rawCardIds, commanderCardId: preferredCommanderId };
-  }
+  // Never allow invented/non-official custom cards in NPC decks, even in CASUAL!
+  const officialRawIds = rawCardIds.filter((id) => isOfficialMtgCard(id));
 
   // Infer NPC's primary colors from its original archetype
   const colorScore = new Map<Exclude<ManaColor, 'C'>, number>();
@@ -391,7 +393,7 @@ export function buildLegalNpcDeckForFormat(
   const kept: string[] = [];
   const counts = new Map<string, number>();
 
-  for (const id of rawCardIds) {
+  for (const id of officialRawIds) {
     const card = CARDS_BY_ID.get(id);
     if (!card) continue;
     if (!isCardLegalInFormat(id, formatId)) continue;
