@@ -123,7 +123,16 @@ function inferRulesIdFromOracle(
     if (o.includes('destroy target artifact') && /deals?\s+3\s+damage/i.test(o)) {
       return 'DAMAGE_3_CREATURE_OR_ARTIFACT';
     }
-    if (o.includes('exile target creature')) return 'EXILE_CREATURE_GAIN_POWER_LIFE';
+    // Single-target exile removal only; blink ("exile target creature you control, then return")
+    // falls through to the universal Oracle engine (BLINK_CREATURE).
+    if (
+      o.includes('exile target creature') &&
+      !o.includes('you control') &&
+      !o.includes('then return') &&
+      !o.includes('from a graveyard')
+    ) {
+      return 'EXILE_CREATURE_GAIN_POWER_LIFE';
+    }
     if (o.includes('destroy target creature')) {
       return 'DESTROY_TARGET_CREATURE';
     }
@@ -159,12 +168,22 @@ function inferRulesIdFromOracle(
     if (o.includes('when') && o.includes('enters') && o.includes('destroy target creature')) {
       return 'DESTROY_TARGET_CREATURE';
     }
-    if (o.includes('when') && o.includes('enters') && o.includes('exile target')) {
+    // ETB removal only (never blink "exile target creature you control, then return...")
+    if (
+      o.includes('when') &&
+      o.includes('enters') &&
+      o.includes('exile target') &&
+      !o.includes('you control') &&
+      !o.includes('then return')
+    ) {
       return 'EXILE_CREATURE_GAIN_POWER_LIFE';
     }
-    if (o.includes('when') && o.includes('enters') && o.includes('draw')) {
+    // Snapcaster-style ETB flashback only when the oracle actually mentions flashback
+    if (o.includes('when') && o.includes('enters') && o.includes('flashback')) {
       return 'ETB_GRANT_FLASHBACK_GRAVEYARD';
     }
+    // Other ETB triggers (e.g. "When this creature enters, draw a card.") are resolved
+    // by the universal Oracle engine (parseOracleEtbEffects) without a legacy rulesId.
     return 'VANILLA_KEYWORDS';
   }
 

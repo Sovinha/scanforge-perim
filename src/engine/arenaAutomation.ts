@@ -281,6 +281,64 @@ function chooseAiDamageSpellTarget(
   return faceTarget;
 }
 
+/**
+ * Picks a legal target for an AI spell. Handles burn heuristics, creature/artifact
+ * removal, friendly-creature spells (pumps, blink) and general "any legal target"
+ * fallbacks by validating candidates with `canCastSpellAtTarget`.
+ */
+function chooseAiSpellTarget(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  primaryTargetSeat: SeatId,
+  bestEnemyTarget: { seatId: SeatId; perm: ArenaPermanent } | undefined
+): ArenaTarget | undefined {
+  const kind = getArenaSpellTargetKind(card, { rulesMode: state.rulesMode });
+  if (kind === 'NONE') return undefined;
+  if (kind === 'ENEMY_PLAYER') return { seatId: primaryTargetSeat };
+
+  if (kind === 'FRIENDLY_CREATURE') {
+    const ownCreatures = state.seats[seatId].battlefield
+      .filter((p) => isPermanentCurrentlyCreature(state, p))
+      .sort(
+        (a, b) =>
+          arenaGetEffectiveStats(state, b).power - arenaGetEffectiveStats(state, a).power
+      );
+    const friendly = ownCreatures.find((p) =>
+      canCastSpellAtTarget(state, seatId, card, { seatId, permanentId: p.instanceId })
+    );
+    return friendly ? { seatId, permanentId: friendly.instanceId } : undefined;
+  }
+
+  const burnTarget = chooseAiDamageSpellTarget(
+    state,
+    seatId,
+    card,
+    primaryTargetSeat,
+    bestEnemyTarget
+  );
+  if (burnTarget) return burnTarget;
+
+  if (
+    bestEnemyTarget &&
+    canCastSpellAtTarget(state, seatId, card, {
+      seatId: bestEnemyTarget.seatId,
+      permanentId: bestEnemyTarget.perm.instanceId,
+    })
+  ) {
+    return { seatId: bestEnemyTarget.seatId, permanentId: bestEnemyTarget.perm.instanceId };
+  }
+  for (const eid of getEnemySeatIds(state, seatId)) {
+    const eSeat = state.seats[eid];
+    if (!eSeat || eSeat.eliminated) continue;
+    for (const perm of eSeat.battlefield) {
+      const candidate: ArenaTarget = { seatId: eid, permanentId: perm.instanceId };
+      if (canCastSpellAtTarget(state, seatId, card, candidate)) return candidate;
+    }
+  }
+  return undefined;
+}
+
 export interface LlmTurnGuidance {
   actionHint?:
     | 'AGGRESSIVE'
@@ -434,6 +492,10 @@ export function arenaExecuteSingleAiStep(
           if (c.rulesId === 'COUNTER_TARGET_SPELL' && tapped.stack.length === 0) {
             return false;
           }
+          // Never try to cast a spell that has no legal target on the current board
+          if (!canCastSpellAtTarget(tapped, seatId, c)) {
+            return false;
+          }
           // Non-suicidal AI: never pay 3 life for Bitter Triumph if life <= 3!
           if (c.rulesId === 'BITTER_TRIUMPH_DESTROY' && tapped.seats[seatId].life <= 3) {
             return false;
@@ -535,12 +597,10 @@ export function arenaExecuteSingleAiStep(
                 })[0]
               : undefined;
           const needsCreatureTarget = isCreatureOnlyRemoval(card.rulesId, card.id);
-          const burnTarget = needsCreatureTarget
-            ? undefined
-            : chooseAiDamageSpellTarget(tapped, seatId, card, primaryTargetSeat, bestEnemyTarget);
           const chosenTarget: ArenaTarget = needsCreatureTarget && bestEnemyTarget
             ? { seatId: bestEnemyTarget.seatId, permanentId: bestEnemyTarget.perm.instanceId }
-            : burnTarget ?? { seatId: primaryTargetSeat };
+            : chooseAiSpellTarget(tapped, seatId, card, primaryTargetSeat, bestEnemyTarget) ??
+              { seatId: primaryTargetSeat };
           const updated = arenaPushSpellToStack(tapped, seatId, castable, chosenTarget);
           if (updated !== tapped) {
             const withResponses = arenaCheckAiStackResponses(updated);

@@ -7,6 +7,7 @@ import {
   Check,
   Crown,
   Eye,
+  FlaskConical,
   Layers,
   Library,
   Minus,
@@ -36,6 +37,12 @@ import type { CardDef, ManaColor } from '@/engine/types';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { DeckImportExportModal } from '@/components/deckbuilder/DeckImportExportModal';
+import { TestDecksModal } from '@/components/deckbuilder/TestDecksModal';
+import {
+  ENGINE_TEST_DECKS,
+  TEST_DECKS_SEED_ATTEMPT_KEY,
+  resolveEngineTestDeck,
+} from '@/engine/testDecks';
 import {
   ArenaAdvancedFiltersModal,
   ArenaCardPreviewModal,
@@ -88,6 +95,8 @@ function getDeckStripStyle(card: CardDef): string {
   }
 }
 
+let testDecksAutoSeedStarted = false;
+
 export default function DeckbuilderPage() {
   const decks = useGameStore((s) => s.decks);
   const scans = useGameStore((s) => s.scans);
@@ -101,6 +110,7 @@ export default function DeckbuilderPage() {
   const [tab, setTab] = useState<BuilderTab>('EDITOR');
   const [selectedFormat, setSelectedFormat] = useState<MtgFormatId>('STANDARD');
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showTestDecksModal, setShowTestDecksModal] = useState(false);
   const [showFiltersModal, setShowFiltersModal] = useState(false);
   const [showManaCurve, setShowManaCurve] = useState(false);
   const [previewCard, setPreviewCard] = useState<CardDef | null>(null);
@@ -149,6 +159,41 @@ export default function DeckbuilderPage() {
     () => decks.find((d) => d.id === activeDeckId) ?? decks[0] ?? null,
     [decks, activeDeckId]
   );
+
+  // Auto-seed the 5 engine stress-test decks once (cards resolved from Scryfall).
+  useEffect(() => {
+    if (testDecksAutoSeedStarted) return;
+    testDecksAutoSeedStarted = true;
+    if (decks.some((d) => d.id.startsWith('deck-test-'))) return;
+    try {
+      if (window.localStorage.getItem(TEST_DECKS_SEED_ATTEMPT_KEY)) return;
+    } catch {
+      return;
+    }
+    const previousActiveDeckId = activeDeckId;
+    void (async () => {
+      let imported = 0;
+      for (const testDeck of ENGINE_TEST_DECKS) {
+        try {
+          const resolved = await resolveEngineTestDeck(testDeck);
+          saveDeck(resolved.deck);
+          imported += 1;
+        } catch {
+          // Offline or Scryfall unavailable: user can retry from the "Testes" panel.
+        }
+      }
+      if (imported === ENGINE_TEST_DECKS.length) {
+        try {
+          window.localStorage.setItem(TEST_DECKS_SEED_ATTEMPT_KEY, '1');
+        } catch {
+          // ignore storage errors
+        }
+        selectActiveDeck(previousActiveDeckId);
+        setStatusMsg(`🧪 ${imported} decks de teste do motor importados!`);
+        window.setTimeout(() => setStatusMsg(null), 3500);
+      }
+    })();
+  }, [activeDeckId, decks, saveDeck, selectActiveDeck]);
 
   // Auto-select Commander format when viewing a Commander or 99-100 card deck
   useEffect(() => {
@@ -688,6 +733,19 @@ export default function DeckbuilderPage() {
           >
             <Upload className="h-3.5 w-3.5" />
             Importar
+          </GameButton>
+
+          <GameButton
+            variant="arcane"
+            size="sm"
+            onClick={() => {
+              playSfx('CLICK');
+              setShowTestDecksModal(true);
+            }}
+            title="Importar os 5 decks de teste do motor (60 cartas cada)"
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            Testes
           </GameButton>
 
           {activeDeck && (
@@ -1564,6 +1622,16 @@ export default function DeckbuilderPage() {
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
+      )}
+
+      {showTestDecksModal && (
+        <TestDecksModal
+          onClose={() => setShowTestDecksModal(false)}
+          onImportDeck={(importedDeck) => {
+            saveDeck(importedDeck);
+            toast(`Importado: ${importedDeck.name}`);
+          }}
+        />
       )}
 
       {showImportModal && (

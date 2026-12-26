@@ -10,7 +10,7 @@ import {
   cardPreventsZeroLifeLoss,
 } from '../cardEffects';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
-import { getProducibleManaColors } from '../arenaDuel';
+import { getArenaSpellTargetKind, getProducibleManaColors } from '../arenaDuel';
 import {
   arenaActivateCardAbility,
   arenaGetEffectiveStats,
@@ -341,6 +341,84 @@ function registerReportedCards(): void {
         collectorNumber: '7',
         oracleText: 'Exile all creatures.',
         typeLine: 'Sorcery',
+      },
+      {
+        card: {
+          id: 'sf_test-owl',
+          name: 'Test Owl',
+          colors: ['W'],
+          manaCost: '{1}{W}',
+          cmc: 2,
+          type: 'CREATURE',
+          power: 1,
+          toughness: 1,
+          keywords: ['Flying'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 2,
+          goldPrice: 2,
+          tierCap: 'COMMON',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Owl',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '8',
+        oracleText: 'Flying\nWhen this creature enters, draw a card.',
+        typeLine: 'Creature — Bird',
+      },
+      {
+        card: {
+          id: 'sf_test-blink',
+          name: 'Test Blink',
+          colors: ['W'],
+          manaCost: '{W}',
+          cmc: 1,
+          type: 'INSTANT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 1,
+          goldPrice: 1,
+          tierCap: 'COMMON',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Blink',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '9',
+        oracleText:
+          "Exile target creature you control, then return it to the battlefield under its owner's control.",
+        typeLine: 'Instant',
+      },
+      {
+        card: {
+          id: 'sf_test-resto',
+          name: 'Test Resto Angel',
+          colors: ['W'],
+          manaCost: '{3}{W}',
+          cmc: 4,
+          type: 'CREATURE',
+          power: 3,
+          toughness: 4,
+          keywords: ['Flash', 'Flying'],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 4,
+          goldPrice: 4,
+          tierCap: 'RARE',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Resto Angel',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '10',
+        oracleText:
+          'Flash\nFlying\nWhen this creature enters, you may exile target non-Angel creature you control, then return that card to the battlefield under your control.',
+        typeLine: 'Creature — Angel',
       },
       {
         card: {
@@ -966,6 +1044,89 @@ function runCardEffectsAudit(): void {
     'Carta exilada pelo Banisher Priest deve retornar após exílio em massa'
   );
   console.log('✔ 15. Banisher Priest exilado em massa (Exile all creatures) devolve a carta exilada OK');
+
+  // 16. Blink (Ephemerate-style): own creature leaves and returns, re-firing ETB
+  const owlCard = CARDS_BY_ID.get('sf_test-owl')!;
+  const blinkCard = CARDS_BY_ID.get('sf_test-blink')!;
+  assert.equal(
+    getArenaSpellTargetKind(blinkCard),
+    'FRIENDLY_CREATURE',
+    'Blink deve exigir alvo em criatura própria (FRIENDLY_CREATURE)'
+  );
+  const baseForBlink = makeDuel();
+  let blinkDuel: ArenaDuelState = {
+    ...baseForBlink,
+    seats: {
+      ...baseForBlink.seats,
+      PLAYER: {
+        ...baseForBlink.seats.PLAYER,
+        hand: ['sf_test-blink#bl1'],
+        deck: Array(10).fill('plains'),
+        manaPool: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        battlefield: [makePerm('owl-1', 'sf_test-owl', 'PLAYER')],
+      },
+    },
+  };
+  const owlIdBefore = blinkDuel.seats.PLAYER.battlefield[0].instanceId;
+  const handBeforeBlink = blinkDuel.seats.PLAYER.hand.length;
+  blinkDuel = arenaPushSpellToStack(blinkDuel, 'PLAYER', 'sf_test-blink#bl1', {
+    seatId: 'PLAYER',
+    permanentId: owlIdBefore,
+  });
+  blinkDuel = arenaResolveTopOfStack(blinkDuel);
+  const owlAfter = blinkDuel.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_test-owl');
+  assert.ok(owlAfter, 'Criatura alvo do blink deve permanecer no campo');
+  assert.notEqual(
+    owlAfter!.instanceId,
+    owlIdBefore,
+    'Blink deve criar uma nova instância do permanente (novo objeto)'
+  );
+  assert.equal(
+    blinkDuel.seats.PLAYER.hand.length,
+    handBeforeBlink,
+    'Blink deve refazer o ETB (Test Owl compra 1 carta ao voltar)'
+  );
+  assert.ok(
+    blinkDuel.log.some((l) => l.includes('exilou e devolveu')),
+    'Log deve registrar o blink'
+  );
+  console.log('✔ 16. Blink (Ephemerate): exila e devolve criatura própria, refazendo o ETB OK');
+
+  // 17. Restoration Angel-style ETB blink picks a friendly non-Angel creature automatically
+  const restoBase = makeDuel();
+  let restoDuel: ArenaDuelState = {
+    ...restoBase,
+    seats: {
+      ...restoBase.seats,
+      PLAYER: {
+        ...restoBase.seats.PLAYER,
+        hand: ['sf_test-resto#r1'],
+        deck: Array(10).fill('plains'),
+        manaPool: { W: 4, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        battlefield: [makePerm('owl-2', 'sf_test-owl', 'PLAYER')],
+      },
+    },
+  };
+  const handBeforeResto = restoDuel.seats.PLAYER.hand.length;
+  restoDuel = arenaPushSpellToStack(restoDuel, 'PLAYER', 'sf_test-resto#r1');
+  restoDuel = arenaResolveTopOfStack(restoDuel);
+  assert.ok(
+    restoDuel.seats.PLAYER.battlefield.some((p) => p.cardId === 'sf_test-resto'),
+    'Restoration Angel deve entrar em campo'
+  );
+  const blinkedOwl = restoDuel.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_test-owl');
+  assert.ok(blinkedOwl, 'Criatura própria (não-Anjo) deve continuar em campo após o blink do ETB');
+  assert.notEqual(
+    blinkedOwl!.instanceId,
+    'owl-2',
+    'ETB da Restoration Angel deve piscar a criatura própria (nova instância)'
+  );
+  assert.equal(
+    restoDuel.seats.PLAYER.hand.length,
+    handBeforeResto,
+    'ETB da criatura piscada deve comprar 1 carta (Test Owl)'
+  );
+  console.log('✔ 17. ETB de blink (Restoration Angel) escolhe criatura própria e refaz o ETB OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }

@@ -28,6 +28,7 @@ export type OracleActionKind =
   | 'GAIN_LIFE'
   | 'ADD_PLUS_ONE'
   | 'BOUNCE_CREATURE'
+  | 'BLINK_CREATURE'
   | 'SCRY_OR_SURVEIL'
   | 'SEARCH_LIBRARY';
 
@@ -216,6 +217,15 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     actions.push({ kind: 'DESTROY_OWN_LAND' });
   }
 
+  // 8b. Blink ("Exile target creature you control, then return it to the battlefield...")
+  if (
+    /exile target .*?creature you control,? then return (?:it|that card) to the battlefield|exile a criatura alvo que você controla.*?devolv/i.test(
+      low
+    )
+  ) {
+    actions.push({ kind: 'BLINK_CREATURE' });
+  }
+
   // 9. Destroy artifact / enchantment / board wipe / creature / exile creature
   if (
     /target opponent exiles? a creature they control|oponente alvo exila uma criatura que controla/i.test(
@@ -236,7 +246,9 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     actions.push({ kind: 'DESTROY_ALL_CREATURES' });
   } else if (
     /exile target creature|exile a criatura alvo/i.test(low) &&
-    !low.includes('from a graveyard')
+    !low.includes('from a graveyard') &&
+    !low.includes('then return') &&
+    !low.includes('you control')
   ) {
     actions.push({ kind: 'EXILE_CREATURE' });
   } else if (/destroy target creature|destrua a criatura alvo/i.test(low)) {

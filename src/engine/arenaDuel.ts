@@ -226,6 +226,7 @@ function oracleActionTargetKind(
       case 'PUMP_CREATURE':
       case 'GRANT_TEMP_KEYWORD':
       case 'ADD_PLUS_ONE':
+      case 'BLINK_CREATURE':
         friendly = true;
         break;
       case 'EXILE_OPPONENT_HAND_NONLAND':
@@ -8574,6 +8575,95 @@ function executeOracleActions(
           // Leaving the battlefield via bounce also triggers LTB abilities
           next = applyLeaveBattlefieldTriggers(next, eid, tPerm);
         }
+        break;
+      }
+
+      case 'BLINK_CREATURE': {
+        // "Exile target creature you control, then return it to the battlefield under its owner's control."
+        const skipAngels = card.name.toLowerCase().includes('angel');
+        let blinkPerm: ArenaPermanent | undefined;
+        if (opts?.target?.permanentId && opts.target.seatId === seatId) {
+          blinkPerm = next.seats[seatId].battlefield.find(
+            (p) => p.instanceId === opts.target?.permanentId
+          );
+        }
+        if (!blinkPerm) {
+          const candidates = next.seats[seatId].battlefield.filter((p) => {
+            if (p.instanceId === opts?.sourcePermId) return false;
+            if (!isPermanentCurrentlyCreature(next, p)) return false;
+            if (skipAngels) {
+              const d = getArenaPermanentCardDef(p);
+              if (d?.name.toLowerCase().includes('angel')) return false;
+            }
+            return true;
+          });
+          blinkPerm = [...candidates].sort(
+            (a, b) =>
+              arenaGetEffectiveStats(next, b).power - arenaGetEffectiveStats(next, a).power
+          )[0];
+        }
+        if (!blinkPerm) break;
+        const blinkDef = getArenaPermanentCardDef(blinkPerm);
+        const blinkName = blinkPerm.tokenName ?? blinkDef?.name ?? 'criatura';
+        if (blinkPerm.isToken || !blinkDef) {
+          next = {
+            ...next,
+            log: [
+              ...next.log,
+              `✨ ${prefix} piscou ${blinkName} (ficha) e ela permaneceu em campo.`,
+            ],
+          };
+          break;
+        }
+        const leavingPerm = blinkPerm;
+        const returnedPerm: ArenaPermanent = {
+          ...leavingPerm,
+          instanceId: `ap_blink_${seatId.toLowerCase()}_${next.nextInstanceSeq}`,
+          tapped: false,
+          summoningSickness: true,
+          tempPowerMod: 0,
+          tempToughnessMod: 0,
+          tempKeywords: undefined,
+          counters: emptyCounters(),
+          loyaltyActivatedTurn: undefined,
+          attachedGearId: undefined,
+          equippedToPermId: undefined,
+          attachedToPermId: undefined,
+          exiledMv: undefined,
+          exiledOwnerSeatId: undefined,
+          exiledReturnCardId: undefined,
+        };
+        const leavingSeat = next.seats[seatId];
+        next = {
+          ...next,
+          nextInstanceSeq: next.nextInstanceSeq + 1,
+          seats: {
+            ...next.seats,
+            [seatId]: {
+              ...leavingSeat,
+              battlefield: leavingSeat.battlefield.filter(
+                (p) => p.instanceId !== leavingPerm.instanceId
+              ),
+            },
+          },
+        };
+        next = applyLeaveBattlefieldTriggers(next, seatId, leavingPerm);
+        const seatAfterLeave = next.seats[seatId];
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [seatId]: {
+              ...seatAfterLeave,
+              battlefield: [...seatAfterLeave.battlefield, returnedPerm],
+            },
+          },
+          log: [
+            ...next.log,
+            `✨ ${prefix} exilou e devolveu ${blinkName} ao campo de batalha (ETB dispara novamente)!`,
+          ],
+        };
+        next = applyEtbTriggers(next, seatId, returnedPerm, blinkDef);
         break;
       }
 
