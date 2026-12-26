@@ -251,8 +251,10 @@ export function DuelBoard() {
   const isCupMode = searchParams.get('cupMode') === '1';
   const isTowerMode = searchParams.get('towerMode') === '1';
   const isDraftMode = searchParams.get('draftMode') === '1';
+  const isAutoStart = searchParams.get('autostart') === '1';
   const towerAutoStartedRef = useRef(false);
   const draftAutoStartedRef = useRef(false);
+  const paramAutoStartedRef = useRef(false);
 
   const storyChapter = useMemo(
     () => (qStoryChapterId ? STORY_CHAPTERS_BY_ID.get(qStoryChapterId) ?? null : null),
@@ -1301,6 +1303,13 @@ export function DuelBoard() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDraftMode, arena]);
+
+  useEffect(() => {
+    if (!isAutoStart || arena || paramAutoStartedRef.current) return;
+    paramAutoStartedRef.current = true;
+    startArenaMatch();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAutoStart, arena]);
 
   // MTG Arena Keyboard Shortcuts (Space = Resolve Stack / Pass Turn, Escape = Close overlays)
   useEffect(() => {

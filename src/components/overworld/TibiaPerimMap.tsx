@@ -29,16 +29,19 @@ function buildMap(): Tile[][] {
   return g;
 }
 const MAP = buildMap();
-const SHRINE_POS = [{ x: 6, y: 15 }, { x: 24, y: 15 }, { x: 24, y: 5 }];
-const NPC_POS = [{ x: 11, y: 10 }, { x: 16, y: 10 }, { x: 6, y: 6 }, { x: 13, y: 6 }, { x: 24, y: 10 }, { x: 6, y: 15 }, { x: 13, y: 15 }, { x: 24, y: 5 }];
+const SHRINE_POS = [{ x: 6, y: 15 }, { x: 24, y: 15 }, { x: 14, y: 5 }];
+const NPC_POS = [{ x: 11, y: 10 }, { x: 16, y: 10 }, { x: 9, y: 9 }, { x: 13, y: 6 }, { x: 24, y: 10 }, { x: 6, y: 14 }, { x: 13, y: 15 }, { x: 24, y: 14 }];
 const NPCS = SEED_NPCS.slice(0, 8).map((n, i) => ({ ...n, x: NPC_POS[i].x, y: NPC_POS[i].y }));
 
 export function TibiaPerimMap() {
   const router = useRouter();
   const gold = useGameStore(s => s.gold);
+  const xp = useGameStore(s => s.xp);
   const scans = useGameStore(s => s.scans);
   const addGold = useGameStore(s => s.addGold);
   const resetSave = useGameStore(s => s.resetSave);
+  const heroLevel = Math.max(1, Math.floor((xp ?? 0) / 100) + 1);
+  const heroXpPct = Math.min(100, ((xp ?? 0) % 100));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const player = useRef({ x: 13, y: 10, px: 13, py: 10, dir: 0, bob: 0, target: null as { x: number; y: number } | null });
@@ -186,8 +189,15 @@ export function TibiaPerimMap() {
   return (
     <div className="relative w-full bg-slate-950 text-white">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-4 py-2">
-        <div className="flex items-center gap-3 text-sm">
-          <span className="flex items-center gap-1 font-bold text-amber-400"><Coins size={16} />{gold}</span>
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2.5 py-0.5 text-xs font-black text-emerald-300"><Sparkles size={12} />Nv. {heroLevel}</span>
+          <div className="hidden items-center gap-1.5 sm:flex" title={`XP: ${xp % 100}/100`}>
+            <div className="h-2 w-24 overflow-hidden rounded-full border border-white/10 bg-slate-800">
+              <div className="h-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-all duration-300" style={{ width: `${heroXpPct}%` }} />
+            </div>
+            <span className="font-mono text-[10px] text-slate-400">{heroXpPct}/100</span>
+          </div>
+          <span className="flex items-center gap-1 font-bold text-amber-400"><Coins size={16} />{gold}G</span>
           <span className="flex items-center gap-1 text-sky-300"><Package size={16} />{scans.length} Cartas</span>
         </div>
         <div className="flex items-center gap-2 text-xs">
@@ -203,7 +213,7 @@ export function TibiaPerimMap() {
           <div className="absolute bottom-4 left-1/2 w-72 -translate-x-1/2 rounded-xl border border-amber-500/60 bg-slate-900/95 p-3 shadow-2xl">
             <div className="flex items-center justify-between"><span className="font-bold text-amber-300">{nearNpc.name}</span><span className="text-xs text-amber-400">+{nearNpc.rewardGold}G</span></div>
             <div className="mb-2 text-xs text-slate-400">{nearNpc.title ?? 'Planeswalker'}</div>
-            <button onClick={() => router.push(`/duel?npc=${nearNpc.id}`)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 py-2 text-sm font-bold hover:from-amber-500 hover:to-orange-500"><Swords size={16} />Duelar Magic Real</button>
+            <button onClick={() => router.push(`/duel?npcId=${nearNpc.id}&autostart=1`)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 py-2 text-sm font-bold shadow-[0_0_16px_rgba(245,158,11,0.35)] transition hover:scale-[1.02] hover:from-amber-500 hover:to-orange-500"><Swords size={16} />Duelar Agora (Direto)</button>
           </div>
         )}
         <button onClick={() => setShowPad(v => !v)} className="absolute bottom-4 right-4 rounded-full bg-slate-800/90 p-2 text-xs"><Layers size={16} /></button>
