@@ -327,7 +327,7 @@ export function TibiaPerimMap() {
     const p = player.current; const nx = p.x + dx, ny = p.y + dy;
     if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && isWalkable(MAP[ny][nx])) { p.x = nx; p.y = ny; p.px = nx; p.py = ny; }
   };
-  const handleReset = () => { if (window.confirm('Resetar XP para 0, Gold para 0 e voltar apenas com o deck básico?')) { resetHardZero(); setCollected([]); try { localStorage.removeItem('scanforge-tibia-shrines-v1'); } catch {} setToast('Resetado: 0 XP · 0G · Deck básico'); setTimeout(() => setToast(null), 2500); } };
+  const handleReset = () => { if (window.confirm('Resetar TUDO (0 XP, 0G, coleção vazia — apenas terrenos básicos)?')) { resetHardZero(); setCollected([]); try { localStorage.removeItem('scanforge-tibia-shrines-v1'); } catch {} setToast('Resetado: 0 XP · 0G · Só terrenos básicos'); setTimeout(() => setToast(null), 2500); } };
 
   return (
     <div className="relative w-full bg-slate-950 text-white">

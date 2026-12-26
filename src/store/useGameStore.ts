@@ -1586,6 +1586,26 @@ export const useGameStore = create<GameState>()(
           ...getInitialDataState(),
           gold: 0,
           xp: 0,
+          scans: [],
+          decks: [
+            {
+              id: 'deck-basic-lands-only',
+              name: 'Coleção Vazia (Só Terrenos)',
+              format: 'CASUAL',
+              era: '2026',
+              npcId: 'npc-player',
+              colors: ['C'],
+              tier: 'Starter',
+              entries: [
+                { cardId: 'plains', qty: 12 },
+                { cardId: 'island', qty: 12 },
+                { cardId: 'swamp', qty: 12 },
+                { cardId: 'mountain', qty: 12 },
+                { cardId: 'forest', qty: 12 },
+              ],
+            },
+          ],
+          activeDeckId: 'deck-basic-lands-only',
         });
       },
     }),
