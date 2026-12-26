@@ -2745,11 +2745,106 @@ function runOfficialMtgRulesTests() {
   }
   console.log('✔ 28. Auditoria Kael (Thalia +{1} tax, ETB Confidente/Vendilion/Snapcaster, Skyclave LTB) OK');
 
+  // 29. Auditoria Kaelen Upkeep Triggers (Confidente Sombrio, Delver Transform, Cripta de Mana)
+  // 29A: Dark Confidant reveals top card (Serra Angel MV 5), puts into hand, loses 5 life
+  let bobState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('swamp'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  bobState = {
+    ...bobState,
+    activeSeatId: 'PLAYER',
+    seats: {
+      ...bobState.seats,
+      AI_1: {
+        ...bobState.seats.AI_1,
+        life: 20,
+        deck: ['swamp', 'serra-angel', 'swamp'],
+        hand: [],
+        battlefield: [makePerm('bob-1', 'dark-confidant', 'AI_1')],
+      },
+    },
+  };
+  bobState = arenaPassTurn(bobState);
+  assert.equal(bobState.seats.AI_1.life, 15, 'Confidente Sombrio deve causar perda de vida igual ao MV (20 - 5 = 15)');
+  assert.ok(
+    bobState.seats.AI_1.hand.includes('serra-angel'),
+    'Confidente Sombrio deve colocar a carta revelada na mão'
+  );
+
+  // 29B: Delver of Secrets reveals Instant (lightning-bolt) on upkeep and transforms into 3/2 Flying
+  let delverState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('island'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  delverState = {
+    ...delverState,
+    activeSeatId: 'PLAYER',
+    seats: {
+      ...delverState.seats,
+      AI_1: {
+        ...delverState.seats.AI_1,
+        deck: ['island', 'lightning-bolt', 'island'],
+        battlefield: [makePerm('delv-1', 'delver-of-secrets', 'AI_1')],
+      },
+    },
+  };
+  delverState = arenaPassTurn(delverState);
+  const transformedDelver = delverState.seats.AI_1.battlefield.find((p) => p.instanceId === 'delv-1')!;
+  assert.equal(transformedDelver.isTransformed, true, 'Delver deve transformar ao revelar Instant na manutenção');
+  assert.equal(arenaHasKeyword(transformedDelver, 'flying'), true, 'Aberração Insetídea transformada deve ter Voar');
+
+  // 29C: Mana Crypt flips coin on upkeep (either 0 dmg won or -3 dmg lost)
+  let cryptState = createArenaDuel({
+    format: '1V1',
+    difficulty: 2,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    playerDeckCardIds: Array(40).fill('plains'),
+    primaryOpponent: SEED_NPCS[0],
+    activeLocation: null,
+    requireCoinFlip: false,
+  });
+  cryptState = {
+    ...cryptState,
+    activeSeatId: 'PLAYER',
+    seats: {
+      ...cryptState.seats,
+      AI_1: {
+        ...cryptState.seats.AI_1,
+        life: 20,
+        battlefield: [makePerm('mc-1', 'mana-crypt-relic', 'AI_1')],
+      },
+    },
+  };
+  cryptState = arenaPassTurn(cryptState);
+  assert.ok(
+    cryptState.log.some((l) => l.includes('Cripta de Mana') && l.includes('cara ou coroa')),
+    'Cripta de Mana deve disparar jogada de moeda na manutenção'
+  );
+  assert.ok(
+    cryptState.seats.AI_1.life === 20 || cryptState.seats.AI_1.life === 17,
+    'Cripta de Mana deve causar 0 dano (ganhou) ou 3 de dano (perdeu)'
+  );
+  console.log('✔ 29. Auditoria Kaelen Upkeep (Confidente Sombrio, Delver Transform 3/2 Voar, Cripta de Mana) OK');
+
   // Ensure unused imports stay clean
   void arenaCastFromGraveyard;
   void arenaUnlockRoom;
 
-  console.log('=== TODOS OS 28 TESTES OFICIAIS MTG 2026 PASSARAM ===');
+  console.log('=== TODOS OS 29 TESTES OFICIAIS MTG 2026 PASSARAM ===');
 }
 
 runOfficialMtgRulesTests();

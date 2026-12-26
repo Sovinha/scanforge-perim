@@ -1003,6 +1003,14 @@ export function arenaHasKeyword(perm: ArenaPermanent, keyword: string): boolean 
     flash: ['flash', 'lampejo'],
   };
   const targets = aliases[k] ?? [k];
+  if (
+    !perm.isToken &&
+    extractCardId(perm.cardId) === 'delver-of-secrets' &&
+    perm.isTransformed &&
+    k === 'flying'
+  ) {
+    return true;
+  }
   return getEffectiveArenaKeywords(perm)
     .map((x) => x.toLowerCase())
     .some((x) => targets.includes(x));
@@ -1041,6 +1049,12 @@ export function arenaGetEffectiveStats(
     }
     power = types.size;
     toughness = types.size + 1;
+  }
+
+  // Official Delver of Secrets // Insectile Aberration transform (1/1 -> 3/2 Flying)
+  if (!perm.isToken && extractCardId(perm.cardId) === 'delver-of-secrets' && perm.isTransformed) {
+    power = 3;
+    toughness = 2;
   }
 
   const owner = state.seats[perm.controller];
@@ -2094,6 +2108,101 @@ function applyUpkeepTriggers(state: ArenaDuelState, seatId: SeatId): ArenaDuelSt
       });
       if (!next.winnerTeam) {
         next = arenaAmass(next, seatId, 1, card.name);
+      }
+    } else if (
+      card.rulesId === 'UPKEEP_DARK_CONFIDANT' ||
+      (!perm.isToken && extractCardId(perm.cardId) === 'dark-confidant')
+    ) {
+      // Official Dark Confidant upkeep trigger: reveal top card, put in hand, lose life equal to MV
+      const curSeat = next.seats[seatId];
+      if (curSeat.deck.length > 0) {
+        const topId = curSeat.deck[0];
+        const topDef = CARDS_BY_ID.get(extractCardId(topId));
+        const mv = Math.max(0, topDef?.cmc ?? 0);
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [seatId]: {
+              ...curSeat,
+              deck: curSeat.deck.slice(1),
+              hand: [...curSeat.hand, topId],
+            },
+          },
+        };
+        if (mv > 0) {
+          next = applyHpDelta(next, seatId, -mv, 'Confidente Sombrio');
+        }
+        next = pushTrigger(
+          next,
+          'UPKEEP',
+          card.name,
+          seat.name,
+          `Revelou ${topDef?.name ?? topId} (MV ${mv}), colocou na mão e perdeu ${mv} de vida!`
+        );
+      }
+    } else if (!perm.isToken && extractCardId(perm.cardId) === 'mana-crypt-relic') {
+      // Official Mana Crypt upkeep trigger: flip a coin; if you lose, Mana Crypt deals 3 damage to you
+      const wonFlip = Math.random() < 0.5;
+      if (!wonFlip) {
+        next = applyHpDelta(next, seatId, -3, 'Cripta de Mana');
+        next = pushTrigger(
+          next,
+          'UPKEEP',
+          card.name,
+          seat.name,
+          'Perdeu no cara ou coroa — sofreu 3 de dano!'
+        );
+      } else {
+        next = pushTrigger(
+          next,
+          'UPKEEP',
+          card.name,
+          seat.name,
+          'Venceu no cara ou coroa (0 dano).'
+        );
+      }
+    } else if (
+      !perm.isToken &&
+      extractCardId(perm.cardId) === 'delver-of-secrets' &&
+      !perm.isTransformed
+    ) {
+      // Official Delver of Secrets upkeep trigger: look at top card; if instant or sorcery, transform!
+      const curSeat = next.seats[seatId];
+      if (curSeat.deck.length > 0) {
+        const topId = curSeat.deck[0];
+        const topDef = CARDS_BY_ID.get(extractCardId(topId));
+        if (topDef?.type === 'INSTANT' || topDef?.type === 'SORCERY') {
+          next = {
+            ...next,
+            seats: {
+              ...next.seats,
+              [seatId]: {
+                ...curSeat,
+                battlefield: curSeat.battlefield.map((p) =>
+                  p.instanceId === perm.instanceId
+                    ? { ...p, isTransformed: true }
+                    : p
+                ),
+              },
+            },
+          };
+          next = pushTrigger(
+            next,
+            'UPKEEP',
+            card.name,
+            seat.name,
+            `Revelou ${topDef.name} e transformou-se em Aberração Insetídea (3/2 Voar)!`
+          );
+        } else {
+          next = pushTrigger(
+            next,
+            'UPKEEP',
+            card.name,
+            seat.name,
+            `Olhou o topo (${topDef?.name ?? topId} — não é instantânea/feitiço).`
+          );
+        }
       }
     } else if (next.rulesMode !== 'OFFICIAL_MTG' && card.rulesId === 'WOTS_BOLAS_DRAGON_GOD') {
       next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 1 });
