@@ -1582,11 +1582,28 @@ export const useGameStore = create<GameState>()(
       },
 
       resetHardZero: () => {
+        if (typeof window !== 'undefined') {
+          const progressKeys = [
+            'scanforge-mmo-perim-v1',
+            'scanforge-tibia-shrines-v1',
+            'scanforge-rpg-format-v1',
+            'scanforge-tower-v1',
+            'scanforge-draft-v1',
+            'scanforge-shop-pity-v1',
+          ];
+          for (const k of progressKeys) {
+            try {
+              window.localStorage.removeItem(k);
+            } catch {}
+          }
+        }
         set({
           ...getInitialDataState(),
           gold: 0,
+          scanShards: 0,
           xp: 0,
           scans: [],
+          duelHistory: [],
           decks: [
             {
               id: 'deck-basic-lands-only',
