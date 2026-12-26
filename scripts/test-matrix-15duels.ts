@@ -771,8 +771,22 @@ function runSingleMatch(spec: MatchSpec): MatchAuditResult {
   if (illegalAbradeFace > 0) strictRuleViolations.push(`Abrade ilegal em jogador (${illegalAbradeFace}x)`);
   if (illegalTorchFace > 0) strictRuleViolations.push(`Torch the Tower ilegal em jogador (${illegalTorchFace}x)`);
 
-  // Invariant 4: No fake Lifelink on Sheoldred or Titã de Sol
-  if (log.some((l) => l.includes('[Vínculo com a Vida]') && (l.includes('Sheoldred') || l.includes('Titã de Sol')))) {
+  // Invariant 4: No fake intrinsic Lifelink on Sheoldred or Titã de Sol.
+  // Temporary lifelink granted by Gideon's +1 ("concedeu Vínculo com a Vida") is legal.
+  let grantedLifelinkThisTurn = false;
+  let fakeLifelink = false;
+  for (const l of log) {
+    if (l.includes('--- Turno ')) grantedLifelinkThisTurn = false;
+    if (l.includes('concedeu Vínculo com a Vida')) grantedLifelinkThisTurn = true;
+    if (
+      !grantedLifelinkThisTurn &&
+      l.includes('[Vínculo com a Vida]') &&
+      (l.includes('Sheoldred') || l.includes('Titã de Sol'))
+    ) {
+      fakeLifelink = true;
+    }
+  }
+  if (fakeLifelink) {
     strictRuleViolations.push('Lifelink indevido em Sheoldred ou Titã de Sol');
   }
 

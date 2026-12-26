@@ -282,7 +282,9 @@ export function getArenaSpellTargetKind(
     case 'DEAL_3_ANY_TARGET':
       return 'ENEMY_CREATURE_OR_FACE';
     case 'TORCH_DEAL_2_OR_3':
-      return opts?.rulesMode === 'OFFICIAL_MTG'
+      // Torch the Tower has the official creature/planeswalker-only restriction in this engine,
+      // while Shock / Play with Fire ("any target") may hit the opponent's face.
+      return card.id === 'torch-the-tower' && opts?.rulesMode === 'OFFICIAL_MTG'
         ? 'ENEMY_CREATURE'
         : 'ENEMY_CREATURE_OR_FACE';
     case 'DAMAGE_3_CREATURE_OR_ARTIFACT':
@@ -1792,6 +1794,105 @@ function arenaAmass(
   );
 }
 
+/**
+ * "Leaves the battlefield" triggers (death, exile, bounce or mass exile):
+ * - Thragtusk creates a 3/3 Beast token
+ * - Banisher Priest returns its temporarily exiled card to the battlefield
+ * - Skyclave Apparition gives the exiled card's owner an X/X Illusion token
+ */
+function applyLeaveBattlefieldTriggers(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent
+): ArenaDuelState {
+  let next = state;
+
+  if (!perm.isToken && extractCardId(perm.cardId) === 'thragtusk') {
+    next = arenaCreateToken(next, seatId, 'BEAST');
+  }
+
+  if (
+    perm.exiledReturnCardId &&
+    perm.exiledOwnerSeatId &&
+    next.seats[perm.exiledOwnerSeatId] &&
+    !next.seats[perm.exiledOwnerSeatId].eliminated
+  ) {
+    const ownerId = perm.exiledOwnerSeatId;
+    const ownerSeat = next.seats[ownerId];
+    const returnedId = perm.exiledReturnCardId;
+    const returnPerm: ArenaPermanent = {
+      instanceId: `ap_ret_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
+      cardId: returnedId,
+      controller: ownerId,
+      tapped: false,
+      summoningSickness: true,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      counters: emptyCounters(),
+    };
+    next = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [ownerId]: {
+          ...ownerSeat,
+          battlefield: [...ownerSeat.battlefield, returnPerm],
+        },
+      },
+      log: [
+        ...next.log,
+        `🔁 ${CARDS_BY_ID.get(returnedId)?.name ?? returnedId} retornou ao campo de batalha sob controle de ${ownerSeat.name}.`,
+      ],
+    };
+  }
+
+  if (
+    perm.exiledMv !== undefined &&
+    perm.exiledOwnerSeatId &&
+    next.seats[perm.exiledOwnerSeatId] &&
+    !next.seats[perm.exiledOwnerSeatId].eliminated
+  ) {
+    const ownerId = perm.exiledOwnerSeatId;
+    const xVal = Math.max(1, perm.exiledMv);
+    const ownerSeat = next.seats[ownerId];
+    const illusionPerm: ArenaPermanent = {
+      instanceId: `tok_ill_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
+      cardId: 'token-illusion',
+      controller: ownerId,
+      tapped: false,
+      summoningSickness: true,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      isToken: true,
+      tokenName: `Ficha Ilusão ${xVal}/${xVal}`,
+      tokenPower: xVal,
+      tokenToughness: xVal,
+      tokenKeywords: [],
+      counters: emptyCounters(),
+    };
+    const srcName =
+      CARDS_BY_ID.get(extractCardId(perm.cardId))?.name ?? perm.cardId;
+    next = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [ownerId]: {
+          ...ownerSeat,
+          battlefield: [...ownerSeat.battlefield, illusionPerm],
+        },
+      },
+      log: [
+        ...next.log,
+        `👻 [LTB ${srcName}] ${ownerSeat.name} criou Ficha Ilusão ${xVal}/${xVal}!`,
+      ],
+    };
+  }
+
+  return next;
+}
+
 function killArenaCreature(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -1900,96 +2001,13 @@ function killArenaCreature(
     }
   );
 
-  // Thragtusk leaves-the-battlefield trigger (fires on death OR exile!)
-  if (!perm.isToken && extractCardId(perm.cardId) === 'thragtusk') {
-    next = arenaCreateToken(next, seatId, 'BEAST');
-  }
+  // Leaves-the-battlefield triggers (death OR exile!): Thragtusk, Banisher Priest, Skyclave Apparition
+  next = applyLeaveBattlefieldTriggers(next, seatId, perm);
 
   // Wurmcoil Engine death trigger: 3/3 Wurm Deathtouch + 3/3 Wurm Lifelink
   if (!exileInstead && !perm.isToken && extractCardId(perm.cardId) === 'wurmcoil-engine-perim') {
     next = arenaCreateToken(next, seatId, 'WURM_DEATHTOUCH');
     next = arenaCreateToken(next, seatId, 'WURM_LIFELINK');
-  }
-
-  // Banisher Priest LTB (leaves the battlefield — death OR exile!):
-  // return the exiled card to the battlefield under its owner's control.
-  if (
-    perm.exiledReturnCardId &&
-    perm.exiledOwnerSeatId &&
-    next.seats[perm.exiledOwnerSeatId] &&
-    !next.seats[perm.exiledOwnerSeatId].eliminated
-  ) {
-    const ownerId = perm.exiledOwnerSeatId;
-    const ownerSeat = next.seats[ownerId];
-    const returnedId = perm.exiledReturnCardId;
-    const returnPerm: ArenaPermanent = {
-      instanceId: `ap_ret_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
-      cardId: returnedId,
-      controller: ownerId,
-      tapped: false,
-      summoningSickness: true,
-      tempPowerMod: 0,
-      tempToughnessMod: 0,
-      counters: emptyCounters(),
-    };
-    next = {
-      ...next,
-      nextInstanceSeq: next.nextInstanceSeq + 1,
-      seats: {
-        ...next.seats,
-        [ownerId]: {
-          ...ownerSeat,
-          battlefield: [...ownerSeat.battlefield, returnPerm],
-        },
-      },
-      log: [
-        ...next.log,
-        `🔁 ${CARDS_BY_ID.get(returnedId)?.name ?? returnedId} retornou ao campo de batalha sob controle de ${ownerSeat.name}.`,
-      ],
-    };
-  }
-
-  // Official Skyclave Apparition LTB (leaves the battlefield — death OR exile!):
-  // Owner of the exiled card creates a blue Illusion X/X token (X = mana value of exiled card).
-  if (
-    perm.exiledMv !== undefined &&
-    perm.exiledOwnerSeatId &&
-    next.seats[perm.exiledOwnerSeatId] &&
-    !next.seats[perm.exiledOwnerSeatId].eliminated
-  ) {
-    const ownerId = perm.exiledOwnerSeatId;
-    const xVal = Math.max(1, perm.exiledMv);
-    const ownerSeat = next.seats[ownerId];
-    const illusionPerm: ArenaPermanent = {
-      instanceId: `tok_ill_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
-      cardId: 'token-illusion',
-      controller: ownerId,
-      tapped: false,
-      summoningSickness: true,
-      tempPowerMod: 0,
-      tempToughnessMod: 0,
-      isToken: true,
-      tokenName: `Ficha Ilusão ${xVal}/${xVal}`,
-      tokenPower: xVal,
-      tokenToughness: xVal,
-      tokenKeywords: [],
-      counters: emptyCounters(),
-    };
-    next = {
-      ...next,
-      nextInstanceSeq: next.nextInstanceSeq + 1,
-      seats: {
-        ...next.seats,
-        [ownerId]: {
-          ...ownerSeat,
-          battlefield: [...ownerSeat.battlefield, illusionPerm],
-        },
-      },
-      log: [
-        ...next.log,
-        `👻 [LTB ${displayName}] ${ownerSeat.name} criou Ficha Ilusão ${xVal}/${xVal}!`,
-      ],
-    };
   }
 
   // AUTOMATIC DEATH TRIGGERS (when not exiled)
@@ -2140,11 +2158,13 @@ function applyEtbTriggers(
         const targetDef = CARDS_BY_ID.get(extractCardId(exiledTarget.perm.cardId));
         const tName = exiledTarget.perm.tokenName ?? targetDef?.name ?? 'criatura';
         const isSkyclave = extractCardId(card.id).includes('skyclave');
+        const cardIdForEtb = extractCardId(card.id);
         const isBanisher =
-          extractCardId(card.id) === 'banisher-priest' ||
-          /until .*?leaves the battlefield|até que .*?deixe o campo de batalha/i.test(
-            getFullOracleText(card)
-          );
+          cardIdForEtb === 'banisher-priest' ||
+          (!cardIdForEtb.includes('skyclave') &&
+            /until .*?leaves the battlefield|até que .*?deixe o campo de batalha/i.test(
+              getFullOracleText(card)
+            ));
         const exiledMv = Math.max(1, targetDef?.cmc ?? 1);
         const exiledCardRef = extractCardId(exiledTarget.perm.cardId);
         next = killArenaCreature(
@@ -8480,6 +8500,7 @@ function executeOracleActions(
                   },
                 },
               };
+              next = applyLeaveBattlefieldTriggers(next, sid, cPerm);
             } else {
               next = killArenaCreature(next, sid, cPerm.instanceId, card.name);
             }
@@ -8517,6 +8538,7 @@ function executeOracleActions(
               },
               log: [...next.log, `✨ ${prefix} exilou ${tName}!`],
             };
+            next = applyLeaveBattlefieldTriggers(next, eid, tPerm);
           } else {
             next = killArenaCreature(next, eid, tPerm.instanceId, card.name);
           }
@@ -8543,6 +8565,8 @@ function executeOracleActions(
             },
             log: [...next.log, `🌀 ${prefix} devolveu ${tName} à mão de ${eSeat.name}!`],
           };
+          // Leaving the battlefield via bounce also triggers LTB abilities
+          next = applyLeaveBattlefieldTriggers(next, eid, tPerm);
         }
         break;
       }

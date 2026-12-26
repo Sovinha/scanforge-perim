@@ -296,6 +296,30 @@ function registerReportedCards(): void {
       },
       {
         card: {
+          id: 'sf_test-unsummon',
+          name: 'Test Unsummon',
+          colors: ['U'],
+          manaCost: '{U}',
+          cmc: 1,
+          type: 'INSTANT',
+          keywords: [],
+          rulesId: 'VANILLA_KEYWORDS',
+          realBrlRef: 1,
+          goldPrice: 1,
+          tierCap: 'COMMON',
+          regionTag: 'TST',
+        },
+        exactName: 'Test Unsummon',
+        imageSmall: img,
+        imageNormal: img,
+        imageArtCrop: img,
+        setCode: 'TST',
+        collectorNumber: '6',
+        oracleText: "Return target creature to its owner's hand.",
+        typeLine: 'Instant',
+      },
+      {
+        card: {
           id: 'sf_everflowing-chalice',
           name: 'Everflowing Chalice',
           colors: ['C'],
@@ -769,6 +793,122 @@ function runCardEffectsAudit(): void {
     'Carta exilada pelo Banisher Priest deve retornar ao campo ao sair de campo'
   );
   console.log('✔ 11. Banisher Priest (exílio temporário com retorno ao sair de campo) OK');
+
+  // 12. Banisher Priest exiled (Swords to Plowshares) also returns its exiled card
+  let banisherSwords: ArenaDuelState = {
+    ...banisherDuel,
+    activeSeatId: 'AI_1',
+    phase: 'MAIN_1',
+    seats: {
+      ...banisherDuel.seats,
+      AI_1: {
+        ...banisherDuel.seats.AI_1,
+        hand: ['swords-to-plowshares#ai-sw'],
+        manaPool: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        life: 20,
+      },
+    },
+  };
+  const banisherId = banisherPerm.instanceId;
+  banisherSwords = arenaPushSpellToStack(banisherSwords, 'AI_1', 'swords-to-plowshares#ai-sw', {
+    seatId: 'PLAYER',
+    permanentId: banisherId,
+  });
+  banisherSwords = arenaResolveTopOfStack(banisherSwords);
+  assert.equal(
+    banisherSwords.seats.PLAYER.battlefield.some((p) => p.cardId === 'banisher-priest'),
+    false,
+    'Banisher Priest deve sair de campo ao ser exilado por Swords to Plowshares'
+  );
+  assert.equal(
+    banisherSwords.seats.PLAYER.exile.includes('banisher-priest'),
+    true,
+    'Banisher Priest exilado deve ir para o exílio'
+  );
+  assert.equal(
+    banisherSwords.seats.AI_1.battlefield.some((p) => p.cardId === 'goblin-guide'),
+    true,
+    'Carta exilada pelo Banisher Priest deve retornar mesmo quando o Priest é exilado'
+  );
+  console.log('✔ 12. Banisher Priest exilado (Swords to Plowshares) devolve a carta exilada OK');
+
+  // 13. Banisher Priest bounced to hand also returns its exiled card
+  let banisherBounce: ArenaDuelState = {
+    ...banisherDuel,
+    activeSeatId: 'AI_1',
+    phase: 'MAIN_1',
+    seats: {
+      ...banisherDuel.seats,
+      AI_1: {
+        ...banisherDuel.seats.AI_1,
+        hand: ['sf_test-unsummon#ai-unsum'],
+        manaPool: { W: 0, U: 1, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  banisherBounce = arenaPushSpellToStack(banisherBounce, 'AI_1', 'sf_test-unsummon#ai-unsum', {
+    seatId: 'PLAYER',
+    permanentId: banisherId,
+  });
+  banisherBounce = arenaResolveTopOfStack(banisherBounce);
+  assert.equal(
+    banisherBounce.seats.PLAYER.hand.some((h) => h.includes('banisher-priest')),
+    true,
+    'Banisher Priest deve voltar para a mão do dono ao ser devolvido (bounce)'
+  );
+  assert.equal(
+    banisherBounce.seats.AI_1.battlefield.some((p) => p.cardId === 'goblin-guide'),
+    true,
+    'Carta exilada pelo Banisher Priest deve retornar quando o Priest é devolvido à mão'
+  );
+  console.log('✔ 13. Banisher Priest devolvido à mão (bounce) devolve a carta exilada OK');
+
+  // 14. Skyclave Apparition exiled (Swords) still creates the X/X Illusion token for the exiled card's owner
+  let skyclaveDuel: ArenaDuelState = {
+    ...makeDuel(),
+    seats: {
+      ...makeDuel().seats,
+      PLAYER: {
+        ...makeDuel().seats.PLAYER,
+        hand: ['skyclave-apparition#sk1'],
+        manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 1 },
+      },
+      AI_1: {
+        ...makeDuel().seats.AI_1,
+        battlefield: [makePerm('enemy-guide', 'goblin-guide', 'AI_1')],
+      },
+    },
+  };
+  skyclaveDuel = arenaPushSpellToStack(skyclaveDuel, 'PLAYER', 'skyclave-apparition#sk1');
+  skyclaveDuel = arenaResolveTopOfStack(skyclaveDuel);
+  const skyclavePerm = skyclaveDuel.seats.PLAYER.battlefield.find(
+    (p) => p.cardId === 'skyclave-apparition'
+  )!;
+  const skyclaveId = skyclavePerm.instanceId;
+  skyclaveDuel = {
+    ...skyclaveDuel,
+    activeSeatId: 'AI_1',
+    phase: 'MAIN_1',
+    seats: {
+      ...skyclaveDuel.seats,
+      AI_1: {
+        ...skyclaveDuel.seats.AI_1,
+        hand: ['swords-to-plowshares#ai-sw2'],
+        manaPool: { W: 1, U: 0, B: 0, R: 0, G: 0, C: 0 },
+      },
+    },
+  };
+  skyclaveDuel = arenaPushSpellToStack(skyclaveDuel, 'AI_1', 'swords-to-plowshares#ai-sw2', {
+    seatId: 'PLAYER',
+    permanentId: skyclaveId,
+  });
+  skyclaveDuel = arenaResolveTopOfStack(skyclaveDuel);
+  const illusion = skyclaveDuel.seats.AI_1.battlefield.find(
+    (p) => p.isToken && p.cardId === 'token-illusion'
+  );
+  assert.ok(illusion, 'Skyclave Apparition exilado deve gerar a ficha Ilusão para o dono da carta exilada');
+  assert.equal(illusion!.tokenPower, 1, 'Ilusão deve ser X/X com X = valor de mana da carta exilada (Goblin Guide MV 1)');
+  console.log('✔ 14. Skyclave Apparition exilado (Swords) cria Ficha Ilusão X/X OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }
