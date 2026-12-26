@@ -377,6 +377,8 @@ export function DuelBoard() {
     permId: string;
     cardName: string;
     colors: ManaColor[];
+    x: number;
+    y: number;
   } | null>(null);
   const [pendingPlaneswalker, setPendingPlaneswalker] = useState<{
     permId: string;
@@ -1860,10 +1862,17 @@ export function DuelBoard() {
           const producible = getProducibleManaColors(card);
           if (producible.length > 1) {
             playSfx('CLICK');
+            const rect = document
+              .querySelector(`[data-perm-id="${perm.instanceId}"]`)
+              ?.getBoundingClientRect();
+            const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+            const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
             setPendingManaPicker({
               permId: perm.instanceId,
               cardName: card.name,
               colors: producible,
+              x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
+              y: rect ? Math.max(76, rect.top - 8) : vh / 2,
             });
           } else {
             playSfx('MANA');
@@ -2096,10 +2105,17 @@ export function DuelBoard() {
               const producible = getProducibleManaColors(card);
               if (producible.length > 1) {
                 playSfx('CLICK');
+                const rect = document
+                  .querySelector(`[data-perm-id="${topPerm.instanceId}"]`)
+                  ?.getBoundingClientRect();
+                const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
+                const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
                 setPendingManaPicker({
                   permId: topPerm.instanceId,
                   cardName: card.name,
                   colors: producible,
+                  x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
+                  y: rect ? Math.max(76, rect.top - 8) : vh / 2,
                 });
               } else {
                 playSfx('MANA');
@@ -5168,73 +5184,49 @@ export function DuelBoard() {
         </div>
       )}
 
+      {/* Ultra-Fast MTG Arena Style Floating Mana Orb Wheel right above the clicked land */}
       {pendingManaPicker && arena && (
         <div
-          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+          className="fixed inset-0 z-[75]"
           onClick={() => setPendingManaPicker(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-[#d6a954]/60 bg-[#0b1220]/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.85)]"
+            style={{
+              left: pendingManaPicker.x,
+              top: pendingManaPicker.y,
+            }}
             onClick={(e) => e.stopPropagation()}
+            className="fixed -translate-x-1/2 -translate-y-full flex items-center gap-2 rounded-full border border-[#d6a954]/80 bg-[#080d17]/95 px-2.5 py-2 shadow-[0_14px_38px_rgba(0,0,0,0.9)] backdrop-blur-md animate-in zoom-in-95 duration-100"
           >
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-              <div>
-                <p className="font-mono text-[10px] uppercase tracking-widest text-[#d6a954]">
-                  Escolher Cor de Mana
-                </p>
-                <h3 className="font-display text-sm font-bold text-white">
-                  {pendingManaPicker.cardName}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPendingManaPicker(null)}
-                className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
-              >
-                Cancelar
-              </button>
-            </div>
-            <div className="mt-3 flex flex-wrap items-center justify-center gap-2.5">
-              {pendingManaPicker.colors.map((color) => {
-                const labelMap: Record<ManaColor, string> = {
-                  W: 'Branco',
-                  U: 'Azul',
-                  B: 'Preto',
-                  R: 'Vermelho',
-                  G: 'Verde',
-                  C: 'Incolor',
-                };
-                const toneMap: Record<ManaColor, string> = {
-                  W: 'border-amber-200/60 bg-amber-100/10 hover:bg-amber-100/20 text-amber-100',
-                  U: 'border-sky-400/60 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200',
-                  B: 'border-purple-400/60 bg-purple-900/35 hover:bg-purple-800/45 text-purple-100',
-                  R: 'border-rose-400/60 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200',
-                  G: 'border-emerald-400/60 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200',
-                  C: 'border-slate-400/60 bg-slate-500/15 hover:bg-slate-500/25 text-slate-200',
-                };
-                return (
-                  <button
-                    key={color}
-                    type="button"
-                    onClick={() => {
-                      playSfx('MANA');
-                      setArena((cur) =>
-                        cur
-                          ? arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, color)
-                          : cur
-                      );
-                      setPendingManaPicker(null);
-                    }}
-                    className={`flex min-w-[92px] flex-col items-center gap-1.5 rounded-xl border px-3.5 py-3 font-display text-xs font-bold transition active:scale-95 ${toneMap[color]}`}
-                  >
-                    <MtgManaIcon color={color} size="lg" />
-                    <span>
-                      +{color} · {labelMap[color]}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            {pendingManaPicker.colors.map((color) => {
+              const ringMap: Record<ManaColor, string> = {
+                W: 'border-amber-200/80 bg-amber-100/15 hover:bg-amber-100/35 hover:shadow-[0_0_16px_rgba(253,230,138,0.75)]',
+                U: 'border-sky-400/85 bg-sky-500/20 hover:bg-sky-400/40 hover:shadow-[0_0_16px_rgba(56,189,248,0.8)]',
+                B: 'border-purple-400/85 bg-purple-900/45 hover:bg-purple-700/60 hover:shadow-[0_0_16px_rgba(192,132,252,0.8)]',
+                R: 'border-rose-400/85 bg-rose-500/20 hover:bg-rose-500/40 hover:shadow-[0_0_16px_rgba(251,113,133,0.8)]',
+                G: 'border-emerald-400/85 bg-emerald-500/20 hover:bg-emerald-500/40 hover:shadow-[0_0_16px_rgba(52,211,153,0.8)]',
+                C: 'border-slate-400/80 bg-slate-500/20 hover:bg-slate-400/35',
+              };
+              return (
+                <button
+                  key={color}
+                  type="button"
+                  title={`${pendingManaPicker.cardName}: +${color}`}
+                  onClick={() => {
+                    playSfx('MANA');
+                    setArena((cur) =>
+                      cur
+                        ? arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, color)
+                        : cur
+                    );
+                    setPendingManaPicker(null);
+                  }}
+                  className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 active:scale-95 ${ringMap[color]}`}
+                >
+                  <MtgManaIcon color={color} size="lg" />
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
