@@ -31,7 +31,24 @@ function buildMap(): Tile[][] {
 const MAP = buildMap();
 const SHRINE_POS = [{ x: 6, y: 15 }, { x: 24, y: 15 }, { x: 14, y: 5 }];
 const NPC_POS = [{ x: 11, y: 10 }, { x: 16, y: 10 }, { x: 9, y: 9 }, { x: 13, y: 6 }, { x: 24, y: 10 }, { x: 6, y: 14 }, { x: 13, y: 15 }, { x: 24, y: 14 }];
-const NPCS = SEED_NPCS.slice(0, 8).map((n, i) => ({ ...n, x: NPC_POS[i].x, y: NPC_POS[i].y }));
+const NPC_META: Array<{ format: '1V1' | '2V2' | 'FFA4'; stars: number; deckLabel: string }> = [
+  { format: '1V1', stars: 1, deckLabel: 'Mono-White Aggro' },
+  { format: '1V1', stars: 2, deckLabel: 'Boros Burn' },
+  { format: '2V2', stars: 2, deckLabel: 'Selesnya Tokens' },
+  { format: '1V1', stars: 3, deckLabel: 'Dimir Control' },
+  { format: '2V2', stars: 4, deckLabel: 'Golgari Midrange' },
+  { format: 'FFA4', stars: 4, deckLabel: 'Izzet Spells' },
+  { format: '1V1', stars: 5, deckLabel: 'Gruul Ramp' },
+  { format: 'FFA4', stars: 6, deckLabel: 'Rakdos Sacrifice' },
+];
+const NPCS = SEED_NPCS.slice(0, 8).map((n, i) => ({
+  ...n,
+  x: NPC_POS[i].x,
+  y: NPC_POS[i].y,
+  defaultFormat: NPC_META[i].format,
+  stars: NPC_META[i].stars,
+  deckLabel: NPC_META[i].deckLabel,
+}));
 
 export function TibiaPerimMap() {
   const router = useRouter();
@@ -39,7 +56,8 @@ export function TibiaPerimMap() {
   const xp = useGameStore(s => s.xp);
   const scans = useGameStore(s => s.scans);
   const addGold = useGameStore(s => s.addGold);
-  const resetSave = useGameStore(s => s.resetSave);
+  const resetHardZero = useGameStore(s => s.resetHardZero);
+  const [selectedFormat, setSelectedFormat] = useState<'1V1' | '2V2' | 'FFA4'>('1V1');
   const heroLevel = Math.max(1, Math.floor((xp ?? 0) / 100) + 1);
   const heroXpPct = Math.min(100, ((xp ?? 0) % 100));
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -161,7 +179,10 @@ export function TibiaPerimMap() {
           closestId = n.id;
         }
       }
-      if (closestId !== nearNpc?.id) setNearNpc(closestNpc);
+      if (closestId !== nearNpc?.id) {
+        setNearNpc(closestNpc);
+        if (closestNpc) setSelectedFormat(closestNpc.defaultFormat);
+      }
       SHRINE_POS.forEach((s, i) => {
         if (!collected.includes(i) && Math.hypot(s.x - p.px, s.y - p.py) < 0.7) {
           const nc = [...collected, i]; setCollected(nc); try { localStorage.setItem('scanforge-tibia-shrines-v1', JSON.stringify(nc)); } catch {}
@@ -184,7 +205,7 @@ export function TibiaPerimMap() {
     const p = player.current; const nx = p.x + dx, ny = p.y + dy;
     if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && isWalkable(MAP[ny][nx])) { p.x = nx; p.y = ny; p.px = nx; p.py = ny; }
   };
-  const handleReset = () => { if (window.confirm('Resetar toda a coleção? Você voltará apenas com o deck básico.')) { resetSave(); setCollected([]); try { localStorage.removeItem('scanforge-tibia-shrines-v1'); } catch {} } };
+  const handleReset = () => { if (window.confirm('Resetar XP para 0, Gold para 0 e voltar apenas com o deck básico?')) { resetHardZero(); setCollected([]); try { localStorage.removeItem('scanforge-tibia-shrines-v1'); } catch {} setToast('Resetado: 0 XP · 0G · Deck básico'); setTimeout(() => setToast(null), 2500); } };
 
   return (
     <div className="relative w-full bg-slate-950 text-white">
@@ -210,10 +231,32 @@ export function TibiaPerimMap() {
         <canvas ref={canvasRef} onClick={clickCanvas} className="block w-full cursor-pointer" />
         {toast && <div className="absolute left-1/2 top-4 -translate-x-1/2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-bold shadow-lg">{toast}</div>}
         {nearNpc && (
-          <div className="absolute bottom-4 left-1/2 w-72 -translate-x-1/2 rounded-xl border border-amber-500/60 bg-slate-900/95 p-3 shadow-2xl">
-            <div className="flex items-center justify-between"><span className="font-bold text-amber-300">{nearNpc.name}</span><span className="text-xs text-amber-400">+{nearNpc.rewardGold}G</span></div>
-            <div className="mb-2 text-xs text-slate-400">{nearNpc.title ?? 'Planeswalker'}</div>
-            <button onClick={() => router.push(`/duel?npcId=${nearNpc.id}&autostart=1`)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 py-2 text-sm font-bold shadow-[0_0_16px_rgba(245,158,11,0.35)] transition hover:scale-[1.02] hover:from-amber-500 hover:to-orange-500"><Swords size={16} />Duelar Agora (Direto)</button>
+          <div className="absolute bottom-4 left-1/2 w-80 -translate-x-1/2 rounded-xl border border-amber-500/60 bg-slate-900/95 p-3 shadow-2xl">
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate font-bold text-amber-300">{nearNpc.name}</span>
+              <span className="shrink-0 text-xs font-black text-amber-400">+{nearNpc.rewardGold}G</span>
+            </div>
+            <div className="mb-1 flex items-center justify-between text-[11px]">
+              <span className="text-slate-400">{nearNpc.deckLabel}</span>
+              <span className="tracking-tight text-amber-300">{'★'.repeat(nearNpc.stars)}{'☆'.repeat(Math.max(0, 6 - nearNpc.stars))}</span>
+            </div>
+            <div className="mb-2 flex items-center gap-1">
+              {(['1V1', '2V2', 'FFA4'] as const).map((fmt) => (
+                <button
+                  key={fmt}
+                  type="button"
+                  onClick={() => setSelectedFormat(fmt)}
+                  className={`flex-1 rounded border py-1 text-[10px] font-black transition ${
+                    selectedFormat === fmt
+                      ? 'border-amber-400 bg-amber-500/25 text-amber-200'
+                      : 'border-white/10 bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {fmt === 'FFA4' ? '1v1v1v1' : fmt}
+                </button>
+              ))}
+            </div>
+            <button onClick={() => router.push(`/duel?npcId=${nearNpc.id}&format=${selectedFormat}&stars=${nearNpc.stars}&autostart=1`)} className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-600 to-orange-600 py-2 text-sm font-bold shadow-[0_0_16px_rgba(245,158,11,0.35)] transition hover:scale-[1.02] hover:from-amber-500 hover:to-orange-500"><Swords size={16} />Duelar {selectedFormat === 'FFA4' ? '1v1v1v1' : selectedFormat} ({nearNpc.stars}★)</button>
           </div>
         )}
         <button onClick={() => setShowPad(v => !v)} className="absolute bottom-4 right-4 rounded-full bg-slate-800/90 p-2 text-xs"><Layers size={16} /></button>

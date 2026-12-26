@@ -396,6 +396,7 @@ export interface GameState {
   setEquippedTitle: (title: string | null) => void;
   setPlayerAvatarId: (avatarId: string) => void;
   resetSave: () => void;
+  resetHardZero: () => void;
 }
 
 const noopStorage: StateStorage = {
@@ -1572,6 +1573,14 @@ export const useGameStore = create<GameState>()(
 
       resetSave: () => {
         set(getInitialDataState());
+      },
+
+      resetHardZero: () => {
+        set({
+          ...getInitialDataState(),
+          gold: 0,
+          xp: 0,
+        });
       },
     }),
     {
