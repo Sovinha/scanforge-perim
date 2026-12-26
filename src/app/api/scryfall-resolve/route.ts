@@ -129,10 +129,10 @@ function inferRulesIdFromOracle(
     if (o.includes('reveals their hand') || o.includes('discards')) {
       return 'DURESS_DISCARD_NONCREATURE';
     }
-    if (o.includes('draw')) return 'DRAW_3_PUT_2_TOP';
-    if (colors.includes('B')) return 'DESTROY_TARGET_CREATURE';
-    if (colors.includes('R')) return 'DEAL_3_ANY_TARGET';
-    return 'DRAW_3_PUT_2_TOP';
+    if (/draw\s+(?:three|3)\s+cards?[\s\S]*?put\s+(?:two|2)/i.test(o)) {
+      return 'DRAW_3_PUT_2_TOP';
+    }
+    return 'VANILLA_KEYWORDS';
   }
 
   if (type === 'ARTIFACT') {

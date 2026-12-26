@@ -27,7 +27,8 @@ export type OracleActionKind =
   | 'GAIN_LIFE'
   | 'ADD_PLUS_ONE'
   | 'BOUNCE_CREATURE'
-  | 'SCRY_OR_SURVEIL';
+  | 'SCRY_OR_SURVEIL'
+  | 'SEARCH_LIBRARY';
 
 export interface OracleEffectAction {
   kind: OracleActionKind;
@@ -44,6 +45,8 @@ export interface OracleEffectAction {
   kickerPowerMod?: number;
   kickerToughnessMod?: number;
   kickerRequiresSacrifice?: boolean;
+  tutorFilter?: 'land' | 'creature' | 'any';
+  tutorToBattlefield?: boolean;
 }
 
 export interface OracleSpellMode {
@@ -326,6 +329,25 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     actions.push({
       kind: 'GAIN_LIFE',
       amount: Number.parseInt(healMatch[1], 10) || 2,
+    });
+  }
+
+  // 16. Search library / Tutor (e.g., Demonic Tutor, Cultivate, Rampant Growth)
+  if (/search your library for|procure em seu grimório/i.test(low)) {
+    const isLand = /\b(?:basic\s+)?(?:land|plains|island|swamp|mountain|forest|terreno|planície|ilha|pântano|montanha|floresta)\b/i.test(low);
+    const isCreature = /\b(?:creature|criatura)\b/i.test(low);
+    const tutorFilter: 'land' | 'creature' | 'any' = isLand
+      ? 'land'
+      : isCreature
+        ? 'creature'
+        : 'any';
+    const tutorToBattlefield = /onto the battlefield|no campo de batalha/i.test(low);
+    actions.push({
+      kind: 'SEARCH_LIBRARY',
+      amount: 1,
+      tutorFilter,
+      tutorToBattlefield,
+      tapped: /tapped|virad[oa]/i.test(low),
     });
   }
 

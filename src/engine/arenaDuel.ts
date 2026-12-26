@@ -7923,6 +7923,66 @@ function executeOracleActions(
         break;
       }
 
+      case 'SEARCH_LIBRARY': {
+        const curSeat = next.seats[seatId];
+        const filter = act.tutorFilter ?? 'any';
+        const deckCopy = [...curSeat.deck];
+        const idx = deckCopy.findIndex((cid) => {
+          const def = CARDS_BY_ID.get(extractCardId(cid));
+          if (!def) return false;
+          if (filter === 'land') return def.type === 'LAND';
+          if (filter === 'creature') return def.type === 'CREATURE';
+          return true;
+        });
+        if (idx >= 0) {
+          const picked = deckCopy.splice(idx, 1)[0];
+          const pickedDef = CARDS_BY_ID.get(extractCardId(picked));
+          const pickedName = pickedDef?.name ?? picked;
+          if (act.tutorToBattlefield && pickedDef && (pickedDef.type === 'LAND' || pickedDef.type === 'CREATURE')) {
+            const newPerm: ArenaPermanent = {
+              instanceId: `tut_${seatId.toLowerCase()}_${next.nextInstanceSeq}`,
+              cardId: pickedDef.id,
+              controller: seatId,
+              tapped: Boolean(act.tapped),
+              summoningSickness: pickedDef.type === 'CREATURE',
+              tempPowerMod: 0,
+              tempToughnessMod: 0,
+              counters: emptyCounters(),
+            };
+            next = {
+              ...next,
+              nextInstanceSeq: next.nextInstanceSeq + 1,
+              seats: {
+                ...next.seats,
+                [seatId]: {
+                  ...curSeat,
+                  deck: deckCopy,
+                  battlefield: [...curSeat.battlefield, newPerm],
+                },
+              },
+              log: [
+                ...next.log,
+                `🔎 ${prefix} buscou ${pickedName} no grimório e colocou em campo${act.tapped ? ' (virada)' : ''}!`,
+              ],
+            };
+          } else {
+            next = {
+              ...next,
+              seats: {
+                ...next.seats,
+                [seatId]: {
+                  ...curSeat,
+                  deck: deckCopy,
+                  hand: [...curSeat.hand, picked],
+                },
+              },
+              log: [...next.log, `🔎 ${prefix} buscou ${pickedName} no grimório e colocou na mão!`],
+            };
+          }
+        }
+        break;
+      }
+
       case 'SCRY_OR_SURVEIL': {
         const qty = Math.min(4, Math.max(1, act.amount ?? 1));
         const curSeat = next.seats[seatId];

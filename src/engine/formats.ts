@@ -161,6 +161,19 @@ const NON_LEGACY_VINTAGE_IDS = new Set<string>([
   'black-lotus-relic',
   'mana-crypt-relic',
   'sol-ring',
+]);
+
+/** Official Pauper banlist (cards unavailable in Pauper despite common/legacy status) */
+const PAUPER_BANLIST_IDS = new Set<string>([
+  'black-lotus-relic',
+  'mana-crypt-relic',
+  'sol-ring',
+  'brainstorm',
+  'dark-ritual',
+  'swords-to-plowshares',
+  'chain-lightning',
+  'rhystic-study',
+  'cyclonic-rift',
   'demonic-tutor',
 ]);
 
@@ -176,7 +189,7 @@ export function isCardLegalInFormat(
 
   const ban = getCardBanInfo(cardId);
   if (formatId === 'PAUPER') {
-    return card.tierCap === 'COMMON' && !ban.bannedInLegacy && !NON_LEGACY_VINTAGE_IDS.has(cardId);
+    return card.tierCap === 'COMMON' && !ban.bannedInLegacy && !PAUPER_BANLIST_IDS.has(cardId);
   }
   if (formatId === 'STANDARD') {
     return !NON_STANDARD_STAPLE_IDS.has(cardId) && !ban.bannedInModern && !ban.bannedInLegacy;
@@ -219,6 +232,16 @@ function getCardIdentityColors(card: CardDef): Set<Exclude<ManaColor, 'C'>> {
   if (card.id === 'swamp') out.add('B');
   if (card.id === 'mountain') out.add('R');
   if (card.id === 'forest') out.add('G');
+  if (card.rulesId === 'SHOCK_LAND_BR') {
+    out.add('B');
+    out.add('R');
+  } else if (card.rulesId === 'SHOCK_LAND_BG' || card.rulesId === 'FAST_LAND_BG') {
+    out.add('B');
+    out.add('G');
+  } else if (card.rulesId === 'SHOCK_LAND_RG') {
+    out.add('R');
+    out.add('G');
+  }
   return out;
 }
 
