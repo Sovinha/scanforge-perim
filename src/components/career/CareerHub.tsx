@@ -1,43 +1,32 @@
 'use client';
 
-import { useMemo } from 'react';
 import {
   Coins,
   Flame,
   Layers,
-  Minus,
   PackageOpen,
-  Plus,
   Recycle,
-  ShieldAlert,
   Store,
   Swords,
   Trophy,
   Users,
 } from 'lucide-react';
-import { CARDS_BY_ID } from '@/engine/catalog';
-import { isBasicLandId } from '@/engine/collection';
-import { MTG_FORMATS_BY_ID, validateDeckForFormat } from '@/engine/formats';
+import { MTG_FORMATS_BY_ID } from '@/engine/formats';
 import {
   CAREER_BOOSTER_COST,
-  type CareerDeckState,
   type CareerEventType,
   type CareerSave,
 } from '@/engine/career';
 import { playSfx } from '@/engine/sfx';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
-import type { CardDef } from '@/engine/types';
 
 interface CareerHubProps {
   save: CareerSave;
   onStartEvent: (eventId: string) => void;
   onOpenBooster: () => void;
-  onUpdateDeck: (deck: CareerDeckState) => void;
   onReset: () => void;
   onNavigate: (tab: 'CIRCUIT' | 'DECK' | 'MARKET') => void;
 }
-
-const BASIC_LANDS = ['plains', 'island', 'swamp', 'mountain', 'forest'];
 
 const EVENT_META: Record<
   CareerEventType,
@@ -65,113 +54,16 @@ const EVENT_META: Record<
   },
 };
 
-function getDeckQty(deck: CareerDeckState, cardId: string): number {
-  return deck.entries.find((e) => e.cardId === cardId)?.qty ?? 0;
-}
-
-function cardName(cardId: string): string {
-  return CARDS_BY_ID.get(cardId)?.name ?? cardId;
-}
-
 export function CareerHub({
   save,
   onStartEvent,
   onOpenBooster,
-  onUpdateDeck,
   onReset,
   onNavigate,
 }: CareerHubProps) {
   const format = MTG_FORMATS_BY_ID.get(save.formatId);
-  const maxCopies = format?.maxCopies ?? 4;
-  const deckSizeTarget = format?.hasCommanderZone ? 99 : 60;
-  const deckTotal = save.deck.entries.reduce((sum, e) => sum + e.qty, 0);
-  const collectionEntries = useMemo(
-    () =>
-      Object.entries(save.collection)
-        .filter(([, qty]) => qty > 0)
-        .sort((a, b) => cardName(a[0]).localeCompare(cardName(b[0]))),
-    [save.collection]
-  );
-  const sortedDeckEntries = useMemo(
-    () =>
-      [...save.deck.entries].sort(
-        (a, b) =>
-          (CARDS_BY_ID.get(a.cardId)?.cmc ?? 0) -
-            (CARDS_BY_ID.get(b.cardId)?.cmc ?? 0) ||
-          cardName(a.cardId).localeCompare(cardName(b.cardId))
-      ),
-    [save.deck.entries]
-  );
-  const legality = useMemo(
-    () => validateDeckForFormat(save.deck.entries, save.formatId),
-    [save.deck.entries, save.formatId]
-  );
+  const collectionCount = Object.keys(save.collection).length;
   const lastResult = save.history[0];
-
-  const addToDeck = (cardId: string) => {
-    const current = getDeckQty(save.deck, cardId);
-    const basic = isBasicLandId(cardId);
-    const owned = basic ? 24 : (save.collection[cardId] ?? 0);
-    const limit = basic ? 24 : Math.min(maxCopies, owned);
-    if (current >= limit) return;
-    playSfx('CLICK');
-    onUpdateDeck({
-      ...save.deck,
-      entries: save.deck.entries.some((e) => e.cardId === cardId)
-        ? save.deck.entries.map((e) =>
-            e.cardId === cardId ? { ...e, qty: e.qty + 1 } : e
-          )
-        : [...save.deck.entries, { cardId, qty: 1 }],
-    });
-  };
-
-  const removeFromDeck = (cardId: string) => {
-    const current = getDeckQty(save.deck, cardId);
-    if (current <= 0) return;
-    playSfx('CLICK');
-    onUpdateDeck({
-      ...save.deck,
-      entries:
-        current <= 1
-          ? save.deck.entries.filter((e) => e.cardId !== cardId)
-          : save.deck.entries.map((e) =>
-              e.cardId === cardId ? { ...e, qty: e.qty - 1 } : e
-            ),
-    });
-  };
-
-  const renderCollectionCard = (cardId: string, owned: number) => {
-    const card: CardDef | undefined = CARDS_BY_ID.get(cardId);
-    const inDeck = getDeckQty(save.deck, cardId);
-    const basic = isBasicLandId(cardId);
-    const limit = basic ? 24 : Math.min(maxCopies, owned);
-    const canAdd = inDeck < limit;
-    return (
-      <div
-        key={cardId}
-        className="flex items-center justify-between gap-2 rounded-[6px] border border-[#6f5322]/45 bg-black/45 px-2.5 py-1.5"
-      >
-        <div className="min-w-0">
-          <p className="truncate font-display text-[11.5px] font-bold text-[#f6e4ba]">
-            {card?.name ?? cardId}
-          </p>
-          <p className="font-mono text-[9.5px] text-slate-400">
-            {basic ? 'Ilimitado' : `Possui ${owned} · Deck ${inDeck}/${limit}`}
-            {card ? ` · CMC ${card.cmc}` : ''}
-          </p>
-        </div>
-        <button
-          type="button"
-          disabled={!canAdd}
-          onClick={() => addToDeck(cardId)}
-          title={canAdd ? 'Adicionar ao deck' : 'Limite atingido'}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded border border-emerald-400/50 bg-emerald-950/50 text-emerald-200 transition hover:bg-emerald-900/60 disabled:cursor-not-allowed disabled:opacity-35"
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-      </div>
-    );
-  };
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-3">
@@ -208,7 +100,7 @@ export function CareerHub({
               {save.wins}V · {save.losses}D
             </span>
             <span className="text-slate-400">
-              {collectionEntries.length} cartas
+              {collectionCount} cartas
             </span>
           </div>
 
@@ -383,141 +275,6 @@ export function CareerHub({
           resgate anti-softlock.
         </p>
       </GamePanel>
-
-      {/* DECK + COLLECTION */}
-      <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <GamePanel tone="obsidian" className="flex flex-col gap-2 p-3.5 lg:col-span-7">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-[#f2cf84]" />
-              <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba]">
-                Minha Coleção
-              </h2>
-            </div>
-            <span className="font-mono text-[10px] text-slate-400">
-              {collectionEntries.length} única(s) · isolada do catálogo global
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-mono text-[10px] text-slate-400">
-              Terrenos Básicos:
-            </span>
-            {BASIC_LANDS.map((landId) => (
-              <button
-                key={landId}
-                type="button"
-                onClick={() => addToDeck(landId)}
-                className="inline-flex items-center gap-1 rounded border border-emerald-400/45 bg-emerald-950/40 px-2 py-1 font-mono text-[10px] font-bold text-emerald-200 transition hover:bg-emerald-900/60"
-              >
-                <Plus className="h-3 w-3" />
-                {cardName(landId)}
-              </button>
-            ))}
-          </div>
-
-          <div className="max-h-[320px] overflow-y-auto pr-1">
-            {collectionEntries.length === 0 ? (
-              <p className="rounded border border-dashed border-white/15 py-6 text-center text-[11px] text-slate-400">
-                Sua coleção está vazia. Abra boosters para conseguir cartas.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {collectionEntries.map(([cardId, qty]) =>
-                  renderCollectionCard(cardId, qty)
-                )}
-              </div>
-            )}
-          </div>
-        </GamePanel>
-
-        <GamePanel tone="gold" className="flex flex-col gap-2 p-3.5 lg:col-span-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-[#f2cf84]" />
-              <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba]">
-                Seu Deck
-              </h2>
-            </div>
-            <span
-              className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold ${
-                deckTotal === deckSizeTarget
-                  ? 'border-emerald-400/50 bg-emerald-950/50 text-emerald-200'
-                  : 'border-amber-400/50 bg-amber-950/50 text-amber-200'
-              }`}
-            >
-              {deckTotal}/{deckSizeTarget} cartas
-            </span>
-          </div>
-
-          {legality.violations.length > 0 && (
-            <p className="rounded border border-rose-500/45 bg-rose-950/50 px-2 py-1 text-[10px] text-rose-200">
-              ⚠ {legality.violations[0].reasonPt}
-              {legality.violations.length > 1
-                ? ` (+${legality.violations.length - 1} outra(s))`
-                : ''}
-            </p>
-          )}
-
-          {save.deck.commanderCardId && (
-            <div className="rounded border border-[#c99a45]/45 bg-[#2a2112]/70 px-2.5 py-1.5 font-mono text-[10px] text-[#f6dc9c]">
-              👑 Comandante: <strong>{cardName(save.deck.commanderCardId)}</strong>
-            </div>
-          )}
-
-          <div className="max-h-[360px] flex-1 overflow-y-auto pr-1">
-            {sortedDeckEntries.length === 0 ? (
-              <p className="rounded border border-dashed border-white/15 py-6 text-center text-[11px] text-slate-400">
-                Adicione cartas da sua coleção à esquerda.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {sortedDeckEntries.map((entry) => {
-                  const card = CARDS_BY_ID.get(entry.cardId);
-                  return (
-                    <div
-                      key={entry.cardId}
-                      className="flex items-center justify-between gap-2 rounded-[6px] border border-[#c99a45]/35 bg-black/45 px-2.5 py-1.5"
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate font-display text-[11.5px] font-bold text-[#f6e4ba]">
-                          {card?.name ?? entry.cardId}
-                        </p>
-                        <p className="font-mono text-[9.5px] text-slate-400">
-                          {card?.type ?? 'CARTA'} · CMC {card?.cmc ?? 0}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => removeFromDeck(entry.cardId)}
-                          className="flex h-7 w-7 items-center justify-center rounded border border-rose-400/45 bg-rose-950/40 text-rose-200 transition hover:bg-rose-900/60"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="w-7 text-center font-mono text-[11px] font-bold text-[#f2cf84]">
-                          ×{entry.qty}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => addToDeck(entry.cardId)}
-                          className="flex h-7 w-7 items-center justify-center rounded border border-emerald-400/45 bg-emerald-950/40 text-emerald-200 transition hover:bg-emerald-900/60"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-          <p className="font-mono text-[10px] text-slate-500">
-            Limite: {maxCopies} cópia(s) por carta
-            {format?.hasCommanderZone ? ' · Commander singleton + comandante' : ''}.
-          </p>
-        </GamePanel>
-      </div>
 
       {/* TROPHY SHELF */}
       <GamePanel tone="obsidian" className="space-y-2 p-3.5">

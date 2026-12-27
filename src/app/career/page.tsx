@@ -170,7 +170,6 @@ export default function CareerPage() {
               save={save}
               onStartEvent={handleStartEvent}
               onOpenBooster={handleOpenBooster}
-              onUpdateDeck={handleUpdateDeck}
               onReset={handleReset}
               onNavigate={setTab}
             />
