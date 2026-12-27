@@ -1,4 +1,5 @@
 import { CARDS_BY_ID } from '../catalog';
+import { getCanonicalSetCode, getCanonicalSetName } from '../cardCanonical';
 import { isBasicLandId } from '../collection';
 import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
 import type { CardDef, CardTierCap } from '../types';
@@ -75,6 +76,12 @@ export interface OpenCareerBoosterParams {
   foilChance?: number;
   /** Guarantees the last slot is a Rare/Mythic/Relic when available. */
   forcedRareLastSlot?: boolean;
+  /**
+   * Edition (Scryfall set code) to open. Cards pulled come from this set when
+   * it has legal local cards in the format; otherwise the career pool is used.
+   */
+  setCode?: string;
+  setName?: string;
 }
 
 /**
@@ -84,7 +91,27 @@ export interface OpenCareerBoosterParams {
 export function openCareerBooster(
   params: OpenCareerBoosterParams
 ): CareerBoosterOutcome {
-  const pool = getCareerBoosterPool(params.formatId);
+  const basePool = getCareerBoosterPool(params.formatId);
+  const requestedSet = params.setCode?.trim().toLowerCase() || undefined;
+  let pool = basePool;
+  let setName = params.setName;
+
+  if (requestedSet) {
+    const setPool = basePool.filter(
+      (card) => getCanonicalSetCode(card.id)?.toLowerCase() === requestedSet
+    );
+    if (setPool.length > 0) {
+      pool = setPool;
+      setName = setName ?? getCanonicalSetName(setPool[0].id);
+    }
+  }
+
+  const edition = requestedSet
+    ? {
+        setCode: requestedSet,
+        setName: setName ?? requestedSet.toUpperCase(),
+      }
+    : {};
   const cardCount = Math.max(
     1,
     Math.floor(params.cardCount ?? CAREER_BOOSTER_DEFAULT_CARDS)
@@ -98,6 +125,7 @@ export function openCareerBooster(
       recycledCount: 0,
       rngSeed: params.rngSeed,
       rngCursor: params.rngCursor,
+      ...edition,
     };
   }
 
@@ -166,5 +194,6 @@ export function openCareerBooster(
     recycledCount,
     rngSeed: params.rngSeed,
     rngCursor: cursor,
+    ...edition,
   };
 }

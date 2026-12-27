@@ -5,6 +5,7 @@ import {
   CAREER_BOOSTER_COST,
   createCareerSave,
   getCareerBoosterPool,
+  getCareerEditionAvailability,
   buyCareerMarketOffer,
   getCareerMarketOffers,
   refreshCareerMarket,
@@ -18,6 +19,7 @@ import {
 } from '../career';
 import { ALL_CARDS } from '../catalog';
 import { isCardSupportedForCareer } from '../cardAudit';
+import { getCanonicalSetCode } from '../cardCanonical';
 import {
   isCardLegalInFormat,
   MTG_FORMATS_BY_ID,
@@ -502,6 +504,82 @@ console.log('\n[8] Mercado de Carreira');
       refresh.save?.gold === base.gold - CAREER_MARKET_REFRESH_COST &&
       (refresh.save?.marketRotation ?? 0) === 1 &&
       getCareerMarketOffers(refresh.save!)[0].offerId !== first.offerId
+  );
+}
+
+// 9. Boosters por edição (sets oficiais) na Carreira
+console.log('\n[9] Boosters por Edição');
+{
+  const base = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'AGGRO',
+    seed: 99,
+    now: new Date('2026-12-27T12:00:00Z'),
+  });
+  const availability = getCareerEditionAvailability('STANDARD');
+  check(
+    'Disponibilidade de edições conta apenas cartas legais e suportadas',
+    availability.size > 0 &&
+      [...availability.keys()].every(
+        (code) => code === code.toLowerCase()
+      )
+  );
+
+  const [setCode, cardCount] =
+    [...availability.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
+  const setPurchase = purchaseCareerBooster(base, {
+    setCode,
+    setName: 'Edição Teste',
+  });
+  const pullsAllFromSet =
+    setPurchase.ok &&
+    setPurchase.outcome!.pulls.length === 5 &&
+    setPurchase.outcome!.pulls.every(
+      (p) => getCanonicalSetCode(p.cardId)?.toLowerCase() === setCode
+    );
+  check(
+    'Booster de edição sorteia cartas da edição escolhida',
+    Boolean(setPurchase.ok) &&
+      pullsAllFromSet &&
+      setPurchase.outcome?.setCode === setCode &&
+      setPurchase.outcome?.setName === 'Edição Teste' &&
+      setPurchase.save?.gold === base.gold - CAREER_BOOSTER_COST + (setPurchase.outcome?.goldGained ?? 0),
+    `set=${setCode} cards=${cardCount} pulls=${setPurchase.outcome?.pulls
+      .map((p) => p.cardId)
+      .join(', ')}`
+  );
+
+  const setPullsSafe = (setPurchase.outcome?.pulls ?? []).every((p) => {
+    const card = ALL_CARDS.find((c) => c.id === p.cardId);
+    return Boolean(
+      card &&
+        isCardLegalInFormat(card.id, 'STANDARD') &&
+        isCardSupportedForCareer(card)
+    );
+  });
+  check(
+    'Booster de edição respeita banlist, formato e quarentena',
+    setPullsSafe
+  );
+
+  const fallback = purchaseCareerBooster(base, {
+    setCode: 'zzz-nonexistent',
+    setName: 'Edição Fantasma',
+  });
+  check(
+    'Edição sem cartas locais usa o pool do circuito (fallback)',
+    Boolean(fallback.ok) &&
+      fallback.outcome?.pulls.length === 5 &&
+      fallback.outcome?.setCode === 'zzz-nonexistent' &&
+      fallback.outcome?.setName === 'Edição Fantasma'
+  );
+
+  const noEdition = purchaseCareerBooster(base);
+  check(
+    'Booster padrão (sem edição) continua funcionando',
+    Boolean(noEdition.ok) &&
+      noEdition.outcome?.pulls.length === 5 &&
+      noEdition.outcome?.setCode === undefined
   );
 }
 

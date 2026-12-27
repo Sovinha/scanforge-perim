@@ -418,10 +418,18 @@ export interface CareerBoosterResult {
   outcome: CareerBoosterOutcome;
 }
 
+export interface CareerBoosterOptions {
+  cardCount?: number;
+  foilChance?: number;
+  /** Edition (Scryfall set code) — pulls are restricted to this set when available. */
+  setCode?: string;
+  setName?: string;
+}
+
 /** Opens a career booster and folds recycled duplicates into the career gold. */
 export function applyCareerBooster(
   save: CareerSave,
-  options?: { cardCount?: number; foilChance?: number }
+  options?: CareerBoosterOptions
 ): CareerBoosterResult {
   const outcome = openCareerBooster({
     formatId: save.formatId,
@@ -430,6 +438,8 @@ export function applyCareerBooster(
     rngCursor: save.rngCursor,
     cardCount: options?.cardCount,
     foilChance: options?.foilChance,
+    setCode: options?.setCode,
+    setName: options?.setName,
   });
 
   const nextSave: CareerSave = {
@@ -456,7 +466,7 @@ export interface CareerBoosterPurchaseResult {
  */
 export function purchaseCareerBooster(
   save: CareerSave,
-  options?: { cardCount?: number; foilChance?: number }
+  options?: CareerBoosterOptions
 ): CareerBoosterPurchaseResult {
   if (save.gold < CAREER_BOOSTER_COST) {
     return {

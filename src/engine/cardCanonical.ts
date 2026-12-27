@@ -15,6 +15,8 @@ interface ManifestCanonicalEntry {
   toughness?: string;
   typeLine?: string;
   oracleText?: string;
+  set?: string;
+  setName?: string;
 }
 
 interface TranslationEntry {
@@ -52,6 +54,9 @@ export interface CanonicalCardData {
   oracleText: string;
   power?: string;
   toughness?: string;
+  /** Scryfall set code of the printing used as canonical reference. */
+  setCode?: string;
+  setName?: string;
 }
 
 export function mapScryfallRarityToTier(rarity?: string): CardTierCap | undefined {
@@ -127,7 +132,17 @@ export function getCanonicalCardData(
     oracleText: entry.oracleText ?? '',
     power: entry.power,
     toughness: entry.toughness,
+    setCode: entry.set,
+    setName: entry.setName,
   };
+}
+
+export function getCanonicalSetCode(cardId: string): string | undefined {
+  return BY_CARD_ID[cardId]?.set;
+}
+
+export function getCanonicalSetName(cardId: string): string | undefined {
+  return BY_CARD_ID[cardId]?.setName;
 }
 
 export function getCanonicalOracleText(cardId: string): string | undefined {

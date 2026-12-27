@@ -104,6 +104,9 @@ export interface CareerBoosterOutcome {
   recycledCount: number;
   rngSeed: number;
   rngCursor: number;
+  /** Edition (set code/name) chosen when opening a set booster. */
+  setCode?: string;
+  setName?: string;
 }
 
 export interface CareerPostMatchEvent {

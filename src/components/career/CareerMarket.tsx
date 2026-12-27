@@ -12,11 +12,13 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
+import { SETS_INDEX } from '@/engine/fullCatalog';
 import { MTG_FORMATS_BY_ID } from '@/engine/formats';
 import {
   buyCareerMarketOffer,
   CAREER_BOOSTER_COST,
   CAREER_MARKET_REFRESH_COST,
+  getCareerEditionAvailability,
   getCareerMarketOffers,
   getMaxCopiesForCard,
   refreshCareerMarket,
@@ -60,6 +62,10 @@ export function CareerMarket({
   const format = MTG_FORMATS_BY_ID.get(save.formatId);
   const maxCopies = format?.maxCopies ?? 4;
   const offers = useMemo(() => getCareerMarketOffers(save), [save]);
+  const editionsInFormat = useMemo(
+    () => getCareerEditionAvailability(save.formatId).size,
+    [save.formatId]
+  );
 
   const canBuyBooster = save.gold >= CAREER_BOOSTER_COST;
 
@@ -210,16 +216,18 @@ export function CareerMarket({
             </div>
             <div className="space-y-1">
               <h2 className="font-display text-base font-extrabold text-[#f6e4ba]">
-                Booster do Circuito
+                Boosters Oficiais por Edição
               </h2>
               <p className="text-xs text-slate-300">
-                5 cartas aleatórias legais no seu formato. Cópias acima do
-                limite ({maxCopies}x, ou 1x em singleton) viram Gold
-                automaticamente.
+                Todas as {SETS_INDEX.length} edições (1993–2026) disponíveis:
+                escolha a coleção, rasgue o pacote físico e receba 5 cartas na
+                coleção da carreira. Duplicatas acima do limite ({maxCopies}x,
+                ou 1x em singleton) viram Gold automaticamente.
               </p>
               <p className="font-mono text-[10.5px] text-slate-400">
-                Pool filtrado por banlist, legalidade e quarentena de cartas
-                com efeito não suportado.
+                {editionsInFormat} edição(ões) com cartas no seu formato · pool
+                filtrado por banlist, legalidade e quarentena de cartas com
+                efeito não suportado.
               </p>
             </div>
           </div>
@@ -237,12 +245,14 @@ export function CareerMarket({
               }}
               title={
                 canBuyBooster
-                  ? 'Abrir booster do circuito'
+                  ? 'Escolher edição e rasgar booster'
                   : `Faltam ${CAREER_BOOSTER_COST - save.gold}G`
               }
             >
               <PackageOpen className="h-4 w-4" />
-              {canBuyBooster ? 'Abrir Booster' : 'Gold insuficiente'}
+              {canBuyBooster
+                ? 'Escolher Edição & Abrir'
+                : 'Gold insuficiente'}
             </GameButton>
           </div>
         </GamePanel>

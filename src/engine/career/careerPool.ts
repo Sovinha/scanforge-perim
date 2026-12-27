@@ -1,5 +1,6 @@
 import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
 import { isCardSupportedForCareer } from '../cardAudit';
+import { getCanonicalSetCode } from '../cardCanonical';
 import { isBasicLandId } from '../collection';
 import { isCardLegalInFormat, type MtgFormatId } from '../formats';
 import type { CardDef } from '../types';
@@ -24,6 +25,23 @@ export function getCareerBoosterPool(formatId: MtgFormatId): CardDef[] {
   const legal = getCareerCardPool(formatId);
   const nonLands = legal.filter((card) => !isBasicLandId(card.id));
   return nonLands.length > 0 ? nonLands : legal;
+}
+
+/**
+ * Counts how many legal booster cards each Scryfall edition (set code, lower
+ * case) has in the career pool for the given format. Used by the set booster
+ * picker to highlight editions that actually have local cards.
+ */
+export function getCareerEditionAvailability(
+  formatId: MtgFormatId
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const card of getCareerBoosterPool(formatId)) {
+    const code = getCanonicalSetCode(card.id)?.toLowerCase();
+    if (!code) continue;
+    counts.set(code, (counts.get(code) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export function isCareerCardLegal(cardId: string, formatId: MtgFormatId): boolean {

@@ -22,7 +22,7 @@ import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHub } from '@/components/career/CareerHub';
 import { CareerDeckbuilder } from '@/components/career/CareerDeckbuilder';
 import { CareerMarket } from '@/components/career/CareerMarket';
-import { CareerBoosterTheater } from '@/components/career/CareerBoosterTheater';
+import { CareerBoosterModal } from '@/components/career/CareerBoosterModal';
 import { GamePanel } from '@/components/ui/GameControls';
 
 type CareerTab = 'CIRCUIT' | 'DECK' | 'MARKET';
@@ -41,8 +41,7 @@ export default function CareerPage() {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
-  const [boosterOutcome, setBoosterOutcome] =
-    useState<CareerBoosterOutcome | null>(null);
+  const [showBooster, setShowBooster] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [tab, setTab] = useState<CareerTab>('CIRCUIT');
 
@@ -99,15 +98,28 @@ export default function CareerPage() {
 
   const handleOpenBooster = useCallback(() => {
     if (!save) return;
-    const res = purchaseCareerBooster(save);
-    if (!res.ok || !res.save || !res.outcome) {
-      playSfx('SCAN_ALERT');
-      notify(res.error ?? 'Falha ao abrir booster.');
-      return;
-    }
-    persist(res.save);
-    setBoosterOutcome(res.outcome);
-  }, [notify, persist, save]);
+    setShowBooster(true);
+  }, [save]);
+
+  const handlePurchaseBooster = useCallback(
+    (
+      setCode: string,
+      setName: string
+    ): {
+      ok: boolean;
+      error?: string;
+      outcome?: CareerBoosterOutcome;
+    } => {
+      if (!save) return { ok: false, error: 'Carreira não carregada.' };
+      const res = purchaseCareerBooster(save, { setCode, setName });
+      if (!res.ok || !res.save || !res.outcome) {
+        return { ok: false, error: res.error ?? 'Falha ao abrir booster.' };
+      }
+      persist(res.save);
+      return { ok: true, outcome: res.outcome };
+    },
+    [persist, save]
+  );
 
   const handleUpdateDeck = useCallback(
     (deck: CareerDeckState) => {
@@ -120,7 +132,7 @@ export default function CareerPage() {
   const handleReset = useCallback(() => {
     clearCareerSave();
     setSave(null);
-    setBoosterOutcome(null);
+    setShowBooster(false);
     notify('Carreira reiniciada.');
   }, [notify]);
 
@@ -188,10 +200,11 @@ export default function CareerPage() {
         </>
       )}
 
-      {boosterOutcome && (
-        <CareerBoosterTheater
-          outcome={boosterOutcome}
-          onClose={() => setBoosterOutcome(null)}
+      {showBooster && save && (
+        <CareerBoosterModal
+          save={save}
+          onPurchase={handlePurchaseBooster}
+          onClose={() => setShowBooster(false)}
         />
       )}
 
