@@ -2217,6 +2217,69 @@ function killArenaCreature(
 /**
  * Automatic ETB (Enters The Battlefield) Triggers for creatures & Planeswalker avatars.
  */
+function applySigardaAidAttach(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  enteredPerm: ArenaPermanent
+): ArenaDuelState {
+  const enteredCard = getArenaPermanentCardDef(enteredPerm);
+  if (!enteredCard || !isEquipmentCard(enteredCard)) return state;
+  const enablers = state.seats[seatId].battlefield.filter(
+    (p) => p.instanceId !== enteredPerm.instanceId && isSigardaAidPermanent(p)
+  );
+  if (enablers.length === 0) return state;
+  let next = state;
+  for (const enabler of enablers) {
+    const enablerCard = getArenaPermanentCardDef(enabler);
+    if (!enablerCard) continue;
+    const candidates = next.seats[seatId].battlefield.filter(
+      (t) =>
+        t.instanceId !== enteredPerm.instanceId &&
+        isPermanentCurrentlyCreature(next, t) &&
+        !arenaHasKeyword(t, 'hexproof') &&
+        !arenaHasKeyword(t, 'shroud') &&
+        !arenaHasProtectionFromCard(t, enablerCard)
+    );
+    if (candidates.length === 0) {
+      next = pushTrigger(
+        next,
+        'ETB',
+        enablerCard.name,
+        next.seats[seatId].name,
+        `Sem criatura legal para anexar ${enteredCard.name}.`
+      );
+      continue;
+    }
+    const best = [...candidates].sort((a, b) => {
+      const sa = arenaGetEffectiveStats(next, a);
+      const sb = arenaGetEffectiveStats(next, b);
+      return sb.power - sa.power || sb.toughness - sa.toughness;
+    })[0];
+    const bestName =
+      best.tokenName ?? getArenaPermanentCardDef(best)?.name ?? 'Criatura';
+    const after = arenaEquipArtifact(
+      next,
+      seatId,
+      enteredPerm.instanceId,
+      best.instanceId,
+      true
+    );
+    const attached = after.seats[seatId].battlefield.find(
+      (p) => p.instanceId === enteredPerm.instanceId
+    )?.equippedToPermId;
+    if (attached === best.instanceId) {
+      next = pushTrigger(
+        after,
+        'ETB',
+        enablerCard.name,
+        after.seats[seatId].name,
+        `Anexou ${enteredCard.name} a ${bestName} gratuitamente!`
+      );
+    }
+  }
+  return next;
+}
+
 function applyEquipmentEntryTriggers(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -4340,7 +4403,7 @@ export function arenaPushSpellToStack(
   const isMain = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   // Sorcery-speed cards require active seat, Main phase, AND empty stack (official MTG timing! Flash / Lampejo can be cast at Instant speed)
   if (
-    !hasFlashSpeed(card) &&
+    !hasFlashSpeedForSeat(state, seatId, card) &&
     (state.activeSeatId !== seatId || !isMain || state.stack.length > 0)
   ) {
     return state;
@@ -4635,7 +4698,8 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
     };
     const withEtb = applyEtbTriggers(withArt, seatId, perm, card);
     const withEquipTriggers = applyEquipmentEntryTriggers(withEtb, seatId, perm);
-    return enforceLegendRuleSba(withEquipTriggers, seatId);
+    const withSigarda = applySigardaAidAttach(withEquipTriggers, seatId, perm);
+    return enforceLegendRuleSba(withSigarda, seatId);
   }
 
   if (card.type === 'ENCHANTMENT') {
@@ -8117,6 +8181,33 @@ export function isEquipmentCard(card: CardDef): boolean {
   return false;
 }
 
+function isSigardaAidPermanent(perm: ArenaPermanent): boolean {
+  const c = getArenaPermanentCardDef(perm);
+  if (!c) return false;
+  const oracle = getFullOracleText(c).toLowerCase();
+  return (
+    c.name.toLowerCase().includes("sigarda's aid") ||
+    (/equipment spells.*flash/i.test(oracle) &&
+      /attach it to target creature you control/i.test(oracle))
+  );
+}
+
+/**
+ * State-aware Flash check: Instants/keywords, plus Equipment spells cast by a
+ * player who controls Sigarda's Aid.
+ */
+export function hasFlashSpeedForSeat(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef
+): boolean {
+  if (hasFlashSpeed(card)) return true;
+  if (!isEquipmentCard(card)) return false;
+  const seat = state.seats[seatId];
+  if (!seat) return false;
+  return seat.battlefield.some((p) => isSigardaAidPermanent(p));
+}
+
 export interface EquipmentGrant {
   equipCost: number;
   power: number;
@@ -10355,7 +10446,8 @@ export function arenaEquipArtifact(
   state: ArenaDuelState,
   seatId: SeatId,
   equipmentPermId: string,
-  targetCreaturePermId: string
+  targetCreaturePermId: string,
+  freeAttach = false
 ): ArenaDuelState {
   let working = state;
   let seat = working.seats[seatId];
@@ -10368,7 +10460,8 @@ export function arenaEquipArtifact(
   if (!isPermanentCurrentlyCreature(working, target)) return state;
 
   // Official Equip: validate and pay the full parsed cost (reduced by Puresteel/Fervent).
-  const equipCost = getEquipmentEquipCost(working, seatId, equipCard);
+  // freeAttach is used by Sigarda's Aid-style ETB triggers (no Equip cost).
+  const equipCost = freeAttach ? 0 : getEquipmentEquipCost(working, seatId, equipCard);
   if (equipCost > 0) {
     // Equip is an activated ability, not a spell — bypass the Thalia noncreature tax.
     const costStub: CardDef = {
@@ -10460,7 +10553,7 @@ export function arenaEquipArtifact(
     },
     log: [
       ...working.log,
-      `⚔️ ${seat.name} equipou ${equipCard.name} em ${targetName} (${bonusLabel})${equipCost > 0 ? ` [Equipar {${equipCost}}]` : ' [Equipar {0}]'}.`,
+      `⚔️ ${seat.name} equipou ${equipCard.name} em ${targetName} (${bonusLabel})${freeAttach ? " [Sigarda's Aid]" : equipCost > 0 ? ` [Equipar {${equipCost}}]` : ' [Equipar {0}]'}.`,
     ],
   };
 }

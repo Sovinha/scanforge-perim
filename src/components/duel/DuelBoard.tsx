@@ -89,6 +89,7 @@ import {
   arenaAdvanceUntilPlayerTurn,
   arenaAssignBlockers,
   arenaAutoTapAll,
+  hasFlashSpeedForSeat,
   arenaCanAttack,
   arenaCanBlock,
   arenaCanCastCommander,
@@ -3020,7 +3021,7 @@ export function DuelBoard() {
                       !isPreGamePending &&
                       card.type !== 'LAND' &&
                       ((isPlayerMain && arena.stack.length === 0) ||
-                        (hasFlashSpeed(card) &&
+                        (hasFlashSpeedForSeat(arena, 'PLAYER', card) &&
                           (!isCounterspellCard || hasEnemyOnStack))) &&
                       arenaCanAffordWithAutoTap(arena, 'PLAYER', card, {
                         excludeHandInstanceId: handId,

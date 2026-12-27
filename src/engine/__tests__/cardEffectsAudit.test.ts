@@ -649,6 +649,9 @@ function registerEquipmentAndTokenCards(): void {
       rec('sf_gideon-aoz', 'Gideon, Ally of Zendikar', 'CREATURE', '{2}{W}{W}',
         '+1: Create a 2/2 white Knight Ally creature token.\n-4: You get an emblem with creatures you control get +1/+1.\n0: Until end of turn, Gideon, Ally of Zendikar becomes a 5/5 Human Soldier Ally creature with indestructible that is still a planeswalker.',
         'Legendary Planeswalker — Gideon', { colors: ['W'], cmc: 4, keywords: ['Planeswalker'] }),
+      rec('sf_sigarda-aid', "Sigarda's Aid", 'ENCHANTMENT', '{1}{W}',
+        "Flash\nYou may cast Equipment spells as though they had flash.\nWhenever an Equipment you control enters, you may attach it to target creature you control.",
+        'Enchantment', { colors: ['W'], cmc: 2 }),
     ],
     false
   );
@@ -2116,6 +2119,111 @@ function runCardEffectsAudit(): void {
     );
   }
   console.log('✔ 33. Casos de borda (Sol Ring × Ghostly Prison, Gideon criatura, transferência de equipamento) OK');
+
+  // 34. Sigarda's Aid: flash para Equipamentos, anexo gratuito no ETB, e resto a Hexproof/Shroud
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('sram', 'sf_sram', 'PLAYER'),
+            makePerm('aid', 'sf_sigarda-aid', 'PLAYER'),
+          ],
+          hand: ['sf_colossus-hammer#h1'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_colossus-hammer#h1');
+    assert.equal(d.stack.length, 1);
+    d = arenaResolveTopOfStack(d);
+    const hammer = d.seats.PLAYER.battlefield.find(
+      (p) => p.cardId === 'sf_colossus-hammer'
+    )!;
+    assert.equal(
+      hammer.equippedToPermId,
+      'sram',
+      "Sigarda's Aid deve anexar o Equipamento ao entrar"
+    );
+    assert.equal(
+      arenaGetEffectiveStats(d, d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sram')!).power,
+      12,
+      "Hammer anexado pelo Sigarda's Aid sem pagar {8} de Equipar"
+    );
+    assert.equal(d.seats.PLAYER.manaPool.C, 0, 'Apenas o custo {1} de conjuração é pago');
+
+    // Flash: pode conjurar Equipment na fase de combate
+    let flash: ArenaDuelState = {
+      ...base,
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('sram', 'sf_sram', 'PLAYER'),
+            makePerm('aid', 'sf_sigarda-aid', 'PLAYER'),
+          ],
+          hand: ['sf_colossus-hammer#h2'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 },
+        },
+      },
+    };
+    flash = arenaPushSpellToStack(flash, 'PLAYER', 'sf_colossus-hammer#h2');
+    assert.equal(flash.stack.length, 1, "Sigarda's Aid dá Flash aos Equipamentos");
+
+    // Sem Sigarda's Aid, conjurar Equipamento fora do Main deve falhar
+    let noFlash: ArenaDuelState = {
+      ...base,
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [makePerm('sram', 'sf_sram', 'PLAYER')],
+          hand: ['sf_colossus-hammer#h3'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 },
+        },
+      },
+    };
+    const before = noFlash;
+    noFlash = arenaPushSpellToStack(noFlash, 'PLAYER', 'sf_colossus-hammer#h3');
+    assert.equal(noFlash, before, 'Sem flash, Equipamento não pode ser conjurado fora do Main');
+
+    // Hexproof/Shroud: não deve anexar automaticamente
+    for (const kw of ['Hexproof', 'Shroud']) {
+      let h: ArenaDuelState = {
+        ...base,
+        seats: {
+          ...base.seats,
+          PLAYER: {
+            ...base.seats.PLAYER,
+            battlefield: [
+              makePerm('sram', 'sf_sram', 'PLAYER', { tempKeywords: [kw] }),
+              makePerm('aid', 'sf_sigarda-aid', 'PLAYER'),
+            ],
+            hand: ['sf_colossus-hammer#h4'],
+            manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 },
+          },
+        },
+      };
+      h = arenaPushSpellToStack(h, 'PLAYER', 'sf_colossus-hammer#h4');
+      h = arenaResolveTopOfStack(h);
+      const hm = h.seats.PLAYER.battlefield.find(
+        (p) => p.cardId === 'sf_colossus-hammer'
+      )!;
+      assert.equal(
+        hm.equippedToPermId,
+        undefined,
+        `Sigarda's Aid não deve anexar em criatura com ${kw}`
+      );
+    }
+  }
+  console.log("✔ 34. Sigarda's Aid (flash, anexo grátis no ETB e respeito a Hexproof/Shroud) OK");
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }
