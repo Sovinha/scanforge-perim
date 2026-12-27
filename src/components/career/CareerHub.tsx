@@ -14,6 +14,8 @@ import {
 import { MTG_FORMATS_BY_ID } from '@/engine/formats';
 import {
   CAREER_BOOSTER_COST,
+  CAREER_DAILY_WIN_BONUS,
+  getCareerDayKey,
   type CareerEventType,
   type CareerSave,
 } from '@/engine/career';
@@ -64,6 +66,7 @@ export function CareerHub({
   const format = MTG_FORMATS_BY_ID.get(save.formatId);
   const collectionCount = Object.keys(save.collection).length;
   const lastResult = save.history[0];
+  const dailyBonusAvailable = save.lastDailyBonusDate !== getCareerDayKey();
 
   return (
     <div className="mx-auto flex max-w-[1500px] flex-col gap-3">
@@ -168,6 +171,13 @@ export function CareerHub({
         </div>
       )}
 
+      {dailyBonusAvailable && !save.pendingMatch && (
+        <div className="rounded-[7px] border border-emerald-400/45 bg-emerald-950/35 px-3 py-2 font-mono text-[11px] text-emerald-200">
+          🎁 Bônus de 1ª vitória do dia disponível: <strong>+{CAREER_DAILY_WIN_BONUS}G</strong> na
+          próxima vitória (vale na Mesa de Loja grátis).
+        </div>
+      )}
+
       {lastResult && (
         <GamePanel
           tone="obsidian"
@@ -193,8 +203,14 @@ export function CareerHub({
             ) : null}
           </span>
           <span className="font-mono text-slate-400">
-            Taxa -{lastResult.goldSpent}G · Prêmio +{lastResult.goldGained}G ·{' '}
-            {lastResult.turns} turnos
+            Taxa -{lastResult.goldSpent}G · Prêmio +{lastResult.goldGained}G
+            {lastResult.dailyBonus ? (
+              <span className="text-emerald-300">
+                {' '}
+                (inclui +{lastResult.dailyBonus}G diário)
+              </span>
+            ) : null}{' '}
+            · {lastResult.turns} turnos
           </span>
         </GamePanel>
       )}

@@ -33,6 +33,13 @@ export const CAREER_SCHEMA_VERSION = 1;
 export const CAREER_STORAGE_KEY = 'scanforge-career-v1';
 export const CAREER_STARTING_GOLD = 300;
 export const CAREER_BOOSTER_COST = 60;
+/** Anti-softlock rescue: first win of each UTC day pays an extra bonus. */
+export const CAREER_DAILY_WIN_BONUS = 20;
+
+/** UTC day key (YYYY-MM-DD) used to gate the daily first-win bonus. */
+export function getCareerDayKey(now: Date = new Date()): string {
+  return now.toISOString().slice(0, 10);
+}
 
 type ColorKey = Exclude<ManaColor, 'C'>;
 
@@ -258,6 +265,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     events,
     pendingMatch: null,
     marketRotation: 0,
+    lastDailyBonusDate: undefined,
   };
 }
 
@@ -351,13 +359,18 @@ export function resolveCareerMatch(
 ): CareerMatchResolveResult {
   const pending = save.pendingMatch;
   if (!pending) {
-    return { save, won: result.won, goldGained: 0, goldSpent: 0 };
+    return { save, won: result.won, goldGained: 0, goldSpent: 0, dailyBonus: 0 };
   }
 
   const matchedEvent = getCareerEventById(save, pending.eventId);
   const won = result.won;
   const postRoll = rollPostMatchEvent(save.rngSeed, save.rngCursor, won);
-  const goldGained = won ? pending.rewardGold + postRoll.event.goldDelta : 0;
+  const todayKey = getCareerDayKey(now);
+  const dailyBonus =
+    won && save.lastDailyBonusDate !== todayKey ? CAREER_DAILY_WIN_BONUS : 0;
+  const goldGained = won
+    ? pending.rewardGold + postRoll.event.goldDelta + dailyBonus
+    : 0;
   const goldSpent = pending.entryCost;
 
   const nextStreak = won ? save.streak + 1 : 0;
@@ -389,6 +402,7 @@ export function resolveCareerMatch(
         won,
         goldGained,
         goldSpent,
+        dailyBonus,
         turns: result.turns,
         finishedAt: now.toISOString(),
         postMatchEvent: {
@@ -401,6 +415,8 @@ export function resolveCareerMatch(
     ].slice(0, 100),
     rngCursor: postRoll.rngCursor,
     pendingMatch: null,
+    lastDailyBonusDate:
+      dailyBonus > 0 ? todayKey : save.lastDailyBonusDate,
   };
 
   return {
@@ -408,6 +424,7 @@ export function resolveCareerMatch(
     won,
     goldGained,
     goldSpent,
+    dailyBonus,
     trophy,
     postMatchEvent: postRoll.event,
   };

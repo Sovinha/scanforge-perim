@@ -107,6 +107,10 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     events: Array.isArray(input.events) ? input.events : [],
     pendingMatch: input.pendingMatch ?? null,
     marketRotation: numberOr(input.marketRotation, 0),
+    lastDailyBonusDate:
+      typeof input.lastDailyBonusDate === 'string'
+        ? input.lastDailyBonusDate
+        : undefined,
   };
 }
 

@@ -4,7 +4,9 @@ import {
   buildCareerStarterDeck,
   CAREER_BOOSTER_COST,
   createCareerSave,
+  CAREER_DAILY_WIN_BONUS,
   getCareerBoosterPool,
+  getCareerDayKey,
   getCareerEditionAvailability,
   buyCareerMarketOffer,
   getCareerMarketOffers,
@@ -580,6 +582,63 @@ console.log('\n[9] Boosters por Edição');
     Boolean(noEdition.ok) &&
       noEdition.outcome?.pulls.length === 5 &&
       noEdition.outcome?.setCode === undefined
+  );
+}
+
+// 10. Bônus de primeira vitória do dia (anti-softlock)
+console.log('\n[10] Bônus Diário (Primeira Vitória do Dia)');
+{
+  // Monday/Tuesday of the same ISO week to avoid week-rollover side effects.
+  const day1 = new Date('2026-12-28T12:00:00Z');
+  const day2 = new Date('2026-12-29T12:00:00Z');
+  const base = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'AGGRO',
+    seed: 500,
+    now: day1,
+  });
+  const shop = base.events.find((e) => e.type === 'SHOP_TABLE')!;
+  const started = startCareerEvent(base, shop.id, day1);
+  const goldAfterFee = started.save!.gold;
+  const win1 = resolveCareerMatch(started.save!, { won: true, turns: 4 }, day1);
+  check(
+    'Primeira vitória do dia concede bônus diário',
+    win1.dailyBonus === CAREER_DAILY_WIN_BONUS &&
+      win1.goldGained === shop.rewardGold + CAREER_DAILY_WIN_BONUS + (win1.postMatchEvent?.goldDelta ?? 0) &&
+      win1.save.gold === goldAfterFee + win1.goldGained &&
+      win1.save.lastDailyBonusDate === getCareerDayKey(day1) &&
+      win1.save.history[0].dailyBonus === CAREER_DAILY_WIN_BONUS
+  );
+
+  const started2 = startCareerEvent(win1.save, shop.id, day1);
+  const win2 = resolveCareerMatch(started2.save!, { won: true, turns: 4 }, day1);
+  check(
+    'Segunda vitória no mesmo dia não repete o bônus',
+    win2.dailyBonus === 0 &&
+      win2.save.lastDailyBonusDate === getCareerDayKey(day1)
+  );
+
+  const started3 = startCareerEvent(win2.save, shop.id, day2);
+  const win3 = resolveCareerMatch(started3.save!, { won: true, turns: 4 }, day2);
+  check(
+    'Vitória no dia seguinte concede bônus novamente',
+    win3.dailyBonus === CAREER_DAILY_WIN_BONUS &&
+      win3.save.lastDailyBonusDate === getCareerDayKey(day2)
+  );
+
+  const lossSave = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'AGGRO',
+    seed: 501,
+    now: day1,
+  });
+  const startedLoss = startCareerEvent(lossSave, shop.id, day1);
+  const loss = resolveCareerMatch(startedLoss.save!, { won: false, turns: 4 }, day1);
+  check(
+    'Derrota não concede bônus diário e não marca o dia',
+    loss.dailyBonus === 0 &&
+      loss.goldGained === 0 &&
+      loss.save.lastDailyBonusDate === undefined
   );
 }
 

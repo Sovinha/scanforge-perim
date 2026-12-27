@@ -33,6 +33,8 @@ export interface CareerHistoryEntry {
   won: boolean;
   goldGained: number;
   goldSpent: number;
+  /** Daily first-win bonus folded into `goldGained` (0 when already claimed). */
+  dailyBonus?: number;
   turns: number;
   finishedAt: string;
   /** Random post-match event rolled on resolution (label/impact/gold). */
@@ -86,6 +88,8 @@ export interface CareerSave {
   pendingMatch: CareerPendingMatch | null;
   /** Rotation index for the career market offers (refreshed with Gold). */
   marketRotation?: number;
+  /** UTC day key (YYYY-MM-DD) of the last claimed first-win bonus. */
+  lastDailyBonusDate?: string;
 }
 
 export interface CareerBoosterPull {
@@ -134,6 +138,8 @@ export interface CareerMatchResolveResult {
   won: boolean;
   goldGained: number;
   goldSpent: number;
+  /** Extra Gold granted by the daily first-win bonus (0 when already claimed). */
+  dailyBonus: number;
   trophy?: CareerTrophy;
   postMatchEvent?: CareerPostMatchEvent;
 }
