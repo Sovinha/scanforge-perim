@@ -114,6 +114,9 @@ const PT_SUBTYPE_TO_EN: Record<string, string> = {
   toptero: 'Thopter',
   servo: 'Servo',
   ilusao: 'Illusion',
+  humano: 'Human',
+  'soldado humano': 'Human Soldier',
+  'humano soldado': 'Human Soldier',
   'exercito zumbi': 'Zombie Army',
   'zumbi exercito': 'Zombie Army',
   tesouro: 'Treasure',
@@ -182,7 +185,10 @@ export function localizeTokenSubtype(subtype: string | undefined): string {
  * "Zombie Army") from explicit metadata, the token card id, or the localized name.
  */
 export function resolveTokenSubtype(card: CardDef): string | undefined {
-  if (card.tokenSubtype) return card.tokenSubtype;
+  if (card.tokenSubtype) {
+    const key = normalizeText(card.tokenSubtype);
+    return PT_SUBTYPE_TO_EN[key] ?? card.tokenSubtype;
+  }
   const id = card.id.startsWith('sf_') ? card.id.slice(3) : card.id;
   if (TOKEN_ID_SUBTYPE[id]) return TOKEN_ID_SUBTYPE[id];
   if (id.startsWith('token-')) {

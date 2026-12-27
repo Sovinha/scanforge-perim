@@ -19,6 +19,8 @@ export type OracleActionKind =
   | 'DESTROY_CREATURE'
   | 'DESTROY_ALL_CREATURES'
   | 'EXILE_CREATURE'
+  | 'EXILE_CREATURE_OR_ARTIFACT'
+  | 'EXILE_NONLAND_PERMANENT'
   | 'EXILE_ALL_CREATURES'
   | 'EXILE_OPPONENT_CREATURE_AND_GRAVEYARD'
   | 'DESTROY_OWN_LAND'
@@ -45,6 +47,12 @@ export interface OracleEffectAction {
   tokenName?: string;
   tokenPower?: number;
   tokenToughness?: number;
+  /** True when the token count is defined by the spell's X value (e.g. "Create X ... tokens"). */
+  scaleWithX?: boolean;
+  /** True when the exiled permanent must have mana value X or less (e.g. March of Otherworldly Light). */
+  maxManaValueX?: boolean;
+  /** True when the target must be tapped (e.g. "Exile target tapped creature"). */
+  tappedOnly?: boolean;
   tapped?: boolean;
   canTargetPlayer?: boolean;
   kickerPowerMod?: number;
@@ -86,6 +94,83 @@ export function hasFlashSpeed(card: CardDef): boolean {
 /**
  * Parses a clause or sentence block (EN or PT-BR) into structured executable Oracle actions.
  */
+const TOKEN_NON_SUBTYPE_WORDS = new Set([
+  'creature',
+  'creatures',
+  'token',
+  'tokens',
+  'criatura',
+  'criaturas',
+  'ficha',
+  'fichas',
+  'white',
+  'blue',
+  'black',
+  'red',
+  'green',
+  'colorless',
+  'branca',
+  'branco',
+  'preta',
+  'preto',
+  'azul',
+  'vermelha',
+  'vermelho',
+  'verde',
+  'incolor',
+]);
+
+function cleanTokenSubtypeWords(rawWords: string[]): string | undefined {
+  const picked: string[] = [];
+  for (const raw of rawWords) {
+    const word = raw.replace(/[^A-Za-zÀ-ÿ'-]/g, '');
+    if (!word) break;
+    if (TOKEN_NON_SUBTYPE_WORDS.has(word.toLowerCase())) {
+      if (picked.length > 0) break;
+      continue;
+    }
+    picked.push(word);
+    if (picked.length === 2) break;
+  }
+  return picked.length > 0 ? picked.join(' ') : undefined;
+}
+
+/**
+ * Extracts the creature subtype from a token-creation clause in English or Portuguese
+ * (e.g. "white Human Soldier creature token" -> "Human Soldier",
+ * "fichas de criatura preta 2/2 do tipo Zumbi" -> "Zumbi").
+ */
+function extractTokenSubtypeFromText(text: string): string | undefined {
+  const enMatch = text.match(
+    /([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]*(?:\s+[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'-]*){0,3})\s+creature\s+tokens?\b/i
+  );
+  if (enMatch) {
+    const words = enMatch[1].trim().split(/\s+/).reverse();
+    const picked: string[] = [];
+    for (const word of words) {
+      if (TOKEN_NON_SUBTYPE_WORDS.has(word.toLowerCase())) break;
+      if (!/^[A-ZÀ-Ý]/.test(word)) break;
+      picked.unshift(word);
+      if (picked.length === 2) break;
+    }
+    if (picked.length > 0) return picked.join(' ');
+  }
+
+  const ptTypeMatch = text.match(/do tipo\s+([A-Za-zÀ-ÿ'-]+(?:\s+[A-Za-zÀ-ÿ'-]+)?)/i);
+  if (ptTypeMatch) {
+    const clean = cleanTokenSubtypeWords(ptTypeMatch[1].split(/\s+/));
+    if (clean) return clean;
+  }
+  const ptTokenMatch = text.match(
+    /(?:ficha|fichas)\s+de\s+(?:criatura\s+)?([A-Za-zÀ-ÿ'-]+(?:\s+[A-Za-zÀ-ÿ'-]+)?)/i
+  );
+  if (ptTokenMatch) {
+    const clean = cleanTokenSubtypeWords(ptTokenMatch[1].split(/\s+/));
+    if (clean) return clean;
+  }
+  return undefined;
+}
+
 export function parseOracleActionsFromText(rawText: string): OracleEffectAction[] {
   const actions: OracleEffectAction[] = [];
   const text = rawText.trim();
@@ -248,19 +333,43 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
   } else if (/destroy all creatures|destrua todas as criaturas/i.test(low)) {
     actions.push({ kind: 'DESTROY_ALL_CREATURES' });
   } else if (
-    /exile target creature|exile a criatura alvo/i.test(low) &&
+    /exile (?:another |a |an |up to one )?target nonland permanent|exile target nonland permanent|exile (?:outra |uma )?(?:alvo )?permanente não de terreno/i.test(
+      low
+    )
+  ) {
+    actions.push({ kind: 'EXILE_NONLAND_PERMANENT' });
+  } else if (
+    /exile target (?:artifact or creature|creature or artifact)|exile (?:a |o )?(?:artefato ou criatura|criatura ou artefato) alvo/i.test(
+      low
+    )
+  ) {
+    actions.push({
+      kind: 'EXILE_CREATURE_OR_ARTIFACT',
+      maxManaValueX: /\bmana value x\b|valor de mana x\b/i.test(low),
+    });
+  } else if (
+    /exile target (?:tapped |attacking |blocking |attacking or blocking )?creature|exile a criatura alvo/i.test(
+      low
+    ) &&
     !low.includes('from a graveyard') &&
     !low.includes('then return') &&
     !low.includes('you control')
   ) {
-    actions.push({ kind: 'EXILE_CREATURE' });
+    actions.push({
+      kind: 'EXILE_CREATURE',
+      ...(/exile target tapped creature|exile a criatura virada alvo/i.test(low)
+        ? { tappedOnly: true }
+        : {}),
+    });
   } else if (/destroy target creature|destrua a criatura alvo/i.test(low)) {
     actions.push({ kind: 'DESTROY_CREATURE' });
   }
 
   // 10. Bounce creature
   if (
-    /return target creature.*?to its owner's hand|devolva a criatura alvo.*?mão/i.test(low)
+    /return (?:up to one |another )?target (?:artifact, creature, or enchantment|nonland permanent|creature).*?to its owner'?s? hand|devolva .*?(?:criatura|permanente).*?mão/i.test(
+      low
+    )
   ) {
     actions.push({ kind: 'BOUNCE_CREATURE' });
   }
@@ -286,8 +395,9 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     !low.includes('ficha de terreno')
   ) {
     const ptMatch = low.match(/(\d+)\/(\d+)/);
-    const countMatch = low.match(/(?:create|crie)\s+(a|an|one|two|three|four|um|uma|dois|duas|três|quatro|\d+)\b/i);
+    const countMatch = low.match(/(?:create|crie)\s+(a|an|one|two|three|four|um|uma|dois|duas|três|quatro|x|\d+)\b/i);
     const cTok = (countMatch?.[1] ?? '1').toLowerCase();
+    const scaleWithX = cTok === 'x';
     const count =
       cTok === 'four' || cTok === 'quatro'
         ? 4
@@ -295,19 +405,15 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
           ? 3
           : cTok === 'two' || cTok === 'dois' || cTok === 'duas'
             ? 2
-            : cTok === 'a' || cTok === 'an' || cTok === 'one' || cTok === 'um' || cTok === 'uma'
+            : cTok === 'a' || cTok === 'an' || cTok === 'one' || cTok === 'um' || cTok === 'uma' || scaleWithX
               ? 1
               : Math.min(8, Math.max(1, Number.parseInt(cTok, 10) || 1));
     const p = ptMatch ? Number.parseInt(ptMatch[1], 10) : 1;
     const t = ptMatch ? Number.parseInt(ptMatch[2], 10) : 1;
-    const subtypeMatch =
-      low.match(/([a-z]+)\s+creature tokens?\b/i) ??
-      low.match(/(?:ficha|fichas)\s+de\s+(?:criatura\s+)?([a-zà-ú]+)/i);
-    const rawSubtype = subtypeMatch?.[1]?.trim();
-    const tokenSubtype =
-      rawSubtype && !['creature', 'token', 'tokens', 'white', 'blue', 'black', 'red', 'green', 'colorless'].includes(rawSubtype.toLowerCase())
-        ? rawSubtype.replace(/\b\w/g, (ch) => ch.toUpperCase())
-        : undefined;
+    const rawSubtype = extractTokenSubtypeFromText(text);
+    const tokenSubtype = rawSubtype
+      ? rawSubtype.replace(/\b\w/g, (ch) => ch.toUpperCase())
+      : undefined;
     const tokenKeywords: string[] = [];
     const withMatches = low.matchAll(/\bwith\s+([^.,;]+)/gi);
     for (const wm of withMatches) {
@@ -339,6 +445,7 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
       tokenName: localizedSubtype ? `Ficha ${localizedSubtype} ${p}/${t}` : `Ficha ${p}/${t}`,
       keywords: tokenKeywords,
       tapped: /tapped|virad[oa]/i.test(low),
+      ...(scaleWithX ? { scaleWithX: true } : {}),
       ...(tokenKeywords[0] ? { keyword: tokenKeywords[0] } : {}),
     });
   }
@@ -414,10 +521,34 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
 export function parseOracleEtbEffects(card: CardDef): OracleEffectAction[] {
   const oracle = getFullOracleText(card);
   if (!oracle) return [];
+  const dyn = getDynamicCardRecord(card.id);
+  const names = [card.name, dyn?.exactName ?? '']
+    .flatMap((n) => {
+      const low = n.toLowerCase().trim();
+      if (!low) return [];
+      const front = low.split('//')[0]?.trim() || low;
+      const short = front.split(',')[0]?.trim();
+      return [low, front, short].filter(Boolean) as string[];
+    })
+    .filter(Boolean);
   const lines = oracle.split('\n').map((l) => l.trim()).filter(Boolean);
-  const etbLines = lines.filter((l) =>
-    /^(?:when|whenever|quando)\b.*?\b(?:enters|entra|entrar)\b/i.test(l)
-  );
+  const etbLines = lines.filter((l) => {
+    const low = l.toLowerCase();
+    if (!/^(?:when|whenever|quando)\b/.test(low)) return false;
+    if (!/\b(?:enters|entra|entrar)\b/.test(low)) return false;
+    // Only self-referential ETB triggers ("When this creature/land enters",
+    // "When Hornet Queen enters", "Quando esta criatura entrar"). Triggers like
+    // "Whenever an Equipment you control enters" must NOT fire on this card's own ETB.
+    if (
+      /\b(?:this|este|esta|esse|essa)\s+(?:creature|permanent|land|enchantment|artifact|card|class|saga|criatura|permanente|terreno|encantamento|artefato|carta|classe)\b/.test(
+        low
+      )
+    ) {
+      return true;
+    }
+    if (names.some((n) => low.includes(n))) return true;
+    return false;
+  });
   if (etbLines.length === 0) return [];
   return parseOracleActionsFromText(etbLines.join(' '));
 }

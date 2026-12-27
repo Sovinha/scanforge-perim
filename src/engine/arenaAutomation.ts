@@ -20,6 +20,7 @@ import {
   arenaActivateCardAbility,
   arenaActivateLoyalty,
   arenaAdvanceUntilPlayerTurn,
+  arenaAiAutoEquip,
   arenaAssignBlockers,
   arenaAutoTapAll,
   arenaCanAttack,
@@ -36,6 +37,7 @@ import {
   arenaDeclareAttackers,
   arenaGetEffectiveStats,
   arenaHasKeyword,
+  getPlaneswalkerAbilities,
   arenaLevelUpClass,
   canCastSpellAtTarget,
   getArenaPermanentCardDef,
@@ -637,18 +639,27 @@ export function arenaExecuteSingleAiStep(
         p.loyaltyActivatedTurn !== state.turn
     );
     if (readyPw) {
-      const mode: 'PLUS_1' | 'MINUS_2' =
-        (readyPw.counters?.loyalty ?? 0) >= 3 ? 'MINUS_2' : 'PLUS_1';
-      const activated = arenaActivateLoyalty(state, seatId, readyPw.instanceId, mode);
+      const readyPwCard = CARDS_BY_ID.get(extractCardId(readyPw.cardId));
+      const abilities = readyPwCard
+        ? getPlaneswalkerAbilities(readyPwCard, state.rulesMode)
+        : [];
+      const loyaltyNow = readyPw.counters?.loyalty ?? 0;
+      const affordableAbilities = abilities.filter(
+        (ab) => ab.costDelta >= 0 || loyaltyNow >= Math.abs(ab.costDelta)
+      );
+      const chosenAbility =
+        [...affordableAbilities].sort((a, b) => b.costDelta - a.costDelta)[0] ??
+        affordableAbilities[0];
+      const chosenMode = chosenAbility?.mode ?? 'PLUS_1';
+      const activated = arenaActivateLoyalty(state, seatId, readyPw.instanceId, chosenMode);
       if (activated !== state) {
-        const pwName =
-          CARDS_BY_ID.get(extractCardId(readyPw.cardId))?.name ?? 'Planeswalker';
+        const pwName = readyPwCard?.name ?? 'Planeswalker';
         return {
           nextState: activated,
           nextStage: 'MUGIC',
           castsDone,
           acted: true,
-          actionLabel: `🌟 ${seat.name} ativou ${mode === 'PLUS_1' ? '+1' : '-2'} de ${pwName}!`,
+          actionLabel: `🌟 ${seat.name} ativou ${chosenAbility?.costLabel ?? '+1'} de ${pwName}!`,
           spotlightCardId: readyPw.cardId,
           actorSeatId: seatId,
           delayMs: getAiStepDelayMs('MUGIC', speed),
@@ -806,6 +817,7 @@ export function arenaExecuteSingleAiStep(
         preCombatState = arenaCrewVehicle(preCombatState, seatId, perm.instanceId);
       }
     }
+    preCombatState = arenaAiAutoEquip(preCombatState, seatId);
     state = preCombatState;
     const activeSeatNow = state.seats[seatId];
     const enemiesCombat = getEnemySeatIds(state, seatId);
@@ -1427,6 +1439,13 @@ export function arenaCastSpellSmart(
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
   if (!canCastSpellAtTarget(state, seatId, card, target)) return state;
+  if (/\{X\}/i.test(card.manaCost)) {
+    const tapped = tapAllManaForXSpell(state, seatId);
+    if (arenaCanPayMana(tapped.seats[seatId].manaPool, card, tapped) === null) {
+      return state;
+    }
+    return arenaCastSpell(tapped, seatId, cardInstanceId, target);
+  }
   const plan = planSmartAutoTap(state, seatId, card, {
     excludeHandInstanceId: cardInstanceId,
   });
@@ -1437,6 +1456,23 @@ export function arenaCastSpellSmart(
     next = arenaTapMana(next, seatId, step.permId, step.color);
   }
   return arenaCastSpell(next, seatId, cardInstanceId, target);
+}
+
+/**
+ * Taps every available mana source (lands, rocks and mana creatures) to maximize
+ * the X value of an X spell. Returns null when the base cost is still unpayable.
+ */
+function tapAllManaForXSpell(
+  state: ArenaDuelState,
+  seatId: SeatId
+): ArenaDuelState {
+  let next = arenaAutoTapAll(state, seatId);
+  for (const perm of next.seats[seatId].battlefield) {
+    if (arenaCanTapMana(next, perm)) {
+      next = arenaTapMana(next, seatId, perm.instanceId);
+    }
+  }
+  return next;
 }
 
 /**
@@ -1455,6 +1491,19 @@ export function arenaPushSpellToStackSmart(
   if (!card || card.type === 'LAND') return state;
   if (!canCastSpellAtTarget(state, seatId, card, target, chosenModeIndex)) {
     return state;
+  }
+  if (/\{X\}/i.test(card.manaCost)) {
+    const tapped = tapAllManaForXSpell(state, seatId);
+    if (arenaCanPayMana(tapped.seats[seatId].manaPool, card, tapped) === null) {
+      return state;
+    }
+    return arenaPushSpellToStack(
+      tapped,
+      seatId,
+      cardInstanceId,
+      target,
+      chosenModeIndex
+    );
   }
   const plan = planSmartAutoTap(state, seatId, card, {
     excludeHandInstanceId: cardInstanceId,

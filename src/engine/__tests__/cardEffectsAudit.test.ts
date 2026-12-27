@@ -19,16 +19,28 @@ import { getTokenArtUrl } from '../tokenArt';
 import { getCardRulesText } from '../cardRules';
 import {
   arenaActivateCardAbility,
+  arenaActivateLoyalty,
+  arenaAiAutoEquip,
+  arenaAssignBlockers,
+  arenaDeclareAttackers,
+  arenaEquipArtifact,
   arenaGetEffectiveStats,
   arenaHasKeyword,
   arenaPassTurn,
   arenaPushSpellToStack,
   arenaResolveCombat,
   arenaResolveTopOfStack,
+  canCastSpellAtTarget,
   createArenaDuel,
+  getAttackTaxPerCreature,
+  getEquipmentEquipCost,
+  getPlaneswalkerAbilities,
+  parsePlaneswalkerLoyaltyAbilities,
+  parseEquipmentGrant,
   type ArenaDuelState,
   type ArenaPermanent,
 } from '../arenaDuel';
+import { getFullOracleText, parseOracleActionsFromText } from '../oracleEffects';
 
 function makePerm(
   id: string,
@@ -534,9 +546,118 @@ function registerReportedCards(): void {
   );
 }
 
+function registerEquipmentAndTokenCards(): void {
+  const img = 'https://cards.scryfall.io/normal/front/x.jpg';
+  const rec = (
+    id: string,
+    name: string,
+    type: 'CREATURE' | 'ENCHANTMENT' | 'SORCERY' | 'ARTIFACT' | 'INSTANT',
+    manaCost: string,
+    oracleText: string,
+    typeLine: string,
+    extra: Partial<{
+      colors: Array<'W' | 'U' | 'B' | 'R' | 'G' | 'C'>;
+      cmc: number;
+      power: number;
+      toughness: number;
+      keywords: string[];
+    }> = {}
+  ) => ({
+    card: {
+      id,
+      name,
+      colors: extra.colors ?? ['W'],
+      manaCost,
+      cmc: extra.cmc ?? 1,
+      type,
+      power: extra.power,
+      toughness: extra.toughness,
+      keywords: extra.keywords ?? [],
+      rulesId: 'VANILLA_KEYWORDS' as const,
+      realBrlRef: 10,
+      goldPrice: 10,
+      tierCap: 'RARE' as const,
+      regionTag: 'TST',
+    },
+    exactName: name,
+    imageSmall: img,
+    imageNormal: img,
+    imageArtCrop: img,
+    setCode: 'TST',
+    collectorNumber: '1',
+    oracleText,
+    typeLine,
+  });
+
+  registerDynamicCards(
+    [
+      rec('sf_adeline', 'Adeline, Resplendent Cathar', 'CREATURE', '{1}{W}{W}',
+        "Vigilance\nWhenever you attack, for each opponent, create a 1/1 white Human Soldier creature token that's tapped and attacking that player or a planeswalker they control.\nAdeline, Resplendent Cathar's power is equal to the number of creatures you control.",
+        'Legendary Creature — Human Knight', { power: 1, toughness: 4, cmc: 3 }),
+      rec('sf_parallel-lives', 'Parallel Lives', 'ENCHANTMENT', '{3}{G}',
+        'If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.',
+        'Enchantment', { colors: ['G'], cmc: 4 }),
+      rec('sf_march-multitudes', 'March of the Multitudes', 'SORCERY', '{X}{G}{W}{W}',
+        "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nCreate X 1/1 white Soldier creature tokens with lifelink.",
+        'Instant', { colors: ['G', 'W'], cmc: 3 }),
+      rec('sf_hornet-queen-2', 'Hornet Queen', 'CREATURE', '{4}{G}{G}{G}',
+        'Flying, deathtouch\nWhen Hornet Queen enters, create four 1/1 green Insect creature tokens with flying and deathtouch.',
+        'Creature — Insect', { colors: ['G'], power: 2, toughness: 2, cmc: 7 }),
+      rec('sf_colossus-hammer', 'Colossus Hammer', 'ARTIFACT', '{1}',
+        'Equipped creature gets +10/+10 and loses flying.\nEquip {8}',
+        'Artifact — Equipment', { colors: ['C'], keywords: ['Equipment'] }),
+      rec('sf_sword-fire-ice', 'Sword of Fire and Ice', 'ARTIFACT', '{3}',
+        'Equipped creature gets +2/+2 and has protection from blue and from red.\nWhenever equipped creature deals combat damage to a player, Sword of Fire and Ice deals 2 damage to any target and you draw a card.\nEquip {2}',
+        'Artifact — Equipment', { colors: ['C'], cmc: 3, keywords: ['Equipment'] }),
+      rec('sf_puresteel-paladin', 'Puresteel Paladin', 'CREATURE', '{W}{W}',
+        'Whenever an Equipment you control enters, you may draw a card.\nMetalcraft — As long as you control three or more artifacts, equip abilities you activate cost {0} to activate.',
+        'Creature — Human Knight', { colors: ['W'], power: 2, toughness: 2, cmc: 2 }),
+      rec('sf_fervent-champion', 'Fervent Champion', 'CREATURE', '{R}',
+        'First strike, haste\nWhenever Fervent Champion attacks, you may attach target Equipment you control to it.\nEquip abilities you activate that target a creature you control cost {1} less to activate.',
+        'Creature — Human Knight', { colors: ['R'], power: 1, toughness: 1, cmc: 1 }),
+      rec('sf_test-blue-kill', 'Test Blue Kill', 'INSTANT', '{1}{U}',
+        'Destroy target creature.', 'Instant', { colors: ['U'], cmc: 2 }),
+      rec('sf_sram', 'Sram, Senior Edificer', 'CREATURE', '{1}{W}',
+        'Whenever you cast an Aura, Equipment, or Vehicle spell, draw a card.',
+        'Legendary Creature — Human Pilot', { colors: ['W'], power: 2, toughness: 2, cmc: 2 }),
+      rec('sf_rancor', 'Rancor', 'ENCHANTMENT', '{G}',
+        "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen Rancor is put into a graveyard from the battlefield, return Rancor to its owner's hand.",
+        'Enchantment — Aura', { colors: ['G'] }),
+      rec('sf_ghostly-prison', 'Ghostly Prison', 'ENCHANTMENT', '{2}{W}',
+        "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you.",
+        'Enchantment', { colors: ['W'] }),
+      rec('sf_oblivion-ring', 'Oblivion Ring', 'ENCHANTMENT', '{2}{W}',
+        "When Oblivion Ring enters, exile another target nonland permanent.\nWhen Oblivion Ring leaves the battlefield, return the exiled card to the battlefield under its owner's control.",
+        'Enchantment', { colors: ['W'] }),
+      rec('sf_march-light', 'March of Otherworldly Light', 'INSTANT', '{X}{W}',
+        'As an additional cost to cast this spell, you may exile any number of white cards from your hand. This spell costs {1} less to cast for each card exiled this way.\nExile target artifact or creature with mana value X or less.',
+        'Instant', { colors: ['W'], cmc: 1 }),
+      rec('sf_test-disenchant', 'Test Disenchant', 'INSTANT', '{1}{G}',
+        'Destroy target enchantment.', 'Instant', { colors: ['G'], cmc: 2 }),
+      rec('sf_sheoldred', 'Sheoldred, the Apocalypse', 'CREATURE', '{2}{B}{B}',
+        'Deathtouch\nWhenever you draw a card, you gain 2 life.\nWhenever an opponent draws a card, they lose 2 life.',
+        'Legendary Creature — Praetor', { colors: ['B'], power: 4, toughness: 5, cmc: 4 }),
+      rec('sf_jace-ms', 'Jace, the Mind Sculptor', 'CREATURE', '{2}{U}{U}',
+        "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n-1: Return target creature to its owner's hand.\n-12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+        'Legendary Planeswalker — Jace', { colors: ['U'], cmc: 4, keywords: ['Planeswalker'] }),
+      rec('sf_elspeth-sc', "Elspeth, Sun's Champion", 'CREATURE', '{4}{W}{W}',
+        "+1: Create three 1/1 white Soldier creature tokens.\n-3: Destroy all creatures with power 4 or greater.\n-7: You get an emblem with creatures you control get +2/+2.",
+        'Legendary Planeswalker — Elspeth', { colors: ['W'], cmc: 6, keywords: ['Planeswalker'] }),
+      rec('sf_wandering-emp', 'The Wandering Emperor', 'CREATURE', '{2}{W}{W}',
+        "+2: Exile target tapped creature.\n-2: Put a +1/+1 counter on target creature you control. It gains first strike until end of turn. You gain 2 life.\n0: Create a 2/2 white Samurai creature token with vigilance.",
+        'Legendary Planeswalker — Emperor', { colors: ['W'], cmc: 4, keywords: ['Planeswalker'] }),
+      rec('sf_gideon-aoz', 'Gideon, Ally of Zendikar', 'CREATURE', '{2}{W}{W}',
+        '+1: Create a 2/2 white Knight Ally creature token.\n-4: You get an emblem with creatures you control get +1/+1.\n0: Until end of turn, Gideon, Ally of Zendikar becomes a 5/5 Human Soldier Ally creature with indestructible that is still a planeswalker.',
+        'Legendary Planeswalker — Gideon', { colors: ['W'], cmc: 4, keywords: ['Planeswalker'] }),
+    ],
+    false
+  );
+}
+
 function runCardEffectsAudit(): void {
   console.log('=== ScanForge Card Effects Registry Audit ===');
   registerReportedCards();
+  registerEquipmentAndTokenCards();
 
   // 1. Every catalog card has a resolvable effect profile and no unknown Oracle text
   // is silently dropped when it clearly describes an effect.
@@ -1317,6 +1438,684 @@ function runCardEffectsAudit(): void {
     '"Creature tokens you control" não deve buffar criaturas não-ficha (Goblin Guide 2/2)'
   );
   console.log('✔ 20. Anthem de fichas (Intangible Virtue) aplica só a tokens e acumula OK');
+
+  // 21. Graves/Oracle token subtype parsing: "fichas de criatura preta 2/2 do tipo Zumbi"
+  const graveTitan = CARDS_BY_ID.get('grave-titan')!;
+  const graveToken = parseOracleActionsFromText(getFullOracleText(graveTitan)).find(
+    (a) => a.kind === 'CREATE_CREATURE_TOKEN'
+  )!;
+  assert.equal(graveToken.tokenSubtype, 'Zumbi', 'Subtipo deve ser Zumbi (não a cor "Preta")');
+  assert.equal(graveToken.tokenName, 'Ficha Zumbi 2/2');
+  assert.ok(
+    getTokenArtUrl({
+      id: 'token-zumbi',
+      name: graveToken.tokenName!,
+      tokenSubtype: graveToken.tokenSubtype,
+      colors: [],
+      manaCost: '',
+      cmc: 0,
+      type: 'CREATURE',
+      keywords: [],
+      rulesId: 'VANILLA_KEYWORDS',
+      realBrlRef: 0,
+      goldPrice: 0,
+      tierCap: 'COMMON',
+      regionTag: 'TOKEN',
+    }),
+    'Ficha Zumbi deve ter arte oficial (tradução PT do subtipo)'
+  );
+  console.log('✔ 21. Ficha do oráculo em PT (Grave Titan → Zumbi + arte oficial) OK');
+
+  // 22. Parallel Lives doubles tokens created from multi-token ETB triggers (Hornet Queen 4 → 8)
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [makePerm('pl-1', 'sf_parallel-lives', 'PLAYER')],
+          hand: ['sf_hornet-queen-2#h1'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 7, C: 0 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_hornet-queen-2#h1');
+    d = arenaResolveTopOfStack(d);
+    const insects = d.seats.PLAYER.battlefield.filter(
+      (p) => p.isToken && p.tokenSubtype === 'Insect'
+    );
+    assert.equal(insects.length, 8, 'Parallel Lives deve dobrar 4 Insetos para 8');
+  }
+  console.log('✔ 22. Parallel Lives dobra fichas de ETB com múltiplas fichas (4 → 8) OK');
+
+  // 23. March of the Multitudes: X pago com a mana disponível cria X soldados com Vínculo com a Vida
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['sf_march-multitudes#m1'],
+          manaPool: { W: 2, U: 0, B: 0, R: 0, G: 5, C: 0 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_march-multitudes#m1');
+    assert.equal(d.stack[0]?.xValue, 4, 'Com 7 mana e custo {X}{G}{W}{W}, X deve ser 4');
+    d = arenaResolveTopOfStack(d);
+    const soldiers = d.seats.PLAYER.battlefield.filter((p) => p.isToken);
+    assert.equal(soldiers.length, 4, 'March deve criar X=4 fichas Soldado');
+    assert.ok(
+      arenaHasKeyword(soldiers[0], 'lifelink'),
+      'Fichas de March devem ter Vínculo com a Vida'
+    );
+    assert.ok(getTokenArtUrl(getArenaPermanentCardDef(soldiers[0])!), 'Ficha Soldado deve ter arte oficial');
+  }
+  console.log('✔ 23. March of the Multitudes (X = mana disponível, fichas com Vínculo) OK');
+
+  // 24. Adeline: poder = número de criaturas + ficha atacante ao atacar
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('ad-1', 'sf_adeline', 'PLAYER'),
+            makePerm('gd-1', 'goblin-guide', 'PLAYER'),
+          ],
+        },
+      },
+    };
+    const adeline = d.seats.PLAYER.battlefield[0];
+    assert.equal(arenaGetEffectiveStats(d, adeline).power, 2, 'Adeline deve ter poder = 2 criaturas');
+    d = arenaDeclareAttackers(d, ['ad-1'], 'AI_1');
+    const adToken = d.seats.PLAYER.battlefield.find((p) => p.isToken);
+    assert.ok(adToken && d.combat.attackers.includes(adToken.instanceId), 'Token de Adeline ataca no mesmo combate');
+    assert.equal(arenaGetEffectiveStats(d, adeline).power, 3, 'Poder da Adeline sobe para 3 com a ficha');
+  }
+  console.log('✔ 24. Adeline (poder dinâmico * e ficha atacante) OK');
+
+  // 25. Equipment: custo real de Equip, bônus reais, proteção e Puresteel/Fervent
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('ham', 'sf_colossus-hammer', 'PLAYER'),
+            makePerm('sram', 'sf_sram', 'PLAYER'),
+            makePerm('sword', 'sf_sword-fire-ice', 'PLAYER'),
+          ],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 1 },
+        },
+      },
+    };
+    const hammer = CARDS_BY_ID.get('sf_colossus-hammer')!;
+    assert.equal(parseEquipmentGrant(hammer).equipCost, 8, 'Colossus Hammer deve custar Equipar {8}');
+    const failed = arenaEquipArtifact(d, 'PLAYER', 'ham', 'sram');
+    assert.equal(failed.seats.PLAYER.manaPool.C, 1, 'Equipar sem mana suficiente não deve consumir mana');
+    assert.equal(
+      failed.seats.PLAYER.battlefield.find((p) => p.instanceId === 'ham')?.equippedToPermId,
+      undefined,
+      'Equipar sem mana não deve anexar o equipamento'
+    );
+
+    d = {
+      ...d,
+      seats: {
+        ...d.seats,
+        PLAYER: { ...d.seats.PLAYER, manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 8 } },
+      },
+    };
+    d = arenaEquipArtifact(d, 'PLAYER', 'ham', 'sram');
+    const equippedSram = d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sram')!;
+    assert.deepEqual(
+      arenaGetEffectiveStats(d, equippedSram),
+      { power: 12, toughness: 12 },
+      'Colossus Hammer deve dar +10/+10 a Sram 2/2'
+    );
+    assert.equal(d.seats.PLAYER.manaPool.C, 0, 'Equipar {8} deve consumir 8 de mana');
+
+    // Sword of Fire and Ice: +2/+2 e proteção contra azul/vermelho bloqueia remoção azul
+    d = {
+      ...d,
+      seats: { ...d.seats, PLAYER: { ...d.seats.PLAYER, manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 2 } } },
+    };
+    d = arenaEquipArtifact(d, 'PLAYER', 'sword', 'sram');
+    const sramSword = d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sram')!;
+    assert.equal(arenaGetEffectiveStats(d, sramSword).power, 14, 'Sword of Fire and Ice adiciona +2/+2');
+    const blueKill = CARDS_BY_ID.get('sf_test-blue-kill')!;
+    assert.equal(
+      canCastSpellAtTarget(d, 'AI_1', blueKill, { seatId: 'PLAYER', permanentId: 'sram' }),
+      false,
+      'Criatura com proteção contra azul não pode ser alvo de remoção azul'
+    );
+  }
+
+  // Puresteel Paladin: metalcraft zera Equipar e não compra carta ao entrar, mas compra quando Equipamento entra
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['sf_puresteel-paladin#p1'],
+          deck: Array(10).fill('plains'),
+          battlefield: [
+            makePerm('a1', 'sf_colossus-hammer', 'PLAYER'),
+            makePerm('a2', 'sf_sword-fire-ice', 'PLAYER'),
+            makePerm('a3', 'sf_colossus-hammer', 'PLAYER'),
+          ],
+          manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_puresteel-paladin#p1');
+    d = arenaResolveTopOfStack(d);
+    assert.equal(d.seats.PLAYER.hand.length, 0, 'Puresteel Paladin NÃO deve comprar ao entrar');
+    assert.equal(
+      getEquipmentEquipCost(d, 'PLAYER', CARDS_BY_ID.get('sf_colossus-hammer')!),
+      0,
+      'Metalcraft com 3+ artefatos deve zerar o custo de Equipar'
+    );
+    // Equipamento entrando dispara o "Whenever an Equipment you control enters, draw a card"
+    d = {
+      ...d,
+      seats: {
+        ...d.seats,
+        PLAYER: {
+          ...d.seats.PLAYER,
+          hand: ['sf_sword-fire-ice#s1'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 3 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_sword-fire-ice#s1');
+    d = arenaResolveTopOfStack(d);
+    assert.equal(d.seats.PLAYER.hand.length, 1, 'Puresteel deve comprar 1 carta quando um Equipamento entra');
+  }
+
+  // Fervent Champion: reduz {1} do custo de Equipar
+  {
+    const base = makeDuel();
+    const d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('sword', 'sf_sword-fire-ice', 'PLAYER'),
+            makePerm('ferv', 'sf_fervent-champion', 'PLAYER'),
+          ],
+        },
+      },
+    };
+    assert.equal(
+      getEquipmentEquipCost(d, 'PLAYER', CARDS_BY_ID.get('sf_sword-fire-ice')!),
+      1,
+      'Fervent Champion deve reduzir Equipar {2} para {1}'
+    );
+  }
+  console.log('✔ 25. Equipamentos (custo real, +10/+10, proteção, Puresteel metalcraft e Fervent -1) OK');
+
+  // 26. Aura (Rancor) anexa, concede +2/+0 e Trample, e volta à mão quando criatura vai ao cemitério
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [makePerm('sram', 'sf_sram', 'PLAYER')],
+          hand: ['sf_rancor#r1'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 1, C: 0 },
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [makePerm('titan', 'primeval-titan', 'AI_1')],
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_rancor#r1', {
+      seatId: 'PLAYER',
+      permanentId: 'sram',
+    });
+    d = arenaResolveTopOfStack(d);
+    const aura = d.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_rancor')!;
+    assert.equal(aura.attachedToPermId, 'sram', 'Rancor deve anexar à criatura alvo');
+    const sram = d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sram')!;
+    assert.deepEqual(
+      arenaGetEffectiveStats(d, sram),
+      { power: 4, toughness: 2 },
+      'Rancor concede +2/+0'
+    );
+    assert.ok(arenaHasKeyword(sram, 'trample'), 'Rancor concede Atropelar');
+
+    // Sram bloqueia Shivan Dragon 5/5 e morre → Rancor volta à mão
+    d = {
+      ...d,
+      activeSeatId: 'AI_1',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seats: {
+        ...d.seats,
+        AI_1: {
+          ...d.seats.AI_1,
+          battlefield: [makePerm('titan', 'primeval-titan', 'AI_1')],
+        },
+      },
+    };
+    d = arenaDeclareAttackers(d, ['titan'], 'PLAYER');
+    d = arenaAssignBlockers(d, [{ attackerId: 'titan', blockerId: 'sram' }]);
+    d = arenaResolveCombat(d);
+    assert.ok(!d.seats.PLAYER.battlefield.some((p) => p.instanceId === 'sram'));
+    assert.ok(d.seats.PLAYER.hand.includes('sf_rancor'), 'Rancor deve voltar à mão');
+    assert.ok(!d.seats.PLAYER.battlefield.some((p) => p.cardId === 'sf_rancor'));
+  }
+  console.log('✔ 26. Aura Rancor (anexar, +2/+0/Trample e retorno à mão) OK');
+
+  // 27. Ghostly Prison: taxa {2} por atacante; sem mana suficiente, ataca menos
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('a1', 'sf_sram', 'PLAYER'),
+            makePerm('a2', 'sf_sram', 'PLAYER'),
+            makePerm('a3', 'sf_sram', 'PLAYER'),
+            makePerm('l1', 'plains', 'PLAYER'),
+            makePerm('l2', 'plains', 'PLAYER'),
+            makePerm('l3', 'plains', 'PLAYER'),
+          ],
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [makePerm('gp', 'sf_ghostly-prison', 'AI_1')],
+        },
+      },
+    };
+    assert.equal(getAttackTaxPerCreature(d, 'AI_1'), 2);
+    d = arenaDeclareAttackers(d, ['a1', 'a2', 'a3'], 'AI_1');
+    assert.equal(d.combat.attackers.length, 1, '3 terrenos só pagam 1 atacante ({2})');
+    assert.equal(
+      d.seats.PLAYER.battlefield.filter((p) => p.cardId === 'plains' && p.tapped).length,
+      2,
+      'Deve ser virado 2 terrenos para pagar a taxa'
+    );
+    assert.ok(d.log.some((l) => l.includes('Ghostly Prison')), 'Log deve registrar a taxa');
+  }
+  console.log('✔ 27. Ghostly Prison (taxa {2}/atacante e limite por mana) OK');
+
+  // 28. Oblivion Ring: ETB exila permanente não de terreno e devolve ao sair
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['sf_oblivion-ring#o1'],
+          manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 1 },
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [makePerm('sheo', 'sf_sheoldred', 'AI_1')],
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_oblivion-ring#o1');
+    d = arenaResolveTopOfStack(d);
+    assert.ok(!d.seats.AI_1.battlefield.some((p) => p.instanceId === 'sheo'));
+    assert.ok(d.seats.AI_1.exile.includes('sf_sheoldred'));
+    const orPerm = d.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_oblivion-ring')!;
+    assert.equal(orPerm.exiledReturnCardId, 'sf_sheoldred');
+
+    d = {
+      ...d,
+      activeSeatId: 'AI_1',
+      phase: 'MAIN_1',
+      seats: {
+        ...d.seats,
+        AI_1: {
+          ...d.seats.AI_1,
+          hand: ['sf_test-disenchant#n1'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 2, C: 0 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'AI_1', 'sf_test-disenchant#n1', {
+      seatId: 'PLAYER',
+      permanentId: orPerm.instanceId,
+    });
+    d = arenaResolveTopOfStack(d);
+    assert.ok(!d.seats.PLAYER.battlefield.some((p) => p.cardId === 'sf_oblivion-ring'));
+    assert.ok(
+      d.seats.AI_1.battlefield.some((p) => p.cardId === 'sf_sheoldred'),
+      'Sheoldred deve retornar ao sair Oblivion Ring'
+    );
+  }
+  console.log('✔ 28. Oblivion Ring (exílio no ETB e retorno ao sair) OK');
+
+  // 29. March of Otherworldly Light: exila artefato/criatura com MV <= X
+  {
+    const acts = parseOracleActionsFromText(
+      'Exile target artifact or creature with mana value X or less.'
+    );
+    assert.ok(
+      acts.some((a) => a.kind === 'EXILE_CREATURE_OR_ARTIFACT' && a.maxManaValueX),
+      'Parser deve reconhecer o exílio com MV <= X'
+    );
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['sf_march-light#m1'],
+          manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [
+            makePerm('orn', 'ornithopter', 'AI_1'),
+            makePerm('sheo', 'sf_sheoldred', 'AI_1'),
+          ],
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'sf_march-light#m1', {
+      seatId: 'AI_1',
+      permanentId: 'orn',
+    });
+    d = arenaResolveTopOfStack(d);
+    assert.ok(!d.seats.AI_1.battlefield.some((p) => p.instanceId === 'orn'));
+    assert.ok(d.seats.AI_1.exile.includes('ornithopter'), 'Ornithopter (MV 0 <= X 1) deve ser exilado');
+
+    // Com X=1 não pode exilar Sheoldred (MV 4)
+    let d2: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['sf_march-light#m2'],
+          manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [makePerm('sheo2', 'sf_sheoldred', 'AI_1')],
+        },
+      },
+    };
+    d2 = arenaPushSpellToStack(d2, 'PLAYER', 'sf_march-light#m2', {
+      seatId: 'AI_1',
+      permanentId: 'sheo2',
+    });
+    d2 = arenaResolveTopOfStack(d2);
+    assert.ok(
+      d2.seats.AI_1.battlefield.some((p) => p.instanceId === 'sheo2'),
+      'MV 4 > X 1: Sheoldred não pode ser exilado'
+    );
+  }
+  console.log('✔ 29. March of Otherworldly Light (exílio com valor de mana ≤ X) OK');
+
+  // 30. IA equipa artefatos antes do combate
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        AI_1: {
+          ...base.seats.AI_1,
+          manaPool: { W: 0, U: 0, B: 1, R: 0, G: 0, C: 0 },
+          battlefield: [
+            makePerm('cp', 'cranial-plating', 'AI_1'),
+            makePerm('sh', 'sf_sheoldred', 'AI_1'),
+          ],
+        },
+      },
+    };
+    d = arenaAiAutoEquip(d, 'AI_1');
+    assert.equal(
+      d.seats.AI_1.battlefield.find((p) => p.instanceId === 'cp')?.equippedToPermId,
+      'sh',
+      'IA deve equipar Cranial Plating na melhor criatura'
+    );
+    assert.equal(
+      arenaGetEffectiveStats(d, d.seats.AI_1.battlefield.find((p) => p.instanceId === 'sh')!).power,
+      5,
+      'Cranial Plating deve dar +1/+0 por artefato (4/5 → 5/5)'
+    );
+  }
+  console.log('✔ 30. IA auto-equipa artefatos (Cranial Plating) OK');
+
+  // 31. Dynamic planeswalkers: real Oracle loyalty abilities, 1×/turn, different walkers each work
+  {
+    const jaceCard = CARDS_BY_ID.get('sf_jace-ms')!;
+    const jaceAbilities = parsePlaneswalkerLoyaltyAbilities(jaceCard);
+    assert.deepEqual(
+      jaceAbilities.map((a) => a.costLabel),
+      ['+2', '0', '-1', '-12'],
+      'Jace, the Mind Sculptor deve expor suas habilidades reais (+2/0/-1/-12)'
+    );
+    assert.equal(
+      getPlaneswalkerAbilities(jaceCard, 'OFFICIAL_MTG')[0]?.mode,
+      'ABILITY:0'
+    );
+
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          deck: Array(20).fill('plains'),
+          hand: [],
+          battlefield: [
+            makePerm('jace', 'sf_jace-ms', 'PLAYER', {
+              counters: { ...makePerm('x', 'x', 'PLAYER').counters, loyalty: 3 },
+            }),
+            makePerm('elp', 'sf_elspeth-sc', 'PLAYER', {
+              counters: { ...makePerm('x', 'x', 'PLAYER').counters, loyalty: 6 },
+            }),
+            makePerm('wan', 'sf_wandering-emp', 'PLAYER', {
+              counters: { ...makePerm('x', 'x', 'PLAYER').counters, loyalty: 4 },
+            }),
+          ],
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [
+            makePerm('sheo', 'sheoldred-apocalypse', 'AI_1'),
+            makePerm('orn', 'ornithopter', 'AI_1', { tapped: true }),
+          ],
+        },
+      },
+    };
+    d = arenaActivateLoyalty(d, 'PLAYER', 'jace', 'ABILITY:0');
+    const jaceAfter = d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'jace')!;
+    assert.equal(jaceAfter.counters.loyalty, 5, '+2 leva Jace de 3 para 5');
+    assert.equal(jaceAfter.loyaltyActivatedTurn, d.turn, 'Marca ativação no turno');
+    const blocked = arenaActivateLoyalty(d, 'PLAYER', 'jace', 'ABILITY:0');
+    assert.equal(blocked, d, 'Mesmo Planeswalker não pode ativar 2× no mesmo turno (CR 606.3)');
+
+    // Outro Planeswalker diferente ainda pode ativar no mesmo turno
+    d = arenaActivateLoyalty(d, 'PLAYER', 'elp', 'ABILITY:0');
+    assert.equal(
+      d.seats.PLAYER.battlefield.filter((p) => p.isToken).length,
+      3,
+      'Elspeth +1 cria 3 fichas Soldado'
+    );
+    d = arenaActivateLoyalty(d, 'PLAYER', 'wan', 'ABILITY:0');
+    assert.ok(
+      d.seats.AI_1.exile.includes('ornithopter'),
+      'The Wandering Emperor +2 exila a criatura virada (Ornithopter)'
+    );
+    assert.ok(
+      d.seats.AI_1.battlefield.some((p) => p.instanceId === 'sheo'),
+      'Criatura não virada (Sheoldred) não é exilada por "target tapped creature"'
+    );
+
+    // Elspeth -3 destrói criaturas com poder 4 ou maior (Sheoldred 4/5)
+    d = {
+      ...d,
+      turn: d.turn + 1,
+      seats: {
+        ...d.seats,
+        PLAYER: {
+          ...d.seats.PLAYER,
+          battlefield: d.seats.PLAYER.battlefield.map((p) =>
+            p.instanceId === 'elp'
+              ? { ...p, loyaltyActivatedTurn: undefined, counters: { ...p.counters, loyalty: 6 } }
+              : p
+          ),
+        },
+      },
+    };
+    d = arenaActivateLoyalty(d, 'PLAYER', 'elp', 'ABILITY:1');
+    assert.ok(
+      !d.seats.AI_1.battlefield.some((p) => p.instanceId === 'sheo'),
+      'Elspeth -3 deve destruir Sheoldred (poder 4+)'
+    );
+  }
+  console.log('✔ 31. Planeswalkers dinâmicos (habilidades reais do Oracle e 1×/turno) OK');
+
+  // 32. Counterspell cannot be cast on an empty stack (no card-draw fallback)
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['counterspell#c1'],
+          manaPool: { W: 0, U: 2, B: 0, R: 0, G: 0, C: 0 },
+        },
+      },
+    };
+    const before = d.seats.PLAYER.hand.length;
+    d = arenaPushSpellToStack(d, 'PLAYER', 'counterspell#c1');
+    assert.equal(d.seats.PLAYER.hand.length, before, 'Counterspell não deve ser conjurada com pilha vazia');
+    assert.equal(d.stack.length, 0, 'Nada deve entrar na pilha');
+    assert.ok(d.log.some((l) => l.includes('Counterspell')));
+  }
+  console.log('✔ 32. Counterspell exige mágica inimiga na Pilha (sem fallback de compra) OK');
+
+  // 33. Edge cases: Sol Ring pays Ghostly Prison, Gideon 0 becomes creature, equip transfer reverts stats
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('a1', 'sf_sram', 'PLAYER'),
+            makePerm('a2', 'sf_sram', 'PLAYER'),
+            makePerm('sol', 'sol-ring', 'PLAYER'),
+          ],
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [makePerm('gp', 'sf_ghostly-prison', 'AI_1')],
+        },
+      },
+    };
+    d = arenaDeclareAttackers(d, ['a1', 'a2'], 'AI_1');
+    assert.equal(d.combat.attackers.length, 1, 'Sol Ring ({C}{C}) deve pagar 1 atacante sob Ghostly Prison');
+    assert.equal(
+      d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sol')?.tapped,
+      true,
+      'Sol Ring deve ser virado para pagar a taxa'
+    );
+
+    // Gideon, Ally of Zendikar 0 → criatura 5/5 Indestrutível até o fim do turno
+    let g: ArenaDuelState = {
+      ...base,
+      phase: 'MAIN_1',
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('gid', 'sf_gideon-aoz', 'PLAYER', {
+              counters: { ...makePerm('x', 'x', 'PLAYER').counters, loyalty: 4 },
+            }),
+          ],
+        },
+      },
+    };
+    g = arenaActivateLoyalty(g, 'PLAYER', 'gid', 'ABILITY:2');
+    const gideonPerm = g.seats.PLAYER.battlefield.find((p) => p.instanceId === 'gid')!;
+    assert.equal(gideonPerm.isCreatureUntilEndOfTurn, true);
+    assert.deepEqual(arenaGetEffectiveStats(g, gideonPerm), { power: 5, toughness: 5 });
+    assert.ok(arenaHasKeyword(gideonPerm, 'indestructible'), 'Gideon deve ficar Indestrutível');
+    g = { ...g, phase: 'COMBAT_DECLARE_ATTACKERS' };
+    g = arenaDeclareAttackers(g, ['gid'], 'AI_1');
+    assert.deepEqual(g.combat.attackers, ['gid'], 'Gideon-criatura pode atacar');
+
+    // Equip transfer: old target loses the bonuses, new target gains them
+    let e: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          battlefield: [
+            makePerm('s1', 'sf_sram', 'PLAYER'),
+            makePerm('s2', 'sf_sram', 'PLAYER'),
+            makePerm('ham', 'sf_colossus-hammer', 'PLAYER'),
+          ],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 24 },
+        },
+      },
+    };
+    e = arenaEquipArtifact(e, 'PLAYER', 'ham', 's1');
+    e = arenaEquipArtifact(e, 'PLAYER', 'ham', 's1');
+    assert.equal(
+      arenaGetEffectiveStats(e, e.seats.PLAYER.battlefield.find((p) => p.instanceId === 's1')!).power,
+      12,
+      'Re-equipar no mesmo alvo não pode empilhar +10/+10 duas vezes'
+    );
+    e = arenaEquipArtifact(e, 'PLAYER', 'ham', 's2');
+    assert.equal(
+      arenaGetEffectiveStats(e, e.seats.PLAYER.battlefield.find((p) => p.instanceId === 's1')!).power,
+      2,
+      'Alvo antigo deve perder os bônus ao transferir o equipamento'
+    );
+    assert.equal(
+      arenaGetEffectiveStats(e, e.seats.PLAYER.battlefield.find((p) => p.instanceId === 's2')!).power,
+      12,
+      'Novo alvo recebe +10/+10'
+    );
+  }
+  console.log('✔ 33. Casos de borda (Sol Ring × Ghostly Prison, Gideon criatura, transferência de equipamento) OK');
 
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }

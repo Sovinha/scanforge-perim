@@ -242,7 +242,7 @@ export async function POST(req: Request) {
     attackerIds?: string[];
     blockers?: Array<{ attackerId: string; blockerId: string }>;
     pwPermId?: string;
-    loyaltyMode?: 'PLUS_1' | 'MINUS_2';
+    loyaltyMode?: string;
     emote?: string;
   };
   try {
@@ -406,7 +406,7 @@ export async function POST(req: Request) {
       next,
       seatId,
       body.pwPermId,
-      body.loyaltyMode === 'MINUS_2' ? 'MINUS_2' : 'PLUS_1'
+      typeof body.loyaltyMode === 'string' ? body.loyaltyMode : 'PLUS_1'
     );
   } else if (action === 'declare_attackers') {
     if (next.activeSeatId === seatId && (body.attackerIds?.length ?? 0) > 0) {

@@ -93,6 +93,7 @@ import {
   arenaCanBlock,
   arenaCanCastCommander,
   arenaCanTapMana,
+  getEquipmentEquipCost,
   arenaCastFromGraveyard,
   arenaChooseSmartBlockers,
   arenaChooseStartingOrder,
@@ -2044,10 +2045,13 @@ export function DuelBoard() {
         pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT';
       const spellAllowsEnemyEnchantment =
         pendingSpellTargetKind === 'ENEMY_ENCHANTMENT';
+      const spellAllowsEnemyNonland =
+        pendingSpellTargetKind === 'ENEMY_NONLAND_PERMANENT';
       const isSpellTargetablePermanent =
         (spellAllowsEnemyCreature && card.type === 'CREATURE') ||
         (spellAllowsEnemyArtifact && card.type === 'ARTIFACT') ||
-        (spellAllowsEnemyEnchantment && card.type === 'ENCHANTMENT');
+        (spellAllowsEnemyEnchantment && card.type === 'ENCHANTMENT') ||
+        (spellAllowsEnemyNonland && card.type !== 'LAND');
       const isValidEnemyTarget =
         isEnemy &&
         Boolean(pendingTarget) &&
@@ -2369,17 +2373,20 @@ export function DuelBoard() {
           )
         : undefined;
 
-      const hasAnyPoolMana =
-        Object.values(seat.manaPool).reduce((a, b) => a + b, 0) > 0;
-      const hasUntappedManaSource = seat.battlefield.some(
-        (p) => p.instanceId !== perm.instanceId && arenaCanTapMana(arena, p)
-      );
+      const equipCostNow = isEquipmentCard(card)
+        ? getEquipmentEquipCost(arena, 'PLAYER', card)
+        : 0;
+      const availableMana =
+        Object.values(seat.manaPool).reduce((a, b) => a + b, 0) +
+        seat.battlefield.filter(
+          (p) => p.instanceId !== perm.instanceId && arenaCanTapMana(arena, p)
+        ).length;
 
       const canEquipNow =
         isPlayerMain &&
         isEquipmentCard(card) &&
         Boolean(equipTargetCreature) &&
-        (hasAnyPoolMana || hasUntappedManaSource);
+        availableMana >= equipCostNow;
 
       const equippedToTarget = perm.equippedToPermId
         ? seat.battlefield.find((p) => p.instanceId === perm.equippedToPermId)
@@ -2449,7 +2456,7 @@ export function DuelBoard() {
                       tone: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
                     }
               : canEquipNow
-                ? { text: '⚔️ Equipar {1}', tone: 'bg-sky-500 text-white' }
+                ? { text: `⚔️ Equipar {${equipCostNow}}`, tone: 'bg-sky-500 text-white' }
                 : canMana && card.rulesId === 'TAP_ADD_G'
                   ? { text: '+G', tone: 'bg-emerald-600 text-white' }
                   : canMana && card.rulesId === 'TAP_ADD_CC'
@@ -4399,6 +4406,8 @@ export function DuelBoard() {
                           ? ' — criatura ou jogador'
                           : pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT'
                             ? ' — criatura ou artefato'
+                            : pendingSpellTargetKind === 'ENEMY_NONLAND_PERMANENT'
+                              ? ' — permanente não de terreno'
                             : pendingSpellTargetKind === 'ENEMY_ARTIFACT'
                               ? ' — artefato alvo'
                               : pendingSpellTargetKind === 'ENEMY_ENCHANTMENT'

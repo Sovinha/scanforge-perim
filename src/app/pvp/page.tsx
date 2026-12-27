@@ -20,6 +20,7 @@ import { extractCardId } from '@/engine/duelTypes';
 import {
   arenaCanAttack,
   arenaGetEffectiveStats,
+  getPlaneswalkerAbilities,
   type ArenaDuelState,
   type SeatId,
 } from '@/engine/arenaDuel';
@@ -667,34 +668,35 @@ function PvpArenaContent() {
                       {isPw ? ` · 🌟 ${p.counters.loyalty} Lealdade` : ''}
                     </p>
                   </button>
-                  {isPw && isMyTurn && p.loyaltyActivatedTurn !== duel.turn && (
-                    <div className="mt-1 flex gap-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void sendAction({
-                            action: 'activate_loyalty',
-                            pwPermId: p.instanceId,
-                            loyaltyMode: 'PLUS_1',
-                          })
-                        }
-                        className="rounded bg-emerald-600/30 px-1.5 py-0.5 text-[10px] font-bold text-emerald-200"
-                      >
-                        +1
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void sendAction({
-                            action: 'activate_loyalty',
-                            pwPermId: p.instanceId,
-                            loyaltyMode: 'MINUS_2',
-                          })
-                        }
-                        className="rounded bg-amber-600/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-200"
-                      >
-                        -2
-                      </button>
+                  {isPw && isMyTurn && p.loyaltyActivatedTurn !== duel.turn && card && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {getPlaneswalkerAbilities(card, duel.rulesMode).map((ab) => {
+                        const canPay =
+                          ab.costDelta >= 0 ||
+                          (p.counters.loyalty ?? 0) >= Math.abs(ab.costDelta);
+                        return (
+                          <button
+                            key={ab.mode}
+                            type="button"
+                            disabled={!canPay}
+                            title={ab.title}
+                            onClick={() =>
+                              void sendAction({
+                                action: 'activate_loyalty',
+                                pwPermId: p.instanceId,
+                                loyaltyMode: ab.mode,
+                              })
+                            }
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold disabled:opacity-40 ${
+                              ab.costDelta >= 0
+                                ? 'bg-emerald-600/30 text-emerald-200'
+                                : 'bg-amber-600/30 text-amber-200'
+                            }`}
+                          >
+                            {ab.costLabel}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

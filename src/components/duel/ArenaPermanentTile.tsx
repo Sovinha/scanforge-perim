@@ -117,7 +117,7 @@ export interface ArenaPermanentTileProps {
   matchupPreview?: AttackerMatchupPreview;
   abilityPill?: { text: string; tone: string } | null;
   loyaltyQuickActions?: Array<{
-    mode: 'PLUS_1' | 'MINUS_2';
+    mode: string;
     costLabel: string;
     canPay: boolean;
     title: string;
