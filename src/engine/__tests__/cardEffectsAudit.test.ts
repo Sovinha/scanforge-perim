@@ -2226,6 +2226,77 @@ function runCardEffectsAudit(): void {
   }
   console.log("✔ 34. Sigarda's Aid (flash, anexo grátis no ETB e respeito a Hexproof/Shroud) OK");
 
+  // 35. Banishing Light (Luz Banidora): encantamento exila não-terreno no ETB e devolve ao sair
+  {
+    const base = makeDuel();
+    let d: ArenaDuelState = {
+      ...base,
+      seats: {
+        ...base.seats,
+        PLAYER: {
+          ...base.seats.PLAYER,
+          hand: ['banishing-light#b1'],
+          manaPool: { W: 2, U: 0, B: 0, R: 0, G: 0, C: 1 },
+        },
+        AI_1: {
+          ...base.seats.AI_1,
+          battlefield: [
+            makePerm('enemy-guide', 'goblin-guide', 'AI_1'),
+            makePerm('enemy-orni', 'ornithopter', 'AI_1'),
+          ],
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'PLAYER', 'banishing-light#b1');
+    d = arenaResolveTopOfStack(d);
+    const blPerm = d.seats.PLAYER.battlefield.find(
+      (p) => p.cardId === 'banishing-light'
+    );
+    assert.ok(blPerm, 'Banishing Light deve entrar como encantamento');
+    assert.equal(
+      d.seats.AI_1.battlefield.length,
+      1,
+      'Banishing Light deve exilar uma permanente não-terreno do oponente ao entrar'
+    );
+    assert.ok(
+      blPerm.exiledReturnCardId,
+      'Banishing Light deve lembrar a permanente exilada'
+    );
+    assert.ok(
+      !d.seats.AI_1.battlefield.some((p) => p.cardId === 'goblin-guide'),
+      'Goblin Guide deve sair do campo ao ser exilada'
+    );
+
+    // Destruir o encantamento com Disenchant → a carta exilada retorna
+    d = {
+      ...d,
+      activeSeatId: 'AI_1',
+      phase: 'MAIN_1',
+      seats: {
+        ...d.seats,
+        AI_1: {
+          ...d.seats.AI_1,
+          hand: ['sf_test-disenchant#n1'],
+          manaPool: { W: 0, U: 0, B: 0, R: 0, G: 2, C: 0 },
+        },
+      },
+    };
+    d = arenaPushSpellToStack(d, 'AI_1', 'sf_test-disenchant#n1', {
+      seatId: 'PLAYER',
+      permanentId: blPerm.instanceId,
+    });
+    d = arenaResolveTopOfStack(d);
+    assert.ok(
+      !d.seats.PLAYER.battlefield.some((p) => p.cardId === 'banishing-light'),
+      'Banishing Light deve ser destruída pelo Disenchant'
+    );
+    assert.ok(
+      d.seats.AI_1.battlefield.some((p) => p.cardId === 'goblin-guide'),
+      'A permanente exilada deve retornar ao sair de Banishing Light'
+    );
+  }
+  console.log('✔ 35. Banishing Light (exílio de não-terreno no ETB e retorno ao sair) OK');
+
   console.log('=== TODOS OS TESTES DE EFEITOS DE CARTA PASSARAM ===');
 }
 

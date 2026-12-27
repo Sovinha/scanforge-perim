@@ -47,14 +47,14 @@
     ],
     "manaCost": "{2}{W}",
     "cmc": 3,
-    "type": "SORCERY",
+    "type": "ENCHANTMENT",
     "keywords": [
       "Exile Removal"
     ],
-    "rulesId": "EXILE_CREATURE_GAIN_POWER_LIFE",
+    "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 5,
     "goldPrice": 5,
-    "tierCap": "COMMON",
+    "tierCap": "UNCOMMON",
     "regionTag": "reg-color-plains"
   },
   {
