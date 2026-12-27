@@ -479,6 +479,10 @@ export function DuelBoard() {
     permId: string;
     cardName: string;
   } | null>(null);
+  const [expandedGroup, setExpandedGroup] = useState<{
+    seatId: SeatId;
+    key: string;
+  } | null>(null);
   const [hoveredCard, setHoveredCard] = useState<HoveredCardInfo | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState(false);
   const [showConfigDrawer, setShowConfigDrawer] = useState(false);
@@ -2552,6 +2556,98 @@ export function DuelBoard() {
       );
     };
 
+    // MTG Arena-style grouping for same-named cards and identical tokens. The
+    // visual stack is a single tile with count badge/fan, but each member stays
+    // an individual permanent for combat, targeting, blocking and equip.
+    const permGroupKey = (perm: ArenaPermanent) => {
+      const card = getArenaPermanentCardDef(perm);
+      if (!card) return `id:${perm.instanceId}`;
+      const stats =
+        card.type === 'CREATURE' ? arenaGetEffectiveStats(arena, perm) : undefined;
+      const isCombatAttacker = arena.combat.attackers.includes(perm.instanceId);
+      const isSelectedAttacker = selectedAttackers.includes(perm.instanceId);
+      const isPairBlocker = playerBlockPairs.some(
+        (b) => b.blockerId === perm.instanceId
+      );
+      const isSelectedBlocker = selectedBlockerId === perm.instanceId;
+      return [
+        perm.isToken ? 'tok' : 'card',
+        card.id,
+        perm.isToken ? perm.tokenName ?? '' : card.name,
+        perm.tokenSubtype ?? '',
+        perm.tapped ? 't' : 'u',
+        stats ? `${stats.power}/${stats.toughness}` : '',
+        (perm.tempKeywords ?? []).slice().sort().join(','),
+        JSON.stringify(perm.counters ?? {}),
+        perm.attachedGearId ?? '',
+        perm.attachedToPermId ?? '',
+        perm.equippedToPermId ?? '',
+        perm.isCreatureUntilEndOfTurn ? 'cre' : '',
+        isCombatAttacker ? 'atk' : '',
+        isSelectedAttacker ? 'sel' : '',
+        isPairBlocker ? 'blk' : '',
+        isSelectedBlocker ? 'sblk' : '',
+      ].join('|');
+    };
+
+    type PermGroup = {
+      key: string;
+      perms: ArenaPermanent[];
+      top: ArenaPermanent;
+      card: CardDef;
+    };
+    const groupPermanents = (list: ArenaPermanent[]): PermGroup[] => {
+      const map = new Map<string, ArenaPermanent[]>();
+      for (const p of list) {
+        const key = `${seatId}:${permGroupKey(p)}`;
+        const arr = map.get(key);
+        if (arr) arr.push(p);
+        else map.set(key, [p]);
+      }
+      return Array.from(map.entries())
+        .map(([key, perms]) => ({
+          key,
+          perms,
+          top: perms[0],
+          card: getArenaPermanentCardDef(perms[0]) ?? null,
+        }))
+        .filter((g): g is PermGroup => Boolean(g.card));
+    };
+    const creatureGroups = groupPermanents(creatures);
+    const artifactGroups = groupPermanents(artifacts);
+
+    const renderPermanentGroup = (group: PermGroup) => {
+      if (group.perms.length === 1) return renderPermanent(group.perms[0]);
+      const stats =
+        group.card.type === 'CREATURE'
+          ? arenaGetEffectiveStats(arena, group.top)
+          : undefined;
+      return (
+        <ArenaPermanentTile
+          key={group.key}
+          perm={group.top}
+          card={group.card}
+          stats={stats}
+          compact={arena.format !== '1V1' || hasBothLanes}
+          isEnemy={isEnemy}
+          stackCount={group.perms.length}
+          onClick={() => {
+            playSfx('CLICK');
+            setExpandedGroup((prev) =>
+              prev?.key === group.key ? null : { seatId, key: group.key }
+            );
+          }}
+          onMouseEnter={() =>
+            setHoveredCard({
+              card: group.card,
+              seatName: `${seat.name} · ${group.perms.length}× ${group.card.name}`,
+            })
+          }
+          onMouseLeave={() => setHoveredCard(null)}
+        />
+      );
+    };
+
     // Stack identical lands by (cardId + tapped) just like MTG Arena (Floresta ×3!)
     const landStackMap = new Map<
       string,
@@ -2730,9 +2826,9 @@ export function DuelBoard() {
         <div className="flex flex-wrap items-center justify-start gap-2">
           {landStacks.map(renderLandStack)}
         </div>
-        {artifacts.length > 0 && (
+        {artifactGroups.length > 0 && (
           <div className="flex flex-wrap items-center justify-end gap-2">
-            {artifacts.map(renderPermanent)}
+            {artifactGroups.map(renderPermanentGroup)}
           </div>
         )}
       </div>
@@ -2741,9 +2837,17 @@ export function DuelBoard() {
     // MTG Arena Front Row (Creatures facing center across the battlefield!)
     const renderCreatureRow = () => (
       <div className="flex w-full flex-wrap items-center justify-center gap-2.5 sm:gap-3 px-2">
-        {creatures.map(renderPermanent)}
+        {creatureGroups.map(renderPermanentGroup)}
       </div>
     );
+
+    const allDisplayGroups = [...creatureGroups, ...artifactGroups];
+    const activeExpandedGroup =
+      expandedGroup && expandedGroup.seatId === seatId
+        ? allDisplayGroups.find(
+            (g) => g.key === expandedGroup.key && g.perms.length > 1
+          )
+        : undefined;
 
     return (
       <div
@@ -3147,6 +3251,50 @@ export function DuelBoard() {
                   </div>
                 </button>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Expanded MTG Arena group: pick an individual copy for combat/targeting */}
+        {activeExpandedGroup && (
+          <div
+            className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-3 sm:p-6"
+            onClick={() => setExpandedGroup(null)}
+          >
+            <div
+              className="max-h-[88vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#d6a954]/60 bg-[#0b0e16]/97 p-4 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate font-display text-sm font-extrabold text-white">
+                    {activeExpandedGroup.card.name}
+                    <span className="ml-2 rounded-full border border-[#d6a954]/70 bg-[#1b1407] px-2 py-0.5 font-mono text-[10px] text-[#f0cb7f]">
+                      ×{activeExpandedGroup.perms.length}
+                    </span>
+                  </p>
+                  <p className="font-mono text-[10px] text-slate-400">
+                    Escolha uma cópia individual (atacar, bloquear, alvo ou equipar)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedGroup(null)}
+                  className="rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-bold text-slate-200 hover:bg-white/10"
+                >
+                  Fechar
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {activeExpandedGroup.perms.map((p, idx) => (
+                  <div key={p.instanceId} className="flex flex-col items-center gap-1">
+                    <span className="rounded bg-black/70 px-1.5 font-mono text-[9px] font-bold text-slate-300">
+                      #{idx + 1}
+                    </span>
+                    {renderPermanent(p)}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         )}
