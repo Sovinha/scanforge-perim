@@ -257,6 +257,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     rngCursor,
     events,
     pendingMatch: null,
+    marketRotation: 0,
   };
 }
 

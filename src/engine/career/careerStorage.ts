@@ -106,6 +106,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     rngCursor: numberOr(input.rngCursor, 0),
     events: Array.isArray(input.events) ? input.events : [],
     pendingMatch: input.pendingMatch ?? null,
+    marketRotation: numberOr(input.marketRotation, 0),
   };
 }
 

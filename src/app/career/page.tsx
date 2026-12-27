@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Layers, ShoppingCart, Trophy } from 'lucide-react';
 import {
   clearCareerSave,
   createCareerSave,
@@ -19,8 +20,22 @@ import type { MtgFormatId } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
 import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHub } from '@/components/career/CareerHub';
+import { CareerDeckbuilder } from '@/components/career/CareerDeckbuilder';
+import { CareerMarket } from '@/components/career/CareerMarket';
 import { CareerBoosterTheater } from '@/components/career/CareerBoosterTheater';
 import { GamePanel } from '@/components/ui/GameControls';
+
+type CareerTab = 'CIRCUIT' | 'DECK' | 'MARKET';
+
+const CAREER_TABS: Array<{
+  id: CareerTab;
+  label: string;
+  icon: typeof Trophy;
+}> = [
+  { id: 'CIRCUIT', label: 'Circuito', icon: Trophy },
+  { id: 'DECK', label: 'Deck', icon: Layers },
+  { id: 'MARKET', label: 'Mercado', icon: ShoppingCart },
+];
 
 export default function CareerPage() {
   const router = useRouter();
@@ -29,6 +44,7 @@ export default function CareerPage() {
   const [boosterOutcome, setBoosterOutcome] =
     useState<CareerBoosterOutcome | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [tab, setTab] = useState<CareerTab>('CIRCUIT');
 
   useEffect(() => {
     const loaded = loadCareerSave();
@@ -36,6 +52,13 @@ export default function CareerPage() {
       const refreshed = refreshCareerWeek(loaded);
       saveCareerSave(refreshed);
       setSave(refreshed);
+    }
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'market') setTab('MARKET');
+      else if (tabParam === 'deck') setTab('DECK');
+    } catch {
+      // ignore invalid URL
     }
     setHydrated(true);
   }, []);
@@ -117,13 +140,53 @@ export default function CareerPage() {
       {!save ? (
         <CareerSetup onStart={handleStart} />
       ) : (
-        <CareerHub
-          save={save}
-          onStartEvent={handleStartEvent}
-          onOpenBooster={handleOpenBooster}
-          onUpdateDeck={handleUpdateDeck}
-          onReset={handleReset}
-        />
+        <>
+          <div className="flex items-center gap-1 rounded-[7px] border border-[#6f5322]/60 bg-black/45 p-1">
+            {CAREER_TABS.map(({ id, label, icon: Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    playSfx('CLICK');
+                    setTab(id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3 py-1.5 font-display text-xs font-bold transition ${
+                    active
+                      ? 'border-[#e8be6c] bg-[#2e2310] text-[#f6dc9c]'
+                      : 'border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {tab === 'CIRCUIT' && (
+            <CareerHub
+              save={save}
+              onStartEvent={handleStartEvent}
+              onOpenBooster={handleOpenBooster}
+              onUpdateDeck={handleUpdateDeck}
+              onReset={handleReset}
+              onNavigate={setTab}
+            />
+          )}
+          {tab === 'DECK' && (
+            <CareerDeckbuilder save={save} onUpdateDeck={handleUpdateDeck} />
+          )}
+          {tab === 'MARKET' && (
+            <CareerMarket
+              save={save}
+              onSave={persist}
+              onOpenBooster={handleOpenBooster}
+              notify={notify}
+            />
+          )}
+        </>
       )}
 
       {boosterOutcome && (

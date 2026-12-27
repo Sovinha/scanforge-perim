@@ -5,6 +5,10 @@ import {
   CAREER_BOOSTER_COST,
   createCareerSave,
   getCareerBoosterPool,
+  buyCareerMarketOffer,
+  getCareerMarketOffers,
+  refreshCareerMarket,
+  CAREER_MARKET_REFRESH_COST,
   isCareerCardLegal,
   normalizeCareerSave,
   openCareerBooster,
@@ -431,6 +435,73 @@ console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
   check(
     'COMMANDER: deck inicial legal no formato com comandante definido',
     cmdLegal.legal && cmdTotal === 99 && Boolean(cmd.deck.commanderCardId)
+  );
+}
+
+// 8. Mercado de Carreira: ofertas legais, compra, limite, renovação
+console.log('\n[8] Mercado de Carreira');
+{
+  const base = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'MIDRANGE',
+    seed: 88,
+    now: new Date('2026-12-27T12:00:00Z'),
+  });
+  const offers = getCareerMarketOffers(base);
+  check(
+    'Mercado oferece 6 cartas únicas, legais e jogáveis',
+    offers.length === 6 &&
+      new Set(offers.map((o) => o.cardId)).size === 6 &&
+      offers.every(
+        (o) =>
+          isCareerCardLegal(o.cardId, 'STANDARD') &&
+          isCardSupportedForCareer(ALL_CARDS.find((c) => c.id === o.cardId)!) &&
+          o.price > 0
+      ),
+    `offers=${offers.map((o) => o.cardId).join(', ')}`
+  );
+
+  const first = offers[0];
+  const buy = buyCareerMarketOffer(base, first.offerId);
+  check(
+    'Comprar carta debita Gold e adiciona à coleção da carreira',
+    buy.ok &&
+      buy.save?.gold === base.gold - first.price &&
+      buy.save?.collection[first.cardId] ===
+        (base.collection[first.cardId] ?? 0) + 1
+  );
+
+  const noGold = buyCareerMarketOffer({ ...base, gold: 0 }, first.offerId);
+  check('Compra bloqueada com Gold insuficiente', !noGold.ok);
+
+  const maxed = buyCareerMarketOffer(
+    {
+      ...base,
+      collection: { ...base.collection, [first.cardId]: 4 },
+    },
+    first.offerId
+  );
+  check('Compra bloqueada no limite de cópias do formato', !maxed.ok);
+
+  const cmdBase = createCareerSave({
+    formatId: 'COMMANDER',
+    basicDeckId: 'AGGRO',
+    seed: 11,
+  });
+  const cmdOffer = getCareerMarketOffers(cmdBase)[0];
+  const cmdMaxed = buyCareerMarketOffer(
+    { ...cmdBase, collection: { ...cmdBase.collection, [cmdOffer.cardId]: 1 } },
+    cmdOffer.offerId
+  );
+  check('Mercado respeita singleton no Commander', !cmdMaxed.ok);
+
+  const refresh = refreshCareerMarket(base);
+  check(
+    'Renovar ofertas cobra taxa e muda a rotação',
+    refresh.ok &&
+      refresh.save?.gold === base.gold - CAREER_MARKET_REFRESH_COST &&
+      (refresh.save?.marketRotation ?? 0) === 1 &&
+      getCareerMarketOffers(refresh.save!)[0].offerId !== first.offerId
   );
 }
 

@@ -6,14 +6,12 @@ import { usePathname } from 'next/navigation';
 import {
   BookOpen,
   Coins,
-  Compass,
   Crown,
   Flame,
   Layers,
   Music,
   PackageOpen,
   ScanLine,
-  ShoppingBag,
   Sparkles,
   Swords,
   Trophy,
@@ -31,14 +29,12 @@ import { useGameStore } from '@/store/useGameStore';
 const NAV_ITEMS = [
   { href: '/', label: 'Nexus', icon: ScanLine },
   { href: '/story', label: 'História', icon: BookOpen },
-  { href: '/play', label: 'Mapa', icon: Compass },
   { href: '/duel', label: 'Mesa', icon: Swords },
   { href: '/pvp', label: 'PvP', icon: Users },
   { href: '/draft', label: 'Draft', icon: PackageOpen },
   { href: '/tower', label: 'Torre', icon: Flame },
   { href: '/career', label: 'Carreira', icon: Trophy },
   { href: '/deckbuilder', label: 'Decks', icon: Layers },
-  { href: '/shop', label: 'Mercado', icon: ShoppingBag },
   { href: '/profile', label: 'Perfil', icon: User },
 ];
 

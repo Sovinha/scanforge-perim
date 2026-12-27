@@ -34,6 +34,7 @@ interface CareerHubProps {
   onOpenBooster: () => void;
   onUpdateDeck: (deck: CareerDeckState) => void;
   onReset: () => void;
+  onNavigate: (tab: 'CIRCUIT' | 'DECK' | 'MARKET') => void;
 }
 
 const BASIC_LANDS = ['plains', 'island', 'swamp', 'mountain', 'forest'];
@@ -78,6 +79,7 @@ export function CareerHub({
   onOpenBooster,
   onUpdateDeck,
   onReset,
+  onNavigate,
 }: CareerHubProps) {
   const format = MTG_FORMATS_BY_ID.get(save.formatId);
   const maxCopies = format?.maxCopies ?? 4;
@@ -221,6 +223,30 @@ export function CareerHub({
           >
             <PackageOpen className="h-3.5 w-3.5" />
             Abrir Booster ({CAREER_BOOSTER_COST}G)
+          </GameButton>
+
+          <GameButton
+            variant="arcane"
+            size="sm"
+            onClick={() => {
+              playSfx('CLICK');
+              onNavigate('DECK');
+            }}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            Editor de Deck
+          </GameButton>
+
+          <GameButton
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              playSfx('CLICK');
+              onNavigate('MARKET');
+            }}
+          >
+            <Store className="h-3.5 w-3.5" />
+            Mercado
           </GameButton>
 
           <GameButton

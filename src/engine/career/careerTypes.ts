@@ -84,6 +84,8 @@ export interface CareerSave {
   rngCursor: number;
   events: CareerEventDef[];
   pendingMatch: CareerPendingMatch | null;
+  /** Rotation index for the career market offers (refreshed with Gold). */
+  marketRotation?: number;
 }
 
 export interface CareerBoosterPull {
