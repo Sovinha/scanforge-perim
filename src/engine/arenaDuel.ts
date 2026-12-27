@@ -6743,6 +6743,12 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
   const deaths: Array<{ seatId: SeatId; instanceId: string; reason: string }> =
     [];
 
+  // Official Rule 509.1f: a blocker can be assigned to only ONE attacker unless an
+  // ability explicitly allows multi-blocking. The assignment layer already enforces
+  // this, but resolve defensively so a stale/duplicated assignment can never deal
+  // redundant damage to, or kill twice, the same blocker.
+  const processedBlockers = new Set<string>();
+
   // Order combat resolution visually in 2 clear steps: First Strike creatures first, then Normal!
   const orderedAttackers = [...state.combat.attackers].sort((idA, idB) => {
     const permA = next.seats[atkSeatId].battlefield.find((p) => p.instanceId === idA);
@@ -6771,9 +6777,27 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
       extractCardId(atk.cardId) === 'gideon-blackblade' &&
       next.activeSeatId === atk.controller;
 
-    const blkIds = state.combat.blockers
+    const rawBlkIds = state.combat.blockers
       .filter((b) => b.attackerId === atkId)
       .map((b) => b.blockerId);
+    const duplicateIds = rawBlkIds.filter((id) => processedBlockers.has(id));
+    if (duplicateIds.length > 0) {
+      const dupNames = duplicateIds.map((id) => {
+        const p = next.seats[defSeatId].battlefield.find(
+          (x) => x.instanceId === id
+        );
+        const d = p ? getArenaPermanentCardDef(p) : undefined;
+        return d?.name ?? id;
+      });
+      next = {
+        ...next,
+        log: [
+          ...next.log,
+          `⚠️ [Combate] Bloqueador reutilizado ilegalmente foi deduplicado (Rule 509.1f): ${dupNames.join(', ')}.`,
+        ],
+      };
+    }
+    const blkIds = rawBlkIds.filter((id) => !processedBlockers.has(id));
 
     // Dovin, Hand of Control (-1) damage prevention
     if (
@@ -6855,6 +6879,7 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
         (p) => p.instanceId === blkId
       );
       if (!blk) continue;
+      processedBlockers.add(blkId);
       const bSt = arenaGetEffectiveStats(next, blk);
       const bCard = CARDS_BY_ID.get(extractCardId(blk.cardId));
       const bName = blk.isToken ? (blk.tokenName ?? 'Ficha') : (bCard?.name ?? 'Bloqueador');

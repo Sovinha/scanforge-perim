@@ -1144,6 +1144,85 @@ function runArenaAutomationTests(): void {
 
   console.log('✔ Contadores honestos (kills no FFA + dano à vida) e Auto-Tap eficiente da IA OK');
 
+  // ---------------------------------------------------------------------------
+  // 10. Defensive combat invariant (Rule 509.1f): a blocker reused across two
+  //     attackers is illegal and must be deduplicated — damage/kill applied only
+  //     once, and the second attacker goes through to the defending player.
+  // ---------------------------------------------------------------------------
+  {
+    const duel = createArenaDuel({
+      format: '1V1',
+      difficulty: 2,
+      startingLifeMode: 'STANDARD',
+      playerDeckCardIds: ['mountain', 'goblin-guide'],
+      primaryOpponent: baseNpc,
+      activeLocation: loc,
+      rng: () => 0.5,
+    });
+    const perm = (
+      instanceId: string,
+      cardId: string,
+      controller: 'PLAYER' | 'AI_1'
+    ) => ({
+      instanceId,
+      cardId,
+      controller,
+      tapped: false,
+      summoningSickness: false,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      counters: emptyCounters(),
+    });
+    let dup: ArenaDuelState = {
+      ...duel,
+      activeSeatId: 'PLAYER',
+      phase: 'COMBAT_DAMAGE',
+      stack: [],
+      coinFlip: { ...duel.coinFlip, status: 'DONE' },
+      mulligan: { ...duel.mulligan, status: 'DONE' },
+      seats: {
+        ...duel.seats,
+        PLAYER: {
+          ...duel.seats.PLAYER,
+          life: 20,
+          battlefield: [
+            perm('p_a', 'goblin-guide', 'PLAYER'),
+            perm('p_b', 'goblin-guide', 'PLAYER'),
+          ],
+        },
+        AI_1: {
+          ...duel.seats.AI_1,
+          life: 20,
+          battlefield: [perm('blk', 'ornithopter', 'AI_1')],
+        },
+      },
+      combat: {
+        defenderSeatId: 'AI_1',
+        attackers: ['p_a', 'p_b'],
+        blockers: [
+          { attackerId: 'p_a', blockerId: 'blk' },
+          { attackerId: 'p_b', blockerId: 'blk' },
+        ],
+      },
+    };
+    dup = arenaResolveCombat(dup);
+    assert.equal(
+      dup.seats.AI_1.life,
+      18,
+      'Segundo atacante deve passar direto (bloqueio duplicado) e causar 2 à vida'
+    );
+    assert.equal(
+      dup.seats.AI_1.graveyard.filter((id) => id === 'ornithopter').length,
+      1,
+      'O bloqueador reutilizado deve morrer apenas uma vez'
+    );
+    assert.ok(
+      dup.log.some((l) => l.includes('deduplicado')),
+      'Deve registrar o aviso de deduplicação do bloqueio ilegal'
+    );
+    console.log('✔ Invariante de combate: bloqueador reutilizado é deduplicado (Rule 509.1f) OK');
+  }
+
   console.log('✔ Auto-Habilidades (opt-in), Evento de FX ABILITY_ACTIVATED & Proteção de Mana OK');
   console.log('=== TODOS OS TESTES DE AUTOMACAO DA ARENA PASSARAM ===');
 }
