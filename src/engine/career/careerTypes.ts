@@ -1,0 +1,141 @@
+import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
+import type { MtgFormatId } from '../formats';
+import type { CardTierCap, DeckEntry, SideboardEntry } from '../types';
+
+export type CareerBasicDeckId = 'AGGRO' | 'MIDRANGE' | 'CONTROL';
+
+export type CareerEventType = 'SHOP_TABLE' | 'DUEL_1V1' | 'DUEL_2V2' | 'DUEL_FFA4';
+
+export interface CareerEventDef {
+  id: string;
+  type: CareerEventType;
+  label: string;
+  description: string;
+  arenaFormat: ArenaFormat;
+  entryCost: number;
+  rewardGold: number;
+  difficulty: DuelDifficulty;
+}
+
+export interface CareerTrophy {
+  id: string;
+  eventId: string;
+  label: string;
+  earnedAt: string;
+}
+
+export interface CareerHistoryEntry {
+  id: string;
+  eventId: string;
+  label: string;
+  /** Match type played (1v1 / 2v2 / FFA4) — telemetry for trophy shelf & bug hunts. */
+  arenaFormat?: ArenaFormat;
+  won: boolean;
+  goldGained: number;
+  goldSpent: number;
+  turns: number;
+  finishedAt: string;
+  /** Random post-match event rolled on resolution (label/impact/gold). */
+  postMatchEvent?: {
+    label: string;
+    impact: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
+    goldDelta: number;
+  };
+}
+
+export interface CareerPendingMatch {
+  eventId: string;
+  label: string;
+  arenaFormat: ArenaFormat;
+  mtgFormat: MtgFormatId;
+  difficulty: DuelDifficulty;
+  entryCost: number;
+  rewardGold: number;
+  deckCardIds: string[];
+  sideboardIds: string[];
+  startedAt: string;
+}
+
+export interface CareerDeckState {
+  entries: DeckEntry[];
+  sideboard: SideboardEntry[];
+  commanderCardId?: string;
+}
+
+export interface CareerSave {
+  schemaVersion: number;
+  createdAt: string;
+  formatId: MtgFormatId;
+  arenaFormat: ArenaFormat;
+  basicDeckId: CareerBasicDeckId;
+  gold: number;
+  collection: Record<string, number>;
+  deck: CareerDeckState;
+  streak: number;
+  bestStreak: number;
+  played: number;
+  wins: number;
+  losses: number;
+  recycledGold: number;
+  trophies: CareerTrophy[];
+  history: CareerHistoryEntry[];
+  weekKey: string;
+  rngSeed: number;
+  rngCursor: number;
+  events: CareerEventDef[];
+  pendingMatch: CareerPendingMatch | null;
+}
+
+export interface CareerBoosterPull {
+  cardId: string;
+  name: string;
+  rarity: CardTierCap;
+  foil: boolean;
+  recycled: boolean;
+  recycledGold: number;
+}
+
+export interface CareerBoosterOutcome {
+  pulls: CareerBoosterPull[];
+  collection: Record<string, number>;
+  goldGained: number;
+  recycledCount: number;
+  rngSeed: number;
+  rngCursor: number;
+}
+
+export interface CareerPostMatchEvent {
+  id: string;
+  label: string;
+  description: string;
+  impact: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
+  goldDelta: number;
+}
+
+export interface CareerMatchResult {
+  won: boolean;
+  turns: number;
+}
+
+export interface CareerEventStartResult {
+  ok: boolean;
+  error?: string;
+  save?: CareerSave;
+  pendingMatch?: CareerPendingMatch;
+}
+
+export interface CareerMatchResolveResult {
+  save: CareerSave;
+  won: boolean;
+  goldGained: number;
+  goldSpent: number;
+  trophy?: CareerTrophy;
+  postMatchEvent?: CareerPostMatchEvent;
+}
+
+export interface CareerSetupParams {
+  formatId: MtgFormatId;
+  basicDeckId: CareerBasicDeckId;
+  now?: Date;
+  seed?: number;
+}

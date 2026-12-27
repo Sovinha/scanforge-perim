@@ -1,5 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
-import { extractCardId } from './duelTypes';
+import { extractCardId, type DuelPhase } from './duelTypes';
 import {
   makeAbilityCostCard,
   parseCardActivatedAbilities,
@@ -90,6 +90,10 @@ export interface CombatEvent {
   manaColor?: ManaColor;
   manaAmount?: number;
   phaseStep?: 'FIRST_STRIKE' | 'NORMAL';
+  /** Phase active when the event was emitted (structured trace for deterministic log audits). */
+  phase?: DuelPhase;
+  /** Turn number active when the event was emitted (structured trace for deterministic log audits). */
+  turn?: number;
   heavy?: boolean;
 }
 
@@ -443,13 +447,21 @@ export function arenaExecuteSingleAiStep(
   if (stage === 'CAST') {
     const maxCasts = state.difficulty === 1 ? 1 : state.difficulty <= 3 ? 2 : 5;
     if (castsDone < maxCasts) {
-      const tapped = arenaAutoTapAll(state, seatId);
+      const working = state;
 
       // 2a. Cast Commander from COM if affordable
-      if (arenaCanCastCommander(tapped, seatId)) {
-        const cmdId = tapped.seats[seatId].commanderCardId ?? undefined;
-        const cmdCard = cmdId ? CARDS_BY_ID.get(cmdId) : undefined;
-        const next = arenaCastCommander(tapped, seatId);
+      const cmdId = working.seats[seatId].commanderCardId ?? undefined;
+      const cmdCard = cmdId ? CARDS_BY_ID.get(cmdId) : undefined;
+      if (
+        cmdCard &&
+        working.seats[seatId].commanderInZone &&
+        working.activeSeatId === seatId &&
+        (working.phase === 'MAIN_1' || working.phase === 'MAIN_2') &&
+        planSmartAutoTap(working, seatId, cmdCard, {
+          extraGeneric: working.seats[seatId].commanderTax,
+        }).canAfford
+      ) {
+        const next = arenaCastCommanderSmart(working, seatId);
         return {
           nextState: next,
           nextStage: 'CAST',
@@ -463,17 +475,17 @@ export function arenaExecuteSingleAiStep(
       }
 
       // 2b. Cast ONE affordable spell from hand onto A Pilha (Stack)
-      const enemies = getEnemySeatIds(tapped, seatId);
+      const enemies = getEnemySeatIds(working, seatId);
       if (enemies.length > 0) {
         const primaryTargetSeat = [...enemies].sort(
-          (a, b) => tapped.seats[a].life - tapped.seats[b].life
+          (a, b) => working.seats[a].life - working.seats[b].life
         )[0];
 
         const allEnemyCreatures = enemies.flatMap((eid) =>
-          tapped.seats[eid].battlefield
+          working.seats[eid].battlefield
             .filter(
               (p) =>
-                isPermanentCurrentlyCreature(tapped, p) ||
+                isPermanentCurrentlyCreature(working, p) ||
                 isPlaneswalkerCard(CARDS_BY_ID.get(extractCardId(p.cardId))) ||
                 CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'ARTIFACT'
             )
@@ -486,27 +498,27 @@ export function arenaExecuteSingleAiStep(
           rulesId === 'DESTROY_TARGET_CREATURE' ||
           rulesId === 'BITTER_TRIUMPH_DESTROY' ||
           rulesId === 'DAMAGE_3_CREATURE_OR_ARTIFACT' ||
-          (tapped.rulesMode === 'OFFICIAL_MTG' && cardId === 'torch-the-tower');
+          (working.rulesMode === 'OFFICIAL_MTG' && cardId === 'torch-the-tower');
 
-        const castableCandidates = tapped.seats[seatId].hand.filter((hid) => {
+        const castableCandidates = working.seats[seatId].hand.filter((hid) => {
           const c = CARDS_BY_ID.get(extractCardId(hid));
           if (!c || c.type === 'LAND') return false;
-          if (c.rulesId === 'COUNTER_TARGET_SPELL' && tapped.stack.length === 0) {
+          if (c.rulesId === 'COUNTER_TARGET_SPELL' && working.stack.length === 0) {
             return false;
           }
           // Never try to cast a spell that has no legal target on the current board
-          if (!canCastSpellAtTarget(tapped, seatId, c)) {
+          if (!canCastSpellAtTarget(working, seatId, c)) {
             return false;
           }
           // Non-suicidal AI: never pay 3 life for Bitter Triumph if life <= 3!
-          if (c.rulesId === 'BITTER_TRIUMPH_DESTROY' && tapped.seats[seatId].life <= 3) {
+          if (c.rulesId === 'BITTER_TRIUMPH_DESTROY' && working.seats[seatId].life <= 3) {
             return false;
           }
           // Deadly Precision mandatory additional cost: requires creature/artifact to sacrifice in OFFICIAL_MTG
-          if (c.id === 'deadly-precision' && tapped.rulesMode === 'OFFICIAL_MTG') {
-            const hasSac = tapped.seats[seatId].battlefield.some((p) => {
+          if (c.id === 'deadly-precision' && working.rulesMode === 'OFFICIAL_MTG') {
+            const hasSac = working.seats[seatId].battlefield.some((p) => {
               const d = CARDS_BY_ID.get(extractCardId(p.cardId));
-              return d?.type === 'ARTIFACT' || isPermanentCurrentlyCreature(tapped, p);
+              return d?.type === 'ARTIFACT' || isPermanentCurrentlyCreature(working, p);
             });
             if (!hasSac) return false;
           }
@@ -515,14 +527,14 @@ export function arenaExecuteSingleAiStep(
               const tDef = CARDS_BY_ID.get(extractCardId(perm.cardId));
               if (!tDef) return false;
               return isLegalRemovalTarget(c, tDef, {
-                revoltActive: Boolean(tapped.turnFlags.revoltActiveThisTurn),
-                targetIsCurrentlyCreature: isPermanentCurrentlyCreature(tapped, perm),
+                revoltActive: Boolean(working.turnFlags.revoltActiveThisTurn),
+                targetIsCurrentlyCreature: isPermanentCurrentlyCreature(working, perm),
                 targetIsPlaneswalker: isPlaneswalkerCard(tDef),
               });
             });
             if (!hasLegal) return false;
           }
-          return arenaCanPayMana(tapped.seats[seatId].manaPool, c, tapped) !== null;
+          return planSmartAutoTap(working, seatId, c, { excludeHandInstanceId: hid }).canAfford;
         });
 
         let castable: string | undefined;
@@ -571,8 +583,8 @@ export function arenaExecuteSingleAiStep(
                 const tDef = CARDS_BY_ID.get(extractCardId(perm.cardId));
                 if (!tDef) return false;
                 return isLegalRemovalTarget(card, tDef, {
-                  revoltActive: Boolean(tapped.turnFlags.revoltActiveThisTurn),
-                  targetIsCurrentlyCreature: isPermanentCurrentlyCreature(tapped, perm),
+                  revoltActive: Boolean(working.turnFlags.revoltActiveThisTurn),
+                  targetIsCurrentlyCreature: isPermanentCurrentlyCreature(working, perm),
                   targetIsPlaneswalker: isPlaneswalkerCard(tDef),
                 });
               })
@@ -580,8 +592,8 @@ export function arenaExecuteSingleAiStep(
           const bestEnemyTarget =
             legalTargetsForCard.length > 0
               ? [...legalTargetsForCard].sort((x, y) => {
-                  const sa = arenaGetEffectiveStats(tapped, x.perm);
-                  const sb = arenaGetEffectiveStats(tapped, y.perm);
+                  const sa = arenaGetEffectiveStats(working, x.perm);
+                  const sb = arenaGetEffectiveStats(working, y.perm);
                   const bonusA =
                     (arenaHasKeyword(x.perm, 'FLYING') ? 2 : 0) +
                     (arenaHasKeyword(x.perm, 'DEATHTOUCH') ? 2 : 0) +
@@ -601,10 +613,10 @@ export function arenaExecuteSingleAiStep(
           const needsCreatureTarget = isCreatureOnlyRemoval(card.rulesId, card.id);
           const chosenTarget: ArenaTarget = needsCreatureTarget && bestEnemyTarget
             ? { seatId: bestEnemyTarget.seatId, permanentId: bestEnemyTarget.perm.instanceId }
-            : chooseAiSpellTarget(tapped, seatId, card, primaryTargetSeat, bestEnemyTarget) ??
+            : chooseAiSpellTarget(working, seatId, card, primaryTargetSeat, bestEnemyTarget) ??
               { seatId: primaryTargetSeat };
-          const updated = arenaPushSpellToStack(tapped, seatId, castable, chosenTarget);
-          if (updated !== tapped) {
+          const updated = arenaPushSpellToStackSmart(working, seatId, castable, chosenTarget);
+          if (updated !== working) {
             const withResponses = arenaCheckAiStackResponses(updated);
             return {
               nextState: withResponses,

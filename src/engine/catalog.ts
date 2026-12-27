@@ -6,6 +6,7 @@ import locationsJson from '@/data/locations.json';
 import npcsSeedJson from '@/data/npcs.seed.json';
 import regionsJson from '@/data/regions.json';
 import { LIMITED_EXPANSION_CARDS } from './limitedPool';
+import { applyCanonicalCardData } from './cardCanonical';
 import type {
   CardDef,
   DeckArchetype,
@@ -25,7 +26,7 @@ const EXPANDED_CARDS = cardsExpandedJson as CardDef[];
 const cardMap = new Map<string, CardDef>();
 for (const card of [...SEED_CARDS, ...EXPANDED_CARDS, ...LIMITED_EXPANSION_CARDS]) {
   if (!cardMap.has(card.id)) {
-    cardMap.set(card.id, card);
+    cardMap.set(card.id, applyCanonicalCardData(card));
   }
 }
 

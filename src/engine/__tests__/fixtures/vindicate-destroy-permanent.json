@@ -1,0 +1,78 @@
+{
+  "id": "vindicate-destroy-permanent",
+  "description": "Vindicate ({1}{W}{B}, Rare — \"Destroy target permanent.\") must target and destroy any permanent, including a land, and never apply a generic exile/lifegain fallback.",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_vindicate",
+        "name": "Vindicate",
+        "colors": ["W", "B"],
+        "manaCost": "{1}{W}{B}",
+        "cmc": 3,
+        "type": "SORCERY",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 15,
+        "goldPrice": 15,
+        "tierCap": "RARE",
+        "regionTag": "TST"
+      },
+      "exactName": "Vindicate",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "1",
+      "oracleText": "Destroy target permanent.",
+      "typeLine": "Sorcery"
+    }
+  ],
+  "tags": ["stack", "leave-battlefield"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "rulesMode": "OFFICIAL_MTG",
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["plains", "swamp"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 11
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": ["sf_vindicate#v1"],
+        "manaPool": { "W": 1, "U": 0, "B": 1, "R": 0, "G": 0, "C": 1 },
+        "battlefield": []
+      },
+      "AI_1": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "p_mtn", "cardId": "mountain", "controller": "AI_1" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    {
+      "op": "pushSpellToStackSmart",
+      "seatId": "PLAYER",
+      "cardInstanceId": "sf_vindicate#v1",
+      "target": { "seatId": "AI_1", "permanentId": "p_mtn" }
+    },
+    { "op": "resolveTopOfStack" }
+  ],
+  "assertions": [
+    { "path": "stack.length", "op": "eq", "value": 0, "message": "Vindicate deve resolver e sair da Pilha" },
+    { "path": "seats.AI_1.battlefield.length", "op": "eq", "value": 0, "message": "Terreno alvo deve ser destruído" },
+    { "path": "seats.AI_1.graveyard", "op": "contains", "value": "mountain", "message": "Terreno destruído vai ao cemitério do oponente" },
+    { "path": "seats.AI_1.life", "op": "eq", "value": 20, "message": "Vindicate NÃO ganha vida (sem fallback de outro efeito)" },
+    { "path": "seats.PLAYER.graveyard", "op": "contains", "value": "sf_vindicate", "message": "Feitiço resolvido vai ao cemitério do jogador" }
+  ],
+  "oracleNotes": [
+    "Vindicate: Destroy target permanent. It must be able to target lands, creatures, artifacts, enchantments and planeswalkers."
+  ]
+}

@@ -92,6 +92,26 @@ export function registerDynamicCards(
   }
 }
 
+/**
+ * Removes previously registered dynamic cards from the live catalog.
+ * Used by the fixture runner to isolate `registerCards` per fixture.
+ */
+export function unregisterDynamicCards(ids: string[]): void {
+  let changed = false;
+  for (const id of ids) {
+    if (!dynamicById.has(id)) continue;
+    dynamicById.delete(id);
+    (CARDS_BY_ID as Map<string, CardDef>).delete(id);
+    const idx = ALL_CARDS.findIndex((c) => c.id === id);
+    if (idx >= 0) ALL_CARDS.splice(idx, 1);
+    changed = true;
+  }
+  if (changed) {
+    dynamicAliasToCardId.clear();
+    for (const rec of dynamicById.values()) indexAliases(rec);
+  }
+}
+
 export function hydrateDynamicCardsFromStorage(): number {
   if (hydrated || typeof window === 'undefined') return dynamicById.size;
   hydrated = true;

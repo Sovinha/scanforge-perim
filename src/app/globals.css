@@ -861,12 +861,119 @@
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
+/* 6b. Low-life heartbeat pulse on the life orb ----------------------------- */
+@keyframes duelLowLifePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.0);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgba(244, 63, 94, 0.4);
+  }
+}
+
+.duel-low-life-pulse {
+  animation: duelLowLifePulse 1.6s ease-in-out infinite;
+}
+
+/* 6c. Pre-match duel menu entrance & micro-interactions ------------------- */
+@keyframes duelMenuRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.duel-menu-stagger > * {
+  animation: duelMenuRise 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.duel-menu-stagger > *:nth-child(1) { animation-delay: 30ms; }
+.duel-menu-stagger > *:nth-child(2) { animation-delay: 80ms; }
+.duel-menu-stagger > *:nth-child(3) { animation-delay: 130ms; }
+.duel-menu-stagger > *:nth-child(4) { animation-delay: 180ms; }
+.duel-menu-stagger > *:nth-child(5) { animation-delay: 230ms; }
+.duel-menu-stagger > *:nth-child(6) { animation-delay: 280ms; }
+.duel-menu-stagger > *:nth-child(7) { animation-delay: 330ms; }
+.duel-menu-stagger > *:nth-child(8) { animation-delay: 380ms; }
+.duel-menu-stagger > *:nth-child(9) { animation-delay: 430ms; }
+
+@keyframes duelVsPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    text-shadow: 0 0 14px rgba(242, 207, 132, 0.45);
+  }
+  50% {
+    transform: scale(1.05);
+    text-shadow: 0 0 26px rgba(242, 207, 132, 0.85);
+  }
+}
+.duel-vs-pulse {
+  animation: duelVsPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes duelPanelExpand {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scaleY(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.duel-panel-expand {
+  animation: duelPanelExpand 260ms ease-out both;
+  transform-origin: top center;
+}
+
+@keyframes duelSelectedGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 14px rgba(242, 207, 132, 0.3);
+  }
+  50% {
+    box-shadow: 0 0 24px rgba(242, 207, 132, 0.55);
+  }
+}
+.duel-selected-glow {
+  animation: duelSelectedGlow 2.2s ease-in-out infinite;
+}
+
+.duel-deck-strip {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(214, 169, 84, 0.55) transparent;
+  scroll-snap-type: x proximity;
+}
+.duel-deck-strip::-webkit-scrollbar {
+  height: 6px;
+}
+.duel-deck-strip::-webkit-scrollbar-track {
+  background: transparent;
+}
+.duel-deck-strip::-webkit-scrollbar-thumb {
+  background: rgba(214, 169, 84, 0.45);
+  border-radius: 9999px;
+}
+.duel-card-pop {
+  scroll-snap-align: start;
+}
+
 /* 7. Reduced-motion respect for all new animations ------------------------- */
 @media (prefers-reduced-motion: reduce) {
   .arena-mote,
   .arena-rune-spin,
   .arena-foil-sweep::after,
-  .arena-turn-flash::before {
+  .arena-turn-flash::before,
+  .duel-low-life-pulse,
+  .duel-menu-stagger > *,
+  .duel-vs-pulse,
+  .duel-panel-expand,
+  .duel-selected-glow {
     animation: none !important;
   }
 

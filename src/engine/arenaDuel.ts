@@ -33,6 +33,7 @@ import {
   type RulesMode,
 } from './officialMtgRules';
 import { getCardBanInfo } from './banlist';
+import { isCardGloballySupported } from './cardAudit';
 import {
   buildLegalNpcDeckForFormat,
   type MtgFormatId,
@@ -196,6 +197,7 @@ export type ArenaSpellTargetKind =
   | 'ENEMY_CREATURE_OR_ARTIFACT'
   | 'ENEMY_CREATURE_OR_FACE'
   | 'ENEMY_NONLAND_PERMANENT'
+  | 'ENEMY_PERMANENT'
   | 'ENEMY_PLAYER'
   | 'FRIENDLY_CREATURE';
 
@@ -206,6 +208,7 @@ function oracleActionTargetKind(
   let enemyArtifact = false;
   let enemyEnchantment = false;
   let nonlandPermanent = false;
+  let anyPermanent = false;
   let face = false;
   let enemyPlayer = false;
   let friendly = false;
@@ -224,6 +227,9 @@ function oracleActionTargetKind(
         enemyArtifact = true;
         enemyEnchantment = true;
         nonlandPermanent = true;
+        break;
+      case 'DESTROY_PERMANENT':
+        anyPermanent = true;
         break;
       case 'DESTROY_CREATURE':
       case 'EXILE_CREATURE':
@@ -254,6 +260,7 @@ function oracleActionTargetKind(
         break;
     }
   }
+  if (anyPermanent) return 'ENEMY_PERMANENT';
   if (nonlandPermanent) return 'ENEMY_NONLAND_PERMANENT';
   if (enemyCreature && face) return 'ENEMY_CREATURE_OR_FACE';
   if (enemyCreature && enemyArtifact) return 'ENEMY_CREATURE_OR_ARTIFACT';
@@ -435,6 +442,8 @@ function isValidSpellTargetChoice(
       );
     case 'ENEMY_NONLAND_PERMANENT':
       return tCard.type !== 'LAND';
+    case 'ENEMY_PERMANENT':
+      return true;
     case 'ENEMY_ARTIFACT':
       return tCard.type === 'ARTIFACT';
     case 'ENEMY_ENCHANTMENT':
@@ -537,6 +546,21 @@ export interface TriggerEvent {
   sourceName: string;
   seatName: string;
   description: string;
+  /** Structured trace fields used by the deterministic log auditor (Camada 0). */
+  turn?: number;
+  phase?: DuelPhase;
+  seatId?: SeatId;
+  sourcePermId?: string;
+}
+
+/** Persistent, structured record of an elimination with its killer attribution. */
+export interface ArenaEliminationRecord {
+  turn: number;
+  victimSeatId: SeatId;
+  victimName: string;
+  killerSeatId?: SeatId;
+  reason: string;
+  viaCommanderDamage?: boolean;
 }
 
 export interface CoinFlipState {
@@ -732,6 +756,10 @@ export interface ArenaSeatState {
   preventDamageUntilTurn?: number;
   extraDrawPerTurn: number;
   creatureAuraBonus: number;
+  /** Seat that most recently dealt life-total damage to this seat (kill attribution). */
+  lastDamageSourceSeatId?: SeatId;
+  /** Turn on which that damage happened. */
+  lastDamageSourceTurn?: number;
 }
 
 export interface ArenaCombatState {
@@ -809,6 +837,10 @@ export interface ArenaDuelState {
   coinFlip: CoinFlipState;
   mulligan: MulliganState;
   recentTriggers: TriggerEvent[];
+  /** Persistent trigger trace for deterministic post-match invariants (unbounded within a match). */
+  triggerHistory?: TriggerEvent[];
+  /** Persistent elimination trace with kill attribution for deterministic post-match invariants. */
+  eliminationHistory?: ArenaEliminationRecord[];
   eventQueue: CombatEvent[];
   nextEventSeq: number;
   highlights: MatchHighlights;
@@ -870,17 +902,27 @@ function emitEvent(
   ev: Omit<CombatEvent, 'id'>
 ): ArenaDuelState {
   const seq = state.nextEventSeq + 1;
-  const fullEvent: CombatEvent = { ...ev, id: `cev_${seq}` };
+  const fullEvent: CombatEvent = {
+    ...ev,
+    id: `cev_${seq}`,
+    phase: ev.phase ?? state.phase,
+    turn: ev.turn ?? state.turn,
+  };
   // Keep rolling window of last 48 events so UI queue cursor stays lightweight
   const eventQueue = [...state.eventQueue, fullEvent].slice(-48);
   const hl = { ...state.highlights };
+  let seats = state.seats;
 
   if (ev.type === 'TRIGGER_FIRED') hl.triggersFired += 1;
   if (ev.type === 'SHIELD_ABSORB') hl.shieldsAbsorbed += 1;
   if (ev.type === 'ELIMINATION') {
     const victim = ev.targetSeatId ? state.seats[ev.targetSeatId] : undefined;
-    // Count only opponent eliminations (the player's own defeat is not a "kill").
-    if (!victim || victim.teamId !== state.seats.PLAYER?.teamId) {
+    const killer = ev.seatId ? state.seats[ev.seatId] : undefined;
+    const playerTeam = state.seats.PLAYER?.teamId;
+    // Count only eliminations of opponents actually caused by the player's side.
+    const victimIsOpponent = !victim || victim.teamId !== playerTeam;
+    const killerIsPlayerSide = Boolean(killer && killer.teamId === playerTeam);
+    if (victimIsOpponent && killerIsPlayerSide) {
       hl.eliminations += 1;
     }
   }
@@ -894,15 +936,33 @@ function emitEvent(
     ev.value < 0
   ) {
     const dmg = Math.abs(ev.value);
-    if (ev.seatId === 'PLAYER' && ev.targetSeatId && ev.targetSeatId !== 'PLAYER') {
-      hl.damageDealtByPlayer += dmg;
-    } else if (ev.targetSeatId === 'PLAYER') {
-      hl.damageTakenByPlayer += dmg;
+    // Only damage/life loss to a seat's life total counts (not damage to creatures/planeswalkers).
+    if (!ev.targetPermId) {
+      if (ev.seatId === 'PLAYER' && ev.targetSeatId && ev.targetSeatId !== 'PLAYER') {
+        hl.damageDealtByPlayer += dmg;
+      } else if (ev.targetSeatId === 'PLAYER') {
+        hl.damageTakenByPlayer += dmg;
+      }
+      // Remember who dealt the last life-total damage to each seat (used for kill attribution).
+      if (ev.seatId && ev.targetSeatId && ev.seatId !== ev.targetSeatId) {
+        const victimSeat = seats[ev.targetSeatId];
+        if (victimSeat) {
+          seats = {
+            ...seats,
+            [ev.targetSeatId]: {
+              ...victimSeat,
+              lastDamageSourceSeatId: ev.seatId,
+              lastDamageSourceTurn: state.turn,
+            },
+          };
+        }
+      }
     }
   }
 
   return {
     ...state,
+    seats,
     nextEventSeq: seq,
     eventQueue,
     highlights: hl,
@@ -918,15 +978,20 @@ function pushTrigger(
   meta?: { seatId?: SeatId; sourcePermId?: string; targetSeatId?: SeatId; popupText?: string }
 ): ArenaDuelState {
   const ev: TriggerEvent = {
-    id: `trg_${state.nextInstanceSeq}_${state.recentTriggers.length}`,
+    id: `trg_${state.nextInstanceSeq}_${state.triggerHistory?.length ?? state.recentTriggers.length}`,
     kind,
     sourceName,
     seatName,
     description,
+    turn: state.turn,
+    phase: state.phase,
+    seatId: meta?.seatId,
+    sourcePermId: meta?.sourcePermId,
   };
   const next: ArenaDuelState = {
     ...state,
     recentTriggers: [ev, ...state.recentTriggers].slice(0, 8),
+    triggerHistory: [...(state.triggerHistory ?? []), ev],
     log: [...state.log, `⚡ [Trigger ${kind}] ${sourceName} (${seatName}): ${description}`],
   };
   const eventType: CombatEventType =
@@ -994,6 +1059,9 @@ function expandArchetype(deckId: string): string[] {
   const out: string[] = [];
   for (const e of arch.entries) {
     if (!isOfficialMtgCard(e.cardId)) continue;
+    const card = CARDS_BY_ID.get(extractCardId(e.cardId));
+    // Global quarantine: quarantined/unsupported cards never enter NPC/Story decks.
+    if (!card || !isCardGloballySupported(card)) continue;
     for (let i = 0; i < e.qty; i += 1) out.push(e.cardId);
   }
   return out.length > 0
@@ -1677,12 +1745,18 @@ export function arenaCanBlock(
   return true;
 }
 
-function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
+export function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
   if (state.winnerTeam) return state;
 
   const updatedSeats = { ...state.seats };
   const logs = [...state.log];
-  const newlyEliminated: Array<{ seatId: SeatId; name: string; reason: string }> = [];
+  const newlyEliminated: Array<{
+    seatId: SeatId;
+    name: string;
+    reason: string;
+    killerSeatId?: SeatId;
+    viaCommanderDamage?: boolean;
+  }> = [];
 
   for (const sid of state.seatOrder) {
     const seat = updatedSeats[sid];
@@ -1701,13 +1775,32 @@ function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
         : lethalPoison
           ? '10 marcadores de Veneno'
           : '0 de vida';
+      // Attribute the elimination to the seat that caused it (for honest kill stats).
+      let killerSeatId: SeatId | undefined;
+      if (lethalCommander) {
+        killerSeatId = (Object.entries(seat.commanderDamageTaken ?? {}) as Array<
+          [SeatId, number | undefined]
+        >).find(([, dmg]) => (dmg ?? 0) >= 21)?.[0];
+      } else if (
+        !lethalPoison &&
+        seat.lastDamageSourceTurn === state.turn &&
+        seat.lastDamageSourceSeatId
+      ) {
+        killerSeatId = seat.lastDamageSourceSeatId;
+      }
       updatedSeats[sid] = {
         ...seat,
         eliminated: true,
         life: Math.max(0, seat.life),
       };
       logs.push(`💀 ${seat.name} foi eliminado da arena (${reason})!`);
-      newlyEliminated.push({ seatId: sid, name: seat.name, reason });
+      newlyEliminated.push({
+        seatId: sid,
+        name: seat.name,
+        reason,
+        killerSeatId,
+        viaCommanderDamage: lethalCommander,
+      });
     }
   }
 
@@ -1723,6 +1816,34 @@ function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
         logs.push(
           `💀 [2HG 810.8a] ${s.name} caiu junto com sua dupla (derrota compartilhada)!`
         );
+      }
+    }
+  }
+
+  const newlySeenElim = new Set(newlyEliminated.map((e) => e.seatId));
+  const elimRecords: ArenaEliminationRecord[] = newlyEliminated.map((e) => ({
+    turn: state.turn,
+    victimSeatId: e.seatId,
+    victimName: e.name,
+    killerSeatId: e.killerSeatId,
+    reason: e.reason,
+    viaCommanderDamage: e.viaCommanderDamage,
+  }));
+  if (state.twoHeadedGiant) {
+    for (const sid of state.seatOrder) {
+      if (
+        updatedSeats[sid].eliminated &&
+        !state.seats[sid].eliminated &&
+        !newlySeenElim.has(sid)
+      ) {
+        elimRecords.push({
+          turn: state.turn,
+          victimSeatId: sid,
+          victimName: updatedSeats[sid].name,
+          killerSeatId: undefined,
+          reason: '2HG 810.8a (derrota compartilhada)',
+          viaCommanderDamage: false,
+        });
       }
     }
   }
@@ -1752,10 +1873,12 @@ function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
     seats: updatedSeats,
     log: logs,
     winnerTeam,
+    eliminationHistory: [...(state.eliminationHistory ?? []), ...elimRecords],
   };
   for (const elim of newlyEliminated) {
     out = emitEvent(out, {
       type: 'ELIMINATION',
+      seatId: elim.killerSeatId,
       targetSeatId: elim.seatId,
       label: `💀 ${elim.name} eliminado (${elim.reason})!`,
       popupText: 'KO!',
@@ -2323,6 +2446,7 @@ function applyEtbTriggers(
   card: CardDef
 ): ArenaDuelState {
   let next = state;
+  const priorTriggerIds = new Set((state.triggerHistory ?? []).map((t) => t.id));
   const seat = next.seats[seatId];
   const enemies = getEnemySeatIds(next, seatId);
 
@@ -2582,16 +2706,23 @@ function applyEtbTriggers(
           shield: 1,
           loyalty: 5,
         });
+        next = applyHpDelta(next, seatId, 2, 'Dovin (ETB)');
         next = {
           ...next,
           seats: {
             ...next.seats,
-            [seatId]: drawFromSeat(
-              { ...next.seats[seatId], life: next.seats[seatId].life + 2 },
-              1
-            ),
+            [seatId]: drawFromSeat(next.seats[seatId], 1),
           },
         };
+        next = emitEvent(next, {
+          type: 'LIFE_CHANGE',
+          seatId,
+          targetSeatId: seatId,
+          cardId: card.id,
+          label: `${card.name}: +2 HP e 1 carta`,
+          popupText: '+2 HP',
+          value: 2,
+        });
         next = pushTrigger(
           next,
           'ETB',
@@ -2660,15 +2791,23 @@ function applyEtbTriggers(
     case 'WOTS_TEZZERET_BRIDGE': {
       next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 5 });
       const drain = Math.max(2, arenaCountArtifacts(next, seatId));
-      const updatedSeats = { ...next.seats };
       for (const eid of enemies) {
-        updatedSeats[eid] = { ...updatedSeats[eid], life: updatedSeats[eid].life - drain };
+        const enemyName = next.seats[eid].name;
+        next = emitEvent(
+          applyHpDelta(next, eid, -drain, 'Tezzeret (ETB)'),
+          {
+            type: 'LIFE_CHANGE',
+            seatId,
+            targetSeatId: eid,
+            cardId: card.id,
+            label: `${card.name}: drenou ${drain} de ${enemyName}`,
+            popupText: `-${drain} HP`,
+            value: -drain,
+          }
+        );
       }
-      updatedSeats[seatId] = {
-        ...updatedSeats[seatId],
-        life: updatedSeats[seatId].life + drain,
-      };
-      next = checkArenaWinner({ ...next, seats: updatedSeats });
+      next = applyHpDelta(next, seatId, drain, 'Tezzeret (ETB)');
+      next = checkArenaWinner(next);
       next = pushTrigger(
         next,
         'ETB',
@@ -2681,17 +2820,28 @@ function applyEtbTriggers(
     case 'WOTS_BONTU_ETERNAL': {
       if (enemies.length > 0) {
         const eid = enemies[0];
-        next = checkArenaWinner({
+        const enemyName = next.seats[eid].name;
+        next = emitEvent(
+          applyHpDelta(next, eid, -2, 'Bontu (ETB)'),
+          {
+            type: 'LIFE_CHANGE',
+            seatId,
+            targetSeatId: eid,
+            cardId: card.id,
+            label: `${card.name}: -2 em ${enemyName}`,
+            popupText: '-2 HP',
+            value: -2,
+          }
+        );
+        next = applyHpDelta(next, seatId, 2, 'Bontu (ETB)');
+        next = {
           ...next,
           seats: {
             ...next.seats,
-            [eid]: { ...next.seats[eid], life: next.seats[eid].life - 2 },
-            [seatId]: drawFromSeat(
-              { ...next.seats[seatId], life: next.seats[seatId].life + 2 },
-              1
-            ),
+            [seatId]: drawFromSeat(next.seats[seatId], 1),
           },
-        });
+        };
+        next = checkArenaWinner(next);
         next = pushTrigger(
           next,
           'ETB',
@@ -2705,12 +2855,29 @@ function applyEtbTriggers(
     case 'WOTS_BOLAS_DRAGON_GOD': {
       next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 4 });
       if (next.rulesMode !== 'OFFICIAL_MTG') {
-        const updatedSeats = { ...next.seats };
         for (const eid of enemies) {
-          updatedSeats[eid] = { ...updatedSeats[eid], life: updatedSeats[eid].life - 2 };
+          const enemyName = next.seats[eid].name;
+          next = emitEvent(
+            applyHpDelta(next, eid, -2, 'Bolas (ETB)'),
+            {
+              type: 'LIFE_CHANGE',
+              seatId,
+              targetSeatId: eid,
+              cardId: card.id,
+              label: `${card.name}: -2 em ${enemyName}`,
+              popupText: '-2 HP',
+              value: -2,
+            }
+          );
         }
-        updatedSeats[seatId] = drawFromSeat(updatedSeats[seatId], 1);
-        next = checkArenaWinner({ ...next, seats: updatedSeats });
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [seatId]: drawFromSeat(next.seats[seatId], 1),
+          },
+        };
+        next = checkArenaWinner(next);
         next = pushTrigger(
           next,
           'ETB',
@@ -2792,6 +2959,18 @@ function applyEtbTriggers(
       }
       break;
     }
+  }
+
+  // Bind any ETB triggers fired during this call to the permanent that entered.
+  if (next.triggerHistory && next.triggerHistory.length > 0) {
+    next = {
+      ...next,
+      triggerHistory: next.triggerHistory.map((t) =>
+        !priorTriggerIds.has(t.id) && t.kind === 'ETB' && !t.sourcePermId
+          ? { ...t, sourcePermId: perm.instanceId }
+          : t
+      ),
+    };
   }
 
   return next;
@@ -2914,11 +3093,22 @@ function applyUpkeepTriggers(state: ArenaDuelState, seatId: SeatId): ArenaDuelSt
     } else if (next.rulesMode !== 'OFFICIAL_MTG' && card.rulesId === 'WOTS_BOLAS_DRAGON_GOD') {
       next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 1 });
       const enemies = getEnemySeatIds(next, seatId);
-      const updatedSeats = { ...next.seats };
       for (const eid of enemies) {
-        updatedSeats[eid] = { ...updatedSeats[eid], life: updatedSeats[eid].life - 1 };
+        const enemyName = next.seats[eid].name;
+        next = emitEvent(
+          applyHpDelta(next, eid, -1, 'Bolas (upkeep)'),
+          {
+            type: 'LIFE_CHANGE',
+            seatId,
+            targetSeatId: eid,
+            cardId: card.id,
+            label: `${card.name}: drenou 1 de ${enemyName}`,
+            popupText: '-1 HP',
+            value: -1,
+          }
+        );
       }
-      next = checkArenaWinner({ ...next, seats: updatedSeats });
+      next = checkArenaWinner(next);
       next = pushTrigger(
         next,
         'UPKEEP',
@@ -3466,6 +3656,8 @@ export function createArenaDuel({
       npcDecisions: [],
     },
     recentTriggers: [],
+    triggerHistory: [],
+    eliminationHistory: [],
     eventQueue: [],
     nextEventSeq: 0,
     highlights: {
@@ -4258,16 +4450,21 @@ function applySpellCastTriggers(
     ) {
       next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 1 });
       const targetId = enemies[0];
-      next = checkArenaWinner({
-        ...next,
-        seats: {
-          ...next.seats,
-          [targetId]: {
-            ...next.seats[targetId],
-            life: next.seats[targetId].life - 1,
-          },
-        },
-      });
+      const targetName = next.seats[targetId].name;
+      next = checkArenaWinner(
+        emitEvent(
+          applyHpDelta(next, targetId, -1, 'Chandra (cast)'),
+          {
+            type: 'LIFE_CHANGE',
+            seatId,
+            targetSeatId: targetId,
+            cardId: c.id,
+            label: `${c.name}: 1 de dano em ${targetName}`,
+            popupText: '-1 HP',
+            value: -1,
+          }
+        )
+      );
       next = pushTrigger(
         next,
         'CAST',
@@ -4573,6 +4770,34 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       },
       log: [...next.log, `🚫 ${card.name} foi anulada na Pilha e foi ao cemitério.`],
     };
+  }
+
+  // Resolution-time target contract (CR 608.2b): revalidate the chosen target(s).
+  // If the target left the zone or became illegal, the spell fizzles cleanly.
+  const spellTargetKind = getArenaSpellTargetKind(card, {
+    modeIndex: item.chosenModeIndex,
+    rulesMode: next.rulesMode,
+  });
+  if (spellTargetKind !== 'NONE') {
+    const hasLegalTarget = item.target
+      ? isValidSpellTargetChoice(next, seatId, card, item.target, spellTargetKind)
+      : hasAnyLegalSpellTarget(next, seatId, card, spellTargetKind);
+    if (!hasLegalTarget) {
+      return {
+        ...next,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...seat,
+            graveyard: [...seat.graveyard, card.id],
+          },
+        },
+        log: [
+          ...next.log,
+          `💨 ${card.name} fez fizzle: o alvo não é mais legal.`,
+        ],
+      };
+    }
   }
 
   if (card.type === 'CREATURE') {
@@ -5358,15 +5583,16 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   }
 
   if (card.id === 'sphinx-revelation-echo') {
-    const cur = drawFromSeat(next.seats[seatId], 3);
+    const withGain = applyHpDelta(next, seatId, 4, card.name);
+    const cur = drawFromSeat(withGain.seats[seatId], 3);
     return emitEvent(
       {
-        ...next,
+        ...withGain,
         seats: {
-          ...next.seats,
-          [seatId]: { ...cur, life: cur.life + 4 },
+          ...withGain.seats,
+          [seatId]: cur,
         },
-        log: [...next.log, `✨ ${seat.name} ganhou +4 HP e comprou 3 cartas com ${card.name}!`],
+        log: [...withGain.log, `✨ ${seat.name} ganhou +4 HP e comprou 3 cartas com ${card.name}!`],
       },
       {
         type: 'LIFE_CHANGE',
@@ -5681,14 +5907,21 @@ export function arenaSpendMugic(
   };
 
   if (ability === 'HEAL') {
-    return {
-      ...base,
-      seats: {
-        ...base.seats,
-        [seatId]: { ...base.seats[seatId], life: base.seats[seatId].life + 3 },
+    const healed = applyHpDelta(base, seatId, 3, 'Mugic HEAL');
+    return emitEvent(
+      {
+        ...healed,
+        log: [...healed.log, `🎵 [Mugic HEAL] ${seat.name} recuperou +3 HP!`],
       },
-      log: [...base.log, `🎵 [Mugic HEAL] ${seat.name} recuperou +3 HP!`],
-    };
+      {
+        type: 'LIFE_CHANGE',
+        seatId,
+        targetSeatId: seatId,
+        label: `${seat.name} (Mugic HEAL) ganhou +3 HP`,
+        popupText: '+3 HP',
+        value: 3,
+      }
+    );
   }
 
   if (ability === 'PUMP') {
@@ -5765,17 +5998,26 @@ export function arenaSpendMugic(
     };
   }
 
-  return checkArenaWinner({
-    ...base,
-    seats: {
-      ...base.seats,
-      [tSeatId]: { ...tSeat, life: tSeat.life - 2 },
-    },
-    log: [
-      ...base.log,
-      `🎵 [Mugic PING] ${seat.name} causou 2 de dano direto em ${tSeat.name}!`,
-    ],
-  });
+  const pinged = applyHpDelta(base, tSeatId, -2, 'Mugic PING');
+  return checkArenaWinner(
+    emitEvent(
+      {
+        ...pinged,
+        log: [
+          ...pinged.log,
+          `🎵 [Mugic PING] ${seat.name} causou 2 de dano direto em ${tSeat.name}!`,
+        ],
+      },
+      {
+        type: 'LIFE_CHANGE',
+        seatId,
+        targetSeatId: tSeatId,
+        label: `${seat.name} (Mugic PING) em ${tSeat.name} (-2 HP)`,
+        popupText: '-2 HP',
+        value: -2,
+      }
+    )
+  );
 }
 
 export function arenaActivateAbility(
@@ -6740,13 +6982,27 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
       if (aLifelink) {
         next = applyHpDelta(next, atkSeatId, remDmg, `Vínculo com a Vida: ${aName}`);
       }
-      next = {
-        ...next,
-        log: [
-          ...next.log,
-          `🦏 Atropelar! ${aName} atravessou ${remDmg} de dano em ${next.seats[defSeatId].name}!`,
-        ],
-      };
+      next = emitEvent(
+        {
+          ...next,
+          log: [
+            ...next.log,
+            `🦏 Atropelar! ${aName} atravessou ${remDmg} de dano em ${next.seats[defSeatId].name}!`,
+          ],
+        },
+        {
+          type: 'STRIKE_DAMAGE',
+          seatId: atkSeatId,
+          targetSeatId: defSeatId,
+          sourcePermId: atk.instanceId,
+          cardId: atk.cardId,
+          label: `🦏 ${aName} atropelou ${next.seats[defSeatId].name} (-${remDmg} HP)`,
+          popupText: `-${remDmg} HP`,
+          value: -remDmg,
+          phaseStep: aFirst ? 'FIRST_STRIKE' : 'NORMAL',
+          heavy: remDmg >= 4,
+        }
+      );
       next = applyCombatDamageToPlayerTriggers(
         next,
         atkSeatId,
@@ -9208,6 +9464,78 @@ function executeOracleActions(
         break;
       }
 
+      case 'DESTROY_PERMANENT': {
+        let picked: { eid: SeatId; perm: ArenaPermanent } | null = null;
+        const targetSeatId = opts?.target?.seatId;
+        if (opts?.target?.permanentId && targetSeatId) {
+          const cand = next.seats[targetSeatId]?.battlefield.find(
+            (p) => p.instanceId === opts.target?.permanentId
+          );
+          if (cand) picked = { eid: targetSeatId, perm: cand };
+        }
+        if (!picked) {
+          const candidates: Array<{ eid: SeatId; perm: ArenaPermanent }> = [];
+          for (const eid of enemies) {
+            const opp = next.seats[eid];
+            if (!opp || opp.eliminated) continue;
+            for (const p of opp.battlefield) {
+              if (arenaHasKeyword(p, 'hexproof')) continue;
+              if (arenaHasProtectionFromCard(p, card)) continue;
+              candidates.push({ eid, perm: p });
+            }
+          }
+          candidates.sort((a, b) => {
+            const ac = getArenaPermanentCardDef(a.perm)?.cmc ?? 0;
+            const bc = getArenaPermanentCardDef(b.perm)?.cmc ?? 0;
+            return bc - ac;
+          });
+          picked = candidates[0] ?? null;
+        }
+        if (picked) {
+          const { eid, perm: tPerm } = picked;
+          const tDef = getArenaPermanentCardDef(tPerm);
+          const tName = tPerm.tokenName ?? tDef?.name ?? 'permanente';
+          const isCreature = isPermanentCurrentlyCreature(next, tPerm);
+          if (isCreature && arenaHasKeyword(tPerm, 'indestructible')) {
+            next = {
+              ...next,
+              log: [
+                ...next.log,
+                `🛡️ ${prefix} tentou destruir ${tName}, mas ele é indestrutível.`,
+              ],
+            };
+          } else if (isCreature) {
+            next = killArenaCreature(next, eid, tPerm.instanceId, card.name);
+          } else {
+            const ownerSeat = next.seats[eid];
+            next = {
+              ...next,
+              seats: {
+                ...next.seats,
+                [eid]: {
+                  ...ownerSeat,
+                  battlefield: ownerSeat.battlefield.filter(
+                    (p) => p.instanceId !== tPerm.instanceId
+                  ),
+                  graveyard: tPerm.isToken
+                    ? ownerSeat.graveyard
+                    : [...ownerSeat.graveyard, extractCardId(tPerm.cardId)],
+                },
+              },
+              log: [...next.log, `💥 ${prefix} destruiu ${tName}!`],
+            };
+            next = applyLeaveBattlefieldTriggers(next, eid, tPerm);
+            next = detachAurasFromTarget(next, tPerm.instanceId);
+          }
+        } else {
+          next = {
+            ...next,
+            log: [...next.log, `💥 ${prefix} não encontrou permanente alvo legal.`],
+          };
+        }
+        break;
+      }
+
       case 'DESTROY_ARTIFACT':
       case 'DESTROY_ENCHANTMENT': {
         const wantType = act.kind === 'DESTROY_ARTIFACT' ? 'ARTIFACT' : 'ENCHANTMENT';
@@ -10624,6 +10952,34 @@ function applyLoyaltyOracleEffect(
   };
   const enemies = getEnemySeatIds(next, seatId);
   const enemyId = enemies[0];
+
+  // Jace, Wielder of Mysteries (−8): draw seven cards; if the library is empty
+  // afterwards (or fewer than seven cards remain), the player wins the game.
+  if (/draw seven cards/i.test(oracleAbilityText)) {
+    const curSeat = next.seats[seatId];
+    const beforeDeck = curSeat.deck.length;
+    const afterDraw = drawFromSeat(curSeat, 7);
+    const drawnQty = Math.max(0, beforeDeck - afterDraw.deck.length);
+    const deckEmptyNow = beforeDeck < 7 || afterDraw.deck.length === 0;
+    next = {
+      ...next,
+      seats: { ...next.seats, [seatId]: afterDraw },
+      log: [...next.log, `📘 ${pwName} (${label}): comprou ${drawnQty} carta(s)!`],
+    };
+    if (drawnQty > 0) next = applySheoldredOnDraw(next, seatId, drawnQty);
+    if (deckEmptyNow && !next.winnerTeam) {
+      return {
+        ...next,
+        winnerTeam: curSeat.teamId,
+        log: [
+          ...next.log,
+          `🏆 [${pwName} ${label}] ${curSeat.name} venceu com o grimório vazio!`,
+        ],
+      };
+    }
+    return next;
+  }
+
   const becomeCreature = oracleAbilityText.match(
     /becomes a (\d+)\/(\d+)[^.]*?creature/i
   );
@@ -10676,6 +11032,53 @@ function applyLoyaltyOracleEffect(
       );
       for (const v of victims) {
         next = killArenaCreature(next, sid, v.instanceId, `${pwName} (${label})`);
+      }
+    }
+  } else if (
+    /prevent all damage that would be dealt to and dealt by target permanent|previne todo o dano.*permanente alvo/i.test(
+      oracleAbilityText
+    )
+  ) {
+    // Dovin, Hand of Control (-1): prevent all damage to and dealt by target
+    // permanent an opponent controls until your next turn.
+    const targetSeatId =
+      target?.seatId && !next.seats[target.seatId]?.eliminated
+        ? target.seatId
+        : enemyId;
+    if (targetSeatId) {
+      const eSeat = next.seats[targetSeatId];
+      const targetPerm =
+        (target?.permanentId
+          ? eSeat.battlefield.find((p) => p.instanceId === target?.permanentId)
+          : undefined) ?? eSeat.battlefield.find((p) => isPermanentCurrentlyCreature(next, p));
+      if (targetPerm) {
+        const tName =
+          targetPerm.tokenName ??
+          CARDS_BY_ID.get(extractCardId(targetPerm.cardId))?.name ??
+          'permanente';
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [targetSeatId]: {
+              ...eSeat,
+              battlefield: eSeat.battlefield.map((p) =>
+                p.instanceId === targetPerm.instanceId
+                  ? { ...p, preventDamageUntilTurn: next.turn + 1 }
+                  : p
+              ),
+            },
+          },
+          log: [
+            ...next.log,
+            `⚖️ ${pwName} (${label}): preveniu todo dano de ${tName} até seu próximo turno.`,
+          ],
+        };
+      } else {
+        next = {
+          ...next,
+          log: [...next.log, `⚖️ ${pwName} (${label}): sem alvo válido para prevenir dano.`],
+        };
       }
     }
   } else if (libraryExile) {
@@ -11136,23 +11539,34 @@ export function arenaActivateLoyalty(
     const [drawn, ...restDeck] = curSeat.deck;
     const enemies = getEnemySeatIds(next, seatId);
     const enemyId = enemies[0];
-    const updatedSeats = {
-      ...next.seats,
-      [seatId]: {
-        ...curSeat,
-        hand: drawn ? [...curSeat.hand, drawn] : curSeat.hand,
-        deck: drawn ? restDeck : curSeat.deck,
+    next = {
+      ...next,
+      seats: {
+        ...next.seats,
+        [seatId]: {
+          ...curSeat,
+          hand: drawn ? [...curSeat.hand, drawn] : curSeat.hand,
+          deck: drawn ? restDeck : curSeat.deck,
+        },
       },
     };
-    if (enemyId && updatedSeats[enemyId]) {
-      updatedSeats[enemyId] = {
-        ...updatedSeats[enemyId],
-        life: updatedSeats[enemyId].life - 2,
-      };
+    if (enemyId && next.seats[enemyId]) {
+      const enemyName = next.seats[enemyId].name;
+      next = emitEvent(
+        applyHpDelta(next, enemyId, -2, `Lealdade -2 (${pwName})`),
+        {
+          type: 'LIFE_CHANGE',
+          seatId,
+          targetSeatId: enemyId,
+          label: `${pwName}: 2 de dano em ${enemyName}`,
+          popupText: '-2 HP',
+          value: -2,
+        }
+      );
+      next = checkArenaWinner(next);
     }
     next = {
       ...next,
-      seats: updatedSeats,
       log: [
         ...next.log,
         `🌟 Habilidade -2 de ${pwName}: comprou 1 carta e causou 2 de dano!`,

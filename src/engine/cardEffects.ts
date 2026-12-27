@@ -326,7 +326,10 @@ const EFFECT_TEXT_RE =
 export function getUncoveredEffectClauses(card: CardDef): string[] {
   const profile = getCardEffectProfile(card);
   if (profile.hasAnyEffect) return [];
-  const clauses = profile.oracleText
+  // Reminder text in parentheses is not an executable clause (e.g. Deathtouch's
+  // "(... enough to destroy it.)") and must not be flagged as an unknown effect.
+  const stripped = profile.oracleText.replace(/\([^)]*\)/g, ' ');
+  const clauses = stripped
     .split(/[\n.]/)
     .map((c) => c.trim())
     .filter(Boolean);

@@ -1,0 +1,41 @@
+{
+  "id": "ffa4-player-kill-counts-one",
+  "description": "In FFA4, a lethal blow caused by the player must count exactly one elimination and be attributed to PLAYER in eliminationHistory.",
+  "tags": ["ffa4", "combat", "stats-attribution"],
+  "duel": {
+    "format": "FFA4",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["mountain", "shock"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 9
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "PLAYER": {
+        "battlefield": [
+          { "instanceId": "p_atk", "cardId": "kroxa-flame-titan", "controller": "PLAYER" }
+        ]
+      },
+      "AI_1": { "life": 1, "battlefield": [] }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["p_atk"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "seats.AI_1.eliminated", "op": "eq", "value": true, "message": "AI_1 deve ser eliminado" },
+    { "path": "highlights.eliminations", "op": "eq", "value": 1, "message": "Golpe letal do jogador deve contar 1 eliminação" },
+    { "path": "eliminationHistory[0].killerSeatId", "op": "eq", "value": "PLAYER", "message": "Histórico deve atribuir ao PLAYER" },
+    { "path": "eliminationHistory[0].victimSeatId", "op": "eq", "value": "AI_1", "message": "Histórico deve registrar AI_1 como vítima" }
+  ],
+  "oracleNotes": [
+    "Kill attribution: eliminations caused by the player's side (same teamId as PLAYER) increment highlights.eliminations."
+  ]
+}

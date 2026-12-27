@@ -1,0 +1,42 @@
+{
+  "id": "ffa4-ai-kill-not-credit-player",
+  "description": "In FFA4, an AI killing another AI must not increment the player's elimination counter; only the player's own lethal blow (or a teammate's) counts as a kill.",
+  "tags": ["ffa4", "combat", "stats-attribution"],
+  "duel": {
+    "format": "FFA4",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["mountain", "shock"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 7
+  },
+  "setup": {
+    "activeSeatId": "AI_2",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "AI_2": {
+        "battlefield": [
+          { "instanceId": "ai2_atk", "cardId": "kroxa-flame-titan", "controller": "AI_2" }
+        ]
+      },
+      "AI_3": { "life": 1, "battlefield": [] }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["ai2_atk"], "defenderSeatId": "AI_3" },
+    { "op": "assignBlockers", "blockerPairs": [] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "seats.AI_3.eliminated", "op": "eq", "value": true, "message": "AI_3 deve ser eliminado" },
+    { "path": "highlights.eliminations", "op": "eq", "value": 0, "message": "Kill de AI_2 sobre AI_3 não conta para o jogador" },
+    { "path": "eliminationHistory[0].killerSeatId", "op": "eq", "value": "AI_2", "message": "Histórico deve registrar o algoz real" },
+    { "path": "eliminationHistory[0].victimSeatId", "op": "eq", "value": "AI_3", "message": "Histórico deve registrar a vítima" }
+  ],
+  "oracleNotes": [
+    "Kill attribution: the HUD 'Eliminações' tracks eliminations caused by the player's side (same teamId as PLAYER).",
+    "Deck legality: TEST_60_CARD allows up to 4 copies (synthetic test deck); this fixture audits engine rules, not deck legality."
+  ]
+}

@@ -81,6 +81,12 @@ import {
   recordDraftMatchResult,
 } from '@/engine/boosterDraft';
 import {
+  loadCareerSave,
+  resolveCareerMatch,
+  saveCareerSave,
+  type CareerMatchResolveResult,
+} from '@/engine/career';
+import {
   DIFFICULTY_CONFIGS,
   arenaActivateAbility,
   arenaActivateLoyalty,
@@ -157,7 +163,8 @@ import {
   parseRoomUnlockCost,
   parseUnearthCost,
 } from '@/engine/mtgAdvancedMechanics';
-import { extractCardId } from '@/engine/duelTypes';
+import { extractCardId, type DuelPhase } from '@/engine/duelTypes';
+import { getDeckOwnershipIssues } from '@/engine/collection';
 import { formatStars } from '@/engine/towerModifiers';
 import { getTotalMana } from '@/engine/rules';
 import {
@@ -216,6 +223,42 @@ import { useGameStore } from '@/store/useGameStore';
 
 const MANA_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G', 'C'];
 
+/** Visual metadata for the turn/phase HUD (tone drives color coding). */
+const PHASE_META: Record<
+  DuelPhase,
+  { label: string; short: string; tone: 'main' | 'combat' | 'other' }
+> = {
+  UNTAP: { label: 'Desvirar', short: 'DESV', tone: 'other' },
+  UPKEEP: { label: 'Manutenção', short: 'MANUT', tone: 'other' },
+  DRAW: { label: 'Compra', short: 'COMPRA', tone: 'other' },
+  MAIN_1: { label: 'Fase Principal 1', short: 'MAIN 1', tone: 'main' },
+  COMBAT_DECLARE_ATTACKERS: {
+    label: 'Combate · Declarar Atacantes',
+    short: 'ATACAR',
+    tone: 'combat',
+  },
+  COMBAT_DECLARE_BLOCKERS: {
+    label: 'Combate · Declarar Bloqueadores',
+    short: 'BLOQ',
+    tone: 'combat',
+  },
+  COMBAT_DAMAGE: { label: 'Combate · Dano', short: 'DANO', tone: 'combat' },
+  MAIN_2: { label: 'Fase Principal 2', short: 'MAIN 2', tone: 'main' },
+  END: { label: 'Fim do Turno', short: 'FIM', tone: 'other' },
+};
+
+const PHASE_ORDER: DuelPhase[] = [
+  'UNTAP',
+  'UPKEEP',
+  'DRAW',
+  'MAIN_1',
+  'COMBAT_DECLARE_ATTACKERS',
+  'COMBAT_DECLARE_BLOCKERS',
+  'COMBAT_DAMAGE',
+  'MAIN_2',
+  'END',
+];
+
 type PendingTarget =
   | {
       kind: 'SPELL';
@@ -263,6 +306,7 @@ export function DuelBoard() {
   const isCupMode = searchParams.get('cupMode') === '1';
   const isTowerMode = searchParams.get('towerMode') === '1';
   const isDraftMode = searchParams.get('draftMode') === '1';
+  const isCareerMode = searchParams.get('careerMode') === '1';
   const isAutoStart = searchParams.get('autostart') === '1';
   const towerAutoStartedRef = useRef(false);
   const draftAutoStartedRef = useRef(false);
@@ -376,6 +420,8 @@ export function DuelBoard() {
     )
   );
   const [seriesState, setSeriesState] = useState<MatchSeriesState | null>(null);
+  const [careerResult, setCareerResult] =
+    useState<CareerMatchResolveResult | null>(null);
   const [showSideboardModal, setShowSideboardModal] = useState(false);
   const [secretTaps, setSecretTaps] = useState(0);
   const [selectedNpcId, setSelectedNpcId] = useState<string>(() => {
@@ -678,6 +724,13 @@ export function DuelBoard() {
     return { valid: missing.length === 0 && banned.length === 0, missing, banned };
   }, [activeDeck, ownedCountByCardId, mtgFormat]);
 
+  // Booster-only collection rule for EVERY duel (basic lands unlimited).
+  const collectionDeckCheck = useMemo(() => {
+    if (!activeDeck) return { valid: false, missing: [] as Array<{ cardId: string; missing: number }> };
+    const missing = getDeckOwnershipIssues(activeDeck.entries, ownedCountByCardId);
+    return { valid: missing.length === 0, missing };
+  }, [activeDeck, ownedCountByCardId]);
+
   // Evaluate which official formats the player's COMPLETE active deck can legally play!
   const deckFormatEligibility = useMemo(() => {
     const entries = activeDeck?.entries ?? [];
@@ -717,7 +770,7 @@ export function DuelBoard() {
 
   // Auto-select a legal format whenever the user switches deck so they never enter an illegal format
   useEffect(() => {
-    if (storyChapter || isTowerMode || isDraftMode || (isAutoStart && qMtgFormat)) return;
+    if (storyChapter || isTowerMode || isDraftMode || isCareerMode || (isAutoStart && qMtgFormat)) return;
     const currentIsLegal = eligibleFormats.some((e) => e.format.id === mtgFormat);
     if (!currentIsLegal && eligibleFormats.length > 0) {
       const priority: MtgFormatId[] = [
@@ -736,7 +789,7 @@ export function DuelBoard() {
         best === 'COMMANDER' || best === 'CASUAL' ? 'COMMANDER_40' : 'STANDARD'
       );
     }
-  }, [activeDeck?.id, eligibleFormats, mtgFormat, storyChapter, isTowerMode, isDraftMode]);
+  }, [activeDeck?.id, eligibleFormats, isCareerMode, mtgFormat, storyChapter, isTowerMode, isDraftMode]);
   const playerAvatarId = useGameStore((s) => s.playerAvatarId);
 
   const selectedChallenger = useMemo(
@@ -1033,6 +1086,14 @@ export function DuelBoard() {
     });
   }, [arena, storyChapter, isRankedMode]);
 
+  const resolveCareerOutcome = (won: boolean, turns: number) => {
+    const careerSave = loadCareerSave();
+    if (!careerSave?.pendingMatch) return;
+    const resolved = resolveCareerMatch(careerSave, { won, turns });
+    saveCareerSave(resolved.save);
+    setCareerResult(resolved);
+  };
+
   useEffect(() => {
     if (!arena?.winnerTeam) return;
     setShowModal(true);
@@ -1088,26 +1149,34 @@ export function DuelBoard() {
       const bonusTokens =
         arena.format === 'FFA4' || arena.difficulty >= 5 ? 2 : 1;
       if (isFirstTimeLogging) {
-        addBoosterTokens(bonusTokens);
-        if (isTowerMode) {
-          recordTowerFloorVictory(arena.seats.PLAYER.life);
-        } else if (isDraftMode) {
-          recordDraftMatchResult(true);
-        } else if (isRankedMode && !storyChapter) {
-          recordRankedResult(true);
+        if (isCareerMode) {
+          resolveCareerOutcome(true, arena.turn);
+        } else {
+          addBoosterTokens(bonusTokens);
+          if (isTowerMode) {
+            recordTowerFloorVictory(arena.seats.PLAYER.life);
+          } else if (isDraftMode) {
+            recordDraftMatchResult(true);
+          } else if (isRankedMode && !storyChapter) {
+            recordRankedResult(true);
+          }
         }
       }
     } else if (!defeatLoggedRef.current) {
       playSfx('DEFEAT');
       defeatLoggedRef.current = true;
-      const rNpc = findRegionNpcById(arena.primaryOpponent.id);
-      recordDuelDefeat(arena.primaryOpponent.id, Boolean(rNpc?.isRival));
-      if (isTowerMode && isFirstTimeLogging) {
-        recordTowerFloorDefeat();
-      } else if (isDraftMode && isFirstTimeLogging) {
-        recordDraftMatchResult(false);
-      } else if (isRankedMode && !storyChapter && isFirstTimeLogging) {
-        recordRankedResult(false);
+      if (isCareerMode) {
+        if (isFirstTimeLogging) resolveCareerOutcome(false, arena.turn);
+      } else {
+        const rNpc = findRegionNpcById(arena.primaryOpponent.id);
+        recordDuelDefeat(arena.primaryOpponent.id, Boolean(rNpc?.isRival));
+        if (isTowerMode && isFirstTimeLogging) {
+          recordTowerFloorDefeat();
+        } else if (isDraftMode && isFirstTimeLogging) {
+          recordDraftMatchResult(false);
+        } else if (isRankedMode && !storyChapter && isFirstTimeLogging) {
+          recordRankedResult(false);
+        }
       }
     }
   }, [
@@ -1115,6 +1184,7 @@ export function DuelBoard() {
     addBoosterTokens,
     addDuelHistory,
     arena,
+    isCareerMode,
     isDraftMode,
     isRankedMode,
     isTowerMode,
@@ -1151,17 +1221,30 @@ export function DuelBoard() {
         ? getCurrentDraftRound(draftState)
         : null;
 
-    const rawDeckCardIds = activeTowerRun
-      ? activeTowerRun.deckEntries.flatMap((e) =>
-          Array.from({ length: e.qty }, () => e.cardId)
-        )
-      : activeDraftMatch && draftState
-        ? getPlayerDraftDeckCardIds(draftState)
-        : buildPlayerDeckIds();
+    const careerSave = isCareerMode ? loadCareerSave() : null;
+    const careerPending = careerSave?.pendingMatch ?? null;
+    const activeCareer = Boolean(careerPending);
 
-    // Enforce Ranked Booster-Unlocked Collection Rule (basic lands unlimited)
+    const rawDeckCardIds =
+      activeCareer && careerPending
+        ? careerPending.deckCardIds
+        : activeTowerRun
+          ? activeTowerRun.deckEntries.flatMap((e) =>
+              Array.from({ length: e.qty }, () => e.cardId)
+            )
+          : activeDraftMatch && draftState
+            ? getPlayerDraftDeckCardIds(draftState)
+            : buildPlayerDeckIds();
+
+    // Enforce Booster-Only Collection Rule for every duel (basic lands unlimited)
     let checkedDeckIds = rawDeckCardIds;
-    if (isRankedMode && !storyChapter && !activeTowerRun && !activeDraftMatch && !rankedDeckCheck.valid) {
+    if (
+      !storyChapter &&
+      !activeTowerRun &&
+      !activeDraftMatch &&
+      !activeCareer &&
+      !collectionDeckCheck.valid
+    ) {
       const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
       const used = new Map<string, number>();
       const unlockedOnly: string[] = [];
@@ -1188,9 +1271,18 @@ export function DuelBoard() {
     }
 
     const deckCardIds =
-      storyChapter || activeTowerRun || activeDraftMatch
-        ? checkedDeckIds
-        : filterDeckIdsForFormat(checkedDeckIds, mtgFormat);
+      activeCareer && careerPending
+        ? careerPending.deckCardIds
+        : storyChapter || activeTowerRun || activeDraftMatch
+          ? checkedDeckIds
+          : filterDeckIdsForFormat(checkedDeckIds, mtgFormat);
+
+    const resolvedMtgFormat: MtgFormatId =
+      activeCareer && careerPending
+        ? careerPending.mtgFormat
+        : isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
+          ? qMtgFormat
+          : mtgFormat;
 
     const effectiveOpponent = towerEnc
       ? {
@@ -1224,51 +1316,60 @@ export function DuelBoard() {
         })
       : createArenaDuel({
           format:
-            activeTowerRun || activeDraftMatch || activeCupRound || isRankedMode
-              ? '1V1'
-              : format,
-          difficulty: towerEnc
-            ? towerEnc.difficulty
-            : activeDraftMatch
-              ? activeDraftMatch.round.difficulty
-              : isRankedMode
-                ? rankedStatus.aiDifficultyStars
-                : difficulty,
+            activeCareer && careerPending
+              ? careerPending.arenaFormat
+              : activeTowerRun || activeDraftMatch || activeCupRound || isRankedMode
+                ? '1V1'
+                : format,
+          difficulty: activeCareer && careerPending
+            ? careerPending.difficulty
+            : towerEnc
+              ? towerEnc.difficulty
+              : activeDraftMatch
+                ? activeDraftMatch.round.difficulty
+                : isRankedMode
+                  ? rankedStatus.aiDifficultyStars
+                  : difficulty,
           startingLifeMode:
-            activeTowerRun || activeDraftMatch || isRankedMode
-              ? 'STANDARD'
-              : (isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
-                    ? qMtgFormat
-                    : mtgFormat) === 'COMMANDER' ||
-                  (isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
-                    ? qMtgFormat
-                    : mtgFormat) === 'CASUAL'
-                ? lifeMode
-                : 'STANDARD',
+            activeCareer && careerPending
+              ? resolvedMtgFormat === 'COMMANDER' ||
+                resolvedMtgFormat === 'CASUAL'
+                ? 'COMMANDER_40'
+                : 'STANDARD'
+              : activeTowerRun || activeDraftMatch || isRankedMode
+                ? 'STANDARD'
+                : resolvedMtgFormat === 'COMMANDER' ||
+                    resolvedMtgFormat === 'CASUAL'
+                  ? lifeMode
+                  : 'STANDARD',
           playerCommanderId:
-            (isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
-              ? qMtgFormat
-              : mtgFormat) === 'COMMANDER'
-              ? activeDeck?.commanderCardId
-              : undefined,
+            activeCareer && careerSave
+              ? careerSave.deck.commanderCardId
+              : resolvedMtgFormat === 'COMMANDER'
+                ? activeDeck?.commanderCardId
+                : undefined,
           playerDeckCardIds: deckCardIds,
           primaryOpponent: effectiveOpponent,
           activeLocation:
-            rulesMode === 'OFFICIAL_MTG' && !activeTowerRun
+            (rulesMode === 'OFFICIAL_MTG' && !activeTowerRun) || activeCareer
               ? null
               : activeLocation,
           playerGearId:
-            rulesMode === 'OFFICIAL_MTG' && !activeTowerRun
+            (rulesMode === 'OFFICIAL_MTG' && !activeTowerRun) || activeCareer
               ? undefined
               : selectedGear?.id,
           mode: activeCupRound ? 'CUP' : 'FREE',
-          rulesMode: activeTowerRun ? 'SCANFORGE_HYBRID' : rulesMode,
+          rulesMode: activeCareer
+            ? 'OFFICIAL_MTG'
+            : activeTowerRun
+              ? 'SCANFORGE_HYBRID'
+              : rulesMode,
           mtgFormat:
-            activeTowerRun || activeDraftMatch
-              ? 'CASUAL'
-              : isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
-                ? qMtgFormat
-                : mtgFormat,
+            activeCareer && careerPending
+              ? careerPending.mtgFormat
+              : activeTowerRun || activeDraftMatch
+                ? 'CASUAL'
+                : resolvedMtgFormat,
           enableTowerModifiers: Boolean(activeTowerRun),
           requireCoinFlip: true,
         });
@@ -1300,8 +1401,14 @@ export function DuelBoard() {
 
     // Initialize Match Series (MD1 / MD3 / MD5) & optional 15-card Sideboard
     const activeSeriesFormat: MatchSeriesFormat =
-      activeTowerRun || activeCupRound || isRankedMode ? 'BO1' : seriesFormat;
-    const playerSb = expandSideboardEntries(activeDeck?.sideboard);
+      activeTowerRun || activeCupRound || isRankedMode || activeCareer
+        ? 'BO1'
+        : seriesFormat;
+    const playerSb =
+      activeCareer && careerPending
+        ? careerPending.sideboardIds
+        : expandSideboardEntries(activeDeck?.sideboard);
+    setCareerResult(null);
     const aiMain = fresh.seats.AI_1
       ? [
           ...fresh.seats.AI_1.deck.map((id) => extractCardId(id)),
@@ -1784,6 +1891,20 @@ export function DuelBoard() {
   const handleClaimVictory = () => {
     if (!arena || arena.winnerTeam !== 'A' || arena.bountyClaimed) return;
     playSfx('QUEST_CLAIM');
+
+    if (isCareerMode) {
+      setArena({ ...arena, bountyClaimed: true });
+      setClaimMsg(
+        careerResult
+          ? `+${careerResult.goldGained} Gold salvo na carreira!${
+              careerResult.postMatchEvent
+                ? ` · ${careerResult.postMatchEvent.label}`
+                : ''
+            }${careerResult.trophy ? ' · 🏆 Troféu conquistado!' : ''}`
+          : 'Resultado registrado na carreira.'
+      );
+      return;
+    }
 
     if (arena.mode === 'STORY' && arena.storyChapterId) {
       const sRes = recordStoryVictory(arena.storyChapterId);
@@ -2771,7 +2892,7 @@ export function DuelBoard() {
                     : isTargetedEnemy
                       ? 'border-rose-400/90 shadow-[0_0_18px_rgba(244,63,94,0.45)]'
                       : 'border-[#d6a954]/60'
-            }`}
+            } ${!seat.eliminated && seat.life <= 5 ? 'ring-2 ring-rose-500/70 ring-offset-2 ring-offset-black/70' : ''}`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -2785,9 +2906,11 @@ export function DuelBoard() {
               className={`absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border-2 px-2.5 py-0.5 font-display text-sm sm:text-base font-black leading-none shadow-lg ${
                 seat.eliminated
                   ? 'border-slate-500 bg-slate-900 text-slate-400'
-                  : seat.life <= 8
-                    ? 'border-rose-300 bg-gradient-to-b from-rose-700 to-rose-950 text-white'
-                    : 'border-[#f0cb7f] bg-gradient-to-b from-[#1e2636] to-[#0b0e16] text-white'
+                  : seat.life <= 5
+                    ? 'duel-low-life-pulse border-rose-300 bg-gradient-to-b from-rose-600 to-rose-950 text-white'
+                    : seat.life <= 10
+                      ? 'border-amber-300 bg-gradient-to-b from-amber-700 to-amber-950 text-white'
+                      : 'border-[#f0cb7f] bg-gradient-to-b from-[#1e2636] to-[#0b0e16] text-white'
               }`}
             >
               {seat.eliminated ? '☠' : seat.life}
@@ -2867,7 +2990,9 @@ export function DuelBoard() {
                 : isSeatFxHighlighted
                   ? 'border-[#5ec2e6] shadow-[inset_0_0_28px_rgba(94,194,230,0.34)]'
                   : isActive
-                    ? 'border-[#d6a954]/80 shadow-[inset_0_0_24px_rgba(214,169,84,0.22)]'
+                    ? PHASE_META[arena.phase]?.tone === 'combat'
+                      ? 'border-orange-400/85 shadow-[inset_0_0_26px_rgba(251,146,60,0.28)]'
+                      : 'border-[#d6a954]/80 shadow-[inset_0_0_24px_rgba(214,169,84,0.22)]'
                     : isTargetedEnemy
                       ? 'border-rose-400/90 shadow-[inset_0_0_18px_rgba(244,63,94,0.22)]'
                       : 'border-black/90'
@@ -3302,6 +3427,16 @@ export function DuelBoard() {
     );
   };
 
+  const livePhase: DuelPhase = arena?.phase ?? 'MAIN_1';
+  const livePhaseMeta = PHASE_META[livePhase];
+  const livePhaseIndex = PHASE_ORDER.indexOf(livePhase);
+  const liveActiveSeat = arena ? arena.seats[arena.activeSeatId] : undefined;
+  const liveActiveIsPlayer = Boolean(
+    arena &&
+      liveActiveSeat &&
+      liveActiveSeat.teamId === arena.seats.PLAYER?.teamId
+  );
+
   return (
     <div data-duel-board="true" className="space-y-2.5">
       {/* In-Game Menu Drawer (only during a live match) */}
@@ -3653,7 +3788,7 @@ export function DuelBoard() {
             ))}
           </div>
 
-          <div className="relative z-10 mx-auto w-full max-w-3xl space-y-6">
+          <div className="duel-menu-stagger relative z-10 mx-auto w-full max-w-3xl space-y-6">
             {storyChapter ? (
               <>
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -3784,7 +3919,7 @@ export function DuelBoard() {
 
                     {/* VS Crest */}
                     <div className="flex flex-col items-center">
-                      <span className="font-display text-3xl font-black tracking-widest text-[#f6e4ba] drop-shadow-[0_0_18px_rgba(242,207,132,0.75)] sm:text-4xl">
+                      <span className="duel-vs-pulse font-display text-3xl font-black tracking-widest text-[#f6e4ba] drop-shadow-[0_0_18px_rgba(242,207,132,0.75)] sm:text-4xl">
                         VS
                       </span>
                       <span className="mt-0.5 rounded border border-[#c99a45]/60 bg-black/70 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#f2cf84]">
@@ -3842,6 +3977,11 @@ export function DuelBoard() {
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-110"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
+                    {isRankedMode && (
+                      <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-[#f2cf84]/70 bg-black/80 px-2 py-0.5 font-mono text-[8.5px] font-black uppercase tracking-wider text-[#f6dc9c]">
+                        <CheckCircle2 className="h-3 w-3" /> Ativo
+                      </span>
+                    )}
                     <div className="absolute inset-x-3 bottom-2.5">
                       <p className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba] drop-shadow">
                         Ranked
@@ -3873,6 +4013,11 @@ export function DuelBoard() {
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-110"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
+                    {!isRankedMode && (
+                      <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-[#5ec2e6]/70 bg-black/80 px-2 py-0.5 font-mono text-[8.5px] font-black uppercase tracking-wider text-sky-200">
+                        <CheckCircle2 className="h-3 w-3" /> Ativo
+                      </span>
+                    )}
                     <div className="absolute inset-x-3 bottom-2.5">
                       <p className="font-display text-sm font-extrabold uppercase tracking-wider text-white drop-shadow">
                         Duelo Livre
@@ -3944,97 +4089,145 @@ export function DuelBoard() {
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-wrap items-center justify-center gap-1.5">
-                    {(
-                      [
-                        { id: '1V1' as ArenaFormat, label: '1v1' },
-                        { id: '2V2' as ArenaFormat, label: '2v2' },
-                        { id: 'FFA4' as ArenaFormat, label: '4P' },
-                      ] as const
-                    ).map((opt) => (
-                      <GameButton
-                        key={opt.id}
-                        variant={format === opt.id ? 'arcane' : 'ghost'}
-                        size="sm"
-                        onClick={() => {
-                          playSfx('CLICK');
-                          setFormat(opt.id);
-                        }}
-                      >
-                        {opt.label}
-                      </GameButton>
-                    ))}
-                    <span className="mx-1 text-slate-600">|</span>
-                    {([1, 2, 3, 4, 5, 6] as DuelDifficulty[]).map((st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => {
-                          playSfx('CLICK');
-                          setDifficulty(st);
-                          setSeriesFormat(getRecommendedSeriesForDifficulty(st));
-                        }}
-                        className={`rounded-[4px] border px-2 py-1 font-mono text-[11px] font-bold transition ${
-                          difficulty === st
-                            ? 'border-[#e8be6c] bg-[#332712] text-[#f6dc9c]'
-                            : 'border-white/10 bg-black/40 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {st}★
-                      </button>
-                    ))}
-                    <span className="mx-1 text-slate-600">|</span>
-                    {(
-                      [
-                        { id: 'BO1' as MatchSeriesFormat, label: 'MD1' },
-                        { id: 'BO3' as MatchSeriesFormat, label: 'MD3' },
-                        { id: 'BO5' as MatchSeriesFormat, label: 'MD5' },
-                      ] as const
-                    ).map((sf) => (
-                      <button
-                        key={sf.id}
-                        type="button"
-                        onClick={() => {
-                          playSfx('CLICK');
-                          setSeriesFormat(sf.id);
-                        }}
-                        className={`rounded-[4px] border px-2 py-1 font-mono text-[11px] font-bold transition ${
-                          seriesFormat === sf.id
-                            ? 'border-cyan-400/80 bg-cyan-950/60 text-cyan-200'
-                            : 'border-white/10 bg-black/40 text-slate-400 hover:text-white'
-                        }`}
-                      >
-                        {sf.label}
-                      </button>
-                    ))}
-                    <span className="mx-1 text-slate-600">|</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playSfx('CLICK');
-                        setRulesMode((prev) =>
-                          prev === 'OFFICIAL_MTG'
-                            ? 'SCANFORGE_HYBRID'
-                            : 'OFFICIAL_MTG'
-                        );
-                      }}
-                      title="Alterna entre Regras Oficiais MTG 2026 (sem Locais/Mugic) e Híbrido Perim"
-                      className={`rounded-[4px] border px-2 py-1 font-mono text-[11px] font-bold transition ${
-                        rulesMode === 'OFFICIAL_MTG'
-                          ? 'border-emerald-400/80 bg-emerald-950/60 text-emerald-200'
-                          : 'border-amber-400/70 bg-amber-950/50 text-amber-200'
-                      }`}
-                    >
-                      {rulesMode === 'OFFICIAL_MTG' ? '⚖️ MTG Oficial' : '🌀 Híbrido'}
-                    </button>
+                  <div className="rounded-xl border border-[#c99a45]/40 bg-black/60 p-2.5 text-left backdrop-blur-md sm:p-3">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="font-display text-[10.5px] font-bold uppercase tracking-wider text-[#f2cf84]">
+                        Configurações do Duelo
+                      </span>
+                      <span className="hidden font-mono text-[9px] text-slate-400 sm:inline">
+                        Formato, dificuldade, série e regras
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
+                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                          Formato da Mesa
+                        </span>
+                        <div className="flex gap-1">
+                          {(
+                            [
+                              { id: '1V1' as ArenaFormat, label: '1v1' },
+                              { id: '2V2' as ArenaFormat, label: '2v2' },
+                              { id: 'FFA4' as ArenaFormat, label: '4P' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                playSfx('CLICK');
+                                setFormat(opt.id);
+                              }}
+                              className={`flex-1 rounded-md border px-2 py-1.5 font-display text-[11px] font-bold transition-all duration-150 active:scale-95 ${
+                                format === opt.id
+                                  ? 'border-[#e8be6c] bg-[#332712] text-[#f6dc9c] shadow-[0_0_14px_rgba(214,169,84,0.4)]'
+                                  : 'border-white/10 bg-black/40 text-slate-400 hover:border-white/25 hover:text-white'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
+                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                          Dificuldade
+                        </span>
+                        <div className="flex gap-1">
+                          {([1, 2, 3, 4, 5, 6] as DuelDifficulty[]).map((st) => (
+                            <button
+                              key={st}
+                              type="button"
+                              onClick={() => {
+                                playSfx('CLICK');
+                                setDifficulty(st);
+                                setSeriesFormat(getRecommendedSeriesForDifficulty(st));
+                              }}
+                              className={`flex-1 rounded-md border px-1 py-1.5 font-mono text-[10.5px] font-bold transition-all duration-150 active:scale-95 ${
+                                difficulty === st
+                                  ? 'border-[#e8be6c] bg-[#332712] text-[#f6dc9c] shadow-[0_0_12px_rgba(214,169,84,0.35)]'
+                                  : 'border-white/10 bg-black/40 text-slate-400 hover:border-white/25 hover:text-white'
+                              }`}
+                            >
+                              {st}★
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
+                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                          Série (MD)
+                        </span>
+                        <div className="flex gap-1">
+                          {(
+                            [
+                              { id: 'BO1' as MatchSeriesFormat, label: 'MD1' },
+                              { id: 'BO3' as MatchSeriesFormat, label: 'MD3' },
+                              { id: 'BO5' as MatchSeriesFormat, label: 'MD5' },
+                            ] as const
+                          ).map((sf) => (
+                            <button
+                              key={sf.id}
+                              type="button"
+                              onClick={() => {
+                                playSfx('CLICK');
+                                setSeriesFormat(sf.id);
+                              }}
+                              className={`flex-1 rounded-md border px-2 py-1.5 font-mono text-[10.5px] font-bold transition-all duration-150 active:scale-95 ${
+                                seriesFormat === sf.id
+                                  ? 'border-cyan-400/80 bg-cyan-950/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
+                                  : 'border-white/10 bg-black/40 text-slate-400 hover:border-white/25 hover:text-white'
+                              }`}
+                            >
+                              {sf.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
+                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                          Regras
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('CLICK');
+                            setRulesMode((prev) =>
+                              prev === 'OFFICIAL_MTG'
+                                ? 'SCANFORGE_HYBRID'
+                                : 'OFFICIAL_MTG'
+                            );
+                          }}
+                          title="Alterna entre Regras Oficiais MTG 2026 (sem Locais/Mugic) e Híbrido Perim"
+                          className={`w-full rounded-md border px-2 py-1.5 font-mono text-[10.5px] font-bold transition-all duration-150 active:scale-95 ${
+                            rulesMode === 'OFFICIAL_MTG'
+                              ? 'border-emerald-400/80 bg-emerald-950/60 text-emerald-200'
+                              : 'border-amber-400/70 bg-amber-950/50 text-amber-200'
+                          }`}
+                        >
+                          {rulesMode === 'OFFICIAL_MTG' ? '⚖️ MTG Oficial' : '🌀 Híbrido Perim'}
+                        </button>
+                        <p className="mt-1 font-mono text-[8.5px] leading-snug text-slate-500">
+                          {rulesMode === 'OFFICIAL_MTG'
+                            ? 'Regras oficiais 2026, sem Locais/Mugic.'
+                            : 'Locais, Mugic e regras híbridas de Perim.'}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                 )}
 
                 {/* Prominent Deck Selector + Auto-Filtered Legal Formats */}
                 <div className="mx-auto w-full max-w-3xl space-y-2.5 rounded-xl border border-[#c99a45]/45 bg-black/70 p-3 text-left backdrop-blur-md">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-display text-[10.5px] font-bold uppercase tracking-wider text-[#f2cf84]">
-                      Seu Deck ({decks.length} disponível{decks.length === 1 ? '' : 'is'})
+                    <span className="inline-flex items-center gap-2 font-display text-[10.5px] font-bold uppercase tracking-wider text-[#f2cf84]">
+                      Seu Deck
+                      <span className="rounded-full border border-[#f2cf84]/40 bg-[#2e2310]/80 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-normal text-[#f6dc9c]">
+                        {decks.length} {decks.length === 1 ? 'disponível' : 'disponíveis'}
+                      </span>
                     </span>
                     <button
                       type="button"
@@ -4047,8 +4240,27 @@ export function DuelBoard() {
                     </button>
                   </div>
 
+                  {!isRankedMode && !isCareerMode && collectionDeckCheck.missing.length > 0 && (
+                    <div
+                      title={collectionDeckCheck.missing
+                        .map(
+                          (i) =>
+                            `${CARDS_BY_ID.get(i.cardId)?.name ?? i.cardId}: falta(m) ${i.missing} cópia(s)`
+                        )
+                        .join('\n')}
+                      className="flex items-start gap-2 rounded-lg border border-rose-500/45 bg-rose-950/55 px-2.5 py-1.5 font-mono text-[10px] font-semibold text-rose-200"
+                    >
+                      <span className="text-xs leading-none">🔒</span>
+                      <span>
+                        {collectionDeckCheck.missing.length} carta(s) do deck não estão na sua coleção.
+                        Só é possível usar terrenos básicos e cartas tiradas de boosters — abra
+                        boosters ou ajuste o deck para jogar.
+                      </span>
+                    </div>
+                  )}
+
                   {/* Horizontal Selectable Deck Strip */}
-                  <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+                  <div className="duel-deck-strip flex snap-x gap-2 overflow-x-auto pb-1.5">
                     {decks.map((d) => {
                       const isSel = d.id === activeDeck?.id;
                       const totalCards = d.entries.reduce((sum, e) => sum + e.qty, 0);
@@ -4061,10 +4273,10 @@ export function DuelBoard() {
                             playSfx('CLICK');
                             selectActiveDeck(d.id);
                           }}
-                          className={`flex min-w-[165px] shrink-0 flex-col gap-1 rounded-lg border px-3 py-2 text-left transition ${
+                          className={`duel-card-pop flex min-w-[168px] shrink-0 snap-start flex-col gap-1 rounded-lg border px-3 py-2 text-left transition-all duration-200 active:scale-[0.98] ${
                             isSel
-                              ? 'border-[#f2cf84] bg-[#2e2310]/85 ring-1 ring-[#f2cf84]/70 shadow-[0_0_16px_rgba(214,169,84,0.28)]'
-                              : 'border-white/15 bg-[#0c1018]/90 hover:border-white/35 hover:bg-[#141a26]'
+                              ? 'duel-selected-glow border-[#f2cf84] bg-[#2e2310]/85 ring-1 ring-[#f2cf84]/70'
+                              : 'border-white/15 bg-[#0c1018]/90 hover:-translate-y-0.5 hover:border-white/35 hover:bg-[#141a26]'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-1.5">
@@ -4079,8 +4291,13 @@ export function DuelBoard() {
                               {totalCards}c{sbCards > 0 ? ` +${sbCards} SB` : ''}
                             </span>
                           </div>
-                          <span className="truncate font-display text-xs font-extrabold text-white">
-                            {d.name}
+                          <span className="flex items-center justify-between gap-1">
+                            <span className="truncate font-display text-xs font-extrabold text-white">
+                              {d.name}
+                            </span>
+                            {isSel && (
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#f2cf84]" />
+                            )}
                           </span>
                         </button>
                       );
@@ -4088,7 +4305,7 @@ export function DuelBoard() {
                   </div>
 
                   {/* Legal Formats for Selected Complete Deck */}
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-white/10 pt-2">
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/10 bg-[#0c1018]/60 p-2">
                     <span className="mr-1 font-mono text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
                       Formatos válidos:
                     </span>
@@ -4116,13 +4333,13 @@ export function DuelBoard() {
                           }}
                           className={`rounded-md border px-2 py-1 font-mono text-[10px] font-bold transition ${
                             !legal
-                              ? 'cursor-not-allowed border-white/5 bg-black/35 text-slate-600 line-through opacity-55'
+                              ? 'cursor-not-allowed border-white/5 bg-black/30 text-slate-600 opacity-60'
                               : active
                                 ? 'border-[#f2cf84] bg-[#d6a954] text-[#0a0d13] shadow'
                                 : 'border-emerald-400/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/50'
                           }`}
                         >
-                          {legal ? '✔ ' : '✕ '}
+                          {legal ? '✔ ' : '🔒 '}
                           {f.shortLabel} ({f.startingLife} HP)
                         </button>
                       );
@@ -4130,14 +4347,22 @@ export function DuelBoard() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <div className="mx-auto flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/[0.07] bg-black/35 px-2 py-1">
                   <GameButton
                     variant="ghost"
                     size="sm"
                     onClick={() => setShowConfigDrawer((v) => !v)}
                   >
+                    <span
+                      className={`inline-block transition-transform duration-200 ${
+                        showConfigDrawer ? 'rotate-180' : ''
+                      }`}
+                    >
+                      ▾
+                    </span>
                     {showConfigDrawer ? 'Ocultar Opções' : 'Opções Avançadas'}
                   </GameButton>
+                  <span className="h-4 w-px bg-white/10" />
                   <GameButton
                     variant="ghost"
                     size="sm"
@@ -4150,7 +4375,7 @@ export function DuelBoard() {
 
                 {/* Inline Expandable Options inside the SAME single Arena screen */}
                 {showConfigDrawer && (
-                  <div className="mx-auto grid max-w-3xl grid-cols-1 gap-2 rounded-[8px] border border-[#c99a45]/40 bg-black/70 p-3 text-left backdrop-blur-md sm:grid-cols-2 md:grid-cols-3">
+                  <div className="duel-panel-expand mx-auto grid max-w-3xl grid-cols-1 gap-2 rounded-[8px] border border-[#c99a45]/40 bg-black/70 p-3 text-left backdrop-blur-md sm:grid-cols-2 md:grid-cols-3">
                     <label className="space-y-1">
                       <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
                         Formato
@@ -4273,24 +4498,99 @@ export function DuelBoard() {
               </>
             )}
 
-            <GameButton
-              variant="primary"
-              size="lg"
-              onClick={startArenaMatch}
-              className="arena-cta-shimmer w-full max-w-sm py-3.5 text-base tracking-[0.12em]"
-            >
-              <Swords className="h-5 w-5" />
-              {isRankedMode ? 'Jogar Ranked' : 'Iniciar Duelo'}
-            </GameButton>
+            <div className="space-y-3">
+              {!storyChapter && (
+                <div className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full border border-white/[0.08] bg-black/45 px-3 py-1 font-mono text-[9.5px] text-slate-300">
+                  <span className="font-bold text-[#f2cf84]">
+                    {isRankedMode ? 'Ranked' : 'Duelo Livre'}
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span>{format === 'FFA4' ? '4P' : format}</span>
+                  <span className="text-slate-600">·</span>
+                  <span>{difficulty}★</span>
+                  <span className="text-slate-600">·</span>
+                  <span>
+                    {rulesMode === 'OFFICIAL_MTG' ? 'MTG Oficial' : 'Híbrido'}
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span className="max-w-[150px] truncate text-sky-300">
+                    {activeDeck?.name ?? 'Sem deck'}
+                  </span>
+                </div>
+              )}
+              <GameButton
+                variant="primary"
+                size="lg"
+                onClick={startArenaMatch}
+                className="arena-cta-shimmer w-full max-w-sm py-3.5 text-base tracking-[0.12em]"
+              >
+                <Swords className="h-5 w-5" />
+                {isRankedMode ? 'Jogar Ranked' : 'Iniciar Duelo'}
+              </GameButton>
+            </div>
           </div>
         </div>
       ) : (
         /* FULL-VIEWPORT RESPONSIVE EDHPLAY TABLETOP + FLUID MTG ARENA AUTOMATION */
         <div className="relative w-full space-y-1.5">
-          {/* Dedicated Top Bar: Non-Overlapping Live Action Ticker + Automation Toggles + Speed */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#111620] px-2.5 py-1.5 text-[11px]">
+          {/* Dedicated Top Bar: Phase/Turn HUD + Live Action Ticker + Automation Toggles + Speed */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-gradient-to-r from-[#111620] via-[#0d1420] to-[#111620] px-2.5 py-1.5 text-[11px] shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
+            {/* Phase / Turn HUD chip — always visible (color-coded by phase tone) */}
+            <div
+              key={`hud-${arena.turn}-${arena.activeSeatId}-${arena.phase}`}
+              title={`Turno ${arena.turn} · ${liveActiveIsPlayer ? 'Sua vez' : (liveActiveSeat?.name ?? 'NPC')} · ${livePhaseMeta.label}`}
+              className={`arena-turn-flash flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1 ${
+                livePhaseMeta.tone === 'combat'
+                  ? 'border-orange-400/60 bg-orange-950/50'
+                  : livePhaseMeta.tone === 'main'
+                    ? 'border-[#d6a954]/50 bg-[#1a1408]/80'
+                    : 'border-white/10 bg-black/40'
+              }`}
+            >
+              <span
+                className={`flex h-6 w-6 items-center justify-center rounded-md ${
+                  livePhaseMeta.tone === 'combat'
+                    ? 'bg-orange-400/90 text-[#1a0f00]'
+                    : 'bg-[#d6a954]/90 text-[#0a0d13]'
+                }`}
+              >
+                {livePhaseMeta.tone === 'combat' ? (
+                  <Swords className="h-3.5 w-3.5" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+              </span>
+              <div className="leading-tight">
+                <p className="flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                  Turno {arena.turn}
+                  <span
+                    className={`rounded px-1 py-0.5 text-[8.5px] font-black tracking-normal ${
+                      liveActiveIsPlayer
+                        ? 'bg-[#d6a954] text-[#0a0d13]'
+                        : 'bg-rose-500/85 text-white'
+                    }`}
+                  >
+                    {liveActiveIsPlayer
+                      ? 'VOCÊ'
+                      : liveActiveSeat?.name.split(' ')[0] ?? 'NPC'}
+                  </span>
+                </p>
+                <p
+                  className={`font-display text-[11px] font-extrabold ${
+                    livePhaseMeta.tone === 'combat'
+                      ? 'text-orange-200'
+                      : livePhaseMeta.tone === 'main'
+                        ? 'text-[#f0cb7f]'
+                        : 'text-slate-200'
+                  }`}
+                >
+                  {livePhaseMeta.label}
+                </p>
+              </div>
+            </div>
+
             {/* Left: Dedicated Live Action & NPC Ticker (NEVER covers battlefield cards!) */}
-            <div className="flex min-w-[210px] flex-1 items-center gap-2 overflow-hidden">
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
               {llmBossBanner && (
                 <span
                   title={
@@ -4956,46 +5256,61 @@ export function DuelBoard() {
                 </span>
               </button>
 
-              {/* Compact Mobile Turn & Phase Pill */}
-              <span className="inline-flex items-center gap-1 rounded-lg border border-[#d6a954]/35 bg-[#19140b] px-2 py-1 font-mono text-[10px] font-bold text-[#f0cb7f] lg:hidden">
-                T{arena.turn} ·{' '}
-                {arena.activeSeatId === 'PLAYER'
-                  ? arena.phase === 'MAIN_1'
-                    ? 'MAIN 1'
-                    : arena.phase === 'MAIN_2'
-                      ? 'MAIN 2'
-                      : 'COMBATE'
-                  : 'IA'}
+              {/* Compact Mobile Turn & Phase Pill (active-seat aware) */}
+              <span
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold lg:hidden ${
+                  livePhaseMeta.tone === 'combat'
+                    ? 'border-orange-400/50 bg-orange-950/50 text-orange-200'
+                    : 'border-[#d6a954]/35 bg-[#19140b] text-[#f0cb7f]'
+                }`}
+              >
+                T{arena.turn} · {livePhaseMeta.short}
+                {!liveActiveIsPlayer && liveActiveSeat
+                  ? ` · ${liveActiveSeat.name.split(' ')[0]}`
+                  : ''}
               </span>
 
-              {/* Turn & Phase Progress Breadcrumb */}
+              {/* Turn & Phase Progress Breadcrumb — all phases, active-seat aware */}
               <div className="hidden items-center gap-1 rounded-lg border border-white/[0.07] bg-[#0a0d13] px-2.5 py-1.5 lg:flex">
-                <span className="mr-1 font-mono text-xs font-bold text-[#f0cb7f]">
+                <span className="mr-1 flex items-center gap-1 font-mono text-xs font-bold text-[#f0cb7f]">
                   T{arena.turn}
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[9px] font-black ${
+                      liveActiveIsPlayer
+                        ? 'bg-[#d6a954] text-[#0a0d13]'
+                        : 'bg-rose-500/85 text-white'
+                    }`}
+                  >
+                    {liveActiveIsPlayer
+                      ? 'VOCÊ'
+                      : liveActiveSeat?.name.split(' ')[0] ?? 'NPC'}
+                  </span>
                 </span>
-                {(
-                  [
-                    { id: 'MAIN_1', label: 'Main 1' },
-                    { id: 'COMBAT_DECLARE_ATTACKERS', label: 'Combate' },
-                    { id: 'COMBAT_DAMAGE', label: 'Dano' },
-                    { id: 'MAIN_2', label: 'Main 2' },
-                  ] as const
-                ).map((ph) => {
-                  const isCurr =
-                    arena.activeSeatId === 'PLAYER' && arena.phase === ph.id;
-                  return (
-                    <span
-                      key={ph.id}
-                      className={`rounded px-2 py-0.5 font-display text-[10px] font-bold ${
-                        isCurr
-                          ? 'bg-[#d6a954] text-[#0a0d13]'
-                          : 'text-slate-500'
-                      }`}
-                    >
-                      {ph.label}
-                    </span>
-                  );
-                })}
+                <div className="flex items-center gap-0.5">
+                  {PHASE_ORDER.map((ph) => {
+                    const meta = PHASE_META[ph];
+                    const idx = PHASE_ORDER.indexOf(ph);
+                    const isCurr = arena.phase === ph;
+                    const isPast = idx < livePhaseIndex;
+                    return (
+                      <span
+                        key={ph}
+                        title={meta.label}
+                        className={`rounded px-1.5 py-0.5 font-display text-[9.5px] font-bold transition-colors ${
+                          isCurr
+                            ? meta.tone === 'combat'
+                              ? 'bg-orange-400 text-[#1a0f00] shadow-[0_0_10px_rgba(251,146,60,0.55)]'
+                              : 'bg-[#d6a954] text-[#0a0d13] shadow-[0_0_10px_rgba(214,169,84,0.5)]'
+                            : isPast
+                              ? 'text-slate-300'
+                              : 'text-slate-600'
+                        }`}
+                      >
+                        {meta.short}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -5555,7 +5870,53 @@ export function DuelBoard() {
               </div>
             )}
 
-            {arena.winnerTeam === 'A' && (
+            {isCareerMode && careerResult && (
+              <div
+                className={`space-y-2 rounded-[7px] border p-3 text-xs ${
+                  careerResult.won
+                    ? 'border-emerald-400/45 bg-emerald-950/30'
+                    : 'border-rose-500/45 bg-rose-950/30'
+                }`}
+              >
+                <p
+                  className={`inline-flex items-center gap-1.5 font-mono text-sm font-bold ${
+                    careerResult.won ? 'text-[#f2cf84]' : 'text-rose-300'
+                  }`}
+                >
+                  {careerResult.won ? (
+                    <>
+                      <Coins className="h-4 w-4" />+{careerResult.goldGained} Gold
+                      na carreira
+                    </>
+                  ) : (
+                    <>Derrota — prêmio 0 Gold · Taxa {careerResult.goldSpent}G não
+                    reembolsada</>
+                  )}
+                </p>
+                {careerResult.postMatchEvent && (
+                  <p className="text-slate-300">
+                    <strong>{careerResult.postMatchEvent.label}:</strong>{' '}
+                    {careerResult.postMatchEvent.description}
+                    {careerResult.postMatchEvent.goldDelta > 0
+                      ? ` (+${careerResult.postMatchEvent.goldDelta}G)`
+                      : ''}
+                  </p>
+                )}
+                {careerResult.trophy && (
+                  <p className="font-semibold text-[#f6dc9c]">
+                    🏆 Troféu conquistado: {careerResult.trophy.label}
+                  </p>
+                )}
+                {claimMsg && (
+                  <p className="inline-flex items-center gap-1 font-semibold text-emerald-400">
+                    <CheckCircle2 className="h-4 w-4" />
+                    {claimMsg}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {!isCareerMode && arena.winnerTeam === 'A' && (
               <div className="space-y-2 rounded-[7px] border border-[#c99a45]/40 bg-black/45 p-3 text-xs">
                 <p className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-[#f2cf84]">
                   <Coins className="h-4 w-4" />+
@@ -5606,7 +5967,16 @@ export function DuelBoard() {
                   📦 Voltar à Mesa de Draft
                 </Link>
               )}
-              {arena.winnerTeam === 'A' && !arena.bountyClaimed && (
+              {isCareerMode && (
+                <Link
+                  href="/career"
+                  onClick={() => playSfx('PORTAL')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#166534] bg-gradient-to-b from-[#4ade80] via-[#16a34a] to-[#15803d] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#052e16] shadow-lg hover:brightness-110"
+                >
+                  🏆 Voltar ao Circuito
+                </Link>
+              )}
+              {!isCareerMode && arena.winnerTeam === 'A' && !arena.bountyClaimed && (
                 <GameButton
                   variant="primary"
                   size="sm"
@@ -5700,14 +6070,16 @@ export function DuelBoard() {
                 <History className="h-3.5 w-3.5" />
                 Histórico
               </GameButton>
-              <GameButton
-                variant="secondary"
-                size="sm"
-                onClick={startArenaMatch}
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Revanche
-              </GameButton>
+              {!isCareerMode && (
+                <GameButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={startArenaMatch}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Revanche
+                </GameButton>
+              )}
               <GameButton
                 variant="ghost"
                 size="sm"

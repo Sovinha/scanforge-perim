@@ -1,0 +1,74 @@
+{
+  "id": "taxes-ghostly-prison",
+  "description": "Ghostly Prison taxes {2} per attacker; with only 2 untapped Plains, only 1 of 2 attackers can be declared and both Plains are tapped to pay.",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_ghostly-prison",
+        "name": "Ghostly Prison",
+        "colors": ["W"],
+        "manaCost": "{2}{W}",
+        "cmc": 3,
+        "type": "ENCHANTMENT",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 10,
+        "goldPrice": 10,
+        "tierCap": "RARE",
+        "regionTag": "TST"
+      },
+      "exactName": "Ghostly Prison",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "1",
+      "oracleText": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you.",
+      "typeLine": "Enchantment"
+    }
+  ],
+  "tags": ["taxes", "combat"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["plains"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 4
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "PLAYER": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "a1", "cardId": "keldon-marauders", "controller": "PLAYER" },
+          { "instanceId": "a2", "cardId": "goblin-guide", "controller": "PLAYER" },
+          { "instanceId": "l1", "cardId": "plains", "controller": "PLAYER" },
+          { "instanceId": "l2", "cardId": "plains", "controller": "PLAYER" }
+        ]
+      },
+      "AI_1": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "gp", "cardId": "sf_ghostly-prison", "controller": "AI_1" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["a1", "a2"], "defenderSeatId": "AI_1" }
+  ],
+  "assertions": [
+    { "path": "combat.attackers.length", "op": "eq", "value": 1, "message": "2 terrenos só pagam 1 atacante ({2} por criatura)" },
+    { "path": "seats.PLAYER.battlefield[2].tapped", "op": "eq", "value": true, "message": "Primeira Planície deve ser virada para pagar a taxa" },
+    { "path": "seats.PLAYER.battlefield[3].tapped", "op": "eq", "value": true, "message": "Segunda Planície deve ser virada para pagar a taxa" },
+    { "path": "highlights.eliminations", "op": "eq", "value": 0, "message": "Nenhuma eliminação neste duelo" }
+  ],
+  "oracleNotes": [
+    "Ghostly Prison: attackers' controller pays {2} per attacking creature; if they cannot pay, the creature can't attack."
+  ]
+}

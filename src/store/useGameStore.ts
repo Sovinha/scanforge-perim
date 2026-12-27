@@ -19,6 +19,7 @@ import {
 import { QUESTS_BY_ID, type QuestMetrics } from '@/engine/quests';
 import { rollScan } from '@/engine/scanner';
 import { isOfficialMtgCard } from '@/engine/scryfallArt';
+import { isCardGloballySupported } from '@/engine/cardAudit';
 import { setSfxEnabled } from '@/engine/sfx';
 import {
   STORY_CHAPTERS_BY_ID,
@@ -43,60 +44,51 @@ import type {
 export const INITIAL_GOLD = 150;
 export const INITIAL_SCAN_SHARDS = 30;
 export const STORAGE_KEY = 'scanforge-perim-save-v2';
-export const SAVE_SCHEMA_VERSION = 3;
+// v4: starting collection is BASIC LANDS ONLY — every other playable card must come from boosters.
+export const SAVE_SCHEMA_VERSION = 4;
+
+const INITIAL_BASIC_LAND_IDS = ['plains', 'island', 'swamp', 'mountain', 'forest'];
 
 const STARTER_DECK: DeckArchetype = {
   id: 'deck-starter-perim',
-  name: 'Deck Básico Iniciante',
+  name: 'Deck Básico (Terrenos)',
   format: 'Perim Starter',
   era: 'Sprint 1',
   tier: 'Starter',
   npcId: 'player',
-  colors: ['G', 'R'],
+  colors: ['W', 'U', 'B', 'R', 'G'],
   regionId: 'reg-nexus-hub',
   locationId: 'loc-ancient-forest',
   gearId: 'gear-mugic-conduit',
   mugicFocus: 'PUMP',
   entries: [
-    { cardId: 'forest', qty: 6 },
-    { cardId: 'mountain', qty: 6 },
-    { cardId: 'plains', qty: 2 },
-    { cardId: 'llanowar-elves', qty: 2 },
-    { cardId: 'ornithopter', qty: 2 },
-    { cardId: 'savannah-lions', qty: 2 },
-    { cardId: 'rampant-growth', qty: 2 },
-    { cardId: 'cultivate', qty: 1 },
+    { cardId: 'plains', qty: 8 },
+    { cardId: 'island', qty: 8 },
+    { cardId: 'swamp', qty: 8 },
+    { cardId: 'mountain', qty: 8 },
+    { cardId: 'forest', qty: 8 },
   ],
 };
-
-const STARTER_CARD_IDS = new Set(STARTER_DECK.entries.map((entry) => entry.cardId));
 
 const INITIAL_UNLOCKED_REGIONS = ALL_REGIONS.filter(
   (r) => r.unlockWinsRequired <= 0
 ).map((r) => r.id);
 
 function buildInitialScans(): ScanInstance[] {
-  // Start humble for Map & Story progression: only basic starter cards (upgrade via boosters!)
-  const starterUniqueIds = Array.from(STARTER_CARD_IDS);
-  return starterUniqueIds
-    .map((cid, index) => {
-      const card = ALL_CARDS.find((c) => c.id === cid);
-      if (!card) return null;
-      const serial = String(index + 1).padStart(3, '0');
-      const shortId = card.id
-        .replace(/[^a-zA-Z0-9]/g, '')
-        .slice(0, 4)
-        .toUpperCase()
-        .padEnd(4, 'X');
-      return {
-        scanId: `seed_scan_${serial}_${card.id}`,
-        cardId: card.id,
-        scanCode: `INI-${shortId}-${serial}-STD`,
-        quality: 'STANDARD' as ScanQuality,
-        lockedInDeck: true,
-      };
-    })
-    .filter((s): s is ScanInstance => s !== null);
+  // Start with ONLY the five basic lands. Every other card must be pulled from boosters!
+  return INITIAL_BASIC_LAND_IDS.map((cid, index) => {
+    const card = ALL_CARDS.find((c) => c.id === cid);
+    if (!card) return null;
+    const serial = String(index + 1).padStart(3, '0');
+    const shortId = card.id.slice(0, 4).toUpperCase().padEnd(4, 'X');
+    return {
+      scanId: `seed_scan_${serial}_${card.id}`,
+      cardId: card.id,
+      scanCode: `BAS-${shortId}-${serial}-STD`,
+      quality: 'STANDARD' as ScanQuality,
+      lockedInDeck: false,
+    };
+  }).filter((s): s is ScanInstance => s !== null);
 }
 
 function generateBlackMarketOffers(day: number): BlackMarketOffer[] {
@@ -199,6 +191,7 @@ function getInitialDataState() {
     } as Record<CupTierId, number>,
     marketDay: 1,
     blackMarketOffers: generateBlackMarketOffers(1),
+    deckBuilderMode: 'CAREER' as DeckBuilderMode,
   };
 }
 
@@ -234,6 +227,12 @@ export interface DuelVictoryResult {
 }
 
 export type BoosterPackType = 'CLASSIC' | 'GUILD' | 'RIFT';
+
+/**
+ * CAREER: deck building is restricted to the collection (basic lands + booster pulls).
+ * FULL: every card in the catalog is freely available for deck building.
+ */
+export type DeckBuilderMode = 'CAREER' | 'FULL';
 
 export const BOOSTER_COSTS: Record<BoosterPackType, number> = {
   CLASSIC: 40,
@@ -305,6 +304,7 @@ export interface GameState {
   tournamentsWon: Record<CupTierId, number>;
   marketDay: number;
   blackMarketOffers: BlackMarketOffer[];
+  deckBuilderMode: DeckBuilderMode;
 
   addGold: (amount: number) => void;
   addXp: (amount: number) => void;
@@ -359,6 +359,8 @@ export interface GameState {
   addBoosterTokens: (amount: number) => void;
   consumeBoosterToken: () => boolean;
   addScan: (scan: ScanInstance) => void;
+  addScans: (scans: ScanInstance[]) => void;
+  setDeckBuilderMode: (mode: DeckBuilderMode) => void;
   buyCard: (cardId: string, biome?: string) => BuyCardResult;
   buyBlackMarketOffer: (offerId: string) => BuyCardResult;
   refreshMarket: (costGold?: number) => boolean;
@@ -422,6 +424,15 @@ export function migrateSave(raw: unknown): {
 
   const input = raw as Partial<GameState>;
   let removedInvalidRefs = 0;
+
+  // v4 collection reset: the starting collection is now BASIC LANDS ONLY, and every
+  // other playable card must be pulled from boosters. Older saves are reset on this axis
+  // while keeping their gold/tokens/story progression intact.
+  const storedSchemaVersion =
+    typeof (input as { schemaVersion?: unknown }).schemaVersion === 'number'
+      ? (input as { schemaVersion: number }).schemaVersion
+      : 0;
+  const resetCollectionToBasics = storedSchemaVersion < 4;
 
   const validScans = Array.isArray(input.scans)
     ? input.scans.filter((s) => {
@@ -517,10 +528,10 @@ export function migrateSave(raw: unknown): {
         typeof input.boosterTokens === 'number' && Number.isFinite(input.boosterTokens)
           ? Math.max(0, Math.round(input.boosterTokens))
           : defaults.boosterTokens,
-      scans: validScans,
-      favoriteCardIds: safeFavorites,
-      decks: safeDecks,
-      activeDeckId: safeActiveDeckId,
+      scans: resetCollectionToBasics ? defaults.scans : validScans,
+      favoriteCardIds: resetCollectionToBasics ? [] : safeFavorites,
+      decks: resetCollectionToBasics ? defaults.decks : safeDecks,
+      activeDeckId: resetCollectionToBasics ? defaults.activeDeckId : safeActiveDeckId,
       activeLocationId:
         typeof input.activeLocationId === 'string'
           ? input.activeLocationId
@@ -612,6 +623,8 @@ export function migrateSave(raw: unknown): {
       blackMarketOffers: Array.isArray(input.blackMarketOffers)
         ? input.blackMarketOffers
         : defaults.blackMarketOffers,
+      deckBuilderMode:
+        input.deckBuilderMode === 'FULL' ? 'FULL' : defaults.deckBuilderMode,
       schemaVersion: SAVE_SCHEMA_VERSION,
     },
   };
@@ -933,6 +946,7 @@ export const useGameStore = create<GameState>()(
           tournamentsWon: s.tournamentsWon,
           marketDay: s.marketDay,
           blackMarketOffers: s.blackMarketOffers,
+          deckBuilderMode: s.deckBuilderMode,
         };
         return JSON.stringify(snapshot, null, 2);
       },
@@ -1005,6 +1019,22 @@ export const useGameStore = create<GameState>()(
           scans: [scan, ...state.scans],
           xp: state.xp + (scan.quality === 'PRISMATIC' ? 25 : 10),
         }));
+      },
+
+      addScans: (newScans) => {
+        if (newScans.length === 0) return;
+        const xpGain = newScans.reduce(
+          (sum, scan) => sum + (scan.quality === 'PRISMATIC' ? 25 : 10),
+          0
+        );
+        set((state) => ({
+          scans: [...newScans, ...state.scans],
+          xp: state.xp + xpGain,
+        }));
+      },
+
+      setDeckBuilderMode: (mode) => {
+        set({ deckBuilderMode: mode === 'FULL' ? 'FULL' : 'CAREER' });
       },
 
       buyCard: (cardId, biome = 'NEUTRAL') => {
@@ -1271,7 +1301,12 @@ export const useGameStore = create<GameState>()(
           ownedCounts.set(basic, Math.max(24, ownedCounts.get(basic) ?? 0));
         }
 
-        let entries: DeckEntry[] = arch.entries.map((e) => ({ ...e }));
+        let entries: DeckEntry[] = arch.entries
+          .filter((e) => {
+            const card = CARDS_BY_ID.get(e.cardId);
+            return !card || isCardGloballySupported(card);
+          })
+          .map((e) => ({ ...e }));
         let replacedCount = 0;
 
         if (autoReplaceMissing) {
@@ -1279,7 +1314,9 @@ export const useGameStore = create<GameState>()(
           const usedCounts = new Map<string, number>();
 
           for (const entry of arch.entries) {
-            const owned = ownedCounts.get(entry.cardId) ?? 0;
+            const cardDef = CARDS_BY_ID.get(entry.cardId);
+            const supported = !cardDef || isCardGloballySupported(cardDef);
+            const owned = supported ? (ownedCounts.get(entry.cardId) ?? 0) : 0;
             const keepQty = Math.min(entry.qty, owned);
             const missingQty = entry.qty - keepQty;
 
@@ -1295,11 +1332,13 @@ export const useGameStore = create<GameState>()(
             }
 
             for (let m = 0; m < missingQty; m += 1) {
-              const sub = findAutoReplacementCard(
+              const subRaw = findAutoReplacementCard(
                 entry.cardId,
                 ownedCounts,
                 usedCounts
               );
+              const sub =
+                subRaw && isCardGloballySupported(subRaw) ? subRaw : undefined;
               const chosenId = sub?.id ?? entry.cardId;
               if (sub) replacedCount += 1;
               finalMap.set(chosenId, (finalMap.get(chosenId) ?? 0) + 1);
@@ -1602,27 +1641,7 @@ export const useGameStore = create<GameState>()(
           gold: 0,
           scanShards: 0,
           xp: 0,
-          scans: [],
           duelHistory: [],
-          decks: [
-            {
-              id: 'deck-basic-lands-only',
-              name: 'Coleção Vazia (Só Terrenos)',
-              format: 'CASUAL',
-              era: '2026',
-              npcId: 'npc-player',
-              colors: ['C'],
-              tier: 'Starter',
-              entries: [
-                { cardId: 'plains', qty: 12 },
-                { cardId: 'island', qty: 12 },
-                { cardId: 'swamp', qty: 12 },
-                { cardId: 'mountain', qty: 12 },
-                { cardId: 'forest', qty: 12 },
-              ],
-            },
-          ],
-          activeDeckId: 'deck-basic-lands-only',
         });
       },
     }),

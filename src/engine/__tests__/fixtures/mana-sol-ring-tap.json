@@ -1,0 +1,37 @@
+{
+  "id": "mana-sol-ring-tap",
+  "description": "Sol Ring taps for two colorless mana (TAP_ADD_CC) and becomes tapped.",
+  "tags": ["auto-tap"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["mountain", "shock"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 3
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "manaPool": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 },
+        "battlefield": [
+          { "instanceId": "p_sol", "cardId": "sol-ring", "controller": "PLAYER" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    { "op": "tapMana", "seatId": "PLAYER", "permanentId": "p_sol" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.manaPool.C", "op": "eq", "value": 2, "message": "Sol Ring deve gerar {C}{C}" },
+    { "path": "seats.PLAYER.battlefield[0].tapped", "op": "eq", "value": true, "message": "Sol Ring deve ficar virado" }
+  ],
+  "oracleNotes": [
+    "Sol Ring: {T}: Add {C}{C}."
+  ]
+}

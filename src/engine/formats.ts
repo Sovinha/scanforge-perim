@@ -1,4 +1,5 @@
 import { getCardBanInfo } from './banlist';
+import { isCardGloballySupported } from './cardAudit';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import {
   ALL_LEGENDARY_CARD_IDS,
@@ -399,7 +400,9 @@ export function buildLegalNpcDeckForFormat(
     if (preferredCommanderId && isLegalCommanderCard(preferredCommanderId)) {
       chosenCommanderId = preferredCommanderId;
     } else {
-      const legalCommanders = ALL_CARDS.filter((c) => isLegalCommanderCard(c.id));
+      const legalCommanders = ALL_CARDS.filter(
+        (c) => isLegalCommanderCard(c.id) && isCardGloballySupported(c)
+      );
       const bestMatch =
         legalCommanders.find((c) => {
           const cols = getCardIdentityColors(c);
@@ -420,6 +423,8 @@ export function buildLegalNpcDeckForFormat(
     const card = CARDS_BY_ID.get(id);
     if (!card) continue;
     if (!isCardLegalInFormat(id, formatId)) continue;
+    // Global quarantine: unsupported/quarantined cards are stripped from decks.
+    if (!isCardGloballySupported(card)) continue;
     if (allowedIdentity && !isWithinColorIdentity(card, allowedIdentity)) continue;
     if (chosenCommanderId && id === chosenCommanderId) continue;
 
@@ -443,6 +448,7 @@ export function buildLegalNpcDeckForFormat(
     const legalBackfillPool = ALL_CARDS.filter((c) => {
       if (c.type === 'LAND') return false;
       if (!isCardLegalInFormat(c.id, formatId)) return false;
+      if (!isCardGloballySupported(c)) return false;
       if (chosenCommanderId && c.id === chosenCommanderId) return false;
       return isWithinColorIdentity(c, allowedSet);
     }).sort((a, b) => a.cmc - b.cmc);
@@ -452,6 +458,7 @@ export function buildLegalNpcDeckForFormat(
       (c) =>
         c.type !== 'LAND' &&
         isCardLegalInFormat(c.id, formatId) &&
+        isCardGloballySupported(c) &&
         getCardIdentityColors(c).size === 0 &&
         c.id !== chosenCommanderId
     );

@@ -2,8 +2,17 @@ import type { CardDef } from './types';
 import { LIMITED_SCRYFALL_NAME_BY_ID } from './limitedPool';
 import cardImageManifest from '@/data/cardImageManifest.json';
 
-interface ManifestEntry {
+export interface ManifestEntry {
   exactName: string;
+  oracleId?: string;
+  scryfallId?: string;
+  manaCost?: string;
+  cmc?: number;
+  colors?: string[];
+  colorIdentity?: string[];
+  rarity?: string;
+  power?: string;
+  toughness?: string;
   small: string;
   normal: string;
   artCrop: string;
@@ -18,6 +27,12 @@ const IMAGE_MANIFEST = cardImageManifest as {
   byCardId: Record<string, ManifestEntry>;
   byExactName: Record<string, ManifestEntry>;
 };
+
+export function getCardImageManifestEntry(
+  cardId: string
+): ManifestEntry | undefined {
+  return IMAGE_MANIFEST.byCardId[cardId];
+}
 
 const DYNAMIC_IMAGE_MAP = new Map<
   string,

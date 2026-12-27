@@ -12,6 +12,7 @@
 
 # misc
 .DS_Store
+/artifacts/
 *.pem
 npm-debug.log*
 .env*.local

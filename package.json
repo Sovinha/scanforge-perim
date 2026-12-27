@@ -11,7 +11,14 @@
     "test:smoke": "tsx src/engine/__tests__/smoke.ts",
     "test:arena": "tsx src/engine/__tests__/arenaAutomation.test.ts",
     "test:rules": "tsx src/engine/__tests__/officialMtgRules.test.ts",
-    "test:effects": "tsx src/engine/__tests__/cardEffectsAudit.test.ts"
+    "test:effects": "tsx src/engine/__tests__/cardEffectsAudit.test.ts",
+    "test:audit": "tsx src/engine/__tests__/logAudit.test.ts",
+    "test:fixtures": "tsx src/engine/__tests__/fixtures.test.ts",
+    "test:booster": "tsx src/engine/__tests__/boosterCollection.test.ts",
+    "test:career": "tsx src/engine/__tests__/careerMode.test.ts",
+    "audit:cards": "tsx scripts/audit-cards.ts",
+    "test:targets": "tsx src/engine/__tests__/targetContract.test.ts",
+    "test:quarantine": "tsx src/engine/__tests__/quarantine.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",

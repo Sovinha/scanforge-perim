@@ -1,0 +1,43 @@
+{
+  "id": "stack-etb-trigger-gideon",
+  "description": "Casting Gideon from hand and resolving puts a loyalty counter on it and records exactly one ETB trigger stamped with the permanent's instanceId (no duplicate trigger).",
+  "tags": ["stack", "triggers", "planeswalker"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["plains", "gideon-blackblade"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 3
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": ["gideon-blackblade#h1"],
+        "manaPool": { "W": 2, "U": 0, "B": 0, "R": 0, "G": 0, "C": 1 },
+        "battlefield": []
+      }
+    }
+  },
+  "actions": [
+    { "op": "pushSpellToStackSmart", "seatId": "PLAYER", "cardInstanceId": "gideon-blackblade#h1" },
+    { "op": "resolveTopOfStack" }
+  ],
+  "assertions": [
+    { "path": "stack.length", "op": "eq", "value": 0, "message": "A Pilha deve estar vazia após resolver" },
+    { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 1, "message": "Gideon deve entrar em campo" },
+    { "path": "seats.PLAYER.battlefield[0].counters.loyalty", "op": "eq", "value": 4, "message": "Gideon entra com 4 de Lealdade (modo híbrido)" },
+    { "path": "triggerHistory.length", "op": "eq", "value": 1, "message": "Deve haver exatamente 1 trigger ETB registrado" },
+    { "path": "triggerHistory[0].kind", "op": "eq", "value": "ETB", "message": "Trigger registrado deve ser ETB" },
+    { "path": "triggerHistory[0].sourceName", "op": "eq", "value": "Gideon Lâmina Negra", "message": "Trigger deve apontar para Gideon" },
+    { "path": "triggerHistory[0].sourcePermId", "op": "truthy", "message": "Trigger ETB deve ser carimbada com o instanceId do permanente" },
+    { "path": "triggerHistory[0].turn", "op": "eq", "value": 1, "message": "Trigger deve registrar o turno" }
+  ],
+  "oracleNotes": [
+    "Planeswalker enters with loyalty counters; ETB triggers are recorded once and bound to the entering permanent's instanceId."
+  ]
+}

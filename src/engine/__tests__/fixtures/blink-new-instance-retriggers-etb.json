@@ -1,0 +1,100 @@
+{
+  "id": "blink-new-instance-retriggers-etb",
+  "description": "Blink (exile and return) creates a NEW permanent instanceId (so triggerHistory never flags DUPLICATE_TRIGGER) and re-fires the creature's ETB (Test Owl draws a card).",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_test-owl",
+        "name": "Test Owl",
+        "colors": ["W"],
+        "manaCost": "{1}{W}",
+        "cmc": 2,
+        "type": "CREATURE",
+        "power": 1,
+        "toughness": 1,
+        "keywords": ["Flying"],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 2,
+        "goldPrice": 2,
+        "tierCap": "COMMON",
+        "regionTag": "TST"
+      },
+      "exactName": "Test Owl",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "8",
+      "oracleText": "Flying\nWhen this creature enters, draw a card.",
+      "typeLine": "Creature — Bird"
+    },
+    {
+      "card": {
+        "id": "sf_test-blink",
+        "name": "Test Blink",
+        "colors": ["W"],
+        "manaCost": "{W}",
+        "cmc": 1,
+        "type": "INSTANT",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 1,
+        "goldPrice": 1,
+        "tierCap": "COMMON",
+        "regionTag": "TST"
+      },
+      "exactName": "Test Blink",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "9",
+      "oracleText": "Exile target creature you control, then return it to the battlefield under its owner's control.",
+      "typeLine": "Instant"
+    }
+  ],
+  "tags": ["triggers", "leave-battlefield", "stack"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["plains", "plains"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 6
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": ["sf_test-blink#bl1"],
+        "deck": ["plains", "plains", "plains", "plains"],
+        "manaPool": { "W": 1, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 },
+        "battlefield": [
+          { "instanceId": "p_owl", "cardId": "sf_test-owl", "controller": "PLAYER" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    {
+      "op": "pushSpellToStackSmart",
+      "seatId": "PLAYER",
+      "cardInstanceId": "sf_test-blink#bl1",
+      "target": { "seatId": "PLAYER", "permanentId": "p_owl" }
+    },
+    { "op": "resolveTopOfStack" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 1, "message": "A criatura deve permanecer em campo (exilada e devolvida)" },
+    { "path": "seats.PLAYER.battlefield[0].cardId", "op": "eq", "value": "sf_test-owl", "message": "A criatura devolvida deve ser o Test Owl" },
+    { "path": "seats.PLAYER.battlefield[0].instanceId", "op": "neq", "value": "p_owl", "message": "Blink deve criar nova instância (novo instanceId)" },
+    { "path": "seats.PLAYER.hand.length", "op": "eq", "value": 1, "message": "ETB deve refazer (compra 1 carta); Blink saiu da mão" }
+  ],
+  "oracleNotes": [
+    "Blink exiles then returns the permanent as a new object (new instanceId), so its ETB triggers again.",
+    "Log audit: ETB triggers are keyed by sourcePermId; the new instanceId prevents DUPLICATE_TRIGGER."
+  ]
+}

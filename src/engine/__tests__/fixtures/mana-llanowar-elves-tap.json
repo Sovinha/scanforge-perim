@@ -1,0 +1,37 @@
+{
+  "id": "mana-llanowar-elves-tap",
+  "description": "Llanowar Elves (mana dork) taps for one green mana when it is not summoning sick.",
+  "tags": ["auto-tap"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["forest", "llanowar-elves"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 3
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "manaPool": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 },
+        "battlefield": [
+          { "instanceId": "p_elf", "cardId": "llanowar-elves", "controller": "PLAYER" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    { "op": "tapMana", "seatId": "PLAYER", "permanentId": "p_elf" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.manaPool.G", "op": "eq", "value": 1, "message": "Llanowar Elves deve gerar {G}" },
+    { "path": "seats.PLAYER.battlefield[0].tapped", "op": "eq", "value": true, "message": "Llanowar Elves deve ficar virada" }
+  ],
+  "oracleNotes": [
+    "Llanowar Elves: {T}: Add {G}."
+  ]
+}

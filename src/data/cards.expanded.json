@@ -574,7 +574,7 @@
   },
   {
     "id": "vindicate-decree",
-    "name": "Vindicar do Sindicato",
+    "name": "Vindicate",
     "colors": [
       "W",
       "B"
@@ -585,10 +585,10 @@
     "keywords": [
       "Removal"
     ],
-    "rulesId": "EXILE_CREATURE_GAIN_POWER_LIFE",
+    "rulesId": "VANILLA_KEYWORDS",
     "realBrlRef": 15,
     "goldPrice": 15,
-    "tierCap": "UNCOMMON",
+    "tierCap": "RARE",
     "regionTag": "reg-guild-orzhov"
   },
   {

@@ -1,0 +1,45 @@
+{
+  "id": "2hg-teamlife-shared",
+  "description": "Two-Headed Giant shared life: combat damage to one seat must move the whole team's life and be visible via both per-seat life and the runner's teamLife helper.",
+  "tags": ["combat", "2hg"],
+  "duel": {
+    "format": "2V2",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "twoHeadedGiant": true,
+    "playerDeckCardIds": ["mountain", "shock"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 11
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "PLAYER": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "p_kroxa", "cardId": "kroxa-flame-titan", "controller": "PLAYER" }
+        ]
+      },
+      "ALLY": { "life": 20 },
+      "AI_1": { "life": 20, "battlefield": [] },
+      "AI_2": { "life": 20, "battlefield": [] }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["p_kroxa"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "teamLife.B", "op": "eq", "value": 15, "message": "Vida compartilhada do Time B deve cair para 15" },
+    { "path": "seats.AI_1.life", "op": "eq", "value": 15, "message": "Assento AI_1 reflete a vida do time" },
+    { "path": "seats.AI_2.life", "op": "eq", "value": 15, "message": "Assento AI_2 reflete a vida do time" },
+    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 5, "message": "Dano Causado deve contar os 5 de dano à vida do time adversário" }
+  ],
+  "oracleNotes": [
+    "CR 810.4: Two-Headed Giant teams share a single life total."
+  ]
+}

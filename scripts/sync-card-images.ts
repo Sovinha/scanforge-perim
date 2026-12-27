@@ -48,6 +48,16 @@ const PORTRAIT_NAMES = [
 
 export interface CardImageManifestEntry {
   exactName: string;
+  /** Canonical Scryfall identifiers (single source of truth for card data). */
+  oracleId?: string;
+  scryfallId?: string;
+  manaCost?: string;
+  cmc?: number;
+  colors?: string[];
+  colorIdentity?: string[];
+  rarity?: string;
+  power?: string;
+  toughness?: string;
   small: string;
   normal: string;
   artCrop: string;
@@ -59,19 +69,31 @@ export interface CardImageManifestEntry {
 }
 
 interface ScryfallCardObj {
+  id?: string;
+  oracle_id?: string;
   name: string;
   set?: string;
   set_name?: string;
   collector_number?: string;
   type_line?: string;
   oracle_text?: string;
+  mana_cost?: string;
+  cmc?: number;
+  colors?: string[];
+  color_identity?: string[];
+  rarity?: string;
+  power?: string;
+  toughness?: string;
   image_uris?: {
     small?: string;
     normal?: string;
     art_crop?: string;
   };
   card_faces?: Array<{
+    mana_cost?: string;
     oracle_text?: string;
+    power?: string;
+    toughness?: string;
     image_uris?: {
       small?: string;
       normal?: string;
@@ -118,6 +140,15 @@ async function main() {
       if (!uris?.normal) continue;
       const entry: CardImageManifestEntry = {
         exactName: c.name,
+        oracleId: c.oracle_id,
+        scryfallId: c.id,
+        manaCost: c.mana_cost ?? c.card_faces?.[0]?.mana_cost ?? '',
+        cmc: typeof c.cmc === 'number' ? c.cmc : 0,
+        colors: c.colors ?? [],
+        colorIdentity: c.color_identity ?? [],
+        rarity: c.rarity ?? 'common',
+        power: c.power ?? c.card_faces?.[0]?.power,
+        toughness: c.toughness ?? c.card_faces?.[0]?.toughness,
         small: uris.small ?? uris.normal,
         normal: uris.normal,
         artCrop: uris.art_crop ?? uris.normal,

@@ -15,6 +15,7 @@ import {
 import { ALL_LOCATIONS, CARDS_BY_ID, SEED_NPCS } from '../src/engine/catalog';
 import { validateDeckForFormat } from '../src/engine/formats';
 import { isOfficialMtgCard } from '../src/engine/scryfallArt';
+import { auditDuelState } from '../src/engine/logAudit';
 import type { DeckEntry } from '../src/engine/types';
 
 function expandEntries(entries: DeckEntry[]): string[] {
@@ -155,6 +156,12 @@ for (const cfg of seatConfigs) {
   };
 }
 
+// All seats were forced to 20 HP above; keep the HP-audit baseline consistent with that.
+state = {
+  ...state,
+  startingHpBySeat: { PLAYER: 20, AI_1: 20, AI_2: 20, AI_3: 20 },
+};
+
 // Run step-by-step full automation across all 4 AI seats!
 let stage: AiTurnStage = 'LAND';
 let castsDone = 0;
@@ -233,6 +240,9 @@ const countersEvents = logLines.filter((l) =>
   /marcador|\+1\/\+1|escudo/i.test(l)
 ).length;
 
+// Camada 0 — deterministic post-match audit (no LLM). Fails the CI run on hard errors.
+const audit = auditDuelState(state);
+
 const reportLines: string[] = [
   '# Log do Duelo Simulado — 4 NPCs IA (Azul vs Preto vs Branco vs Incolor)',
   '',
@@ -248,6 +258,10 @@ const reportLines: string[] = [
     const s = state.seats[sid];
     return `- **${s.name}**: ${s.life} HP | Campo: ${s.battlefield.length} | Mão: ${s.hand.length} | Cemitério: ${s.graveyard.length} | Exílio: ${s.exile.length} ${s.eliminated ? '*(Eliminado)*' : ''}`;
   }),
+  '',
+  '## Auditoria Determinística (Camada 0)',
+  `- **Resultado**: ${audit.passed ? 'PASSOU' : 'FALHOU'} · ERROR=${audit.errorCount} · SUSPECT=${audit.suspectCount} · INFO=${audit.infoCount}`,
+  ...audit.findings.map((f) => `- [${f.severity}] ${f.category}: ${f.summary}`),
   '',
   '## Log Completo da Partida',
   ...logLines.map((l, i) => `${i + 1}. ${l}`),
@@ -266,3 +280,13 @@ for (const sid of state.seatOrder) {
   console.log(`  - ${s.name}: ${s.life} HP (Campo=${s.battlefield.length}, Cem=${s.graveyard.length}, Exílio=${s.exile.length})`);
 }
 console.log(`\nLog completo salvo em: ${outPath} (${logLines.length} eventos)`);
+console.log(
+  `Auditoria (Camada 0): ${audit.passed ? 'PASSOU' : 'FALHOU'} · ERROR=${audit.errorCount} · SUSPECT=${audit.suspectCount} · INFO=${audit.infoCount}`
+);
+for (const f of audit.findings) {
+  console.log(`  - [${f.severity}] ${f.category}: ${f.summary}`);
+}
+if (!audit.passed) {
+  console.error('Auditoria determinística encontrou ERROR — falhando o CI.');
+  process.exit(1);
+}

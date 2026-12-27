@@ -1,0 +1,77 @@
+{
+  "id": "layers-token-anthem-intangible-virtue",
+  "description": "A token-scoped anthem (Intangible Virtue) must buff only creature tokens (+1/+1), verified through combat damage: token 1/1 deals 2 and non-token Keldon Marauders 3/3 deals 3 (total 5).",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_test-virtue",
+        "name": "Test Virtue",
+        "colors": ["W"],
+        "manaCost": "{1}{W}",
+        "cmc": 2,
+        "type": "ENCHANTMENT",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 2,
+        "goldPrice": 2,
+        "tierCap": "UNCOMMON",
+        "regionTag": "TST"
+      },
+      "exactName": "Test Virtue",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "13",
+      "oracleText": "Creature tokens you control get +1/+1 and have vigilance.",
+      "typeLine": "Enchantment"
+    }
+  ],
+  "tags": ["layers", "tokens", "combat"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["plains"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 4
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "PLAYER": {
+        "life": 20,
+        "battlefield": [
+          {
+            "instanceId": "p_token",
+            "cardId": "token-soldier",
+            "controller": "PLAYER",
+            "isToken": true,
+            "tokenName": "Ficha Soldado 1/1",
+            "tokenPower": 1,
+            "tokenToughness": 1
+          },
+          { "instanceId": "p_virtue", "cardId": "sf_test-virtue", "controller": "PLAYER" },
+          { "instanceId": "p_marauder", "cardId": "keldon-marauders", "controller": "PLAYER" }
+        ]
+      },
+      "AI_1": { "life": 20, "battlefield": [] }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["p_token", "p_marauder"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "seats.AI_1.life", "op": "eq", "value": 15, "message": "Ficha 1/1 vira 2/2 (+1/+1 só em fichas) + Keldon 3/3 = 5 de dano total" },
+    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 5, "message": "Dano Causado deve ser 5 (2 da ficha + 3 do Keldon)" },
+    { "path": "triggerHistory.length", "op": "eq", "value": 0, "message": "Nenhum trigger deve disparar" }
+  ],
+  "oracleNotes": [
+    "'Creature tokens you control get +1/+1' affects only tokens; non-token Keldon Marauders must stay 3/3."
+  ]
+}

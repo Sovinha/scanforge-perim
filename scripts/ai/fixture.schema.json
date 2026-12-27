@@ -1,0 +1,365 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://scanforge.local/schemas/arena-fixture.schema.json",
+  "title": "ScanForge Arena Test Fixture",
+  "description": "Adversarial duel scenario for the ScanForge arena engine (src/engine/arenaDuel.ts + arenaAutomation.ts). A fixture describes a deterministic initial state, a list of engine actions to replay, and expected assertions. It is meant to be generated offline (e.g. by an LLM) and then promoted to a fixed regression fixture.",
+  "type": "object",
+  "required": ["id", "description", "duel", "actions", "assertions"],
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "description": "Stable kebab-case identifier, e.g. 'ffa4-kill-attribution-ai-vs-ai'."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 8,
+      "description": "One-paragraph intent: what rule / interaction this fixture exercises and why it matters."
+    },
+    "registerCards": {
+      "type": "array",
+      "description": "Dynamic cards registered via registerDynamicCards() BEFORE createArenaDuel(). Used for mechanics outside the base catalog (token anthems, attack taxes, Sagas, blink). The runner unregisters them after each fixture to avoid leaking across tests.",
+      "items": { "$ref": "#/$defs/dynamicCardRecord" }
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "layers",
+          "taxes",
+          "auto-tap",
+          "saga",
+          "tokens",
+          "triggers",
+          "leave-battlefield",
+          "combat",
+          "trample",
+          "commander-damage",
+          "ffa4",
+          "2hg",
+          "planeswalker",
+          "equipment",
+          "stack",
+          "stats-attribution"
+        ]
+      },
+      "description": "Optional labels used to group fixtures in the runner."
+    },
+    "duel": {
+      "type": "object",
+      "description": "Arguments forwarded to createArenaDuel() in src/engine/arenaDuel.ts.",
+      "required": ["format", "playerDeckCardIds"],
+      "additionalProperties": false,
+      "properties": {
+        "format": { "type": "string", "enum": ["1V1", "2V2", "FFA4"] },
+        "deckMode": {
+          "type": "string",
+          "enum": ["TEST_60_CARD", "SINGLETON_BRAWL"],
+          "default": "TEST_60_CARD",
+          "description": "Regime de legalidade da lista, separado da auditoria de regras do motor. TEST_60_CARD permite até 4 cópias (decks sintéticos/teste, ver archetypeGenerator maxCopies=4); SINGLETON_BRAWL permite só 1 cópia de cada carta não-básica. Fixtures que usam 4-of de propósito DEVEM declarar TEST_60_CARD para não confundir auditoria de legalidade com auditoria de motor."
+        },
+        "difficulty": { "type": "integer", "minimum": 1, "maximum": 6, "default": 2 },
+        "rulesMode": { "type": "string", "enum": ["SCANFORGE_HYBRID", "OFFICIAL_MTG"] },
+        "startingLifeMode": {
+          "type": "string",
+          "enum": ["STANDARD", "COMMANDER_40"]
+        },
+        "playerDeckCardIds": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "description": "Card ids from CARDS_BY_ID (or dynamically registered cards)."
+        },
+        "playerCommanderId": { "type": ["string", "null"] },
+        "primaryOpponentId": {
+          "type": "string",
+          "description": "SEED_NPCS entry id used as the primary opponent."
+        },
+        "twoHeadedGiant": { "type": "boolean", "default": false },
+        "activeLocationId": { "type": ["string", "null"] },
+        "rngSeed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seed for a deterministic LCG; the runner wires it into the `rng` option."
+        }
+      }
+    },
+    "setup": {
+      "type": "object",
+      "description": "Deterministic overrides applied to the created duel before any action runs.",
+      "additionalProperties": false,
+      "properties": {
+        "activeSeatId": { "type": "string", "enum": ["PLAYER", "AI_1", "AI_2", "AI_3"] },
+        "turn": { "type": "integer", "minimum": 1 },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "MAIN_1",
+            "COMBAT_DECLARE_ATTACKERS",
+            "COMBAT_DECLARE_BLOCKERS",
+            "COMBAT_RESOLVE",
+            "MAIN_2",
+            "END_TURN"
+          ]
+        },
+        "seats": {
+          "type": "object",
+          "description": "Map of seatId -> partial ArenaSeatState override.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "life": { "type": "integer" },
+              "eliminated": { "type": "boolean" },
+              "hand": { "type": "array", "items": { "type": "string" } },
+              "deck": { "type": "array", "items": { "type": "string" } },
+              "graveyard": { "type": "array", "items": { "type": "string" } },
+              "exile": { "type": "array", "items": { "type": "string" } },
+              "commanderInZone": { "type": "boolean" },
+              "commanderTax": { "type": "integer", "minimum": 0 },
+              "poisonCounters": { "type": "integer", "minimum": 0 },
+              "manaPool": {
+                "type": "object",
+                "required": ["W", "U", "B", "R", "G", "C"],
+                "additionalProperties": false,
+                "properties": {
+                  "W": { "type": "integer", "minimum": 0 },
+                  "U": { "type": "integer", "minimum": 0 },
+                  "B": { "type": "integer", "minimum": 0 },
+                  "R": { "type": "integer", "minimum": 0 },
+                  "G": { "type": "integer", "minimum": 0 },
+                  "C": { "type": "integer", "minimum": 0 }
+                }
+              },
+              "battlefield": {
+                "type": "array",
+                "items": { "$ref": "#/$defs/permanent" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "actions": {
+      "type": "array",
+      "description": "Ordered engine operations to replay. Each maps to an exported engine function.",
+      "items": {
+        "type": "object",
+        "required": ["op"],
+        "additionalProperties": false,
+        "properties": {
+          "op": {
+            "type": "string",
+            "enum": [
+              "playLand",
+              "castSpellSmart",
+              "pushSpellToStackSmart",
+              "castCommanderSmart",
+              "declareAttackers",
+              "assignBlockers",
+              "resolveCombat",
+              "resolveTopOfStack",
+              "activateAbilitySmart",
+              "createToken",
+              "equipArtifact",
+              "tapMana",
+              "autoTapAll",
+              "aiStep",
+              "passTurn",
+              "setLife",
+              "checkWinner"
+            ]
+          },
+          "seatId": { "type": "string", "enum": ["PLAYER", "AI_1", "AI_2", "AI_3"] },
+          "cardInstanceId": { "type": "string" },
+          "permanentId": { "type": "string" },
+          "targetPermanentId": { "type": "string" },
+          "abilityId": { "type": "string" },
+          "target": { "$ref": "#/$defs/target" },
+          "attackerIds": { "type": "array", "items": { "type": "string" } },
+          "defenderSeatId": { "type": "string", "enum": ["PLAYER", "AI_1", "AI_2", "AI_3"] },
+          "blockerPairs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["attackerId", "blockerId"],
+              "properties": {
+                "attackerId": { "type": "string" },
+                "blockerId": { "type": "string" }
+              }
+            }
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["LAND", "CAST", "MUGIC", "DECLARE_ATTACK", "RESOLVE_COMBAT", "END_TURN"]
+          },
+          "castsDone": { "type": "integer", "minimum": 0 },
+          "tokenType": { "type": "string" },
+          "amount": { "type": "integer" },
+          "color": { "type": "string", "enum": ["W", "U", "B", "R", "G", "C"] }
+        }
+      }
+    },
+    "assertions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "op", "message"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Dot/bracket path into ArenaDuelState, e.g. 'seats.AI_1.life', 'highlights.eliminations', 'seats.PLAYER.battlefield[0].counters.plusOne', 'winnerTeam', 'log'."
+          },
+          "op": {
+            "type": "string",
+            "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "deepEq", "contains", "notContains", "truthy", "falsy", "length"]
+          },
+          "value": {},
+          "message": { "type": "string", "minLength": 4 }
+        }
+      }
+    },
+    "oracleNotes": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Rules justification / citations (CR numbers or card oracle text) proving the expected outcome is correct."
+    }
+  },
+  "$defs": {
+    "dynamicCardRecord": {
+      "type": "object",
+      "description": "Mirrors the payload accepted by registerDynamicCards() in src/engine/dynamicCards.ts.",
+      "required": ["card", "exactName", "oracleText"],
+      "additionalProperties": true,
+      "properties": {
+        "card": {
+          "type": "object",
+          "required": ["id", "name", "type", "manaCost", "cmc", "keywords", "rulesId"],
+          "additionalProperties": true,
+          "properties": {
+            "id": { "type": "string" },
+            "name": { "type": "string" },
+            "type": {
+              "type": "string",
+              "enum": [
+                "CREATURE",
+                "ENCHANTMENT",
+                "SORCERY",
+                "INSTANT",
+                "ARTIFACT",
+                "LAND",
+                "PLANESWALKER"
+              ]
+            },
+            "manaCost": { "type": "string" },
+            "cmc": { "type": "number", "minimum": 0 },
+            "power": { "type": "number" },
+            "toughness": { "type": "number" },
+            "colors": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["W", "U", "B", "R", "G", "C"] }
+            },
+            "keywords": { "type": "array", "items": { "type": "string" } },
+            "rulesId": { "type": "string" },
+            "realBrlRef": { "type": "number" },
+            "goldPrice": { "type": "number" },
+            "tierCap": { "type": "string" },
+            "regionTag": { "type": "string" }
+          }
+        },
+        "exactName": { "type": "string" },
+        "imageSmall": { "type": "string" },
+        "imageNormal": { "type": "string" },
+        "imageArtCrop": { "type": "string" },
+        "setCode": { "type": "string" },
+        "collectorNumber": { "type": "string" },
+        "oracleText": { "type": "string" },
+        "typeLine": { "type": "string" },
+        "aliases": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "permanent": {
+      "type": "object",
+      "required": ["instanceId", "cardId", "controller"],
+      "additionalProperties": false,
+      "properties": {
+        "instanceId": { "type": "string" },
+        "cardId": { "type": "string" },
+        "controller": { "type": "string", "enum": ["PLAYER", "AI_1", "AI_2", "AI_3"] },
+        "tapped": { "type": "boolean", "default": false },
+        "summoningSickness": { "type": "boolean", "default": false },
+        "isCommander": { "type": "boolean" },
+        "isToken": { "type": "boolean" },
+        "tokenName": { "type": "string" },
+        "tokenPower": { "type": "integer" },
+        "tokenToughness": { "type": "integer" },
+        "counters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "plusOne": { "type": "integer", "minimum": 0 },
+            "minusOne": { "type": "integer", "minimum": 0 },
+            "shield": { "type": "integer", "minimum": 0 },
+            "loyalty": { "type": "integer", "minimum": 0 },
+            "charge": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "required": ["seatId"],
+      "additionalProperties": false,
+      "properties": {
+        "seatId": { "type": "string", "enum": ["PLAYER", "AI_1", "AI_2", "AI_3"] },
+        "permanentId": { "type": "string" },
+        "face": { "type": "boolean" }
+      }
+    }
+  },
+  "examples": [
+    {
+      "id": "ffa4-ai-kill-not-credit-player",
+      "description": "In FFA4, an AI killing another AI must not increment the player's elimination counter; only the player's own lethal blow (or a teammate's) counts as a kill.",
+      "tags": ["ffa4", "combat", "stats-attribution"],
+      "duel": {
+        "format": "FFA4",
+        "deckMode": "TEST_60_CARD",
+        "difficulty": 2,
+        "startingLifeMode": "STANDARD",
+        "playerDeckCardIds": ["mountain", "shock"],
+        "primaryOpponentId": "npc-ignis-kael",
+        "activeLocationId": "loc-ancient-forest",
+        "rngSeed": 7
+      },
+      "setup": {
+        "activeSeatId": "AI_2",
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "seats": {
+          "AI_2": {
+            "battlefield": [
+              { "instanceId": "ai2_atk", "cardId": "kroxa-flame-titan", "controller": "AI_2" }
+            ]
+          },
+          "AI_3": { "life": 1, "battlefield": [] }
+        }
+      },
+      "actions": [
+        { "op": "declareAttackers", "attackerIds": ["ai2_atk"], "defenderSeatId": "AI_3" },
+        { "op": "assignBlockers", "blockerPairs": [] },
+        { "op": "resolveCombat" }
+      ],
+      "assertions": [
+        { "path": "seats.AI_3.eliminated", "op": "eq", "value": true, "message": "AI_3 deve ser eliminado" },
+        { "path": "highlights.eliminations", "op": "eq", "value": 0, "message": "Kill de AI_2 sobre AI_3 não conta para o jogador" }
+      ],
+      "oracleNotes": [
+        "Kill attribution: the HUD 'Eliminações' tracks eliminations caused by the player's side (same teamId as PLAYER)."
+      ]
+    }
+  ]
+}

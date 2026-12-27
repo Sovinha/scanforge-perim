@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "description": "Curated PT-BR display-name translations keyed by canonical Scryfall card ID. Never contains effect text or generic fallbacks.",
+  "byScryfallId": {
+    "bd8fa327-dd41-4737-8f19-2cf5eb1f7cdd": {
+      "name": "Black Lotus (Relíquia de Perim)"
+    },
+    "c9f8b8fb-1cd8-450e-a1fe-892e7a323479": {
+      "name": "Thalia, Guardiã de Thraben"
+    },
+    "d53c7e49-745d-48ba-bc50-240472a4f039": {
+      "name": "Luz Banidora"
+    },
+    "3d6eacf2-f6c7-4ede-b5a5-7463602699ae": {
+      "name": "Titã de Sol"
+    },
+    "22e08a78-55b7-46b0-bd1a-a51548fc1861": {
+      "name": "Caminho para o Exílio"
+    },
+    "6904ea20-e504-47da-95a0-08739fdde260": {
+      "name": "Investigador de Segredos"
+    },
+    "dc69f960-68ba-4315-8146-6a7a82047503": {
+      "name": "Ponderar"
+    },
+    "89f612d6-7c59-4a7b-a87d-45f789e88ba5": {
+      "name": "Força de Vontade"
+    },
+    "cd702cf1-10ca-4448-9fb1-b6de635e839c": {
+      "name": "Bando Vendilion"
+    },
+    "20c4aae1-7665-4df7-bd51-a1d95bf8a17d": {
+      "name": "Regente da Maré Turva"
+    },
+    "2520ab23-a068-4462-b261-2754409b4108": {
+      "name": "Confidente Sombrio"
+    },
+    "b281a308-ab6b-47b6-bec7-632c9aaecede": {
+      "name": "Capturar Pensamento"
+    },
+    "7aff07f9-9528-4149-9af0-f4e3c66c9dc5": {
+      "name": "Falcão Noturno Vampiro"
+    },
+    "d67be074-cdd4-41d9-ac89-0a0456c4e4b2": {
+      "name": "Sheoldred do Apocalipse"
+    },
+    "6987d609-ba0f-42bf-9b61-bdfb943c03b5": {
+      "name": "Rastejador de Tumba"
+    },
+    "d6bfa227-4309-40ed-952c-279595eab17e": {
+      "name": "Lança Veloz do Monastério"
+    },
+    "79c21c1f-eaa4-454d-a1c7-b41466d0a428": {
+      "name": "Espigão de Lava"
+    },
+    "183ef738-0559-49ca-85b4-e6836521f203": {
+      "name": "Eidolon da Grande Festa"
+    },
+    "932d0fb9-382d-464a-9427-b91fa2398cdb": {
+      "name": "Encarnação da Fúria"
+    },
+    "2105a0d9-ea2e-4ffc-be08-424b5617205d": {
+      "name": "Raio em Cadeia"
+    },
+    "492c2f9a-51e7-4e0f-9899-23bf43ea988b": {
+      "name": "Aves do Paraíso"
+    },
+    "b7c47024-5e08-4b17-b41a-7647f8b814b9": {
+      "name": "Crescimento Exuberante"
+    },
+    "e41cf82d-3213-47ce-a015-6e51a8b07e4f": {
+      "name": "Fera em Busca"
+    },
+    "276f5cee-a501-4658-bd4d-7a044bf1ccbc": {
+      "name": "Behemoth Cratera-Casco"
+    },
+    "8c504c23-1e9a-411b-9cfe-4180d0c744f6": {
+      "name": "Lodo Necrófago"
+    },
+    "f43748ea-1d65-4ee8-9c66-221412a284c0": {
+      "name": "Juiz Celeste Azorius"
+    },
+    "5d6b5054-2224-4f68-9d82-3ed17c5dacc4": {
+      "name": "Decreto do Senado Celeste"
+    },
+    "6350b216-4a11-4e33-89ac-ffaf6315ab7d": {
+      "name": "Revelação da Esfinge"
+    },
+    "b8ca900d-767d-4461-aba3-107dd17d8326": {
+      "name": "Cavaleiro do Sindicato Dourado"
+    },
+    "81cfc3c5-6d69-443e-a506-76b94178979b": {
+      "name": "Anjo do Cofre Orzhov"
+    },
+    "5f873c0b-e779-4f09-8e9c-94a1765eb5da": {
+      "name": "Lâmina Risada Rakdos"
+    },
+    "a0dab027-a475-481b-b012-b6a76e21e494": {
+      "name": "Comando das Chamas Sombrias"
+    },
+    "cee0459b-9aac-4d2f-abe4-4d5fedde7eb8": {
+      "name": "Titã das Cinzas Rakdos"
+    },
+    "1e10e2b4-9639-41ae-8b8e-253224d3d513": {
+      "name": "Espiral de Evolução Simic"
+    },
+    "52e5d3fe-46bc-4014-9819-5aa7c7e64838": {
+      "name": "Krasis Hidroide Simic"
+    },
+    "b2f23d6f-f2c8-4022-9f46-ba7fda00ef99": {
+      "name": "Leviatã Biomante"
+    },
+    "e0d8c9f6-cbbd-4694-b100-01cfb81036cc": {
+      "name": "Amuleto Boros"
+    },
+    "bc6ffc1c-575b-4116-83c9-d13b29886c35": {
+      "name": "Vanguarda Solar Boros"
+    },
+    "4101e3fe-b0e7-4f0f-b9ac-9b61a4d628b3": {
+      "name": "Hélice de Raios Boros"
+    },
+    "7601fbf2-916f-44b2-837a-201fd8304613": {
+      "name": "Supervisor de Aço"
+    },
+    "78a6ec6a-b59d-4c39-a0fa-7e1d2a8a0df3": {
+      "name": "Executor Myr de Perim"
+    },
+    "5d275f04-cc60-4e3f-95cc-3d02bc916b82": {
+      "name": "Motor Espiral de Vorme"
+    },
+    "11e8d2fd-b132-4807-9410-8edeffa519ed": {
+      "name": "Frasco de Éter do Scanner"
+    },
+    "4d960186-4559-4af0-bd22-63baa15f8939": {
+      "name": "Cripta de Mana (Relíquia)"
+    },
+    "c5408607-af8f-48fe-bc40-32828d1976de": {
+      "name": "Nicol Bolas, Dragão-deus"
+    },
+    "41326ca6-f815-4af7-b022-67db127bc125": {
+      "name": "Gideon Lâmina Negra"
+    },
+    "cb28d217-795e-4320-a032-cd713f7ecc8a": {
+      "name": "Liliana, General da Horda Medonha"
+    },
+    "d21a7b23-8827-49f2-ade4-75a602d17743": {
+      "name": "Chandra, Artesã do Fogo"
+    },
+    "6adb7d73-4482-4930-8497-cffd169b57e2": {
+      "name": "Jace, Manipulador de Mistérios"
+    },
+    "9ee1eea2-961f-445d-b035-6baed454f289": {
+      "name": "Tezzeret, Mestre da Ponte"
+    },
+    "c1af9881-e35b-4be2-8716-ea7c6664e22c": {
+      "name": "Domri, Anarca de Bolas"
+    },
+    "bd6ff745-919b-4688-9e9e-ab7835b3b891": {
+      "name": "Dovin, Mão do Controle"
+    },
+    "5e14060f-9167-4e28-a053-77689e066e30": {
+      "name": "Deus-Eterno Kefnet"
+    },
+    "142b0860-8a82-4830-a4ff-2bbfc102437e": {
+      "name": "Deusa-Eterna Bontu"
+    },
+    "9bbfad2d-a3b5-4119-aea4-0793b7a9da88": {
+      "name": "Invasão da Horda Medonha"
+    },
+    "457bc402-4c31-465c-95e1-694f686e257e": {
+      "name": "Açougueiro da Horda Medonha"
+    },
+    "c41b9ba2-0006-4d8e-b600-efe81ff5e0cc": {
+      "name": "Duplo de Centelha"
+    }
+  }
+}

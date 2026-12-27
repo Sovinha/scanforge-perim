@@ -1,0 +1,43 @@
+{
+  "id": "commander-cast-tax",
+  "description": "Casting a Commander from the Command Zone pays its cumulative Commander Tax and increments the tax by 2.",
+  "tags": ["commander-damage", "taxes"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "COMMANDER_40",
+    "playerDeckCardIds": ["serra-angel", "plains"],
+    "playerCommanderId": "serra-angel",
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 3
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "commanderInZone": true,
+        "commanderTax": 2,
+        "manaPool": { "W": 2, "U": 0, "B": 0, "R": 0, "G": 0, "C": 5 },
+        "battlefield": []
+      }
+    }
+  },
+  "actions": [
+    { "op": "castCommanderSmart", "seatId": "PLAYER" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.commanderInZone", "op": "eq", "value": false, "message": "Comandante deve sair da Zona de Comando" },
+    { "path": "seats.PLAYER.commanderTax", "op": "eq", "value": 4, "message": "Taxa de Comandante deve subir +2 (2 -> 4)" },
+    { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 1, "message": "Comandante deve entrar em campo" },
+    { "path": "seats.PLAYER.battlefield[0].isCommander", "op": "eq", "value": true, "message": "Permanente deve estar marcado como Comandante" },
+    { "path": "seats.PLAYER.battlefield[0].cardId", "op": "eq", "value": "serra-angel", "message": "Comandante deve ser Serra Angel" },
+    { "path": "seats.PLAYER.manaPool.C", "op": "eq", "value": 0, "message": "Mana incolor deve ser toda paga" },
+    { "path": "seats.PLAYER.manaPool.W", "op": "eq", "value": 0, "message": "Mana branco deve ser todo pago" }
+  ],
+  "oracleNotes": [
+    "CR 903.8: Commander tax adds {2} for each previous time the commander was cast from the command zone."
+  ]
+}

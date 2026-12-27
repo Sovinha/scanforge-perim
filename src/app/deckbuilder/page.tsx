@@ -32,6 +32,11 @@ import {
   type MtgFormatId,
 } from '@/engine/formats';
 import { isOfficialMtgCard } from '@/engine/scryfallArt';
+import {
+  BASIC_LAND_IDS,
+  getDeckOwnershipIssues,
+  isBasicLandId,
+} from '@/engine/collection';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef, ManaColor } from '@/engine/types';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
@@ -106,6 +111,9 @@ export default function DeckbuilderPage() {
   const deleteDeck = useGameStore((s) => s.deleteDeck);
   const cloneArchetypeToDeck = useGameStore((s) => s.cloneArchetypeToDeck);
   const setActiveDeckCommander = useGameStore((s) => s.setActiveDeckCommander);
+  const deckBuilderMode = useGameStore((s) => s.deckBuilderMode);
+  const setDeckBuilderMode = useGameStore((s) => s.setDeckBuilderMode);
+  const careerMode = deckBuilderMode === 'CAREER';
 
   const [tab, setTab] = useState<BuilderTab>('EDITOR');
   const [selectedFormat, setSelectedFormat] = useState<MtgFormatId>('STANDARD');
@@ -226,6 +234,13 @@ export default function DeckbuilderPage() {
   const filteredCards = useMemo(() => {
     const q = cardSearch.trim().toLowerCase();
     return officialCards.filter((c) => {
+      if (
+        careerMode &&
+        !isBasicLandId(c.id) &&
+        (ownedCountByCardId.get(c.id) ?? 0) === 0
+      ) {
+        return false;
+      }
       if (cardColor !== 'ALL' && !c.colors.includes(cardColor)) return false;
       if (
         advFilters.colors.length > 0 &&
@@ -252,7 +267,7 @@ export default function DeckbuilderPage() {
       if (q && !c.name.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [officialCards, cardSearch, cardColor, advFilters, ownedCountByCardId]);
+  }, [officialCards, cardSearch, cardColor, advFilters, ownedCountByCardId, careerMode]);
 
   const filteredArchetypes = useMemo(() => {
     const q = archSearch.trim().toLowerCase();
@@ -326,6 +341,14 @@ export default function DeckbuilderPage() {
     [activeDeck, selectedFormat]
   );
 
+  // Booster-only collection: which cards in the active deck are not owned yet?
+  const deckOwnershipIssues = useMemo(() => {
+    if (!activeDeck) return [];
+    const owned = new Map(ownedCountByCardId);
+    for (const basic of BASIC_LAND_IDS) owned.set(basic, 999);
+    return getDeckOwnershipIssues(activeDeck.entries, owned);
+  }, [activeDeck, ownedCountByCardId]);
+
   const toast = (msg: string) => {
     setStatusMsg(msg);
     window.setTimeout(() => setStatusMsg(null), 2200);
@@ -337,7 +360,25 @@ export default function DeckbuilderPage() {
     if (!card) return;
     const maxCopy = card.type === 'LAND' ? 24 : 4;
     const existing = activeDeck.entries.find((e) => e.cardId === cardId);
-    const nextQty = Math.min(maxCopy, Math.max(0, (existing?.qty ?? 0) + delta));
+    const currentQty = existing?.qty ?? 0;
+    // Booster-only collection rule (career mode): basic lands are unlimited,
+    // everything else is capped by the copies the player actually owns.
+    if (careerMode && delta > 0 && !isBasicLandId(cardId)) {
+      const ownedQty = ownedCountByCardId.get(cardId) ?? 0;
+      if (currentQty >= ownedQty) {
+        toast(
+          `🔒 Você possui ${ownedQty} cópia(s) de ${card.name}. Abra boosters para conseguir mais!`
+        );
+        return;
+      }
+    }
+    const ownedCap = !careerMode
+      ? maxCopy
+      : isBasicLandId(cardId)
+        ? maxCopy
+        : Math.min(maxCopy, ownedCountByCardId.get(cardId) ?? 0);
+    const cap = delta > 0 ? Math.min(maxCopy, ownedCap) : maxCopy;
+    const nextQty = Math.min(cap, Math.max(0, currentQty + delta));
 
     const nextEntries =
       nextQty === 0
@@ -371,6 +412,19 @@ export default function DeckbuilderPage() {
         (matchCardId && r.cardId === matchCardId) ||
         r.name.toLowerCase() === matchName.toLowerCase()
     );
+
+    if (careerMode && delta > 0 && matchCardId && !isBasicLandId(matchCardId)) {
+      const ownedQty = ownedCountByCardId.get(matchCardId) ?? 0;
+      const mainQty =
+        activeDeck.entries.find((e) => e.cardId === matchCardId)?.qty ?? 0;
+      if (mainQty + (existing?.qty ?? 0) >= ownedQty) {
+        toast(
+          `🔒 Você possui ${ownedQty} cópia(s) de ${matchName}. Abra boosters para conseguir mais!`
+        );
+        return;
+      }
+    }
+
     const nextQty = Math.min(
       card?.type === 'LAND' ? 15 : 4,
       Math.max(0, (existing?.qty ?? 0) + delta)
@@ -436,6 +490,16 @@ export default function DeckbuilderPage() {
     );
     if (!existingSb || existingSb.qty <= 0) return;
 
+    if (careerMode && !isBasicLandId(card.id)) {
+      const ownedQty = ownedCountByCardId.get(card.id) ?? 0;
+      if (ownedQty === 0) {
+        toast(
+          `🔒 ${card.name} não está na sua coleção. Abra boosters para conseguir esta carta!`
+        );
+        return;
+      }
+    }
+
     const nextSb =
       existingSb.qty <= 1
         ? curSb.filter((r) => r !== existingSb)
@@ -463,6 +527,12 @@ export default function DeckbuilderPage() {
       toast(`+1 ${localMatch.name}`);
       return;
     }
+    if (careerMode) {
+      toast(
+        `🔒 Modo Carreira: "${name}" não está na sua coleção. Abra boosters para conseguir cartas!`
+      );
+      return;
+    }
     const curRefs = activeDeck.externalRefs ?? [];
     const ex = curRefs.find((r) => r.name.toLowerCase() === name.toLowerCase());
     const nextRefs = ex
@@ -478,6 +548,10 @@ export default function DeckbuilderPage() {
 
   const mutateRef = (name: string, delta: number) => {
     if (!activeDeck) return;
+    if (careerMode && delta > 0) {
+      toast('🔒 Modo Carreira não permite cartas de referência. Abra boosters!');
+      return;
+    }
     const nextRefs = (activeDeck.externalRefs ?? [])
       .map((r) =>
         r.name === name ? { ...r, qty: Math.min(4, r.qty + delta) } : r
@@ -623,11 +697,15 @@ export default function DeckbuilderPage() {
     <div className="flex flex-col gap-3">
       {/* ONE CLEAN, SIMPLE TOP BAR */}
       <header className="game-surface-gold flex flex-wrap items-center justify-between gap-2 rounded-[8px] px-3 py-2">
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {(
             [
               { id: 'EDITOR', label: 'Editar Deck', icon: Layers },
-              { id: 'COLLECTION', label: 'Coleção (1.070)', icon: Library },
+              {
+                id: 'COLLECTION',
+                label: careerMode ? 'Minha Coleção' : 'Coleção (1.070)',
+                icon: Library,
+              },
               { id: 'TOP200', label: 'Arquétipos', icon: Sparkles },
             ] as const
           ).map(({ id, label, icon: Icon }) => (
@@ -648,6 +726,43 @@ export default function DeckbuilderPage() {
               <span>{label}</span>
             </button>
           ))}
+
+          <div
+            role="group"
+            aria-label="Modo de construção de deck"
+            title="Modo Carreira: o deck usa apenas cartas da coleção (Terrenos Básicos + boosters). Modo Completo: todas as cartas liberadas."
+            className="ml-1 flex items-center gap-0.5 rounded-[6px] border border-[#6f5322]/70 bg-black/50 p-0.5"
+          >
+            {(
+              [
+                { id: 'CAREER', label: 'Carreira' },
+                { id: 'FULL', label: 'Completo' },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  playSfx('CLICK');
+                  setDeckBuilderMode(m.id);
+                  toast(
+                    m.id === 'CAREER'
+                      ? '🎯 Modo Carreira: deck só com cartas da coleção (boosters).'
+                      : '🧪 Modo Completo: todas as cartas liberadas para o deck.'
+                  );
+                }}
+                className={`rounded-[4px] px-2 py-1 font-display text-[11px] font-bold transition ${
+                  deckBuilderMode === m.id
+                    ? m.id === 'CAREER'
+                      ? 'bg-emerald-600/85 text-white shadow'
+                      : 'bg-[#c99a45] text-[#140e04] shadow'
+                    : 'text-slate-400 hover:text-slate-100'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -770,6 +885,19 @@ export default function DeckbuilderPage() {
         <div className="grid grid-cols-1 gap-3 lg:h-[calc(100dvh-132px)] lg:min-h-[560px] lg:grid-cols-12">
           {/* LEFT (65%): Search & Pick Real Cards */}
           <section className="game-surface flex min-h-0 flex-col overflow-hidden rounded-[8px] lg:col-span-8">
+            {careerMode ? (
+              <div className="border-b border-emerald-500/25 bg-emerald-950/30 px-3 py-1.5 text-[10.5px] text-emerald-200">
+                🎯 <strong>Modo Carreira</strong> — você só pode usar as cartas da
+                sua coleção ({ownedCountByCardId.size} tipo(s)). Abra boosters na
+                Loja para conseguir mais. Troque para <strong>Completo</strong> para
+                liberar todas as cartas.
+              </div>
+            ) : (
+              <div className="border-b border-[#c99a45]/25 bg-[#2e2310]/60 px-3 py-1.5 text-[10.5px] text-[#f6dc9c]">
+                🧪 <strong>Modo Completo</strong> — todas as cartas do catálogo
+                estão liberadas para montar o deck.
+              </div>
+            )}
             <div className="flex flex-wrap items-center gap-2 border-b border-[#c99a45]/25 bg-black/40 p-2.5">
               <div className="relative min-w-[180px] flex-1">
                 <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#b48a3e]" />
@@ -1281,6 +1409,21 @@ export default function DeckbuilderPage() {
                   <AlertTriangle className="h-3 w-3 shrink-0" />
                   {deckLegality.violations.length} regra(s) de{' '}
                   {deckLegality.format.shortLabel}
+                </p>
+              )}
+
+              {careerMode && deckOwnershipIssues.length > 0 && (
+                <p
+                  title={deckOwnershipIssues
+                    .map(
+                      (i) =>
+                        `${CARDS_BY_ID.get(i.cardId)?.name ?? i.cardId}: falta(m) ${i.missing} cópia(s) — abra boosters`
+                    )
+                    .join('\n')}
+                  className="inline-flex items-center gap-1 rounded border border-rose-500/45 bg-rose-950/50 px-2 py-1 text-[10.5px] font-semibold text-rose-200"
+                >
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  🔒 {deckOwnershipIssues.length} carta(s) fora da coleção (abra boosters)
                 </p>
               )}
             </div>

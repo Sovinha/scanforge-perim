@@ -668,7 +668,8 @@ function runCardEffectsAudit(): void {
   for (const card of ALL_CARDS) {
     if (card.id.startsWith('sf_')) continue; // runtime dynamic cards audited below by pattern
     const profile = getCardEffectProfile(card);
-    const text = profile.oracleText.toLowerCase();
+    // Ignore parenthetical reminder text (not an executable effect clause).
+    const text = profile.oracleText.replace(/\([^)]*\)/g, ' ').toLowerCase();
     const looksLikeEffect =
       /destroy|exile|destroy all|exile all|counter target|deals? \d+ damage|draw (a|two|three|\d+) card|create (a|an|two|three|ten|\d+)|gain \d+ life|\+1\/\+1 counter|connive|search your library|gets? [+-]\d+\/[+-]\d+|at the beginning of|whenever|ganhe|compre|destr[oó]i|exile|exilar/i.test(
         text
@@ -1447,7 +1448,7 @@ function runCardEffectsAudit(): void {
   const graveToken = parseOracleActionsFromText(getFullOracleText(graveTitan)).find(
     (a) => a.kind === 'CREATE_CREATURE_TOKEN'
   )!;
-  assert.equal(graveToken.tokenSubtype, 'Zumbi', 'Subtipo deve ser Zumbi (não a cor "Preta")');
+  assert.equal(graveToken.tokenSubtype, 'Zombie', 'Subtipo canônico (Scryfall EN) deve ser Zombie (não a cor "Preta")');
   assert.equal(graveToken.tokenName, 'Ficha Zumbi 2/2');
   assert.ok(
     getTokenArtUrl({

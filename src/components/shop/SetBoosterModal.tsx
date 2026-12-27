@@ -21,6 +21,7 @@ import {
 import { recordBoosterPulls } from '@/engine/collectionAlbum';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { rollScan } from '@/engine/scanner';
+import type { ScanInstance } from '@/engine/types';
 import { playSfx } from '@/engine/sfx';
 import { GameButton } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
@@ -56,7 +57,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
   const boosterTokens = useGameStore((s) => s.boosterTokens);
   const spendGold = useGameStore((s) => s.spendGold);
   const consumeBoosterToken = useGameStore((s) => s.consumeBoosterToken);
-  const addScan = useGameStore((s) => s.addScan);
+  const addScans = useGameStore((s) => s.addScans);
 
   const [selectedYear, setSelectedYear] = useState<number>(
     YEARS.includes(2019) ? 2019 : YEARS[0] ?? 2024
@@ -126,18 +127,19 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
         pack.cards.map((c) => ({ cardId: c.id, foil: c.foil }))
       );
 
-      let added = 0;
+      const newScans: ScanInstance[] = [];
       for (const c of pack.cards) {
         if (c.localCardId) {
           const localCard = CARDS_BY_ID.get(c.localCardId);
           if (localCard) {
             const scan = rollScan(localCard, 'NEUTRAL');
-            addScan(c.foil ? { ...scan, quality: 'PRISMATIC' } : scan);
-            added += 1;
+            const finalScan = c.foil ? { ...scan, quality: 'PRISMATIC' as const } : scan;
+            newScans.push(finalScan);
           }
         }
       }
-      setAddedPlayableCount(added);
+      addScans(newScans);
+      setAddedPlayableCount(newScans.length);
       playSfx('SCAN_SUCCESS');
     } catch {
       setErrorMsg('Falha ao abrir o booster. Tente novamente.');
@@ -443,7 +445,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
                     {addedPlayableCount > 0 && (
                       <span className="ml-2 inline-flex items-center gap-1 font-semibold text-emerald-300">
                         <CheckCircle2 className="h-3 w-3" />+{addedPlayableCount}{' '}
-                        jogáveis adicionadas aos Scans!
+                        adicionadas à sua coleção!
                       </span>
                     )}
                   </p>

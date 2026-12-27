@@ -77,11 +77,20 @@ export function CollectionBrowser() {
   const saveDeck = useGameStore((s) => s.saveDeck);
   const favoriteCardIds = useGameStore((s) => s.favoriteCardIds);
   const toggleFavoriteCard = useGameStore((s) => s.toggleFavoriteCard);
+  const careerMode = useGameStore((s) => s.deckBuilderMode) === 'CAREER';
 
   const ownedCardIds = useMemo(
     () => new Set(scans.map((sc) => sc.cardId)),
     [scans]
   );
+
+  const ownedCountByCardId = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const sc of scans) {
+      map.set(sc.cardId, (map.get(sc.cardId) ?? 0) + 1);
+    }
+    return map;
+  }, [scans]);
 
   const activeDeck = useMemo(
     () => decks.find((d) => d.id === activeDeckId) ?? decks[0] ?? null,
@@ -187,9 +196,16 @@ export function CollectionBrowser() {
   );
 
   useEffect(() => {
+    if (careerMode) {
+      setCards(getOfflineLocalCatalogCards());
+      setDataSource('LOCAL_BASE');
+      setLoadNotice(null);
+      setLoading(false);
+      return;
+    }
     if (!selectedSetCode) return;
     void fetchSelectedSet(selectedSetCode, false, 2);
-  }, [fetchSelectedSet, selectedSetCode]);
+  }, [careerMode, fetchSelectedSet, selectedSetCode]);
 
   const handleDownloadOffline = async () => {
     if (!selectedSetCode || selectedSetCode === '__local__') return;
@@ -222,14 +238,14 @@ export function CollectionBrowser() {
       ) {
         return false;
       }
-      if (ownershipFilter === 'OWNED') {
+      if (ownershipFilter === 'OWNED' || careerMode) {
         if (!card.localCardId || !ownedCardIds.has(card.localCardId)) {
           return false;
         }
       }
       return true;
     });
-  }, [cards, colorFilter, ownedCardIds, ownershipFilter, query, rarityFilter, typeFilter]);
+  }, [cards, careerMode, colorFilter, ownedCardIds, ownershipFilter, query, rarityFilter, typeFilter]);
 
   const showToast = (msg: string) => {
     setActionToast(msg);
@@ -239,14 +255,45 @@ export function CollectionBrowser() {
   const handleAddToActiveDeck = (card: CatalogCardView) => {
     if (!activeDeck) return;
 
+    if (careerMode) {
+      if (!card.playableInEngine || !card.localCardId) {
+        showToast(
+          '🔒 Modo Carreira: apenas cartas da sua coleção podem entrar no deck.'
+        );
+        return;
+      }
+      const owned = ownedCountByCardId.get(card.localCardId) ?? 0;
+      const mainQty =
+        activeDeck.entries.find((e) => e.cardId === card.localCardId)?.qty ?? 0;
+      const sbQty = (activeDeck.sideboard ?? [])
+        .filter(
+          (r) =>
+            r.cardId === card.localCardId ||
+            r.name.toLowerCase() === card.name.toLowerCase()
+        )
+        .reduce((sum, r) => sum + r.qty, 0);
+      const maxCopy = card.primaryType === 'LAND' ? 24 : 4;
+      if (mainQty + sbQty >= owned) {
+        showToast(
+          `🔒 Você possui ${owned} cópia(s) de ${card.name}. Abra boosters para conseguir mais!`
+        );
+        return;
+      }
+      if (mainQty + sbQty >= maxCopy) {
+        showToast(`Limite de ${maxCopy} cópias de ${card.name} atingido.`);
+        return;
+      }
+    }
+
     if (card.playableInEngine && card.localCardId) {
+      const maxCopy = card.primaryType === 'LAND' ? 24 : 4;
       const existing = activeDeck.entries.find(
         (e) => e.cardId === card.localCardId
       );
       const nextEntries = existing
         ? activeDeck.entries.map((e) =>
             e.cardId === card.localCardId
-              ? { ...e, qty: Math.min(4, e.qty + 1) }
+              ? { ...e, qty: Math.min(maxCopy, e.qty + 1) }
               : e
           )
         : [...activeDeck.entries, { cardId: card.localCardId, qty: 1 }];
@@ -257,7 +304,14 @@ export function CollectionBrowser() {
       return;
     }
 
-    // Any card from the 1,070 expansions can be added as external reference!
+    if (careerMode) {
+      showToast(
+        '🔒 Modo Carreira: apenas cartas da sua coleção podem entrar no deck.'
+      );
+      return;
+    }
+
+    // Full mode: any card from the 1,070 expansions can be added as external reference!
     const currentRefs = activeDeck.externalRefs ?? [];
     const existingRef = currentRefs.find(
       (r) => r.name.toLowerCase() === card.name.toLowerCase()
@@ -298,52 +352,59 @@ export function CollectionBrowser() {
           </div>
           <div>
             <h1 className="font-display text-lg font-extrabold tracking-wide text-[#f6e4ba] sm:text-xl">
-              Grimório & Coleção Completa
+              {careerMode ? 'Minha Coleção (Modo Carreira)' : 'Grimório & Coleção Completa'}
             </h1>
             <p className="text-xs text-slate-300">
-              {SETS_INDEX.length} expansões (1993–2026) · Cache híbrido sob demanda em IndexedDB + base offline de 98 cartas
+              {careerMode
+                ? `Você possui ${ownedCardIds.size} carta(s) única(s). Abra boosters na Loja para conseguir mais cartas.`
+                : `${SETS_INDEX.length} expansões (1993–2026) · Cache híbrido sob demanda em IndexedDB + base offline de 98 cartas`}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <GameButton
-            variant={mainAndUbOnly ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => setMainAndUbOnly((v) => !v)}
-          >
-            <BookOpen className="h-3.5 w-3.5" />
-            {mainAndUbOnly ? 'Principais & UB' : 'Mostrar Tudo'}
-          </GameButton>
+          {!careerMode && (
+            <>
+              <GameButton
+                variant={mainAndUbOnly ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => setMainAndUbOnly((v) => !v)}
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                {mainAndUbOnly ? 'Principais & UB' : 'Mostrar Tudo'}
+              </GameButton>
 
-          <GameButton
-            variant="ghost"
-            size="sm"
-            onClick={() => setSelectedSetCode('__local__')}
-          >
-            <Sparkles className="h-3.5 w-3.5 text-[#5ec2e6]" />
-            Base Offline (98)
-          </GameButton>
+              <GameButton
+                variant="ghost"
+                size="sm"
+                onClick={() => setSelectedSetCode('__local__')}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[#5ec2e6]" />
+                Base Offline (98)
+              </GameButton>
 
-          {selectedSetCode !== '__local__' && (
-            <GameButton
-              variant="arcane"
-              size="sm"
-              disabled={downloadingOffline || loading}
-              onClick={handleDownloadOffline}
-            >
-              {downloadingOffline ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
+              {selectedSetCode !== '__local__' && (
+                <GameButton
+                  variant="arcane"
+                  size="sm"
+                  disabled={downloadingOffline || loading}
+                  onClick={handleDownloadOffline}
+                >
+                  {downloadingOffline ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )}
+                  Baixar para Offline
+                </GameButton>
               )}
-              Baixar para Offline
-            </GameButton>
+            </>
           )}
         </div>
       </GamePanel>
 
       {/* YEAR TIMELINE STRIP (1993 -> 2026) */}
+      {!careerMode && (
       <GamePanel tone="obsidian" className="p-2.5">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
           {ALL_YEARS.map((year) => {
@@ -418,6 +479,7 @@ export function CollectionBrowser() {
           )}
         </div>
       </GamePanel>
+      )}
 
       {/* FILTERS BAR */}
       <GamePanel
@@ -485,22 +547,24 @@ export function CollectionBrowser() {
         </select>
 
         <div className="flex overflow-hidden rounded-[5px] border border-[#6f5322]/60">
-          <button
-            type="button"
-            onClick={() => setOwnershipFilter('ALL')}
-            className={`px-2.5 py-1.5 font-display text-[11px] font-bold ${
-              ownershipFilter === 'ALL'
-                ? 'bg-[#c99a45] text-[#140e04]'
-                : 'bg-[#090c12] text-slate-300 hover:bg-[#171d29]'
-            }`}
-          >
-            Todas
-          </button>
+          {!careerMode && (
+            <button
+              type="button"
+              onClick={() => setOwnershipFilter('ALL')}
+              className={`px-2.5 py-1.5 font-display text-[11px] font-bold ${
+                ownershipFilter === 'ALL'
+                  ? 'bg-[#c99a45] text-[#140e04]'
+                  : 'bg-[#090c12] text-slate-300 hover:bg-[#171d29]'
+              }`}
+            >
+              Todas
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setOwnershipFilter('OWNED')}
             className={`px-2.5 py-1.5 font-display text-[11px] font-bold ${
-              ownershipFilter === 'OWNED'
+              ownershipFilter === 'OWNED' || careerMode
                 ? 'bg-[#c99a45] text-[#140e04]'
                 : 'bg-[#090c12] text-slate-300 hover:bg-[#171d29]'
             }`}
@@ -514,13 +578,15 @@ export function CollectionBrowser() {
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-400">
         <div className="flex items-center gap-2">
           <span className="font-display font-bold text-[#f2cf84]">
-            {selectedSetCode === '__local__'
-              ? 'Base Offline (107 cartas)'
-              : activeSetEntry?.name ?? selectedSetCode.toUpperCase()}
+            {careerMode
+              ? 'Minha Coleção'
+              : selectedSetCode === '__local__'
+                ? 'Base Offline (107 cartas)'
+                : activeSetEntry?.name ?? selectedSetCode.toUpperCase()}
           </span>
           <span>·</span>
           <span>{filteredCards.length} carta(s) exibidas</span>
-          {selectedSetCode !== '__local__' && activeSetEntry && (
+          {!careerMode && selectedSetCode !== '__local__' && activeSetEntry && (
             <>
               <span>·</span>
               <span className="rounded border border-[#c99a45]/45 bg-[#2a2112]/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#f2cf84]">

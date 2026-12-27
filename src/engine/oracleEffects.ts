@@ -14,6 +14,7 @@ export type OracleActionKind =
   | 'PUMP_CREATURE'
   | 'SHRINK_CREATURE'
   | 'DEAL_DAMAGE'
+  | 'DESTROY_PERMANENT'
   | 'DESTROY_ARTIFACT'
   | 'DESTROY_ENCHANTMENT'
   | 'DESTROY_CREATURE'
@@ -321,6 +322,9 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
     )
   ) {
     actions.push({ kind: 'EXILE_OPPONENT_CREATURE_AND_GRAVEYARD' });
+  }
+  if (/(?:destroy|destrua) (?:target )?permanent\b|destrua o permanente alvo/i.test(low)) {
+    actions.push({ kind: 'DESTROY_PERMANENT' });
   }
   if (/destroy target artifact|destrua o artefato alvo/i.test(low)) {
     actions.push({ kind: 'DESTROY_ARTIFACT' });

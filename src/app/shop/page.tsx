@@ -2,33 +2,24 @@
 
 import { useMemo, useState } from 'react';
 import {
-  Coins,
   Gift,
   Lock,
   PackageOpen,
-  RefreshCw,
   Repeat,
-  Search,
-  Shield,
   Sparkles,
-  Store,
   Unlock,
   X,
 } from 'lucide-react';
-import { ALL_CARDS, ALL_GEARS, CARDS_BY_ID } from '@/engine/catalog';
-import {
-  getScryfallArtCropByExactName,
-  isOfficialMtgCard,
-} from '@/engine/scryfallArt';
+import { ALL_CARDS, CARDS_BY_ID } from '@/engine/catalog';
+import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import {
   convertBrlToGold,
   getSellPrice,
   MARKET_FEE_RATE,
 } from '@/engine/economy';
 import { playSfx } from '@/engine/sfx';
-import type { ManaColor, ScanInstance } from '@/engine/types';
+import type { ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
-import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { SetBoosterModal } from '@/components/shop/SetBoosterModal';
 import { BoosterOpeningTheater } from '@/components/shop/BoosterOpeningTheater';
 import { GameButton } from '@/components/ui/GameControls';
@@ -47,20 +38,12 @@ export default function ShopPage() {
   const gold = useGameStore((state) => state.gold);
   const scanShards = useGameStore((state) => state.scanShards);
   const scans = useGameStore((state) => state.scans);
-  const ownedGearIds = useGameStore((state) => state.ownedGearIds);
-  const marketDay = useGameStore((state) => state.marketDay);
-  const blackMarketOffers = useGameStore((state) => state.blackMarketOffers);
-
-  const buyCard = useGameStore((state) => state.buyCard);
-  const buyBlackMarketOffer = useGameStore((state) => state.buyBlackMarketOffer);
-  const refreshMarket = useGameStore((state) => state.refreshMarket);
   const openBoosterPack = useGameStore((state) => state.openBoosterPack);
   const sellScan = useGameStore((state) => state.sellScan);
   const salvageScanForShards = useGameStore(
     (state) => state.salvageScanForShards
   );
   const craftCardWithShards = useGameStore((state) => state.craftCardWithShards);
-  const buyGear = useGameStore((state) => state.buyGear);
   const toggleScanLock = useGameStore((state) => state.toggleScanLock);
   const upgradeScanQuality = useGameStore((state) => state.upgradeScanQuality);
   const salvageAllUnlockedDuplicates = useGameStore(
@@ -68,8 +51,6 @@ export default function ShopPage() {
   );
 
   const [activeTab, setActiveTab] = useState<ShopTab>('FIXED');
-  const [search, setSearch] = useState('');
-  const [colorFilter, setColorFilter] = useState<ManaColor | 'ALL'>('ALL');
   const [onlyDuplicates, setOnlyDuplicates] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [revealedBooster, setRevealedBooster] = useState<ScanInstance[] | null>(
@@ -80,25 +61,7 @@ export default function ShopPage() {
     if (typeof window === 'undefined') return 0;
     return Number.parseInt(window.localStorage.getItem('scanforge-booster-pity') ?? '0', 10) || 0;
   });
-  const [boosterAnimTick, setBoosterAnimTick] = useState(0);
   const [showSetBoosterModal, setShowSetBoosterModal] = useState(false);
-
-  const filteredCards = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return ALL_CARDS.filter((card) => {
-      if (!isOfficialMtgCard(card.id)) return false;
-      if (colorFilter !== 'ALL' && !card.colors.includes(colorFilter))
-        return false;
-      if (
-        q &&
-        !card.name.toLowerCase().includes(q) &&
-        !card.type.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [search, colorFilter]);
 
   const scanCountsByCard = useMemo(() => {
     const counts = new Map<string, number>();
@@ -132,7 +95,6 @@ export default function ShopPage() {
     setLastPackType(packType);
     playSfx('BOOSTER');
     setRevealedBooster(res.scans);
-    setBoosterAnimTick((t) => t + 1);
     setFeedback(
       `Booster ${packType} aberto: 5 novos Scans adicionados (+20 XP).`
     );
@@ -209,8 +171,18 @@ export default function ShopPage() {
         </div>
       )}
 
-      {/* P0 Emporium Strip: Pity Bar + 1-Click Duplicate Recycling Bench */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      {/* Collection Rule Notice: only basic lands are free, everything else comes from boosters */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#c99a45]/45 bg-gradient-to-r from-[#1a1308]/95 via-[#12100a]/95 to-[#0b0f18]/95 px-3.5 py-2.5 text-[11.5px] text-amber-100/90 shadow-md">
+        <span className="text-sm leading-none">🎴</span>
+        <span>
+          <strong className="text-amber-200">Regra da coleção:</strong> você começa apenas com os{' '}
+          <strong>5 terrenos básicos</strong>. Toda carta jogável precisa ser{' '}
+          <strong>tirada de um booster</strong> — o deck só aceita cópias que você possui.
+        </span>
+      </div>
+
+      {/* P0 Emporium Strip: Pity Bar + 1-Click Duplicate Recycling Bench + Collection Summary */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-[#1a1308]/95 to-[#0b0f18]/95 px-4 py-3 shadow-lg">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-display font-extrabold text-amber-200">
@@ -225,6 +197,24 @@ export default function ShopPage() {
               className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-300 to-orange-400 transition-all duration-500"
               style={{ width: `${Math.min(100, Math.round((boosterPity / 30) * 100))}%` }}
             />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-emerald-400/35 bg-gradient-to-r from-[#08201a]/95 to-[#0b0f18]/95 px-4 py-3 shadow-lg">
+          <p className="font-display text-xs font-extrabold text-emerald-200">
+            📚 Minha Coleção
+          </p>
+          <div className="mt-1.5 flex items-end gap-3 font-mono text-[10.5px] text-slate-300">
+            <span>
+              <strong className="text-base text-emerald-200">{scanCountsByCard.size}</strong>{' '}
+              únicas
+            </span>
+            <span>
+              <strong className="text-base text-emerald-200">{scans.length}</strong> scans
+            </span>
+            <span>
+              <strong className="text-base text-emerald-200">{duplicateCount}</strong> repetidas
+            </span>
           </div>
         </div>
 
@@ -381,6 +371,18 @@ export default function ShopPage() {
                       <Gift className="h-5 w-5 shrink-0 text-[#f2cf84]" />
                     </div>
 
+                    <div className="relative z-10 flex flex-wrap items-center gap-1.5 font-mono text-[9.5px] font-bold uppercase tracking-wide">
+                      <span className="rounded border border-white/20 bg-black/55 px-1.5 py-0.5 text-slate-200">
+                        5 cartas
+                      </span>
+                      <span className="rounded border border-[#5ec2e6]/50 bg-[#0b2536]/70 px-1.5 py-0.5 text-[#8fd7f2]">
+                        1 Enhanced+
+                      </span>
+                      <span className="rounded border border-amber-400/50 bg-[#2b1d07]/70 px-1.5 py-0.5 text-amber-200">
+                        Rara/Mítica
+                      </span>
+                    </div>
+
                     <GameButton
                       variant="primary"
                       size="sm"
@@ -394,66 +396,6 @@ export default function ShopPage() {
                 );
               })}
             </div>
-
-            {revealedBooster && (
-              <div
-                key={boosterAnimTick}
-                className="space-y-3 rounded-xl border border-[#d6a954]/40 bg-[#0a0d13] p-3.5"
-              >
-                <div className="flex items-center justify-between">
-                  <span className="font-display text-xs font-bold text-[#f0cb7f]">
-                    Scans Revelados
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setRevealedBooster(null)}
-                    className="text-xs text-slate-400 hover:text-white"
-                  >
-                    Fechar
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-                  {revealedBooster.map((scan) => {
-                    const card = CARDS_BY_ID.get(scan.cardId);
-                    if (!card) return null;
-                    return (
-                      <div
-                        key={scan.scanId}
-                        className={`space-y-1.5 rounded-lg border p-2 ${
-                          scan.quality === 'PRISMATIC'
-                            ? 'border-[#d6a954]/80 prismatic-glow'
-                            : scan.quality === 'ENHANCED'
-                              ? 'border-[#5ec2e6]/50 bg-[#111620]'
-                              : 'border-white/[0.08] bg-[#111620]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <PixelArtBadge
-                            kind="mana"
-                            value={card.colors[0] ?? 'C'}
-                            showLabel={false}
-                            size="sm"
-                          />
-                          <PixelArtBadge
-                            kind="scanQuality"
-                            value={scan.quality}
-                            showLabel={false}
-                            size="sm"
-                          />
-                        </div>
-                        <RealMtgCard card={card} size="small" />
-                        <p className="truncate font-display text-xs font-bold text-white">
-                          {card.name}
-                        </p>
-                        <p className="font-mono text-[10px] text-[#d6a954]">
-                          {card.tierCap} · {card.goldPrice}G
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
           </section>
 
         </div>

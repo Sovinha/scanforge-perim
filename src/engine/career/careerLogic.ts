@@ -1,0 +1,472 @@
+import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
+import { extractCardId } from '../duelTypes';
+import {
+  isCardLegalInFormat,
+  isLegalCommanderCard,
+  MTG_FORMATS,
+  MTG_FORMATS_BY_ID,
+  type MtgFormatId,
+} from '../formats';
+import type { CardDef, DeckEntry, ManaColor } from '../types';
+import {
+  generateCareerEvents,
+  getCareerWeekKey,
+  rollPostMatchEvent,
+} from './careerEvents';
+import { openCareerBooster } from './careerBoosters';
+import { getCareerCardPool } from './careerPool';
+import { createCareerSeed } from './careerRng';
+import type {
+  CareerBasicDeckId,
+  CareerBoosterOutcome,
+  CareerDeckState,
+  CareerEventDef,
+  CareerEventStartResult,
+  CareerMatchResolveResult,
+  CareerMatchResult,
+  CareerSave,
+  CareerSetupParams,
+  CareerTrophy,
+} from './careerTypes';
+
+export const CAREER_SCHEMA_VERSION = 1;
+export const CAREER_STORAGE_KEY = 'scanforge-career-v1';
+export const CAREER_STARTING_GOLD = 300;
+export const CAREER_BOOSTER_COST = 60;
+
+type ColorKey = Exclude<ManaColor, 'C'>;
+
+const BASIC_LAND_BY_COLOR: Record<ColorKey, string> = {
+  W: 'plains',
+  U: 'island',
+  B: 'swamp',
+  R: 'mountain',
+  G: 'forest',
+};
+
+const PREFERRED_COLORS: Record<CareerBasicDeckId, ColorKey[]> = {
+  AGGRO: ['R', 'G'],
+  MIDRANGE: ['G', 'W'],
+  CONTROL: ['U', 'B'],
+};
+
+function cardColors(card: CardDef): ColorKey[] {
+  return card.colors.filter((c): c is ColorKey => c !== 'C');
+}
+
+function fitsColorIdentity(card: CardDef, allowed: ColorKey[]): boolean {
+  return cardColors(card).every((c) => allowed.includes(c));
+}
+
+function pickStarterColors(
+  pool: CardDef[],
+  archetype: CareerBasicDeckId
+): ColorKey[] {
+  const counts = new Map<ColorKey, number>();
+  for (const card of pool) {
+    if (card.type === 'LAND') continue;
+    for (const col of cardColors(card)) {
+      counts.set(col, (counts.get(col) ?? 0) + 1);
+    }
+  }
+  const preferred = PREFERRED_COLORS[archetype];
+  if (preferred.every((col) => (counts.get(col) ?? 0) >= 4)) {
+    return preferred;
+  }
+  const ranked = [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([col]) => col);
+  const chosen = ranked.slice(0, 2);
+  return chosen.length > 0 ? chosen : ['W'];
+}
+
+function archetypeScore(card: CardDef, archetype: CareerBasicDeckId): number {
+  const creaturePenalty = card.type === 'CREATURE' ? 0 : 1;
+  if (archetype === 'AGGRO') {
+    return (
+      card.cmc * 10 +
+      creaturePenalty * 12 +
+      (card.tierCap === 'RARE' ? 30 : 0)
+    );
+  }
+  if (archetype === 'CONTROL') {
+    const spellBonus =
+      card.type === 'INSTANT' || card.type === 'SORCERY' ? -8 : 0;
+    return -card.cmc * 10 + spellBonus + creaturePenalty * 18;
+  }
+  return Math.abs(card.cmc - 3) * 10 + creaturePenalty * 6;
+}
+
+interface StarterDeckResult {
+  deck: CareerDeckState;
+  collection: Record<string, number>;
+}
+
+/**
+ * Builds a balanced, format-legal starter deck (Aggro / Midrange / Control)
+ * without reserved staples (RELIC/MYTHIC) and backfills missing slots with
+ * basic lands. The starter cards become the player's initial career collection.
+ */
+export function buildCareerStarterDeck(
+  formatId: MtgFormatId,
+  archetype: CareerBasicDeckId
+): StarterDeckResult {
+  const format = MTG_FORMATS_BY_ID.get(formatId) ?? MTG_FORMATS[0];
+  const pool = getCareerCardPool(formatId);
+  const preferred = PREFERRED_COLORS[archetype];
+
+  let commander: CardDef | undefined;
+  let colors: ColorKey[];
+
+  if (format.hasCommanderZone) {
+    const legalCommanders = ALL_CARDS.filter(
+      (c) => isLegalCommanderCard(c.id) && isCardLegalInFormat(c.id, formatId)
+    );
+    commander =
+      legalCommanders.find((c) =>
+        cardColors(c).some((col) => preferred.includes(col))
+      ) ?? legalCommanders[0];
+    const cmdColors = commander ? cardColors(commander) : [];
+    colors = cmdColors.length > 0 ? cmdColors : pickStarterColors(pool, archetype);
+  } else {
+    colors = pickStarterColors(pool, archetype);
+  }
+
+  const targetSize = format.hasCommanderZone ? 99 : 60;
+  const landTarget = format.hasCommanderZone ? 36 : 24;
+  const spellTarget = targetSize - landTarget;
+
+  let candidates = pool.filter(
+    (card) =>
+      card.type !== 'LAND' &&
+      card.id !== commander?.id &&
+      fitsColorIdentity(card, colors)
+  );
+  const balanced = candidates.filter(
+    (card) => card.tierCap !== 'RELIC' && card.tierCap !== 'MYTHIC'
+  );
+  if (balanced.length >= 12) candidates = balanced;
+
+  const ordered = [...candidates].sort(
+    (a, b) =>
+      archetypeScore(a, archetype) - archetypeScore(b, archetype) ||
+      a.cmc - b.cmc ||
+      a.id.localeCompare(b.id)
+  );
+
+  const spellCounts = new Map<string, number>();
+  const nonLandIds: string[] = [];
+  const maxCopies = Math.max(1, format.maxCopies);
+  let guard = 0;
+
+  while (nonLandIds.length < spellTarget && guard < 25) {
+    let progressed = false;
+    for (const card of ordered) {
+      if (nonLandIds.length >= spellTarget) break;
+      const current = spellCounts.get(card.id) ?? 0;
+      if (current >= maxCopies) continue;
+      spellCounts.set(card.id, current + 1);
+      nonLandIds.push(card.id);
+      progressed = true;
+    }
+    if (!progressed) break;
+    guard += 1;
+  }
+
+  const landCount = targetSize - nonLandIds.length;
+  const entriesMap = new Map<string, number>();
+  for (const id of nonLandIds) {
+    entriesMap.set(id, (entriesMap.get(id) ?? 0) + 1);
+  }
+  const landColors: ColorKey[] = colors.length > 0 ? colors : ['W'];
+  for (let i = 0; i < landCount; i += 1) {
+    const landId = BASIC_LAND_BY_COLOR[landColors[i % landColors.length]];
+    entriesMap.set(landId, (entriesMap.get(landId) ?? 0) + 1);
+  }
+
+  const entries: DeckEntry[] = [...entriesMap.entries()].map(
+    ([cardId, qty]) => ({ cardId, qty })
+  );
+
+  const collection: Record<string, number> = {};
+  for (const [cardId, qty] of spellCounts.entries()) {
+    collection[cardId] = qty;
+  }
+
+  return {
+    deck: {
+      entries,
+      sideboard: [],
+      commanderCardId: commander?.id,
+    },
+    collection,
+  };
+}
+
+function expandCareerDeck(deck: CareerDeckState): {
+  main: string[];
+  sideboard: string[];
+} {
+  const main: string[] = [];
+  for (const entry of deck.entries) {
+    const cardId = extractCardId(entry.cardId);
+    if (!CARDS_BY_ID.has(cardId)) continue;
+    for (let i = 0; i < entry.qty; i += 1) main.push(cardId);
+  }
+  const sideboard: string[] = [];
+  for (const entry of deck.sideboard ?? []) {
+    const cardId = entry.cardId ? extractCardId(entry.cardId) : '';
+    if (!cardId || !CARDS_BY_ID.has(cardId)) continue;
+    for (let i = 0; i < entry.qty && sideboard.length < 15; i += 1) {
+      sideboard.push(cardId);
+    }
+  }
+  return { main, sideboard };
+}
+
+export function createCareerSave(params: CareerSetupParams): CareerSave {
+  const now = params.now ?? new Date();
+  const seed =
+    params.seed ?? createCareerSeed((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0);
+  const weekKey = getCareerWeekKey(now);
+  const { events, rngCursor } = generateCareerEvents(weekKey, seed, 0);
+  const { deck, collection } = buildCareerStarterDeck(
+    params.formatId,
+    params.basicDeckId
+  );
+
+  return {
+    schemaVersion: CAREER_SCHEMA_VERSION,
+    createdAt: now.toISOString(),
+    formatId: params.formatId,
+    arenaFormat: '1V1',
+    basicDeckId: params.basicDeckId,
+    gold: CAREER_STARTING_GOLD,
+    collection,
+    deck,
+    streak: 0,
+    bestStreak: 0,
+    played: 0,
+    wins: 0,
+    losses: 0,
+    recycledGold: 0,
+    trophies: [],
+    history: [],
+    weekKey,
+    rngSeed: seed,
+    rngCursor,
+    events,
+    pendingMatch: null,
+  };
+}
+
+/**
+ * Regenerates the weekly event board (with fresh RNG prizes) when the ISO week
+ * rolled over. Returns the same object when still inside the same week.
+ */
+export function refreshCareerWeek(
+  save: CareerSave,
+  now: Date = new Date()
+): CareerSave {
+  const currentWeek = getCareerWeekKey(now);
+  if (save.weekKey === currentWeek && save.events.length > 0) return save;
+  const { events, rngCursor } = generateCareerEvents(
+    currentWeek,
+    save.rngSeed,
+    save.rngCursor
+  );
+  return { ...save, weekKey: currentWeek, events, rngCursor };
+}
+
+export function getCareerEventById(
+  save: CareerSave,
+  eventId: string
+): CareerEventDef | undefined {
+  return save.events.find((event) => event.id === eventId);
+}
+
+/**
+ * Pays the event entry fee and stores the pending match contract to be consumed
+ * by `/duel` (`careerMode=1`). Nothing is awarded until the real match finishes.
+ */
+export function startCareerEvent(
+  save: CareerSave,
+  eventId: string,
+  now: Date = new Date()
+): CareerEventStartResult {
+  const refreshed = refreshCareerWeek(save, now);
+  const event = getCareerEventById(refreshed, eventId);
+  if (!event) {
+    return { ok: false, error: 'Evento não encontrado no circuito.' };
+  }
+  if (refreshed.pendingMatch) {
+    return {
+      ok: false,
+      error: 'Existe uma partida pendente. Conclua-a antes de entrar em outro evento.',
+    };
+  }
+  if (refreshed.gold < event.entryCost) {
+    return {
+      ok: false,
+      error: `Gold insuficiente (${event.entryCost}G de taxa).`,
+    };
+  }
+
+  const { main, sideboard } = expandCareerDeck(refreshed.deck);
+  if (main.length === 0) {
+    return { ok: false, error: 'Seu deck de carreira está vazio.' };
+  }
+
+  const pendingMatch: CareerSave['pendingMatch'] = {
+    eventId: event.id,
+    label: event.label,
+    arenaFormat: event.arenaFormat,
+    mtgFormat: refreshed.formatId,
+    difficulty: event.difficulty,
+    entryCost: event.entryCost,
+    rewardGold: event.rewardGold,
+    deckCardIds: main,
+    sideboardIds: sideboard,
+    startedAt: now.toISOString(),
+  };
+
+  const nextSave: CareerSave = {
+    ...refreshed,
+    gold: refreshed.gold - event.entryCost,
+    pendingMatch,
+  };
+
+  return { ok: true, save: nextSave, pendingMatch };
+}
+
+/**
+ * Resolves a real duel result. Winning pays the event prize (+ random post-match
+ * event); losing pays NOTHING and resets the streak. Entry fee is never refunded.
+ */
+export function resolveCareerMatch(
+  save: CareerSave,
+  result: CareerMatchResult,
+  now: Date = new Date()
+): CareerMatchResolveResult {
+  const pending = save.pendingMatch;
+  if (!pending) {
+    return { save, won: result.won, goldGained: 0, goldSpent: 0 };
+  }
+
+  const matchedEvent = getCareerEventById(save, pending.eventId);
+  const won = result.won;
+  const postRoll = rollPostMatchEvent(save.rngSeed, save.rngCursor, won);
+  const goldGained = won ? pending.rewardGold + postRoll.event.goldDelta : 0;
+  const goldSpent = pending.entryCost;
+
+  const nextStreak = won ? save.streak + 1 : 0;
+  let trophy: CareerTrophy | undefined;
+  if (won && matchedEvent?.type !== 'SHOP_TABLE') {
+    trophy = {
+      id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
+      eventId: pending.eventId,
+      label: pending.label,
+      earnedAt: now.toISOString(),
+    };
+  }
+
+  const nextSave: CareerSave = {
+    ...save,
+    gold: save.gold + goldGained,
+    streak: nextStreak,
+    bestStreak: Math.max(save.bestStreak, nextStreak),
+    played: save.played + 1,
+    wins: save.wins + (won ? 1 : 0),
+    losses: save.losses + (won ? 0 : 1),
+    trophies: trophy ? [...save.trophies, trophy] : save.trophies,
+    history: [
+      {
+        id: `match-${pending.startedAt}-${save.played + 1}`,
+        eventId: pending.eventId,
+        label: pending.label,
+        arenaFormat: pending.arenaFormat,
+        won,
+        goldGained,
+        goldSpent,
+        turns: result.turns,
+        finishedAt: now.toISOString(),
+        postMatchEvent: {
+          label: postRoll.event.label,
+          impact: postRoll.event.impact,
+          goldDelta: postRoll.event.goldDelta,
+        },
+      },
+      ...save.history,
+    ].slice(0, 100),
+    rngCursor: postRoll.rngCursor,
+    pendingMatch: null,
+  };
+
+  return {
+    save: nextSave,
+    won,
+    goldGained,
+    goldSpent,
+    trophy,
+    postMatchEvent: postRoll.event,
+  };
+}
+
+export interface CareerBoosterResult {
+  save: CareerSave;
+  outcome: CareerBoosterOutcome;
+}
+
+/** Opens a career booster and folds recycled duplicates into the career gold. */
+export function applyCareerBooster(
+  save: CareerSave,
+  options?: { cardCount?: number; foilChance?: number }
+): CareerBoosterResult {
+  const outcome = openCareerBooster({
+    formatId: save.formatId,
+    collection: save.collection,
+    rngSeed: save.rngSeed,
+    rngCursor: save.rngCursor,
+    cardCount: options?.cardCount,
+    foilChance: options?.foilChance,
+  });
+
+  const nextSave: CareerSave = {
+    ...save,
+    collection: outcome.collection,
+    gold: save.gold + outcome.goldGained,
+    recycledGold: save.recycledGold + outcome.goldGained,
+    rngCursor: outcome.rngCursor,
+  };
+
+  return { save: nextSave, outcome };
+}
+
+export interface CareerBoosterPurchaseResult {
+  ok: boolean;
+  error?: string;
+  save?: CareerSave;
+  outcome?: CareerBoosterOutcome;
+}
+
+/**
+ * Buys a career booster with career Gold (never touches the global save).
+ * Every card is rolled from the format-legal pool and duplicates recycle to Gold.
+ */
+export function purchaseCareerBooster(
+  save: CareerSave,
+  options?: { cardCount?: number; foilChance?: number }
+): CareerBoosterPurchaseResult {
+  if (save.gold < CAREER_BOOSTER_COST) {
+    return {
+      ok: false,
+      error: `Gold insuficiente (${CAREER_BOOSTER_COST}G por booster).`,
+    };
+  }
+  const { save: afterPull, outcome } = applyCareerBooster(save, options);
+  const nextSave: CareerSave = {
+    ...afterPull,
+    gold: afterPull.gold - CAREER_BOOSTER_COST,
+  };
+  return { ok: true, save: nextSave, outcome };
+}

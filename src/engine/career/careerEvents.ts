@@ -1,0 +1,175 @@
+import { careerRandom } from './careerRng';
+import type {
+  CareerEventDef,
+  CareerEventType,
+  CareerPostMatchEvent,
+} from './careerTypes';
+import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
+
+interface BaseCareerEvent {
+  type: CareerEventType;
+  label: string;
+  description: string;
+  arenaFormat: ArenaFormat;
+  entryCost: number;
+  baseReward: number;
+  difficulty: DuelDifficulty;
+}
+
+/**
+ * Event ladder for the Pro Circuit. `SHOP_TABLE` is the free anti-softlock
+ * table; the rest are paid events whose prizes scale with risk.
+ */
+export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
+  {
+    type: 'SHOP_TABLE',
+    label: 'Mesa de Loja',
+    description:
+      'Partida livre sem taxa contra um oponente local — resgate anti-softlock.',
+    arenaFormat: '1V1',
+    entryCost: 0,
+    baseReward: 15,
+    difficulty: 1,
+  },
+  {
+    type: 'DUEL_1V1',
+    label: 'Circuito 1v1',
+    description: 'Duelo individual do circuito profissional com prêmio em Gold.',
+    arenaFormat: '1V1',
+    entryCost: 25,
+    baseReward: 80,
+    difficulty: 2,
+  },
+  {
+    type: 'DUEL_2V2',
+    label: 'Batalha em Duplas (2v2)',
+    description: 'Evento cooperativo 2v2 contra uma dupla rival.',
+    arenaFormat: '2V2',
+    entryCost: 40,
+    baseReward: 130,
+    difficulty: 3,
+  },
+  {
+    type: 'DUEL_FFA4',
+    label: 'Caos FFA4',
+    description: 'Quatro planeswalkers na mesa, apenas um vencedor.',
+    arenaFormat: 'FFA4',
+    entryCost: 50,
+    baseReward: 180,
+    difficulty: 3,
+  },
+];
+
+export function getCareerWeekKey(date: Date = new Date()): string {
+  const utc = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  );
+  const dayNum = utc.getUTCDay() || 7;
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const week = Math.ceil(
+    ((utc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7
+  );
+  return `${utc.getUTCFullYear()}-W${String(week).padStart(2, '0')}`;
+}
+
+export interface GeneratedCareerEvents {
+  events: CareerEventDef[];
+  rngCursor: number;
+}
+
+/**
+ * Builds the weekly event board. Prizes carry a genuinely random weekly bonus
+ * drawn from the persisted RNG stream (no hidden difficulty manipulation).
+ */
+export function generateCareerEvents(
+  weekKey: string,
+  rngSeed: number,
+  rngCursor: number
+): GeneratedCareerEvents {
+  let cursor = rngCursor;
+  const events: CareerEventDef[] = BASE_CAREER_EVENTS.map((base) => {
+    const roll = careerRandom(rngSeed, cursor++);
+    const bonus = roll < 0.25 ? 25 : roll < 0.5 ? 10 : 0;
+    return {
+      id: `career-${weekKey}-${base.type}`,
+      type: base.type,
+      label: base.label,
+      description: base.description,
+      arenaFormat: base.arenaFormat,
+      entryCost: base.entryCost,
+      rewardGold: base.baseReward + bonus,
+      difficulty: base.difficulty,
+    };
+  });
+  return { events, rngCursor: cursor };
+}
+
+interface PostMatchPoolEntry {
+  label: string;
+  description: string;
+  impact: CareerPostMatchEvent['impact'];
+  winOnly: boolean;
+  goldDelta: number;
+}
+
+const POST_MATCH_EVENTS: ReadonlyArray<PostMatchPoolEntry> = [
+  {
+    label: 'Patrocinador do Circuito',
+    description: 'Um patrocinador gostou da atuação e liberou um bônus.',
+    impact: 'POSITIVE',
+    winOnly: true,
+    goldDelta: 20,
+  },
+  {
+    label: 'Hype nas Arquibancadas',
+    description: 'A torcida vibrou e comprou souvenirs do seu deck.',
+    impact: 'POSITIVE',
+    winOnly: true,
+    goldDelta: 10,
+  },
+  {
+    label: 'Entrevista Pós-Jogo',
+    description: 'Nenhum efeito mecânico — só um momento de fama.',
+    impact: 'NEUTRAL',
+    winOnly: false,
+    goldDelta: 0,
+  },
+  {
+    label: 'Imprensa Crítica',
+    description: 'Derrota rendeu manchetes duras, mas nenhuma penalidade em Gold.',
+    impact: 'NEGATIVE',
+    winOnly: false,
+    goldDelta: 0,
+  },
+];
+
+export interface PostMatchRollResult {
+  event: CareerPostMatchEvent;
+  rngCursor: number;
+}
+
+/**
+ * Draws the post-match random event. On defeat only neutral/negative events can
+ * appear and they never grant Gold (zero prize on loss).
+ */
+export function rollPostMatchEvent(
+  rngSeed: number,
+  rngCursor: number,
+  won: boolean
+): PostMatchRollResult {
+  const candidates = POST_MATCH_EVENTS.filter((e) => won || !e.winOnly);
+  const roll = careerRandom(rngSeed, rngCursor);
+  const picked =
+    candidates[Math.floor(roll * candidates.length) % candidates.length];
+  return {
+    event: {
+      id: `post-${rngCursor}-${picked.impact.toLowerCase()}`,
+      label: picked.label,
+      description: picked.description,
+      impact: picked.impact,
+      goldDelta: won ? picked.goldDelta : 0,
+    },
+    rngCursor: rngCursor + 1,
+  };
+}

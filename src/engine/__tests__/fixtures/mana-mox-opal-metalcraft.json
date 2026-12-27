@@ -1,0 +1,39 @@
+{
+  "id": "mana-mox-opal-metalcraft",
+  "description": "Mox Opal produces one mana of any color when Metalcraft is active (3+ artifacts).",
+  "tags": ["auto-tap", "layers"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["mountain", "shock"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 3
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "manaPool": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0 },
+        "battlefield": [
+          { "instanceId": "p_mox", "cardId": "mox-opal", "controller": "PLAYER" },
+          { "instanceId": "p_sol", "cardId": "sol-ring", "controller": "PLAYER" },
+          { "instanceId": "p_orn", "cardId": "ornithopter", "controller": "PLAYER" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    { "op": "tapMana", "seatId": "PLAYER", "permanentId": "p_mox", "color": "W" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.manaPool.W", "op": "eq", "value": 1, "message": "Mox Opal deve gerar {W} com Metalcraft" },
+    { "path": "seats.PLAYER.battlefield[0].tapped", "op": "eq", "value": true, "message": "Mox Opal deve ficar virado" }
+  ],
+  "oracleNotes": [
+    "Mox Opal: Metalcraft — {T}: Add one mana of any color. Active only with three or more artifacts."
+  ]
+}

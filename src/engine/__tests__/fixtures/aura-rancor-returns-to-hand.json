@@ -1,0 +1,83 @@
+{
+  "id": "aura-rancor-returns-to-hand",
+  "description": "Rancor attaches to a creature (giving +2/+0 and trample); when that creature dies in combat, Rancor returns to its owner's hand and the attacker stays blocked.",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_rancor",
+        "name": "Rancor",
+        "colors": ["G"],
+        "manaCost": "{G}",
+        "cmc": 1,
+        "type": "ENCHANTMENT",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 10,
+        "goldPrice": 10,
+        "tierCap": "RARE",
+        "regionTag": "TST"
+      },
+      "exactName": "Rancor",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "1",
+      "oracleText": "Enchant creature\nEnchanted creature gets +2/+0 and has trample.\nWhen Rancor is put into a graveyard from the battlefield, return Rancor to its owner's hand.",
+      "typeLine": "Enchantment — Aura"
+    }
+  ],
+  "tags": ["layers", "equipment", "combat"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["forest", "goblin-guide"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 6
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": ["sf_rancor#r1"],
+        "manaPool": { "W": 0, "U": 0, "B": 0, "R": 0, "G": 1, "C": 0 },
+        "battlefield": [
+          { "instanceId": "p_champ", "cardId": "goblin-guide", "controller": "PLAYER" }
+        ]
+      },
+      "AI_1": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "p_titan", "cardId": "primeval-titan", "controller": "AI_1" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    {
+      "op": "pushSpellToStackSmart",
+      "seatId": "PLAYER",
+      "cardInstanceId": "sf_rancor#r1",
+      "target": { "seatId": "PLAYER", "permanentId": "p_champ" }
+    },
+    { "op": "resolveTopOfStack" },
+    { "op": "declareAttackers", "attackerIds": ["p_champ"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [{ "attackerId": "p_champ", "blockerId": "p_titan" }] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 0, "message": "Criatura morta e Aura devolvida à mão deixam o campo vazio" },
+    { "path": "seats.PLAYER.hand", "op": "contains", "value": "sf_rancor", "message": "Rancor deve voltar à mão ao ir para o cemitério" },
+    { "path": "seats.PLAYER.graveyard", "op": "contains", "value": "goblin-guide", "message": "Criatura bloqueadora deve ir ao cemitério" },
+    { "path": "seats.AI_1.battlefield.length", "op": "eq", "value": 1, "message": "Atacante 6/6 deve sobreviver ao bloco" },
+    { "path": "seats.AI_1.life", "op": "eq", "value": 20, "message": "Sem dano letal ao bloqueador, não passa dano à vida (sem Atropelar residual)" },
+    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 0, "message": "Dano ao bloqueador não conta em Dano Causado" }
+  ],
+  "oracleNotes": [
+    "Rancor grants +2/+0 and trample to the enchanted creature and returns to hand when put into a graveyard from the battlefield."
+  ]
+}

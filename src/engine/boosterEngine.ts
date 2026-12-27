@@ -7,6 +7,7 @@ import {
   type CatalogCardView,
   type SetIndexEntry,
 } from './fullCatalog';
+import { isCardIdQuarantined } from './cardAudit';
 
 export interface BoosterSlotCard extends CatalogCardView {
   slot: 'COMMON' | 'UNCOMMON' | 'RARE' | 'MYTHIC' | 'LAND' | 'FOIL';
@@ -84,8 +85,20 @@ export async function openVirtualSetBooster(
     };
 
   const result = await loadSetCards(code, { maxPages: 4 });
+  // Only cards that exist in the local engine catalog can enter the player's
+  // collection (scans). Expansions with fewer than 5 playable cards fall back
+  // to the offline local pool so every opened booster adds cards to the collection.
+  const playableSetCards = result.cards.filter(
+    (c) =>
+      c.playableInEngine &&
+      Boolean(c.localCardId) &&
+      !isCardIdQuarantined(c.localCardId!)
+  );
+  const offlinePlayable = getOfflineLocalCatalogCards().filter(
+    (c) => c.localCardId && !isCardIdQuarantined(c.localCardId)
+  );
   const basePool =
-    result.cards.length >= 5 ? result.cards : getOfflineLocalCatalogCards();
+    playableSetCards.length >= 5 ? playableSetCards : offlinePlayable;
 
   const lands = basePool.filter((c) => c.primaryType === 'LAND');
   const commons = basePool.filter(

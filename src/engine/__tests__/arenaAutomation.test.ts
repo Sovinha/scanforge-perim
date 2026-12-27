@@ -989,6 +989,161 @@ function runArenaAutomationTests(): void {
 
   console.log('✔ IA de burn: Shock mira ameaça em vez da cara (e mantém alcance letal) OK');
 
+  // ---------------------------------------------------------------------------
+  // 9. Honest HUD counters & efficient AI mana usage:
+  //    - Eliminations only count kills caused by the player's side (FFA kill stealing bug)
+  //    - Damage dealt counts life-total damage (including Trample), not damage to creatures
+  //    - AI auto-tap only taps the sources it actually needs (no mana-flood log spam)
+  // ---------------------------------------------------------------------------
+  const mkPerm = (
+    instanceId: string,
+    cardId: string,
+    controller: 'PLAYER' | 'AI_1' | 'AI_2' | 'AI_3'
+  ): ArenaDuelState['seats']['PLAYER']['battlefield'][number] => ({
+    instanceId,
+    cardId,
+    controller,
+    tapped: false,
+    summoningSickness: false,
+    tempPowerMod: 0,
+    tempToughnessMod: 0,
+    counters: emptyCounters(),
+  });
+
+  const mkCombatState = (
+    format: '1V1' | 'FFA4'
+  ): ArenaDuelState => {
+    const duel = createArenaDuel({
+      format,
+      difficulty: 2,
+      startingLifeMode: 'STANDARD',
+      playerDeckCardIds: ['mountain', 'shock'],
+      primaryOpponent: baseNpc,
+      activeLocation: loc,
+      rng: () => 0.3,
+    });
+    return {
+      ...duel,
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      stack: [],
+      coinFlip: { ...duel.coinFlip, status: 'DONE' },
+      mulligan: { ...duel.mulligan, status: 'DONE' },
+    };
+  };
+
+  // 9a. AI kills another AI in FFA -> must NOT count as a player elimination.
+  let ffaOtherKill = mkCombatState('FFA4');
+  ffaOtherKill = {
+    ...ffaOtherKill,
+    activeSeatId: 'AI_2',
+    seats: {
+      ...ffaOtherKill.seats,
+      AI_2: {
+        ...ffaOtherKill.seats.AI_2,
+        battlefield: [mkPerm('ai2_atk', 'kroxa-flame-titan', 'AI_2')],
+      },
+      AI_3: { ...ffaOtherKill.seats.AI_3, life: 1, battlefield: [] },
+    },
+  };
+  ffaOtherKill = arenaDeclareAttackers(ffaOtherKill, ['ai2_atk'], 'AI_3');
+  ffaOtherKill = arenaAssignBlockers(ffaOtherKill, []);
+  ffaOtherKill = arenaResolveCombat(ffaOtherKill);
+  assert.equal(ffaOtherKill.seats.AI_3.eliminated, true, 'AI_3 deve ser eliminado pelo ataque de AI_2');
+  assert.equal(
+    ffaOtherKill.highlights.eliminations,
+    0,
+    'Eliminação causada por outro oponente não pode ser creditada ao jogador'
+  );
+
+  // 9b. Player kills an opponent in FFA -> counts exactly 1 elimination.
+  let ffaPlayerKill = mkCombatState('FFA4');
+  ffaPlayerKill = {
+    ...ffaPlayerKill,
+    activeSeatId: 'PLAYER',
+    seats: {
+      ...ffaPlayerKill.seats,
+      PLAYER: {
+        ...ffaPlayerKill.seats.PLAYER,
+        battlefield: [mkPerm('p_atk', 'kroxa-flame-titan', 'PLAYER')],
+      },
+      AI_1: { ...ffaPlayerKill.seats.AI_1, life: 1, battlefield: [] },
+    },
+  };
+  ffaPlayerKill = arenaDeclareAttackers(ffaPlayerKill, ['p_atk'], 'AI_1');
+  ffaPlayerKill = arenaAssignBlockers(ffaPlayerKill, []);
+  ffaPlayerKill = arenaResolveCombat(ffaPlayerKill);
+  assert.equal(ffaPlayerKill.seats.AI_1.eliminated, true, 'AI_1 deve ser eliminado pelo ataque do jogador');
+  assert.equal(
+    ffaPlayerKill.highlights.eliminations,
+    1,
+    'Eliminação causada pelo próprio jogador deve contar exatamente 1 kill'
+  );
+
+  // 9c. Trample damage counts only the life damage (3), not the 2 dealt to the blocker.
+  let trampleState = mkCombatState('1V1');
+  trampleState = {
+    ...trampleState,
+    activeSeatId: 'PLAYER',
+    seats: {
+      ...trampleState.seats,
+      PLAYER: {
+        ...trampleState.seats.PLAYER,
+        battlefield: [mkPerm('p_kroxa', 'kroxa-flame-titan', 'PLAYER')],
+      },
+      AI_1: {
+        ...trampleState.seats.AI_1,
+        life: 20,
+        battlefield: [mkPerm('ai_blocker', 'goblin-guide', 'AI_1')],
+      },
+    },
+  };
+  trampleState = arenaDeclareAttackers(trampleState, ['p_kroxa'], 'AI_1');
+  trampleState = arenaAssignBlockers(trampleState, [
+    { attackerId: 'p_kroxa', blockerId: 'ai_blocker' },
+  ]);
+  trampleState = arenaResolveCombat(trampleState);
+  assert.equal(
+    trampleState.seats.AI_1.life,
+    17,
+    'Kroxa 5/4 Atropelar deve causar 3 de dano à vida após matar o bloqueador 2/2'
+  );
+  assert.equal(
+    trampleState.highlights.damageDealtByPlayer,
+    3,
+    'Dano Causado deve contar só o dano à vida (Atropelar 3), não o dano ao bloqueador'
+  );
+
+  // 9d. AI auto-tap: casting a 1-mana Shock with 4 Mountains must tap only 1 Mountain.
+  let aiTapState = mkCombatState('1V1');
+  aiTapState = {
+    ...aiTapState,
+    activeSeatId: 'AI_1',
+    phase: 'MAIN_1',
+    seats: {
+      ...aiTapState.seats,
+      AI_1: {
+        ...aiTapState.seats.AI_1,
+        hand: ['shock#ai_shock_tap'],
+        manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 },
+        battlefield: [0, 1, 2, 3].map((i) =>
+          mkPerm(`ai_mtn_${i}`, 'mountain', 'AI_1')
+        ),
+      },
+    },
+  };
+  const aiTapRes = arenaExecuteSingleAiStep(aiTapState, 'CAST', 0, '1x');
+  const tappedMountains = aiTapRes.nextState.seats.AI_1.battlefield.filter(
+    (p) => p.tapped
+  ).length;
+  assert.equal(aiTapRes.nextState.stack.length, 1, 'IA deve colocar Shock na Pilha');
+  assert.equal(
+    tappedMountains,
+    1,
+    'IA deve virar apenas as fontes necessárias (1 terreno) para conjurar Shock, não todas'
+  );
+
+  console.log('✔ Contadores honestos (kills no FFA + dano à vida) e Auto-Tap eficiente da IA OK');
+
   console.log('✔ Auto-Habilidades (opt-in), Evento de FX ABILITY_ACTIVATED & Proteção de Mana OK');
   console.log('=== TODOS OS TESTES DE AUTOMACAO DA ARENA PASSARAM ===');
 }

@@ -1,5 +1,6 @@
 import type { CardDef } from './types';
 import { getDynamicCardOracleText } from './dynamicCards';
+import { getCanonicalOracleText } from './cardCanonical';
 
 /**
  * Decoupled full rules text lookup by rulesId for the DuelBoard inspection panel
@@ -147,6 +148,10 @@ function getTokenRulesText(card: CardDef): string {
 export function getCardRulesText(card: CardDef): string {
   const dynOracle = getDynamicCardOracleText(card.id);
   if (dynOracle) return dynOracle;
+  // Canonical Scryfall oracle text is the single source of truth for official
+  // cards; the PT-BR rules table is only a fallback for custom/non-official cards.
+  const canonicalOracle = getCanonicalOracleText(card.id);
+  if (canonicalOracle) return canonicalOracle;
   if (card.id.startsWith('token-') || card.regionTag === 'TOKEN') {
     return getTokenRulesText(card);
   }

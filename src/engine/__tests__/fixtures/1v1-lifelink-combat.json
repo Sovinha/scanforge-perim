@@ -1,0 +1,42 @@
+{
+  "id": "1v1-lifelink-combat",
+  "description": "Lifelink combat damage must reduce the defender's life and heal the attacker's controller (hpHistory + highlights).",
+  "tags": ["combat", "stats-attribution"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["plains", "healers-hawk"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 5
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "PLAYER": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "p_hawk", "cardId": "healers-hawk", "controller": "PLAYER" }
+        ]
+      },
+      "AI_1": { "life": 20, "battlefield": [] }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["p_hawk"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "seats.AI_1.life", "op": "eq", "value": 19, "message": "Healer's Hawk 1/1 deve causar 1 de dano à vida" },
+    { "path": "seats.PLAYER.life", "op": "eq", "value": 21, "message": "Vínculo com a Vida deve curar 1 de vida ao controlador" },
+    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 1, "message": "Dano Causado deve contabilizar 1" },
+    { "path": "highlights.damageTakenByPlayer", "op": "eq", "value": 0, "message": "Dano Sofrido deve permanecer 0" }
+  ],
+  "oracleNotes": [
+    "CR 702.15b: Lifelink causes the controller of the source to gain that much life simultaneously with the damage."
+  ]
+}

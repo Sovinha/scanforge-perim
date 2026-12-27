@@ -1,0 +1,69 @@
+{
+  "id": "saga-chapter-progression",
+  "description": "Fable of the Mirror-Breaker (Saga): entering resolves Chapter I (creates a Goblin token), and returning to the controller's next turn adds a lore counter (Chapter II) while the Saga stays on the battlefield.",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_fable-mirror-breaker",
+        "name": "Fable of the Mirror-Breaker",
+        "colors": ["R"],
+        "manaCost": "{2}{R}",
+        "cmc": 3,
+        "type": "ENCHANTMENT",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 80,
+        "goldPrice": 200,
+        "tierCap": "RARE",
+        "regionTag": "NEO"
+      },
+      "exactName": "Fable of the Mirror-Breaker",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "NEO",
+      "collectorNumber": "141",
+      "oracleText": "I — Create a 2/2 red Goblin Shaman creature token.\nII — Draw two cards.\nIII — Put a +1/+1 counter on target creature you control.",
+      "typeLine": "Enchantment — Saga"
+    }
+  ],
+  "tags": ["saga", "tokens", "triggers"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "rulesMode": "OFFICIAL_MTG",
+    "playerDeckCardIds": ["mountain", "mountain", "mountain"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 6
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": ["sf_fable-mirror-breaker#s1"],
+        "deck": ["mountain", "mountain", "mountain", "mountain", "mountain"],
+        "manaPool": { "W": 0, "U": 0, "B": 0, "R": 3, "G": 0, "C": 0 },
+        "battlefield": []
+      }
+    }
+  },
+  "actions": [
+    { "op": "pushSpellToStackSmart", "seatId": "PLAYER", "cardInstanceId": "sf_fable-mirror-breaker#s1" },
+    { "op": "resolveTopOfStack" },
+    { "op": "passTurn" },
+    { "op": "passTurn" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 2, "message": "Saga + ficha Goblin devem estar em campo" },
+    { "path": "seats.PLAYER.battlefield[0].cardId", "op": "eq", "value": "sf_fable-mirror-breaker", "message": "Saga deve permanecer em campo" },
+    { "path": "seats.PLAYER.battlefield[0].counters.charge", "op": "eq", "value": 2, "message": "Saga deve estar no Capítulo II (lore = 2)" },
+    { "path": "seats.PLAYER.battlefield[1].isToken", "op": "eq", "value": true, "message": "Capítulo I deve ter criado a ficha" }
+  ],
+  "oracleNotes": [
+    "CR 714.3b: entering adds a lore counter (Chapter I); each subsequent controller turn adds one more."
+  ]
+}

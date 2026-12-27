@@ -1,0 +1,47 @@
+{
+  "id": "1v1-blocked-damage-not-counted",
+  "description": "Damage dealt to a blocker must NOT be added to the HUD 'Dano Causado'; only life-total damage counts.",
+  "tags": ["combat", "stats-attribution"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["mountain", "shock"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 5
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "COMBAT_DECLARE_ATTACKERS",
+    "seats": {
+      "PLAYER": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "p_att", "cardId": "keldon-marauders", "controller": "PLAYER" }
+        ]
+      },
+      "AI_1": {
+        "life": 20,
+        "battlefield": [
+          { "instanceId": "ai_blk", "cardId": "goblin-guide", "controller": "AI_1" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    { "op": "declareAttackers", "attackerIds": ["p_att"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [{ "attackerId": "p_att", "blockerId": "ai_blk" }] },
+    { "op": "resolveCombat" }
+  ],
+  "assertions": [
+    { "path": "seats.AI_1.life", "op": "eq", "value": 20, "message": "Sem Atropelar, nenhum dano deve passar para a vida" },
+    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 0, "message": "Dano ao bloqueador não entra em Dano Causado" },
+    { "path": "seats.AI_1.battlefield.length", "op": "eq", "value": 0, "message": "Bloqueador 2/2 deve morrer" },
+    { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 1, "message": "Atacante 3/3 sobrevive ao bloco" }
+  ],
+  "oracleNotes": [
+    "Only life-total damage is counted by 'Dano Causado'; damage dealt to a blocking creature is excluded."
+  ]
+}
