@@ -60,12 +60,49 @@ export function readCloudDb(): CloudDatabase {
     return { users: {} };
   }
   try {
-    const raw = fs.readFileSync(DB_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as CloudDatabase;
-    return parsed && typeof parsed.users === 'object' ? parsed : { users: {} };
-  } catch {
-    return { users: {} };
+    const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8')) as CloudDatabase;
+    if (parsed && parsed.users && typeof parsed.users === 'object') return parsed;
+    throw new Error('missing users');
+  } catch (error) {
+    // An empty answer here would let the next write erase every account.
+    throw new Error(`cloud-db.json could not be read: ${String(error)}`);
   }
+}
+
+/** Own keys only: names such as "constructor" or "__proto__" are not accounts. */
+export function getCloudUser(db: CloudDatabase, username: string): CloudUserRecord | undefined {
+  return Object.hasOwn(db.users, username) ? db.users[username] : undefined;
+}
+
+const RESERVED_USERNAMES = new Set(['__proto__', 'constructor', 'prototype', 'admin', 'scanforge']);
+export const isReservedUsername = (username: string): boolean => RESERVED_USERNAMES.has(username);
+
+const RANK_TIERS = ['BRONZE', 'SILVER', 'GOLD', 'PLATINUM', 'DIAMOND', 'MYTHIC'];
+const STAT_LIMITS: Record<Exclude<keyof CloudProfileStats, 'rankTier'>, number> = {
+  rankDivision: 4,
+  rankPips: 1000,
+  rankedWins: 100_000,
+  rankedLosses: 100_000,
+  totalWins: 100_000,
+  totalLosses: 100_000,
+  xp: 10_000_000,
+  storyCompletedCount: 200,
+  collectionCount: 200_000,
+  bestTowerFloor: 100,
+};
+
+/** The leaderboard is public, so only known tiers and sane whole numbers get in. */
+export function sanitizeCloudStats(raw: unknown, previous: CloudProfileStats): CloudProfileStats {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const next = { ...previous };
+  if (typeof input.rankTier === 'string' && RANK_TIERS.includes(input.rankTier)) next.rankTier = input.rankTier;
+  for (const key of Object.keys(STAT_LIMITS) as Array<keyof typeof STAT_LIMITS>) {
+    const value = input[key];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      next[key] = Math.max(0, Math.min(STAT_LIMITS[key], Math.floor(value)));
+    }
+  }
+  return next;
 }
 
 export function writeCloudDb(db: CloudDatabase): void {
@@ -145,7 +182,12 @@ export function getCookieValue(req: Request, name: string): string | null {
   if (!raw) return null;
   for (const part of raw.split(';')) {
     const [k, ...rest] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(rest.join('='));
+    if (k !== name) continue;
+    try {
+      return decodeURIComponent(rest.join('='));
+    } catch {
+      return null;
+    }
   }
   return null;
 }

@@ -66,6 +66,34 @@ import {
   getStoryBoosterClaims,
   getStoryChapterEdition,
   isCareerBoosterEdition,
+  addCareerBond,
+  CAREER_CAST,
+  CAREER_FESTIVALS,
+  CAREER_PLACES,
+  canTalkToCareerCast,
+  claimCareerWeeklyGoal,
+  getCareerBossOpponent,
+  getCareerCastOpponent,
+  getCareerClock,
+  getCareerEventLock,
+  getCareerFestival,
+  getCareerFriendlyEventId,
+  getCareerGiftOptions,
+  getCareerHearts,
+  getCareerNemesis,
+  getCareerPartner,
+  getCareerPeopleAt,
+  getCareerStoryBosses,
+  getCareerTradePayment,
+  getCareerTrades,
+  getCareerVisitingBoss,
+  getMaxCopiesForCard,
+  giftCareerCast,
+  makeCareerTrade,
+  rateCareerOpponent,
+  setCareerHardness,
+  setCareerPartner,
+  talkToCareerCast,
   type CareerPackCard,
   type CareerSave,
 } from '../career';
@@ -652,7 +680,7 @@ console.log('\n[6c] Temporada / contrato / fas');
   });
   check(
     'temporada com 4 rivais criada',
-    (save.season?.rivals.length ?? 0) === 4 && (save.contract?.target ?? 0) > 0,
+    (save.season?.rivals.length ?? 0) === 4 && save.weekly?.goals.length === 4,
   );
   const fans0 = save.fans ?? 20;
   
@@ -678,10 +706,13 @@ console.log('\n[6c] Temporada / contrato / fas');
     (save.fans ?? 0) > fans0 || (save.fans ?? 0) === 100,
   );
   check(
-    'contrato paga uma vez e só volta na semana seguinte',
-    save.contract?.completed === true &&
-      save.inbox?.filter((m) => m.subject.startsWith('Contrato')).length === 1 &&
-      refreshCareerWeek(save, new Date('2027-01-06T12:00:00Z')).contract?.completed === false
+    'quadro da semana troca na semana seguinte e o prêmio esquecido vai por e-mail',
+    (() => {
+      const owed = save.weekly!.goals[0].reward;
+      const done = { ...save, weekly: { ...save.weekly!, goals: save.weekly!.goals.map((g, i) => (i === 0 ? { ...g, progress: g.target } : g)) } };
+      const later = refreshCareerWeek(done, new Date('2027-01-06T12:00:00Z'));
+      return owed > 0 && later.weekly!.goals.every((g) => g.progress === 0) && later.inbox!.some((m) => m.from === 'Quadro da Praça' && m.rewardGold === owed);
+    })()
   );
   const inbox = save.inbox ?? []; // save vem do bloco [6c] acima (temporada inteira)
   check(
@@ -1373,6 +1404,133 @@ console.log('\n[13] Decks, rivais e história');
   check('terminar a era vale mais um', getStoryBoosterClaims(one, era).length === era.length);
   const back = normalizeCareerSave(JSON.parse(JSON.stringify(one)))!;
   check('troca sobrevive a salvar e carregar', getStoryBoosterClaims(back, chapters.slice(0, 1)).length === 0 && back.editionBoosterCredits?.atq === 1);
+}
+
+// 14. Cidade: rival fixo, moradores, trocas, chefes e dificuldade
+console.log('\n[14] Cidade, rival, trocas e chefes');
+{
+  const now = new Date('2026-12-28T12:00:00Z');
+  const base = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'MIDRANGE', seed: 4321, now });
+  const finish = (save: CareerSave, eventId: string, won: boolean) => {
+    const started = startCareerEvent(save, eventId, now);
+    if (!started.ok) throw new Error(started.error);
+    return resolveCareerMatch(started.save!, { won, turns: 9, life: 10 }, now);
+  };
+
+  // Rival
+  const weak = getCareerNemesis(base).opponent;
+  const allCards = Object.fromEntries(ALL_CARDS.filter((c) => c.type !== 'LAND' && isCareerCardLegal(c.id, 'STANDARD')).map((c) => [c.id, 4]));
+  const strongDeck = { ...base, deck: { ...base.deck, entries: autoBuildDeck({ owned: allCards, formatId: 'STANDARD' }) }, league: 4, nemesis: { wins: 6, losses: 1 } };
+  const grown = getCareerNemesis(strongDeck).opponent;
+  check(
+    'o rival é o mesmo a carreira toda e o deck dele cresce com o do jogador',
+    weak.id === grown.id && weak.style === grown.style && rateCareerOpponent(grown, 'STANDARD').overall > rateCareerOpponent(weak, 'STANDARD').overall + 5,
+    `${rateCareerOpponent(weak, 'STANDARD').overall} -> ${rateCareerOpponent(grown, 'STANDARD').overall}`
+  );
+  const lastRound = { ...base, wins: 5, bossClearedWeek: base.weekKey, season: { ...base.season!, round: CAREER_SEASON_ROUNDS - 1 } };
+  const rivalEvent = base.events.find((e) => e.type === 'RIVAL_BOSS')!;
+  check('o rival volta no último duelo da temporada mesmo já vencido na semana', getCareerEventLock(lastRound, rivalEvent) === null && getCareerEventLock({ ...lastRound, season: { ...base.season!, round: 4 } }, rivalEvent) !== null);
+  const final = { ...base, season: { ...base.season!, round: 9 }, club: { ...base.club!, cup: { stage: 2, status: 'ALIVE' as const } } };
+  check('a final da copa é contra o rival', getCareerEventOpponent(final, getCareerCupEvent(final)!).id === weak.id);
+  const afterFinal = finish(final, getCareerCupEvent(final)!.id, true);
+  check('vencer o rival conta no confronto direto', afterFinal.save.nemesis?.wins === 1 && afterFinal.farewell?.id === weak.id);
+
+  // Moradores
+  check(
+    'todo morador está em um lugar só a cada hora do dia',
+    [0, 1, 2].every((played) => CAREER_PLACES.reduce((n, p) => n + getCareerPeopleAt({ ...base, played }, p.id).length, 0) === CAREER_CAST.length)
+  );
+  check('o tempo anda com os duelos', getCareerClock({ played: 0 }).period === 'MORNING' && getCareerClock({ played: 5 }).period === 'NIGHT' && getCareerClock({ played: 6 }).day === 3);
+  const mara = CAREER_CAST[0];
+  const talked = talkToCareerCast(base, mara.id, now);
+  check('conversa aproxima uma vez por período', talked.bonds?.[mara.id]?.points! >= 5 && talkToCareerCast(talked, mara.id, now) === talked && canTalkToCareerCast({ ...talked, played: 1 }, mara.id));
+  check('sem amizade não há dupla', setCareerPartner(base, mara.id) === base);
+  const close = addCareerBond(base, mara.id, 100, now);
+  const paid = close.inbox!.filter((m) => m.from === mara.name);
+  check(
+    'cinco corações: prêmios chegam uma vez e a carta entra na coleção',
+    getCareerHearts(close, mara.id) === 5 && paid.length === 5 && addCareerBond(close, mara.id, 50, now).inbox!.length === close.inbox!.length &&
+      Object.values(close.collection).reduce((a, b) => a + b, 0) === Object.values(base.collection).reduce((a, b) => a + b, 0) + 1
+  );
+  const duo = setCareerPartner(close, mara.id);
+  const mate = getCareerPartner(duo)!;
+  check('a dupla escolhida senta ao lado na mesa 2v2', getCareerTableMates(getCareerOpponent(12), 'STANDARD', mate).ally.id === mara.id && getCareerCastOpponent(duo, mara.id)!.difficulty > getCareerCastOpponent(base, mara.id)!.difficulty);
+  const friendly = finish(base, getCareerFriendlyEventId(mara.id), false);
+  check('amistoso é grátis e aproxima mesmo na derrota', friendly.goldSpent === 0 && (friendly.save.bonds?.[mara.id]?.points ?? 0) > 0 && friendly.save.trophies.length === 0);
+
+  const spareId = getCareerTradePayment({ ...base, collection: allCards }, getCareerTrades(base)[0])[0].card.id;
+  const rich: CareerSave = { ...base, collection: { ...base.collection, [spareId]: 4 } };
+  const gift = getCareerGiftOptions(rich, mara)[0];
+  const given = giftCareerCast(rich, mara.id, gift.id, now);
+  check(
+    'presente tira uma cópia do banco, nunca do deck, e só um por período',
+    given.collection[gift.id] === rich.collection[gift.id] - 1 && (given.bonds?.[mara.id]?.points ?? 0) > 0 && giftCareerCast(given, mara.id, gift.id, now) === given && giftCareerCast(base, mara.id, base.deck.entries[0].cardId, now) === base
+  );
+
+  // Trocas
+  const hoard: CareerSave = { ...base, collection: Object.fromEntries(Object.entries(allCards).map(([id]) => [id, 3])), deck: { ...base.deck, entries: [] } };
+  const trades = getCareerTrades(hoard);
+  check('feira com um destaque e três trocas diferentes', trades.length === 4 && trades[0].featured && new Set(trades.map((t) => t.card.id)).size === 4);
+  const trade = trades[1];
+  const pay = getCareerTradePayment(hoard, trade).flatMap((r) => Array.from({ length: r.spare }, () => r.card.id)).slice(0, trade.count);
+  const swapped = makeCareerTrade(hoard, trade.id, pay, now);
+  check(
+    'troca entrega as cartas escolhidas, dá a nova e não repete',
+    swapped.ok && swapped.save.collection[trade.card.id] === 4 && swapped.save.gold === hoard.gold &&
+      Object.values(swapped.save.collection).reduce((a, b) => a + b, 0) === Object.values(hoard.collection).reduce((a, b) => a + b, 0) - trade.count + 1 &&
+      !makeCareerTrade(swapped.save, trade.id, pay, now).ok
+  );
+  check(
+    'troca recusa pagamento errado',
+    !makeCareerTrade(hoard, trade.id, pay.slice(1), now).ok && !makeCareerTrade(hoard, trade.id, pay.map(() => 'plains'), now).ok && !makeCareerTrade(hoard, trade.id, Array.from({ length: trade.count }, () => pay[0]).concat(pay[0]), now).ok
+  );
+  const fairWeek = Array.from({ length: 5 }, (_, i) => `2027-W0${i + 1}`).find((w) => getCareerFestival(w).id !== 'TRADES')!;
+  const everyFormat = FORMATS.flatMap((formatId) =>
+    Array.from({ length: 30 }, (_, i) => getCareerTrades({ ...base, formatId, weekKey: fairWeek, rngSeed: i * 7717 + 1, bonds: {} })).flat()
+  );
+  check(
+    'sem desconto, nenhuma troca vira lucro na venda, em nenhum formato',
+    everyFormat.length > 0 && everyFormat.every((t) => {
+      const cheapest = ALL_CARDS.find((c) => c.tierCap === t.tier)!;
+      return t.count * getRecycleGoldForCard(cheapest.id) >= getRecycleGoldForCard(t.card.id) && getMaxCopiesForCard(t.card.id, 'STANDARD') > 0;
+    })
+  );
+
+  // Chefes
+  const everyChapter = STORY_ERAS.flatMap((e) => e.chapters.map((c) => c.id));
+  check('sem história, só o visitante da semana aceita duelo', getCareerStoryBosses(base, []).length === 1);
+  const badBoss: string[] = [];
+  for (const formatId of FORMATS) {
+    for (const boss of getCareerStoryBosses({ ...base, formatId }, everyChapter)) {
+      const list = buildCareerOpponentDeck(getCareerBossOpponent({ ...base, formatId }, boss), formatId);
+      if (list.length !== 60 || list.some((id) => !CARDS_BY_ID.has(id) || !isCardLegalInFormat(id, formatId))) badBoss.push(`${formatId}:${boss.chapter.id}`);
+    }
+  }
+  check('todo chefe traz 60 cartas legais em todos os formatos', badBoss.length === 0, badBoss.slice(0, 4).join(', '));
+  const boss = getCareerVisitingBoss(base);
+  const wallet = { ...base, gold: 500 };
+  const beaten = finish(wallet, boss.event.id, true);
+  const again = finish({ ...beaten.save, gold: 500 }, boss.event.id, true);
+  check(
+    'chefe: vida extra, booster da edição só na primeira vitória',
+    (startCareerEvent(wallet, boss.event.id, now).pendingMatch?.rivalLife ?? 0) > 0 && beaten.bossEdition === boss.setCode && (beaten.save.editionBoosterCredits?.[boss.setCode] ?? 0) >= 1 &&
+      again.bossEdition === undefined && again.save.editionBoosterCredits?.[boss.setCode] === beaten.save.editionBoosterCredits?.[boss.setCode]
+  );
+
+  // Dificuldade, festival e objetivos
+  const paidDuel = base.events.find((e) => e.type === 'DUEL_1V1')!;
+  const [easy, hard] = (['EASY', 'LEGEND'] as const).map((h) => getCareerEventTerms(setCareerHardness(base, h), paidDuel));
+  check('dificuldade muda rival e prêmio, não a taxa', easy.difficulty < hard.difficulty && easy.rewardGold < hard.rewardGold && easy.entryCost === hard.entryCost);
+  check('os cinco festivais aparecem em cinco semanas', new Set(Array.from({ length: 5 }, (_, i) => getCareerFestival(`2027-W0${i + 1}`).id)).size === CAREER_FESTIVALS.length);
+  const ready: CareerSave = { ...base, weekly: { ...base.weekly!, goals: base.weekly!.goals.map((g) => ({ ...g, progress: g.target })) } };
+  const claimed = claimCareerWeeklyGoal(ready, 0);
+  check('objetivo da semana paga uma vez', claimed.gold === base.gold + ready.weekly!.goals[0].reward && claimCareerWeeklyGoal(claimed, 0) === claimed && claimCareerWeeklyGoal(base, 0) === base);
+  const kept = normalizeCareerSave(JSON.parse(JSON.stringify({ ...duo, nemesis: { wins: 2, losses: 3 }, bossesBeaten: ['ant-1'], hardness: 'HARD' })))!;
+  check('amizades, dupla, rival, chefes e dificuldade sobrevivem a salvar', kept.partner === mara.id && getCareerHearts(kept, mara.id) === 5 && kept.nemesis?.losses === 3 && kept.bossesBeaten?.[0] === 'ant-1' && kept.hardness === 'HARD' && kept.weekly?.goals.length === 4);
+  const oldSave = JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+  for (const key of ['weekly', 'bonds', 'nemesis', 'hardness', 'tradesDone', 'bossesBeaten']) delete oldSave[key];
+  const upgraded = refreshCareerWeek(normalizeCareerSave(oldSave)!, now);
+  check('carreira antiga entra na cidade sem perder nada', upgraded.weekly?.goals.length === 4 && upgraded.gold === base.gold && getCareerTrades(upgraded).length === 4);
 }
 
 if (failures > 0) {

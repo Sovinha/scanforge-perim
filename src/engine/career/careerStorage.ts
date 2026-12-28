@@ -5,6 +5,8 @@ import {
   CAREER_STARTING_GOLD,
   CAREER_STORAGE_KEY,
 } from './careerLogic';
+import { CAREER_HARDNESS } from './careerCalendar';
+import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import type { CareerClub, CareerSave } from './careerTypes';
 
@@ -30,6 +32,20 @@ function sanitizeAlbum(raw: unknown): Record<string, string[]> {
   return Object.fromEntries(
     Object.entries(raw as Record<string, unknown>).map(([code, ids]) => [code, stringList(ids)])
   );
+}
+
+function sanitizeBonds(raw: CareerSave['bonds']): NonNullable<CareerSave['bonds']> {
+  const out: NonNullable<CareerSave['bonds']> = {};
+  for (const { id } of CAREER_CAST) {
+    const bond = raw?.[id];
+    if (typeof bond?.points !== 'number' || !Number.isFinite(bond.points)) continue;
+    out[id] = {
+      points: Math.max(0, Math.min(CAREER_BOND_MAX, bond.points)),
+      talkedAt: typeof bond.talkedAt === 'number' ? bond.talkedAt : undefined,
+      giftedAt: typeof bond.giftedAt === 'number' ? bond.giftedAt : undefined,
+    };
+  }
+  return out;
 }
 
 /** A damaged season sheet is dropped: a fresh one is built from the save. */
@@ -153,7 +169,13 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
       typeof input.bossClearedWeek === 'string' ? input.bossClearedWeek : undefined,
     fans: numberOr(input.fans, 20),
     season: input.season ?? undefined,
-    contract: input.contract ?? undefined,
+    weekly: Array.isArray(input.weekly?.goals) && typeof input.weekly.weekKey === 'string' ? input.weekly : undefined,
+    hardness: CAREER_HARDNESS.some((h) => h.id === input.hardness) ? input.hardness : 'NORMAL',
+    nemesis: { wins: numberOr(input.nemesis?.wins, 0), losses: numberOr(input.nemesis?.losses, 0) },
+    bonds: sanitizeBonds(input.bonds),
+    partner: getCareerCastMember(input.partner)?.id,
+    tradesDone: stringList(input.tradesDone).slice(0, 40),
+    bossesBeaten: stringList(input.bossesBeaten),
     club: sanitizeClub(input.club),
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),

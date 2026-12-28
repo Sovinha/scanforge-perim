@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import { readJsonBody } from '@/engine/requestGuard';
 import { convertBrlToGold } from '@/engine/economy';
 import type { DynamicMtgCardRecord } from '@/engine/dynamicCards';
 import type { CardDef, CardType, ManaColor } from '@/engine/types';
@@ -351,12 +352,9 @@ export async function POST(req: Request) {
     );
   }
 
-  let body: { names?: string[] };
-  try {
-    body = (await req.json()) as { names?: string[] };
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido.' }, { status: 400 });
-  }
+  const read = await readJsonBody<{ names?: string[] }>(req, 20000);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
   const rawNames = Array.isArray(body.names) ? body.names : [];
   const uniqueNames = Array.from(

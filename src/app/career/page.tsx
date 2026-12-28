@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Layers, Medal, PackageOpen, Store, Swords } from 'lucide-react';
+import { BookOpen, Layers, Map as MapIcon, Medal, PackageOpen, Store, Swords } from 'lucide-react';
 import {
   bookCareerGold,
   CAREER_MYTHIC_PITY,
@@ -14,6 +14,11 @@ import {
   claimCareerEmailReward,
   claimCareerLevels,
   claimCareerMission,
+  claimCareerWeeklyBonus,
+  claimCareerWeeklyGoal,
+  countCareerWeeklyReady,
+  setCareerHardness,
+  type CareerHardness,
   clearCareerSave,
   CAREER_ACHIEVEMENTS,
   createCareerSave,
@@ -45,7 +50,9 @@ import { useGameStore } from '@/store/useGameStore';
 import { SeasonRecapDialog } from '@/components/career/CareerSeason';
 import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHeader } from '@/components/career/CareerHeader';
+import { CareerCity } from '@/components/career/CareerCity';
 import { CareerHub } from '@/components/career/CareerHub';
+import { HardnessPicker } from '@/components/career/HardnessPicker';
 import { CareerDialog } from '@/components/career/CareerDialog';
 import { CareerInbox } from '@/components/career/CareerInbox';
 import { CareerMatchIntro } from '@/components/career/CareerMatchIntro';
@@ -61,7 +68,8 @@ const CareerDeckbuilder = dynamic(() => import('@/components/career/CareerDeckbu
 const CareerBoosterOpening = dynamic(() => import('@/components/career/CareerBoosterOpening').then((m) => m.CareerBoosterOpening));
 
 const TABS = [
-  { id: 'circuit', label: 'Circuito', icon: Swords },
+  { id: 'city', label: 'Cidade', icon: MapIcon },
+  { id: 'circuit', label: 'Temporada', icon: Swords },
   { id: 'market', label: 'Boosters', icon: PackageOpen },
   { id: 'cards', label: 'Mercado', icon: Store },
   { id: 'album', label: 'Álbum', icon: BookOpen },
@@ -76,7 +84,7 @@ export default function CareerPage() {
   const storyDone = useGameStore((s) => s.completedStoryChapterIds);
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
-  const [tab, setTabState] = useState<CareerTab>('circuit');
+  const [tab, setTabState] = useState<CareerTab>('city');
   const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | null>(null);
   const [showIntro, setShowIntro] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
@@ -121,7 +129,7 @@ export default function CareerPage() {
     playSfx('CLICK');
     setTabState(next);
     const url = new URL(window.location.href);
-    if (next === 'circuit') url.searchParams.delete('tab');
+    if (next === 'city') url.searchParams.delete('tab');
     else url.searchParams.set('tab', next);
     window.history.replaceState(null, '', url);
   }, []);
@@ -152,13 +160,15 @@ export default function CareerPage() {
     },
     [persist]
   );
+  const claimWeekly = (index: number) => claim('Objetivo cumprido!', (s) => claimCareerWeeklyGoal(s, index));
+  const claimWeeklyBonus = () => claim('Quadro completo!', claimCareerWeeklyBonus);
   const closeReward = useCallback(() => setReward(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
   const closeIntro = useCallback(() => setShowIntro(false), []);
   const closeOpening = useCallback(() => setOpening(null), []);
 
-  const handleStart = (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId) => {
-    persist(createCareerSave({ formatId, basicDeckId }));
+  const handleStart = (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId, hardness: CareerHardness) => {
+    persist(createCareerSave({ formatId, basicDeckId, hardness }));
     window.scrollTo({ top: 0 });
   };
 
@@ -215,6 +225,7 @@ export default function CareerPage() {
   if (!save) return <CareerSetup onStart={handleStart} />;
 
   const badges: Partial<Record<CareerTab, number>> = {
+    city: countCareerWeeklyReady(save),
     market: getStoryBoosterClaims(save, storyDone).length,
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
     cards: getCareerScoutWait(save) === 0 ? 1 : 0,
@@ -250,6 +261,20 @@ export default function CareerPage() {
       </nav>
 
       <div key={tab} className="page-enter space-y-7">
+        {tab === 'city' && (
+          <CareerCity
+            save={save}
+            onSave={persist}
+            notify={notify}
+            onStartEvent={handleStartEvent}
+            onResumeMatch={() => setShowIntro(true)}
+            onClaimWeekly={claimWeekly}
+            onClaimWeeklyBonus={claimWeeklyBonus}
+            onOpenTab={setTab}
+            onOpenInbox={() => setDialog('INBOX')}
+            onOpenSettings={() => setDialog('SETTINGS')}
+          />
+        )}
         {tab === 'circuit' && (
           <>
             <CareerHeader
@@ -274,6 +299,8 @@ export default function CareerPage() {
                 notify(`${next.club?.sponsor?.name} é o seu patrocinador nesta temporada.`);
               }}
               onOpenRecaps={() => setDialog('RECAP')}
+              onClaimWeekly={claimWeekly}
+              onClaimWeeklyBonus={claimWeeklyBonus}
             />
           </>
         )}
@@ -308,6 +335,10 @@ export default function CareerPage() {
       )}
       {dialog === 'SETTINGS' && (
         <CareerDialog title="Opções da carreira" onClose={closeDialog}>
+          <h3 className="mb-3 font-display text-base font-bold text-[#f6e4ba]">Dificuldade</h3>
+          <HardnessPicker narrow value={save.hardness ?? 'NORMAL'} onChange={(level) => persist(setCareerHardness(saveRef.current ?? save, level))} />
+          <p className="mb-7 mt-2 text-[13px] text-slate-400">Vale a partir do próximo duelo.</p>
+          <h3 className="mb-2 font-display text-base font-bold text-[#f6e4ba]">Recomeçar</h3>
           <p className="text-sm leading-relaxed text-slate-200">
             Recomeçar apaga Gold, coleção, deck, ligas e troféus desta carreira. Não dá para desfazer.
           </p>

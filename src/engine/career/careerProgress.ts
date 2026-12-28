@@ -2,6 +2,7 @@ import { getCanonicalSetCode } from '../cardCanonical';
 import { getDynamicCardRecord } from '../dynamicCards';
 import type { DuelDifficulty } from '../arenaDuel';
 import { isBasicLandId } from '../collection';
+import { getCareerFestival, getCareerHardness } from './careerCalendar';
 import { careerRandom } from './careerRng';
 import type {
   CareerDaily,
@@ -10,6 +11,7 @@ import type {
   CareerMissionKind,
   CareerSave,
   CareerStats,
+  CareerWeeklyKind,
 } from './careerTypes';
 
 export interface CareerReward {
@@ -60,11 +62,18 @@ export function getCareerEventTerms(
 ): { entryCost: number; rewardGold: number; difficulty: DuelDifficulty } {
   const league = getCareerLeague(save);
   const bonus = event.type === 'SHOP_TABLE' ? 0 : league.difficultyBonus;
+  const hardness = getCareerHardness(save);
+  const festival = getCareerFestival(save.weekKey).id;
+  const party =
+    (festival === 'CIRCUIT' && event.type === 'DUEL_1V1') ||
+    (festival === 'TEAMS' && (event.type === 'DUEL_2V2' || event.type === 'DUEL_FFA4'))
+      ? 1.3
+      : 1;
   return {
     // Higher leagues play for more, and ask for more at the door.
     entryCost: Math.round(event.entryCost * league.prizeMultiplier),
-    rewardGold: Math.round(event.rewardGold * league.prizeMultiplier),
-    difficulty: Math.min(6, event.difficulty + bonus) as DuelDifficulty,
+    rewardGold: Math.round(event.rewardGold * league.prizeMultiplier * hardness.prize * party),
+    difficulty: Math.max(1, Math.min(6, event.difficulty + bonus + hardness.shift)) as DuelDifficulty,
   };
 }
 
@@ -209,20 +218,19 @@ export function refreshCareerDaily(save: CareerSave, dayKey: string): CareerSave
     : { ...save, daily: createCareerDaily(save.rngSeed, dayKey) };
 }
 
+/** Moves the missions of the day and the goals of the week at once. */
 export function progressCareerMissions(
   save: CareerSave,
-  delta: Partial<Record<CareerMissionKind, number>>
+  delta: Partial<Record<CareerWeeklyKind, number>>
 ): CareerSave {
-  if (!save.daily) return save;
+  const step = <T extends { kind: CareerWeeklyKind; target: number; progress: number }>(goal: T): T => ({
+    ...goal,
+    progress: Math.min(goal.target, goal.progress + (delta[goal.kind] ?? 0)),
+  });
   return {
     ...save,
-    daily: {
-      ...save.daily,
-      missions: save.daily.missions.map((m) => ({
-        ...m,
-        progress: Math.min(m.target, m.progress + (delta[m.kind] ?? 0)),
-      })),
-    },
+    daily: save.daily && { ...save.daily, missions: save.daily.missions.map(step) },
+    weekly: save.weekly && { ...save.weekly, goals: save.weekly.goals.map(step) },
   };
 }
 
@@ -345,6 +353,11 @@ export const CAREER_ACHIEVEMENTS: ReadonlyArray<CareerAchievement> = [
   { id: 'booster-10', title: 'Cheiro de carta nova', description: 'Abra 10 boosters.', target: 10, reward: { gold: 60 }, progress: stat('boostersOpened') },
   { id: 'booster-50', title: 'Colecionador', description: 'Abra 50 boosters.', target: 50, reward: { boosters: 2 }, progress: stat('boostersOpened') },
   { id: 'mythic-3', title: 'Toque mítico', description: 'Abra 3 cartas míticas.', target: 3, reward: { boosters: 1 }, progress: stat('mythicsPulled') },
+  { id: 'nemesis-5', title: 'Rivalidade', description: 'Vença o seu rival 5 vezes.', target: 5, reward: { gold: 120, boosters: 1 }, progress: (s) => s.nemesis?.wins ?? 0 },
+  { id: 'story-3', title: 'Página virada', description: 'Derrote 3 chefes da história na carreira.', target: 3, reward: { gold: 100 }, progress: (s) => s.bossesBeaten?.length ?? 0 },
+  { id: 'story-10', title: 'Lenda das eras', description: 'Derrote 10 chefes da história na carreira.', target: 10, reward: { boosters: 3 }, progress: (s) => s.bossesBeaten?.length ?? 0 },
+  { id: 'friend-1', title: 'Gente de confiança', description: 'Chegue a 2 corações com alguém da cidade.', target: 40, reward: { gold: 40 }, progress: (s) => Math.max(0, ...Object.values(s.bonds ?? {}).map((b) => b.points)) },
+  { id: 'friend-5', title: 'A cidade inteira', description: 'Some 15 corações com os moradores.', target: 15, reward: { gold: 100, boosters: 2 }, progress: (s) => Object.values(s.bonds ?? {}).reduce((n, b) => n + Math.floor(b.points / 20), 0) },
   { id: 'cards-150', title: 'Biblioteca', description: 'Tenha 150 cartas diferentes.', target: 150, reward: { gold: 80 }, progress: (s) => Object.keys(s.collection).length },
   { id: 'missions-15', title: 'Rotina de campeão', description: 'Conclua 15 missões diárias.', target: 15, reward: { boosters: 1 }, progress: stat('missionsDone') },
 ];

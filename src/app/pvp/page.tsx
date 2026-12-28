@@ -90,6 +90,8 @@ function PvpArenaContent() {
   const [joinCode, setJoinCode] = useState(initialRoomParam);
   const [room, setRoom] = useState<PvpRoomView | null>(null);
   const [slot, setSlot] = useState<1 | 2 | null>(null);
+  /** Secret that proves which seat is ours; without it the server refuses every action. */
+  const [seatToken, setSeatToken] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
@@ -110,11 +112,11 @@ function PvpArenaContent() {
     slot === 1 ? 'AI_1' : slot === 2 ? 'PLAYER' : null;
 
   const pollRoom = useCallback(async () => {
-    if (!room?.code || !slot) return;
+    if (!room?.code || !slot || !seatToken) return;
     try {
       const res = await fetch(
-        `/api/pvp-room?code=${encodeURIComponent(room.code)}&slot=${slot}`,
-        { cache: 'no-store' }
+        `/api/pvp-room?code=${encodeURIComponent(room.code)}`,
+        { cache: 'no-store', headers: { 'x-seat-token': seatToken } }
       );
       if (res.ok) {
         const data = (await res.json()) as { room: PvpRoomView };
@@ -125,7 +127,7 @@ function PvpArenaContent() {
     } catch {
       // Ignore transient poll errors
     }
-  }, [room?.code, slot]);
+  }, [room?.code, slot, seatToken]);
 
   useEffect(() => {
     if (!room?.code || !slot) return;
@@ -142,13 +144,14 @@ function PvpArenaContent() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           code: room?.code,
-          slot,
+          token: seatToken ?? undefined,
           ...payload,
         }),
       });
       const data = (await res.json()) as {
         room?: PvpRoomView;
         slot?: 1 | 2;
+        token?: string;
         error?: string;
       };
       if (!res.ok || !data.room) {
@@ -156,6 +159,7 @@ function PvpArenaContent() {
       } else {
         setRoom(data.room);
         if (data.slot) setSlot(data.slot);
+        if (data.token) setSeatToken(data.token);
         setSelectedAttackers([]);
         setBlockPairs([]);
         setPendingBlockerId(null);

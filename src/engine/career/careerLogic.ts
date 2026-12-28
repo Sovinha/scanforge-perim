@@ -15,6 +15,11 @@ import {
   rollPostMatchEvent,
   rollPreMatchEvent,
 } from './careerEvents';
+import { getCareerBossOpponent, getCareerStoryBoss, rewardCareerBoss } from './careerBosses';
+import { addCareerBond, getCareerCastMember, getCareerCastOpponent, getCareerHearts } from './careerCast';
+import { pushCareerEmail } from './careerInbox';
+import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME, getCareerNemesis, recordCareerNemesis } from './careerNemesis';
+import { createCareerWeekly, refreshCareerWeekly } from './careerWeekly';
 import { careerRandom } from './careerRng';
 import { pickCareerOpponent } from './careerOpponents';
 import {
@@ -280,15 +285,12 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     fans: 20,
     editionBoosterCredits: {},
     season: newSeason(1),
-    contract: {
-      weekKey,
-      kind: 'WINS_3',
-      label: 'Vença 3 duelos esta semana',
-      target: 3,
-      progress: 0,
-      reward: 90,
-      completed: false,
-    },
+    weekly: createCareerWeekly(seed, weekKey),
+    hardness: params.hardness ?? 'NORMAL',
+    nemesis: { wins: 0, losses: 0 },
+    bonds: {},
+    tradesDone: [],
+    bossesBeaten: [],
     league: 0,
     xp: 0,
     claimedLevel: 1,
@@ -313,7 +315,7 @@ export function refreshCareerWeek(
   const currentWeek = getCareerWeekKey(now);
   const today = withCareerClub(refreshCareerDaily(save, getCareerDayKey(now)));
   if (save.weekKey === currentWeek && save.events.length >= BASE_CAREER_EVENTS.length) {
-    return today;
+    return refreshCareerWeekly(today, now);
   }
   const { events, rngCursor } = generateCareerEvents(
     currentWeek,
@@ -321,7 +323,7 @@ export function refreshCareerWeek(
     save.rngCursor
   );
   const next: CareerSave = { ...today, weekKey: currentWeek, events, rngCursor };
-  return { ...next, contract: ensureContract(next) };
+  return refreshCareerWeekly(next, now);
 }
 
 export function getCareerEventById(
@@ -329,8 +331,34 @@ export function getCareerEventById(
   eventId: string
 ): CareerEventDef | undefined {
   const cup = getCareerCupEvent(save);
-  return cup?.id === eventId ? cup : save.events.find((event) => event.id === eventId);
+  if (cup?.id === eventId) return cup;
+  return save.events.find((event) => event.id === eventId) ?? getCareerStoryBoss(save, eventId)?.event ?? getCareerFriendlyEvent(save, eventId);
 }
+
+const FRIENDLY_PREFIX = 'career-friendly-';
+export const getCareerFriendlyEventId = (castId: string): string => `${FRIENDLY_PREFIX}${castId}`;
+
+/** A free duel against someone of the city: little Gold, but it builds friendship. */
+export function getCareerFriendlyEvent(save: CareerSave, eventId: string): CareerEventDef | undefined {
+  if (!eventId.startsWith(FRIENDLY_PREFIX)) return undefined;
+  const member = getCareerCastMember(eventId.slice(FRIENDLY_PREFIX.length));
+  if (!member) return undefined;
+  const hearts = getCareerHearts(save, member.id);
+  return {
+    id: eventId,
+    type: 'FRIENDLY',
+    label: `Amistoso com ${member.name}`,
+    description: 'Sem taxa. Jogar aproxima vocês, ganhando ou perdendo.',
+    arenaFormat: '1V1',
+    entryCost: 0,
+    rewardGold: 8 + hearts * 2,
+    difficulty: Math.min(4, 1 + Math.floor(hearts / 2)) as CareerEventDef['difficulty'],
+  };
+}
+
+/** The last duel of a season is the decider: the rival always accepts it. */
+export const isCareerSeasonFinale = (save: CareerSave): boolean =>
+  ensureSeason(save).round === CAREER_SEASON_ROUNDS - 1;
 
 /** Lifetime wins needed before the season rival accepts a duel. */
 export const CAREER_BOSS_UNLOCK_WINS = 3;
@@ -341,6 +369,7 @@ export function getCareerEventLock(save: CareerSave, event: CareerEventDef): str
   if (save.wins < CAREER_BOSS_UNLOCK_WINS) {
     return `O rival só aceita desafio de quem já venceu ${CAREER_BOSS_UNLOCK_WINS} duelos.`;
   }
+  if (isCareerSeasonFinale(save)) return null;
   return save.bossClearedWeek === save.weekKey
     ? 'O rival já foi vencido nesta semana. Ele volta na próxima.'
     : null;
@@ -352,23 +381,21 @@ export function getCareerEventOpponent(
   event: CareerEventDef
 ): NonNullable<NonNullable<CareerSave['pendingMatch']>['opponent']> {
   const { difficulty } = getCareerEventTerms(save, event);
-  // A cup rival is drawn once and waits for the player.
+  const boss = event.type === 'STORY_BOSS' ? getCareerStoryBoss(save, event.id) : undefined;
+  if (boss) return { ...getCareerBossOpponent(save, boss), difficulty };
+  if (event.type === 'FRIENDLY') {
+    const friend = getCareerCastOpponent(save, event.id.slice(FRIENDLY_PREFIX.length));
+    if (friend) return friend;
+  }
+  // The rival waits in the weekly challenge and in every cup final.
+  if (event.type === 'RIVAL_BOSS' || (event.type === 'CUP' && event.id.endsWith(`-${CAREER_CUP_STAGES.length - 1}`))) {
+    return getCareerNemesis(save).opponent;
+  }
+  // Other cup rivals are drawn once and wait for the player.
   const draw = event.type === 'CUP' ? 'cup' : save.played;
   const base = pickCareerOpponent(`${event.id}:${draw}:${save.rngSeed}`, difficulty);
-  if (event.type !== 'RIVAL_BOSS') {
-    const { id, name, title, style, seed } = base;
-    return { id, name, title, style, difficulty: base.difficulty, seed };
-  }
-  const { rivals } = ensureSeason(save);
-  const leader = rivals.reduce((best, r, i) => (r.points > rivals[best].points ? i : best), 0);
-  return {
-    id: `career-rival-${leader}`,
-    name: rivals[leader].name,
-    title: `Rival da temporada · ${base.style}`,
-    style: base.style,
-    difficulty: Math.min(5, difficulty),
-    seed: base.seed + leader,
-  };
+  const { id, name, title, style, seed } = base;
+  return { id, name, title, style, difficulty: base.difficulty, seed };
 }
 
 /**
@@ -416,6 +443,8 @@ export function startCareerEvent(
 
   const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
+    type: event.type,
+    rivalLife: getCareerStoryBoss(refreshed, event.id)?.extraLife,
     label: event.label,
     arenaFormat: event.arenaFormat,
     mtgFormat: refreshed.formatId,
@@ -457,11 +486,14 @@ export function startCareerEvent(
 }
 
 const RIVAL_NAMES = [
-  'Kaelen, o Fúria',
+  CAREER_NEMESIS_NAME,
   'Sofia Daguerre',
   'Urza, o Colecionador',
   'Nissa de Perim',
 ];
+
+/** How often each rival wins a round. The fixed rival is the one to beat. */
+const RIVAL_WIN_CHANCE = [0.53, 0.38, 0.43, 0.48];
 
 type CareerSeason = Required<NonNullable<CareerSave['season']>>;
 
@@ -529,24 +561,6 @@ export const CAREER_SEASON_PRIZES: ReadonlyArray<{ gold: number; boosters: numbe
   { gold: 20, boosters: 0 },
 ];
 
-const CONTRACT_POOL: ReadonlyArray<{
-  kind: NonNullable<CareerSave['contract']>['kind'];
-  label: string;
-  target: number;
-  reward: number;
-}> = [
-  { kind: 'WINS_3', label: 'Vença 3 duelos esta semana', target: 3, reward: 90 },
-  { kind: 'PLAY_5', label: 'Jogue 5 partidas esta semana', target: 5, reward: 60 },
-  { kind: 'FFA_WIN', label: 'Vença uma Mesa do Caos', target: 1, reward: 110 },
-];
-
-function ensureContract(save: CareerSave): NonNullable<CareerSave['contract']> {
-  const existing = save.contract;
-  if (existing && existing.weekKey === save.weekKey) return existing;
-  const pick = CONTRACT_POOL[Math.floor(careerRandom(save.rngSeed, save.rngCursor + 7) * CONTRACT_POOL.length) % CONTRACT_POOL.length];
-  return { weekKey: save.weekKey, kind: pick.kind, label: pick.label, target: pick.target, progress: 0, reward: pick.reward, completed: false };
-}
-
 /**
  * Settles the pre-match stake choice: accepting charges the stake up front and
  * marks the pending match to pay double on victory.
@@ -573,68 +587,6 @@ export function resolvePreMatchStake(
   };
   return accept ? bookCareerGold(settled, 'FEES', -pre.stakeAmount) : settled;
 }
-const INBOX_CAP = 30;
-
-function pushCareerEmail(
-  save: CareerSave,
-  email: { from: string; subject: string; body: string; rewardGold?: number; rewardBoosters?: number },
-  now: Date,
-): CareerSave {
-  const inbox = save.inbox ?? [];
-  // A full inbox keeps the same length, so its size alone would repeat ids.
-  let serial = inbox.length;
-  while (inbox.some((m) => m.id === `mail-${now.getTime()}-${save.played}-${serial}`)) serial += 1;
-  const entry = {
-    id: `mail-${now.getTime()}-${save.played}-${serial}`,
-    from: email.from,
-    subject: email.subject,
-    body: email.body,
-    at: now.toISOString(),
-    rewardGold: email.rewardGold,
-    rewardBoosters: email.rewardBoosters,
-  };
-  // Old mail makes room for new mail, but a prize is never thrown away.
-  const kept = [entry, ...inbox].filter(
-    (mail, i) => i < INBOX_CAP || isCareerEmailClaimable(mail)
-  );
-  return { ...save, inbox: kept };
-}
-
-type CareerEmail = NonNullable<CareerSave['inbox']>[number];
-
-export function isCareerEmailClaimable(mail: CareerEmail): boolean {
-  return (
-    !mail.claimed &&
-    Boolean(mail.rewardGold || mail.rewardBooster || mail.rewardBoosters)
-  );
-}
-
-/** Opening the inbox marks plain messages as read; prizes wait for the claim. */
-export function markCareerInboxRead(save: CareerSave): CareerSave {
-  return {
-    ...save,
-    inbox: (save.inbox ?? []).map((m) => (isCareerEmailClaimable(m) ? m : { ...m, read: true })),
-  };
-}
-
-/** Marks an email read and claims its reward (gold/booster credit). */
-export function claimCareerEmailReward(save: CareerSave, emailId: string): CareerSave {
-  const inbox = save.inbox ?? [];
-  const mail = inbox.find((m) => m.id === emailId);
-  if (!mail || mail.claimed) return save;
-  const nextInbox = inbox.map((m) =>
-    m.id === emailId ? { ...m, read: true, claimed: true } : m,
-  );
-  return {
-    ...save,
-    inbox: nextInbox,
-    gold: save.gold + (mail.rewardGold ?? 0),
-    freeBoosterCredits:
-      (save.freeBoosterCredits ?? 0) +
-      (mail.rewardBoosters ?? (mail.rewardBooster ? 1 : 0)),
-  };
-}
-
 /**
  * Resolves a real duel result. Winning pays the event prize (+ random post-match
  * event); losing pays no Gold and resets the streak, but still earns XP. The
@@ -652,10 +604,13 @@ export function resolveCareerMatch(
   const todayKey = getCareerDayKey(now);
   const save = withCareerClub(refreshCareerDaily(input, todayKey));
   const club = ensureCareerClub(save);
-  const eventType = getCareerEventById(save, pending.eventId)?.type;
+  const eventType = pending.type ?? getCareerEventById(save, pending.eventId)?.type;
   const isCup = eventType === 'CUP';
   const won = result.won;
   const isBoss = eventType === 'RIVAL_BOSS';
+  const isNemesis = pending.opponent?.id === CAREER_NEMESIS_ID;
+  const friend = getCareerCastMember(pending.opponent?.id);
+  const storyBoss = getCareerStoryBoss(save, pending.eventId);
   const isMulti = pending.arenaFormat !== '1V1';
   const isFast = won && result.turns > 0 && result.turns <= FAST_WIN_TURNS;
   const postRoll = rollPostMatchEvent(save.rngSeed, save.rngCursor, won);
@@ -684,19 +639,6 @@ export function resolveCareerMatch(
     : 0;
   const sponsorPerWin = won ? (club.sponsor?.perWin ?? 0) : 0;
 
-  // Weekly contract: pays once, then waits for the next week.
-  const contract = ensureContract(save);
-  const contractStep =
-    contract.kind === 'PLAY_5'
-      ? 1
-      : won && (contract.kind === 'WINS_3' || pending.arenaFormat === 'FFA4')
-        ? 1
-        : 0;
-  const contractProgress = contract.completed
-    ? contract.progress
-    : Math.min(contract.target, contract.progress + contractStep);
-  const contractCompleted = !contract.completed && contractProgress >= contract.target;
-
   // Season: every duel is one round, and the rivals play theirs at the same time.
   const league = getCareerLeague(save);
   const season = ensureSeason(save);
@@ -710,7 +652,7 @@ export function resolveCareerMatch(
       points:
         r.points +
         (careerRandom(save.rngSeed, save.rngCursor + 31 + i * 17) <
-        0.38 + i * 0.05 + league.index * 0.03
+        RIVAL_WIN_CHANCE[i] + league.index * 0.03
           ? 3
           : 0),
     })),
@@ -734,7 +676,7 @@ export function resolveCareerMatch(
       label: `Campeão da Temporada ${season.index} · Liga ${league.name}`,
       earnedAt: now.toISOString(),
     };
-  } else if (won && eventType !== 'SHOP_TABLE') {
+  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY') {
     trophy = {
       id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
       eventId: pending.eventId,
@@ -787,11 +729,6 @@ export function resolveCareerMatch(
     xp: xpBefore + xpGained,
     league: leagueAfter,
     season: played,
-    contract: {
-      ...contract,
-      progress: contractProgress,
-      completed: contract.completed || contractCompleted,
-    },
     lastDailyBonusDate: dailyBonus > 0 ? todayKey : save.lastDailyBonusDate,
   };
 
@@ -832,8 +769,23 @@ export function resolveCareerMatch(
       WIN_PAID: won && pending.entryCost > 0 ? 1 : 0,
       WIN_FAST: isFast ? 1 : 0,
       WIN_MULTI: won && isMulti ? 1 : 0,
+      CHALLENGE: challengeMet ? 1 : 0,
+      NEMESIS: won && isNemesis ? 1 : 0,
+      STORY_BOSS: won && storyBoss ? 1 : 0,
     });
   }
+  const weeklyCompleted = (next.weekly?.goals ?? [])
+    .filter((g, i) => g.progress >= g.target && (save.weekly?.goals[i]?.progress ?? 0) < g.target)
+    .map((g) => g.label);
+
+  // People at the table.
+  if (isNemesis) next = recordCareerNemesis(next, won);
+  if (friend && result.turns > 0) next = addCareerBond(next, friend.id, won ? 8 : 6, now);
+  if (save.partner && pending.arenaFormat === '2V2' && result.turns > 0) {
+    next = addCareerBond(next, save.partner, won ? 10 : 5, now);
+  }
+  const bossEdition = won && storyBoss && !storyBoss.beaten ? storyBoss.setCode : undefined;
+  if (won && storyBoss) next = rewardCareerBoss(next, storyBoss);
   next = bumpCareerStats(next, {
     bossesBeaten: won && isBoss ? 1 : 0,
     championships: seasonEnded && place === 1 ? 1 : 0,
@@ -863,18 +815,6 @@ export function resolveCareerMatch(
         subject: 'Queremos você no nosso time',
         body: 'Sua torcida passou de 50. Enquanto ela ficar aí, cada vitória paga 15% a mais. Um agrado para começar:',
         rewardGold: 50,
-      },
-      now
-    );
-  }
-  if (contractCompleted) {
-    next = pushCareerEmail(
-      next,
-      {
-        from: 'Liga de Perim · Contratos',
-        subject: 'Contrato da semana cumprido',
-        body: `${contract.label}: feito. O próximo contrato chega na semana que vem.`,
-        rewardGold: contract.reward,
       },
       now
     );
@@ -927,7 +867,13 @@ export function resolveCareerMatch(
     postMatchEvent: postRoll.event,
     xpGained,
     xpBefore,
-    contractCompleted,
+    weeklyCompleted,
+    bossEdition,
+    farewell: friend
+      ? { id: friend.id, name: friend.name, text: won ? friend.afterWin : friend.afterLoss }
+      : isNemesis
+        ? { id: CAREER_NEMESIS_ID, name: CAREER_NEMESIS_NAME, text: getCareerNemesis(next).line }
+        : undefined,
     challenge: pending.challenge,
     challengeGold,
     goalsCompleted: goalsMet.map((g) => g.label),

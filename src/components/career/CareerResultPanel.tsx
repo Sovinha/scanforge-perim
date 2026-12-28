@@ -1,6 +1,8 @@
 'use client';
 
 import { CAREER_LEAGUES, getCareerLevel } from '@/engine/career/careerProgress';
+import { getCareerEdition } from '@/engine/career/careerEditions';
+import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
 
@@ -12,6 +14,16 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
   const missions = (result.save.daily?.missions ?? []).filter((m) => !m.claimed && m.progress >= m.target);
   return (
     <div className="space-y-4 rounded-xl bg-black/45 p-4 text-left ring-1 ring-white/10">
+      {result.farewell && (
+        <div className="flex items-center gap-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={getCharacterPortraitUrl(result.farewell.id)} alt="" className="h-14 w-14 shrink-0 rounded-full object-cover object-top ring-2 ring-[#c99a45]/70" />
+          <p className="text-sm leading-snug text-slate-100">
+            <strong className="block font-display text-[#fbeecb]">{result.farewell.name}</strong>
+            “{result.farewell.text}”
+          </p>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-3">
         {result.won ? (
           <Gold value={result.goldGained} className="text-3xl" />
@@ -72,7 +84,12 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
           </li>
         )}
         {result.trophy && <li className="text-[#f2cf84]">Troféu: {result.trophy.label}</li>}
-        {result.contractCompleted && <li className="text-emerald-300">Contrato da semana cumprido</li>}
+        {result.bossEdition && (
+          <li className="text-sky-200">Primeira vitória sobre este chefe: booster de {getCareerEdition(result.bossEdition)?.name ?? 'edição'} na aba Boosters</li>
+        )}
+        {result.weeklyCompleted?.map((label) => (
+          <li key={label} className="text-emerald-300">Objetivo da semana pronto para coletar: {label}</li>
+        ))}
         {missions.map((m) => (
           <li key={m.label} className="text-emerald-300">Missão pronta para coletar: {m.label}</li>
         ))}

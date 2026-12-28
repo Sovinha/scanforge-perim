@@ -4,7 +4,49 @@ import type { CardTierCap, DeckEntry, SideboardEntry } from '../types';
 
 export type CareerBasicDeckId = 'AGGRO' | 'MIDRANGE' | 'CONTROL';
 
-export type CareerEventType = 'SHOP_TABLE' | 'DUEL_1V1' | 'DUEL_2V2' | 'DUEL_FFA4' | 'RIVAL_BOSS' | 'CUP';
+export type CareerEventType =
+  | 'SHOP_TABLE'
+  | 'DUEL_1V1'
+  | 'DUEL_2V2'
+  | 'DUEL_FFA4'
+  | 'RIVAL_BOSS'
+  | 'CUP'
+  | 'FRIENDLY'
+  | 'STORY_BOSS';
+
+export type CareerPeriod = 'MORNING' | 'AFTERNOON' | 'NIGHT';
+export type CareerHardness = 'EASY' | 'NORMAL' | 'HARD' | 'LEGEND';
+export type CareerPlaceId = 'PLAZA' | 'ARENA' | 'TAVERN' | 'SHOP' | 'MARKET' | 'LIBRARY';
+
+export interface CareerFestival {
+  id: 'CIRCUIT' | 'TEAMS' | 'TRADES' | 'BOSSES' | 'FRIENDS';
+  name: string;
+  description: string;
+}
+
+/** Friendship with one person of the city. The marks hold `played` at the time. */
+export interface CareerBond {
+  points: number;
+  talkedAt?: number;
+  giftedAt?: number;
+}
+
+export type CareerWeeklyKind = CareerMissionKind | 'TALK' | 'TRADE' | 'CHALLENGE' | 'NEMESIS' | 'STORY_BOSS';
+
+export interface CareerWeeklyGoal {
+  kind: CareerWeeklyKind;
+  label: string;
+  target: number;
+  progress: number;
+  reward: number;
+  claimed: boolean;
+}
+
+export interface CareerWeekly {
+  weekKey: string;
+  goals: CareerWeeklyGoal[];
+  bonusClaimed: boolean;
+}
 
 export type CareerGoalKind =
   | 'PLACE'
@@ -163,6 +205,10 @@ export interface CareerHistoryEntry {
 
 export interface CareerPendingMatch {
   eventId: string;
+  /** Kept here because the board may change week before the duel ends. */
+  type?: CareerEventType;
+  /** Extra starting life of a story boss. */
+  rivalLife?: number;
   label: string;
   arenaFormat: ArenaFormat;
   mtgFormat: MtgFormatId;
@@ -194,6 +240,13 @@ export interface CareerPendingMatch {
     style: string;
     difficulty: number;
     seed: number;
+    /** Exact card strength wanted, instead of the one of the level. */
+    power?: number;
+    colors?: Array<'W' | 'U' | 'B' | 'R' | 'G'>;
+    /** Cards this opponent always brings. */
+    signature?: string[];
+    /** Card whose art is the face, for people without a fixed portrait. */
+    portrait?: string;
   };
 }
 
@@ -242,16 +295,17 @@ export interface CareerSave {
     rivals: Array<{ name: string; points: number }>;
     rivalWins: number;
   };
-  /** Weekly contract objective. */
-  contract?: {
-    weekKey: string;
-    kind: 'WINS_3' | 'PLAY_5' | 'FFA_WIN';
-    label: string;
-    target: number;
-    progress: number;
-    reward: number;
-    completed: boolean;
-  };
+  /** Board of goals of the week. */
+  weekly?: CareerWeekly;
+  hardness?: CareerHardness;
+  /** Duels against the fixed rival, from the player's side. */
+  nemesis?: { wins: number; losses: number };
+  bonds?: Record<string, CareerBond>;
+  /** Person of the city who sits beside the player in 2v2. */
+  partner?: string;
+  tradesDone?: string[];
+  /** Story chapters whose villain was beaten in this career. */
+  bossesBeaten?: string[];
   /** League index (0 Bronze .. 5 Mítica); moves at the end of a season. */
   league?: number;
   xp?: number;
@@ -368,7 +422,12 @@ export interface CareerMatchResolveResult {
     gold: number;
     boosters: number;
   };
-  contractCompleted?: boolean;
+  /** Weekly goals ready to collect because of this duel. */
+  weeklyCompleted?: string[];
+  /** What the opponent says after the duel. */
+  farewell?: { id: string; name: string; text: string };
+  /** Booster edition won from a story boss. */
+  bossEdition?: string;
   /** Extra Gold (already in `goldGained`) from the table challenge. */
   challengeGold?: number;
   challenge?: CareerChallenge;
@@ -379,6 +438,7 @@ export interface CareerMatchResolveResult {
 export interface CareerSetupParams {
   formatId: MtgFormatId;
   basicDeckId: CareerBasicDeckId;
+  hardness?: CareerHardness;
   now?: Date;
   seed?: number;
 }

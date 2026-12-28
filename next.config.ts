@@ -1,6 +1,30 @@
 import type { NextConfig } from 'next';
 
+const dev = process.env.NODE_ENV !== 'production';
+
+/** Scripts only from this site; card images only from Scryfall. */
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  // The framework writes inline boot scripts into its static pages.
+  `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://cards.scryfall.io https://svgs.scryfall.io https://api.scryfall.com https://*.scryfall.com https://*.scryfall.io",
+  "font-src 'self' data:",
+  "media-src 'self' data: blob:",
+  `connect-src 'self' https://cards.scryfall.io https://api.scryfall.com${dev ? ' ws:' : ''}`,
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 const securityHeaders = [
+  { key: 'Content-Security-Policy', value: contentSecurityPolicy },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+  // Half a year, this host only. Browsers ignore it over plain http.
+  { key: 'Strict-Transport-Security', value: 'max-age=15552000' },
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },

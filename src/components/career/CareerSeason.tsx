@@ -108,7 +108,7 @@ export function CupPoster({ save, onStart }: { save: CareerSave; onStart: (event
     <article className={`art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6 ${event ? 'is-live' : cup.status === 'OUT' ? 'is-locked' : ''}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={opponent ? getCharacterPortraitUrl(opponent.id) : getScryfallArtCropByExactName('Coliseum Behemoth')}
+        src={opponent ? getCharacterPortraitUrl(opponent.id, opponent.portrait) : getScryfallArtCropByExactName('Coliseum Behemoth')}
         alt=""
         decoding="async"
         className="art-tile-img"

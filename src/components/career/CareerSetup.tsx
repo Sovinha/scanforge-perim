@@ -2,15 +2,16 @@
 
 import { useState } from 'react';
 import { MTG_FORMATS, type MtgFormatId } from '@/engine/formats';
-import { CAREER_STARTING_GOLD, type CareerBasicDeckId } from '@/engine/career';
+import { CAREER_STARTING_GOLD, type CareerBasicDeckId, type CareerHardness } from '@/engine/career';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
+import { HardnessPicker } from './HardnessPicker';
 import { SectionTitle } from './careerUi';
 
 interface CareerSetupProps {
-  onStart: (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId) => void;
+  onStart: (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId, hardness: CareerHardness) => void;
 }
 
 const ARCHETYPES: Array<{ id: CareerBasicDeckId; label: string; art: string; description: string }> = [
@@ -21,6 +22,7 @@ const ARCHETYPES: Array<{ id: CareerBasicDeckId; label: string; art: string; des
 
 export function CareerSetup({ onStart }: CareerSetupProps) {
   const [formatId, setFormatId] = useState<MtgFormatId>('STANDARD');
+  const [hardness, setHardness] = useState<CareerHardness>('NORMAL');
   const [archetype, setArchetype] = useState<CareerBasicDeckId>('MIDRANGE');
 
   return (
@@ -82,6 +84,10 @@ export function CareerSetup({ onStart }: CareerSetupProps) {
           })}
         </div>
       </section>
+      <section>
+        <SectionTitle aside="Dá para mudar depois, nas opções">Escolha a dificuldade</SectionTitle>
+        <HardnessPicker value={hardness} onChange={setHardness} />
+      </section>
       <div className="flex justify-center pb-6">
         <GameButton
           variant="primary"
@@ -89,7 +95,7 @@ export function CareerSetup({ onStart }: CareerSetupProps) {
           className="arena-cta-shimmer min-w-72 !py-4 !text-lg"
           onClick={() => {
             playSfx('QUEST_CLAIM');
-            onStart(formatId, archetype);
+            onStart(formatId, archetype, hardness);
           }}
         >
           Começar carreira

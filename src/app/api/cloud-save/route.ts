@@ -5,9 +5,14 @@ import {
   SESSION_COOKIE_NAME,
   verifySessionToken,
   writeCloudDb,
-  type CloudProfileStats,
+  getCloudUser,
+  sanitizeCloudStats,
 } from '@/engine/cloudStore';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import { readJsonBody } from '@/engine/requestGuard';
+
+/** nginx stops anything above 1 MB. */
+const MAX_SAVE_BYTES = 1_000_000;
 
 export async function GET(req: Request) {
   const token = getCookieValue(req, SESSION_COOKIE_NAME);
@@ -16,7 +21,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
   }
   const db = readCloudDb();
-  const user = db.users[username];
+  const user = getCloudUser(db, username);
   if (!user) {
     return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
   }
@@ -40,53 +45,30 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Faça login para salvar na nuvem.' }, { status: 401 });
   }
 
-  let body: {
-    saveData?: Record<string, unknown>;
-    stats?: Partial<CloudProfileStats>;
-  };
-  try {
-    body = (await req.json()) as {
-      saveData?: Record<string, unknown>;
-      stats?: Partial<CloudProfileStats>;
-    };
-  } catch {
-    return NextResponse.json({ error: 'Payload inválido.' }, { status: 400 });
-  }
-
-  if (!body.saveData || typeof body.saveData !== 'object') {
+  const read = await readJsonBody<{ saveData?: Record<string, unknown>; stats?: unknown }>(req, MAX_SAVE_BYTES);
+  if (!read.ok) return read.response;
+  const { saveData, stats } = read.body;
+  if (!saveData || typeof saveData !== 'object' || Array.isArray(saveData)) {
     return NextResponse.json({ error: 'saveData obrigatório.' }, { status: 400 });
   }
 
   const db = readCloudDb();
-  const user = db.users[username];
+  const user = getCloudUser(db, username);
   if (!user) {
     return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
   }
 
   const now = Date.now();
-  user.saveData = body.saveData;
+  // A device without a career must not erase the one already stored.
+  const kept = user.saveData ?? {};
+  user.saveData = {
+    mainSave: saveData.mainSave ?? kept.mainSave ?? null,
+    careerSave: saveData.careerSave ?? kept.careerSave ?? null,
+    towerSave: saveData.towerSave ?? kept.towerSave ?? null,
+    savedAt: now,
+  };
   user.updatedAt = now;
-  if (body.stats) {
-    user.stats = {
-      rankTier: String(body.stats.rankTier ?? user.stats.rankTier ?? 'BRONZE'),
-      rankDivision: Number(body.stats.rankDivision ?? user.stats.rankDivision ?? 4),
-      rankPips: Number(body.stats.rankPips ?? user.stats.rankPips ?? 0),
-      rankedWins: Number(body.stats.rankedWins ?? user.stats.rankedWins ?? 0),
-      rankedLosses: Number(body.stats.rankedLosses ?? user.stats.rankedLosses ?? 0),
-      totalWins: Number(body.stats.totalWins ?? user.stats.totalWins ?? 0),
-      totalLosses: Number(body.stats.totalLosses ?? user.stats.totalLosses ?? 0),
-      xp: Number(body.stats.xp ?? user.stats.xp ?? 0),
-      storyCompletedCount: Number(
-        body.stats.storyCompletedCount ?? user.stats.storyCompletedCount ?? 0
-      ),
-      collectionCount: Number(
-        body.stats.collectionCount ?? user.stats.collectionCount ?? 0
-      ),
-      bestTowerFloor: Number(
-        body.stats.bestTowerFloor ?? user.stats.bestTowerFloor ?? 0
-      ),
-    };
-  }
+  if (stats) user.stats = sanitizeCloudStats(stats, user.stats);
 
   writeCloudDb(db);
   return NextResponse.json({ ok: true, updatedAt: now, stats: user.stats });

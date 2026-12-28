@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import { readJsonBody } from '@/engine/requestGuard';
 import {
   isOpenRouterConfigured,
   OpenRouterError,
@@ -141,12 +142,9 @@ export async function POST(req: Request) {
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
     );
   }
-  let body: Partial<DeckDoctorRequestBody> = {};
-  try {
-    body = (await req.json()) as Partial<DeckDoctorRequestBody>;
-  } catch {
-    return NextResponse.json(buildFallback(body));
-  }
+  const read = await readJsonBody<Partial<DeckDoctorRequestBody>>(req, 40000);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
   const fallback = buildFallback(body);
   const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();

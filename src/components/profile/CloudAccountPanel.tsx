@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { STORAGE_KEY, useGameStore } from '@/store/useGameStore';
 import { getRankedStatus } from '@/engine/ranked';
-import { loadTowerState } from '@/engine/roguelikeTower';
+import { loadTowerState, saveTowerState, type TowerPersistedPayload } from '@/engine/roguelikeTower';
+import { loadCareerSave, normalizeCareerSave, saveCareerSave } from '@/engine/career';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 
 interface CloudUser {
@@ -167,7 +168,8 @@ export function CloudAccountPanel() {
       const rawMain = localStorage.getItem(STORAGE_KEY);
       const parsedMain = rawMain ? JSON.parse(rawMain) : null;
       const rank = getRankedStatus(rankedPips);
-      const towerBest = loadTowerState().meta.bestFloor;
+      const tower = loadTowerState();
+      const towerBest = tower.meta.bestFloor;
       const totalLosses = duelHistory.filter((d) => !d.won).length;
 
       const res = await fetch('/api/cloud-save', {
@@ -176,6 +178,9 @@ export function CloudAccountPanel() {
         body: JSON.stringify({
           saveData: {
             mainSave: parsedMain,
+            // Empty ones go as null and the server keeps what it already has.
+            careerSave: loadCareerSave(),
+            towerSave: tower.run || tower.meta.totalRuns > 0 ? tower : null,
             savedAt: Date.now(),
           },
           stats: {
@@ -198,7 +203,7 @@ export function CloudAccountPanel() {
         setErrorMsg(data.error ?? 'Não foi possível salvar na nuvem.');
       } else {
         setNotice(
-          'Progresso salvo na VPS e Placar Ranked Global atualizado!'
+          'Coleção, carreira e torre salvas na nuvem. Placar atualizado.'
         );
         void fetchSessionAndBoard();
       }
@@ -218,14 +223,19 @@ export function CloudAccountPanel() {
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
-        saveData?: { mainSave?: unknown } | null;
+        saveData?: { mainSave?: unknown; careerSave?: unknown; towerSave?: unknown } | null;
       };
-      if (!res.ok || !data.ok || !data.saveData?.mainSave) {
+      const stored = data.saveData;
+      // Someone who only played the career has no main save yet.
+      if (!res.ok || !data.ok || !(stored?.mainSave || stored?.careerSave || stored?.towerSave)) {
         setErrorMsg(
           data.error ?? 'Nenhum save encontrado na nuvem ainda para esta conta.'
         );
       } else {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(data.saveData.mainSave));
+        if (stored.mainSave) localStorage.setItem(STORAGE_KEY, JSON.stringify(stored.mainSave));
+        const career = normalizeCareerSave(stored.careerSave);
+        if (career) saveCareerSave(career);
+        if (stored.towerSave) saveTowerState(stored.towerSave as TowerPersistedPayload);
         setNotice('Save baixado da VPS! Recarregando seu perfil...');
         setTimeout(() => window.location.reload(), 650);
       }
@@ -342,9 +352,10 @@ export function CloudAccountPanel() {
               type="password"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              placeholder="Senha (mín. 4 caracteres)"
+              placeholder={authMode === 'register' ? 'Senha (mín. 8 caracteres)' : 'Senha'}
+              autoComplete={authMode === 'register' ? 'new-password' : 'current-password'}
               required
-              minLength={4}
+              minLength={authMode === 'register' ? 8 : 4}
               maxLength={64}
               className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#d6a954] focus:outline-none"
             />

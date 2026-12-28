@@ -17,6 +17,8 @@ import {
   getCareerLeague,
   getCareerLevel,
   getCareerLevelReward,
+  getCareerNemesis,
+  isCareerSeasonFinale,
   getCareerSeasonView,
   MISSION_XP,
   type CareerEventDef,
@@ -27,6 +29,7 @@ import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine
 import { GameButton } from '@/components/ui/GameControls';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
+import { WeeklyBoard } from './WeeklyBoard';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
 import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
@@ -38,9 +41,11 @@ interface CareerHubProps {
   onClaimDailyBonus: () => void;
   onSignSponsor: (id: CareerSponsorId) => void;
   onOpenRecaps: () => void;
+  onClaimWeekly: (index: number) => void;
+  onClaimWeeklyBonus: () => void;
 }
 
-const EVENT_ART: Record<Exclude<CareerEventType, 'RIVAL_BOSS' | 'CUP'>, string> = {
+const EVENT_ART: Partial<Record<CareerEventType, string>> = {
   SHOP_TABLE: 'Trading Post',
   DUEL_1V1: "Duelist's Heritage",
   DUEL_2V2: 'Regna, the Redeemer',
@@ -79,11 +84,11 @@ function Challenge({ save, event, rewardGold }: { save: CareerSave; event: Caree
   );
 }
 
-function EventPoster({ save, event, onStart }: { save: CareerSave; event: CareerEventDef; onStart: () => void }) {
+export function EventPoster({ save, event, onStart }: { save: CareerSave; event: CareerEventDef; onStart: () => void }) {
   const terms = getCareerEventTerms(save, event);
   const opponent = getCareerEventOpponent(save, event);
   const poor = save.gold < terms.entryCost;
-  const art = EVENT_ART[event.type as keyof typeof EVENT_ART];
+  const art = EVENT_ART[event.type] ?? 'Trading Post';
   return (
     <article className="art-tile is-live flex min-h-[330px] flex-col justify-end p-4">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -96,7 +101,7 @@ function EventPoster({ save, event, onStart }: { save: CareerSave; event: Career
       <div className="my-3 flex items-center gap-2.5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={getCharacterPortraitUrl(opponent.id)}
+          src={getCharacterPortraitUrl(opponent.id, opponent.portrait)}
           alt=""
           loading="lazy"
           decoding="async"
@@ -117,23 +122,29 @@ function EventPoster({ save, event, onStart }: { save: CareerSave; event: Career
   );
 }
 
-function BossPoster({ save, event, onStart }: { save: CareerSave; event: CareerEventDef; onStart: () => void }) {
+export function BossPoster({ save, event, onStart }: { save: CareerSave; event: CareerEventDef; onStart: () => void }) {
   const terms = getCareerEventTerms(save, event);
   const opponent = getCareerEventOpponent(save, event);
   const lock = getCareerEventLock(save, event);
+  const nemesis = getCareerNemesis(save);
   const poor = save.gold < terms.entryCost;
   return (
     <article className={`art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6 ${lock ? 'is-locked' : 'is-live'}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={getCharacterPortraitUrl(opponent.id)} alt="" decoding="async" className="art-tile-img" style={{ objectPosition: '50% 6%' }} />
+      <img src={getCharacterPortraitUrl(opponent.id, opponent.portrait)} alt="" decoding="async" className="art-tile-img" style={{ objectPosition: '50% 6%' }} />
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="max-w-md">
           <h3 className="font-display text-2xl font-extrabold leading-tight text-[#fbeecb] [text-shadow:0_2px_12px_#000]">
             {event.label}: {opponent.name}
           </h3>
           <p className="mt-1 text-sm leading-snug text-slate-200 [text-shadow:0_1px_6px_#000]">
-            {lock ?? 'Um duelo por semana. Vencer vale 5 pontos na temporada e um booster.'}
+            {lock ??
+              (isCareerSeasonFinale(save)
+                ? 'Último duelo da temporada: a decisão vale 5 pontos e um booster.'
+                : 'Um duelo por semana. Vencer vale 5 pontos na temporada e um booster.')}
           </p>
+          <p className="mt-2 text-[15px] italic leading-snug text-[#fbeecb] [text-shadow:0_1px_6px_#000]">“{nemesis.line}”</p>
+          <p className="mt-1 text-[13px] text-slate-300 [text-shadow:0_1px_6px_#000]">{nemesis.stage}. O deck dele melhora junto com o seu.</p>
           <div className="mt-2.5 flex items-center gap-4 text-lg">
             <RewardChips reward={{ gold: terms.rewardGold, boosters: 1 }} />
             <OpponentDeck save={save} opponent={opponent} />
@@ -195,7 +206,6 @@ function SeasonLadder({ save, onOpenRecaps }: { save: CareerSave; onOpenRecaps: 
 
 function Missions({ save, onClaim, onBonus }: { save: CareerSave; onClaim: (i: number) => void; onBonus: () => void }) {
   const daily = save.daily;
-  const contract = save.contract;
   if (!daily) return null;
   const claimed = daily.missions.filter((m) => m.claimed).length;
   return (
@@ -238,19 +248,6 @@ function Missions({ save, onClaim, onBonus }: { save: CareerSave; onClaim: (i: n
           <span className="tabular-nums">{claimed}/3</span>
         )}
       </div>
-      {contract && (
-        <div className="mt-3 border-t border-white/[0.07] pt-3">
-          <div className="mb-1.5 flex items-center justify-between gap-3 text-sm">
-            <span className="text-slate-100">Contrato: {contract.label}</span>
-            {contract.completed ? (
-              <Check className="h-5 w-5 text-emerald-400" aria-label="Cumprido" />
-            ) : (
-              <Gold value={contract.reward} />
-            )}
-          </div>
-          <ProgressBar value={contract.progress} max={contract.target} label={contract.label} className="h-1.5" />
-        </div>
-      )}
     </section>
   );
 }
@@ -333,7 +330,7 @@ function Fans({ save }: { save: CareerSave }) {
   );
 }
 
-export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps }: CareerHubProps) {
+export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onClaimWeekly, onClaimWeeklyBonus }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerDayKey();
@@ -358,7 +355,7 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
           {pending ? (
             <article className="art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={getCharacterPortraitUrl(pending.opponent?.id ?? '')} alt="" className="art-tile-img" style={{ objectPosition: '50% 6%' }} />
+              <img src={getCharacterPortraitUrl(pending.opponent?.id ?? '', pending.opponent?.portrait)} alt="" className="art-tile-img" style={{ objectPosition: '50% 6%' }} />
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <h3 className="font-display text-2xl font-extrabold text-[#fbeecb]">
@@ -397,6 +394,7 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
         <SeasonLadder save={save} onOpenRecaps={onOpenRecaps} />
         <SeasonGoals save={save} />
         <Missions save={save} onClaim={onClaimMission} onBonus={onClaimDailyBonus} />
+        <WeeklyBoard save={save} onClaim={onClaimWeekly} onBonus={onClaimWeeklyBonus} />
         <Finances save={save} />
         <Fans save={save} />
         <LeagueStrip current={getCareerLeague(save).index} />

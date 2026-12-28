@@ -14,6 +14,12 @@ export interface CareerOpponentDef {
   style: string;
   difficulty: number;
   seed: number;
+  /** Exact card strength wanted, instead of the one of the level. */
+  power?: number;
+  colors?: ColorKey[];
+  /** Cards this opponent always brings when the format allows them. */
+  signature?: string[];
+  portrait?: string;
 }
 
 export const OPPONENT_STYLES = [
@@ -30,7 +36,7 @@ export const OPPONENT_STYLES = [
 ] as const;
 
 const FIRST_NAMES = [
-  'Kaelen', 'Soraya', 'Bran', 'Ilena', 'Doruk', 'Mavek', 'Talia', 'Rurik',
+  'Idris', 'Soraya', 'Bran', 'Ilena', 'Doruk', 'Mavek', 'Talia', 'Rurik',
   'Ondrea', 'Vex',
 ];
 const EPITHETS = [
@@ -164,7 +170,8 @@ export function buildCareerOpponentDeck(
   const poolFor = (colors: ReadonlyArray<ManaColor>) =>
     spells.filter((c) => c.colors.every((col) => col === 'C' || colors.includes(col)));
 
-  let colors: ManaColor[] = [...(STYLE_COLORS[opponent.style] ?? ['R'])];
+  const signature = new Set(opponent.signature);
+  let colors: ManaColor[] = [...(opponent.colors?.length ? opponent.colors : (STYLE_COLORS[opponent.style] ?? ['R']))];
   if (colors.length === 1 && poolFor(colors).length < 20) colors = [...colors, PARTNER_COLOR[colors[0]]];
   for (const extra of ['G', 'W', 'B', 'R', 'U'] as const) {
     if (poolFor(colors).length * maxCopies >= SPELLS) break;
@@ -172,20 +179,20 @@ export function buildCareerOpponentDeck(
   }
 
   const level = Math.max(1, Math.min(5, Math.round(opponent.difficulty)));
-  const target = LEVEL_POWER[level - 1];
+  const target = opponent.power ?? LEVEL_POWER[level - 1];
   const rng = rngFrom(opponent.seed);
   // Two rivals of the same style and level still bring different cards.
   const taste = new Map(spells.map((card) => [card.id, rng() * 5]));
   // Beginners do not own the best cards of the format.
   const castable = poolFor(colors);
-  const modest = castable.filter((c) => getCardPower(c) <= target + 14);
+  const modest = castable.filter((c) => signature.has(c.id) || getCardPower(c) <= target + 14);
   const counts = fillDeckPlan({
     pool: modest.length * maxCopies >= SPELLS * 1.4 ? modest : castable,
     mythicCopies: level === 5 ? 3 : 2,
     plan,
     spells: SPELLS,
     maxCopies,
-    score: (card) => fitToPower(card, target) + bodyValue(card) + styleBonus(card, opponent.style) + (taste.get(card.id) ?? 0),
+    score: (card) => fitToPower(card, target) + bodyValue(card) + styleBonus(card, opponent.style) + (signature.has(card.id) ? 60 : 0) + (taste.get(card.id) ?? 0),
   });
   const left = SPELLS - [...counts.values()].reduce((a, b) => a + b, 0);
 
@@ -198,12 +205,13 @@ export function buildCareerOpponentDeck(
 /** Who fills the other seats of a team or four player table: same level, other styles. */
 export function getCareerTableMates(
   opponent: CareerOpponentDef,
-  formatId: MtgFormatId
+  formatId: MtgFormatId,
+  partner?: CareerOpponentDef
 ): { ally: StoryCharacterDef; rivals: StoryCharacterDef[] } {
   const tier = Math.max(1, Math.min(5, Math.round(opponent.difficulty)));
   const own = Math.max(0, OPPONENT_STYLES.indexOf(opponent.style as (typeof OPPONENT_STYLES)[number]));
-  const seat = (offset: number, avatarTint: string): StoryCharacterDef => {
-    const mate = getCareerOpponent((tier - 1) * 10 + ((own + offset) % 10));
+  const stranger = (offset: number) => getCareerOpponent((tier - 1) * 10 + ((own + offset) % 10));
+  const seat = (mate: CareerOpponentDef, avatarTint: string): StoryCharacterDef => {
     return {
       id: mate.id,
       name: mate.name,
@@ -215,7 +223,10 @@ export function getCareerTableMates(
       deckCardIds: buildCareerOpponentDeck(mate, formatId),
     };
   };
-  return { ally: seat(5, '#34d399'), rivals: [seat(3, '#f97316'), seat(7, '#facc15')] };
+  return {
+    ally: seat(partner ?? stranger(5), '#34d399'),
+    rivals: [seat(stranger(3), '#f97316'), seat(stranger(7), '#facc15')],
+  };
 }
 
 /** How the AI pilots each style. */
@@ -237,7 +248,7 @@ const RATINGS = new Map<string, DeckRating>();
 
 /** Strength and colours of the deck this opponent brings, to show before the duel. */
 export function rateCareerOpponent(opponent: CareerOpponentDef, formatId: MtgFormatId): DeckRating {
-  const key = `${formatId}:${opponent.style}:${opponent.difficulty}:${opponent.seed}`;
+  const key = `${formatId}:${opponent.id}:${opponent.style}:${opponent.difficulty}:${opponent.seed}:${opponent.power ?? ''}`;
   let rating = RATINGS.get(key);
   if (!rating) {
     rating = rateCardList(buildCareerOpponentDeck(opponent, formatId));

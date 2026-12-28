@@ -7,14 +7,11 @@ const buckets = new Map<string, BucketEntry>();
 let lastPruneAt = 0;
 
 function extractClientIp(req: Request): string {
-  const xff = req.headers.get('x-forwarded-for');
-  if (xff) {
-    const first = xff.split(',')[0]?.trim();
-    if (first) return first;
-  }
+  // The proxy writes X-Real-IP itself and appends the real address to X-Forwarded-For.
+  // Anything before that last entry was typed by the visitor.
   const realIp = req.headers.get('x-real-ip')?.trim();
   if (realIp) return realIp;
-  return 'unknown';
+  return req.headers.get('x-forwarded-for')?.split(',').pop()?.trim() || 'unknown';
 }
 
 function pruneExpired(now: number): void {
@@ -26,7 +23,7 @@ function pruneExpired(now: number): void {
 }
 
 /**
- * Lightweight per-IP sliding-window rate limiter to protect LLM API credits
+ * Lightweight per-IP fixed-window rate limiter to protect LLM API credits
  * and PvP endpoints from automated abuse/flooding.
  */
 export function checkApiRateLimit(
@@ -35,10 +32,17 @@ export function checkApiRateLimit(
   maxRequests = 30,
   windowMs = 60_000
 ): { allowed: boolean; remaining: number; retryAfterSec: number } {
+  return hitRateLimit(`${scope}:${extractClientIp(req)}`, maxRequests, windowMs);
+}
+
+/** The same counter for any other key, such as one account. */
+export function hitRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): { allowed: boolean; remaining: number; retryAfterSec: number } {
   const now = Date.now();
   pruneExpired(now);
-
-  const key = `${scope}:${extractClientIp(req)}`;
   const existing = buckets.get(key);
 
   if (!existing || existing.resetAt <= now) {

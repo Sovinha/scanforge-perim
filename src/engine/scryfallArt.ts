@@ -267,6 +267,17 @@ const CHARACTER_PORTRAIT_EXACT: Record<string, string> = {
   'career-rival-1': 'Saheeli Rai',
   'career-rival-2': 'Urza, Lord High Artificer',
   'career-rival-3': 'Nissa, Who Shakes the World',
+  // People of the career city
+  'career-cast-mara': 'Radha, Heart of Keld',
+  'career-cast-teodoro': 'Grand Arbiter Augustin IV',
+  'career-cast-ivo': 'Nath of the Gilt-Leaf',
+  'career-cast-lis': "Yuriko, the Tiger's Shadow",
+  'career-cast-pipa': 'Kari Zev, Skyship Raider',
+  'career-cast-odete': 'Thalia, Guardian of Thraben',
+  'career-cast-zelia': 'Jolrael, Mwonvuli Recluse',
+  'career-cast-crispim': 'Old Rutstein',
+  'career-cast-quill': 'Kangee, Aerie Keeper',
+  'career-cast-vesper': 'Vela the Night-Clad',
 };
 
 /** Career circuit players: one row per deck style, one face per tier. */

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import { readJsonBody } from '@/engine/requestGuard';
 import {
   getOpenRouterModel,
   isOpenRouterConfigured,
@@ -221,12 +222,9 @@ export async function POST(req: Request) {
       { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
     );
   }
-  let body: Partial<AiMoveRequestBody> = {};
-  try {
-    body = (await req.json()) as Partial<AiMoveRequestBody>;
-  } catch {
-    return NextResponse.json(getFallback(body));
-  }
+  const read = await readJsonBody<Partial<AiMoveRequestBody>>(req, 30000);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
   const fallback = getFallback(body);
   const status = getActiveProvider();

@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import {
   createSessionToken,
+  getCloudUser,
   getCookieValue,
   hashPassword,
+  isReservedUsername,
   normalizeUsername,
   readCloudDb,
   SESSION_COOKIE_NAME,
@@ -10,7 +12,12 @@ import {
   verifySessionToken,
   writeCloudDb,
 } from '@/engine/cloudStore';
-import { checkApiRateLimit } from '@/engine/rateLimit';
+import { checkApiRateLimit, hitRateLimit } from '@/engine/rateLimit';
+import { readJsonBody } from '@/engine/requestGuard';
+
+const MIN_NEW_PASSWORD = 8;
+/** Checked when the account does not exist, so both answers take the same time. */
+const DECOY = hashPassword('nobody-uses-this-password');
 
 function buildSessionCookieHeader(token: string, maxAgeSec: number): string {
   const isProd = process.env.NODE_ENV === 'production';
@@ -24,7 +31,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ user: null });
   }
   const db = readCloudDb();
-  const user = db.users[username];
+  const user = getCloudUser(db, username);
   if (!user) {
     return NextResponse.json({ user: null });
   }
@@ -49,18 +56,9 @@ export async function POST(req: Request) {
     );
   }
 
-  let body: { action?: string; username?: string; password?: string };
-  try {
-    body = (await req.json()) as {
-      action?: string;
-      username?: string;
-      password?: string;
-    };
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido.' }, { status: 400 });
-  }
-
-  const action = body.action;
+  const read = await readJsonBody<{ action?: unknown; username?: unknown; password?: unknown }>(req, 4096);
+  if (!read.ok) return read.response;
+  const { action, ...body } = read.body;
 
   if (action === 'logout') {
     const res = NextResponse.json({ ok: true, user: null });
@@ -68,7 +66,7 @@ export async function POST(req: Request) {
     return res;
   }
 
-  const displayName = (body.username ?? '').trim().slice(0, 24);
+  const displayName = String(body.username ?? '').replace(/[<>\p{C}]/gu, '').trim().slice(0, 24);
   const username = normalizeUsername(displayName);
   const password = String(body.password ?? '');
 
@@ -78,9 +76,11 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-  if (password.length < 4 || password.length > 64) {
+  // Accounts from before this rule keep their password.
+  const shortest = action === 'register' ? MIN_NEW_PASSWORD : 4;
+  if (password.length < shortest || password.length > 64) {
     return NextResponse.json(
-      { error: 'Senha deve ter pelo menos 4 caracteres.' },
+      { error: `A senha deve ter de ${shortest} a 64 caracteres.` },
       { status: 400 }
     );
   }
@@ -88,7 +88,10 @@ export async function POST(req: Request) {
   const db = readCloudDb();
 
   if (action === 'register') {
-    if (db.users[username]) {
+    if (!checkApiRateLimit(req, 'auth-register', 5, 60 * 60_000).allowed) {
+      return NextResponse.json({ error: 'Muitas contas criadas daqui. Tente mais tarde.' }, { status: 429 });
+    }
+    if (isReservedUsername(username) || getCloudUser(db, username)) {
       return NextResponse.json(
         { error: 'Este nome de Planeswalker já está em uso.' },
         { status: 409 }
@@ -140,8 +143,12 @@ export async function POST(req: Request) {
   }
 
   if (action === 'login') {
-    const existing = db.users[username];
-    if (!existing || !verifyPassword(password, existing.salt, existing.passwordHash)) {
+    if (!hitRateLimit(`login:${username}`, 10, 10 * 60_000).allowed) {
+      return NextResponse.json({ error: 'Muitas tentativas nesta conta. Aguarde 10 minutos.' }, { status: 429 });
+    }
+    const existing = getCloudUser(db, username);
+    const valid = verifyPassword(password, existing?.salt ?? DECOY.salt, existing?.passwordHash ?? DECOY.hash);
+    if (!existing || !valid) {
       return NextResponse.json(
         { error: 'Usuário ou senha incorretos.' },
         { status: 401 }

@@ -7,7 +7,7 @@ import type {
 import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
 
 interface BaseCareerEvent {
-  type: Exclude<CareerEventType, 'CUP'>;
+  type: Exclude<CareerEventType, 'CUP' | 'FRIENDLY' | 'STORY_BOSS'>;
   label: string;
   description: string;
   arenaFormat: ArenaFormat;
@@ -61,7 +61,7 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
   {
     type: 'RIVAL_BOSS',
     label: 'Desafio do Rival',
-    description: 'O rival mais perigoso da temporada aceita um duelo por semana. Vencer rende um booster.',
+    description: 'O seu rival aceita um duelo por semana. Vencer rende um booster.',
     arenaFormat: '1V1',
     entryCost: 55,
     baseReward: 130,

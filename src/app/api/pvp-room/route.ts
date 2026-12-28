@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { CARDS_BY_ID, SEED_NPCS } from '@/engine/catalog';
 import { extractCardId } from '@/engine/duelTypes';
@@ -23,6 +24,7 @@ import {
   type SeatId,
 } from '@/engine/arenaDuel';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import { readJsonBody } from '@/engine/requestGuard';
 import {
   getWinsNeeded,
   MAX_SIDEBOARD_CARDS,
@@ -31,6 +33,8 @@ import {
 
 interface PvpRoomRecord {
   code: string;
+  /** Secrets handed to each player: whoever holds one sits in that seat. */
+  tokens: { 1: string; 2: string };
   status: 'WAITING' | 'PLAYING' | 'SIDEBOARDING' | 'FINISHED';
   startingLife: 20 | 40;
   seriesFormat: MatchSeriesFormat;
@@ -80,14 +84,32 @@ function sanitizeDeck(raw?: string[]): string[] {
   return valid.length >= 15 ? valid.slice(0, 100) : [...DEFAULT_DECK];
 }
 
+const MAX_ROOMS = 300;
+
 function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i += 1) {
-    code += chars[Math.floor(Math.random() * chars.length)];
-  }
+  let code: string;
+  do {
+    code = Array.from({ length: 6 }, () => chars[crypto.randomInt(chars.length)]).join('');
+  } while (ROOMS.has(code));
   return code;
 }
+
+const createSeatToken = (): string => crypto.randomBytes(24).toString('base64url');
+
+/** The seat comes from the secret, never from the number the client claims. */
+function seatOf(room: PvpRoomRecord, token: unknown): 1 | 2 | null {
+  if (typeof token !== 'string' || token.length !== room.tokens[1].length) return null;
+  const given = Buffer.from(token);
+  for (const slot of [1, 2] as const) {
+    const expected = Buffer.from(room.tokens[slot]);
+    if (given.length === expected.length && crypto.timingSafeEqual(given, expected)) return slot;
+  }
+  return null;
+}
+
+const cleanName = (raw: unknown, fallback: string): string =>
+  String(raw ?? '').replace(/[<>\p{C}]/gu, '').trim().slice(0, 24) || fallback;
 
 function pruneOldRooms(): void {
   const cutoff = Date.now() - 1000 * 60 * 90;
@@ -217,19 +239,23 @@ function maskRoomForViewer(room: PvpRoomRecord, viewerSlot: 1 | 2 | null) {
 }
 
 export async function GET(req: Request) {
+  const rl = checkApiRateLimit(req, 'pvp-poll', 180, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: 'Muitas consultas seguidas.' }, { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } });
+  }
   pruneOldRooms();
   const { searchParams } = new URL(req.url);
   const code = (searchParams.get('code') ?? '').trim().toUpperCase();
-  const slotParam = Number(searchParams.get('slot') ?? '0');
-  const viewerSlot: 1 | 2 | null =
-    slotParam === 1 ? 1 : slotParam === 2 ? 2 : null;
-
   if (!code) {
     return NextResponse.json({ error: 'Código da sala obrigatório.' }, { status: 400 });
   }
   const room = ROOMS.get(code);
   if (!room) {
     return NextResponse.json({ error: 'Sala não encontrada ou expirada.' }, { status: 404 });
+  }
+  const viewerSlot = seatOf(room, req.headers.get('x-seat-token'));
+  if (!viewerSlot) {
+    return NextResponse.json({ error: 'Esta sala não é sua.' }, { status: 403 });
   }
   return NextResponse.json({ room: maskRoomForViewer(room, viewerSlot) });
 }
@@ -244,10 +270,10 @@ export async function POST(req: Request) {
   }
   pruneOldRooms();
 
-  let body: {
+  const read = await readJsonBody<{
     action?: string;
     code?: string;
-    slot?: 1 | 2;
+    token?: string;
     playerName?: string;
     startingLife?: 20 | 40;
     seriesFormat?: MatchSeriesFormat;
@@ -263,16 +289,16 @@ export async function POST(req: Request) {
     pwPermId?: string;
     loyaltyMode?: string;
     emote?: string;
-  };
-  try {
-    body = (await req.json()) as typeof body;
-  } catch {
-    return NextResponse.json({ error: 'JSON inválido.' }, { status: 400 });
-  }
+  }>(req, 64_000);
+  if (!read.ok) return read.response;
+  const body = read.body;
 
   const action = body.action;
 
   if (action === 'create') {
+    if (ROOMS.size >= MAX_ROOMS || !checkApiRateLimit(req, 'pvp-create', 10, 10 * 60_000).allowed) {
+      return NextResponse.json({ error: 'Muitas salas abertas agora. Tente daqui a pouco.' }, { status: 429 });
+    }
     const code = generateRoomCode();
     const startingLife: 20 | 40 = body.startingLife === 40 ? 40 : 20;
     const seriesFormat: MatchSeriesFormat =
@@ -281,9 +307,10 @@ export async function POST(req: Request) {
         : body.seriesFormat === 'BO3'
           ? 'BO3'
           : 'BO1';
-    const hostName = (body.playerName ?? 'Planeswalker 1').trim().slice(0, 24) || 'Planeswalker 1';
+    const hostName = cleanName(body.playerName, 'Planeswalker 1');
     const room: PvpRoomRecord = {
       code,
+      tokens: { 1: createSeatToken(), 2: createSeatToken() },
       status: 'WAITING',
       startingLife,
       seriesFormat,
@@ -308,10 +335,11 @@ export async function POST(req: Request) {
     return NextResponse.json({
       room: maskRoomForViewer(room, 1),
       slot: 1,
+      token: room.tokens[1],
     });
   }
 
-  const code = (body.code ?? '').trim().toUpperCase();
+  const code = String(body.code ?? '').trim().toUpperCase();
   const room = ROOMS.get(code);
   if (!room) {
     return NextResponse.json({ error: 'Sala não encontrada.' }, { status: 404 });
@@ -321,7 +349,7 @@ export async function POST(req: Request) {
     if (room.status !== 'WAITING') {
       return NextResponse.json({ error: 'Esta sala já está cheia.' }, { status: 409 });
     }
-    const guestName = (body.playerName ?? 'Planeswalker 2').trim().slice(0, 24) || 'Planeswalker 2';
+    const guestName = cleanName(body.playerName, 'Planeswalker 2');
     room.guestName = guestName;
     room.guestDeck = sanitizeDeck(body.deckCardIds);
     room.guestSideboard = sanitizeSideboard(body.sideboardCardIds);
@@ -332,10 +360,14 @@ export async function POST(req: Request) {
     return NextResponse.json({
       room: maskRoomForViewer(room, 2),
       slot: 2,
+      token: room.tokens[2],
     });
   }
 
-  const slot: 1 | 2 = body.slot === 2 ? 2 : 1;
+  const slot = seatOf(room, body.token);
+  if (!slot) {
+    return NextResponse.json({ error: 'Esta sala não é sua.' }, { status: 403 });
+  }
   const seatId = slotToSeat(slot);
   const oppSeatId: SeatId = slot === 1 ? 'AI_1' : 'PLAYER';
 
@@ -440,12 +472,12 @@ export async function POST(req: Request) {
       body.targetPermId ? resolveTarget(next, body.targetPermId, oppSeatId) : undefined
     );
   } else if (action === 'declare_attackers') {
-    if (next.activeSeatId === seatId && (body.attackerIds?.length ?? 0) > 0) {
-      next = arenaDeclareAttackers(next, body.attackerIds ?? [], oppSeatId);
+    if (next.activeSeatId === seatId && Array.isArray(body.attackerIds) && body.attackerIds.length > 0) {
+      next = arenaDeclareAttackers(next, body.attackerIds, oppSeatId);
     }
   } else if (action === 'assign_blockers') {
     if (next.phase === 'COMBAT_DECLARE_BLOCKERS' && next.combat.defenderSeatId === seatId) {
-      next = arenaAssignBlockers(next, body.blockers ?? []);
+      next = arenaAssignBlockers(next, Array.isArray(body.blockers) ? body.blockers : []);
       next = arenaResolveCombat(next);
     }
   } else if (action === 'end_turn') {

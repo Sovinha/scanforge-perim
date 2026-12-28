@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Target } from 'lucide-react';
-import { getCareerDeckPower, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
+import { getCareerDeckPower, getCareerPartner, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
@@ -39,7 +39,12 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
   const pre = pending.preEvent;
   const stakeOpen = pre?.kind === 'STAKE_CHOICE' && Boolean(pre.stakeAmount) && !pending.stakeSettled;
   const canCover = save.gold >= (pre?.stakeAmount ?? 0);
-  const note = TABLE_NOTE[pending.arenaFormat];
+  const partner = pending.arenaFormat === '2V2' ? getCareerPartner(save) : undefined;
+  const note = pending.rivalLife
+    ? `Começa com ${pending.rivalLife} de vida a mais que você.`
+    : partner
+      ? `${partner.name} joga ao seu lado contra uma dupla rival.`
+      : TABLE_NOTE[pending.arenaFormat];
   const mine = getCareerDeckPower(save);
   const theirs = pending.opponent ? rateCareerOpponent(pending.opponent, save.formatId) : null;
   const ace = pending.opponent ? getCareerOpponentAce(pending.opponent, save.formatId) : undefined;
@@ -62,7 +67,7 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
         </div>
         <div className="vs-right relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={getCharacterPortraitUrl(pending.opponent?.id ?? '')} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
+          <img src={getCharacterPortraitUrl(pending.opponent?.id ?? '', pending.opponent?.portrait)} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
           <div className="absolute inset-0 bg-gradient-to-t from-[#080a0f] via-transparent to-transparent" />
           <div className="absolute inset-x-0 bottom-5 px-5 text-right sm:px-10">
             <p className="font-display text-xl font-extrabold text-white sm:text-4xl">{pending.opponent?.name ?? 'Adversário'}</p>

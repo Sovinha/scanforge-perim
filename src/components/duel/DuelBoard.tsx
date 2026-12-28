@@ -88,6 +88,7 @@ import { loadCareerSave, saveCareerSave } from '@/engine/career/careerStorage';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { buildCareerOpponentDeck, getCareerAiProfile, getCareerTableMates } from '@/engine/career/careerOpponents';
 import { getStoryChapterEditionName } from '@/engine/career/careerStory';
+import { getCareerPartner } from '@/engine/career/careerCast';
 import { CareerResultPanel } from '@/components/career/CareerResultPanel';
 import {
   DIFFICULTY_CONFIGS,
@@ -1348,7 +1349,7 @@ export function DuelBoard() {
                 title: ref.title,
                 aiProfile: getCareerAiProfile(ref.style),
                 deckCardIds: buildCareerOpponentDeck(
-                  { id: ref.id, name: ref.name, title: ref.title, style: ref.style, difficulty: ref.difficulty, seed: ref.seed },
+                  ref,
                   careerPending.mtgFormat,
                 ),
                 rewardGold: careerPending.rewardGold,
@@ -1359,7 +1360,7 @@ export function DuelBoard() {
     // Team and four player tables: every seat brings a deck of the level the event announced.
     const careerMates =
       activeCareer && careerPending?.opponent && careerPending.arenaFormat !== '1V1'
-        ? getCareerTableMates(careerPending.opponent, careerPending.mtgFormat)
+        ? getCareerTableMates(careerPending.opponent, careerPending.mtgFormat, careerSave ? getCareerPartner(careerSave) : undefined)
         : null;
 
     const fresh = storyChapter
@@ -1450,6 +1451,14 @@ export function DuelBoard() {
         PLAYER: pHp,
         AI_1: aiHp,
       };
+    }
+
+    // Story bosses of the career start with more life.
+    if (careerPending?.rivalLife && fresh.seats.AI_1) {
+      const life = fresh.seats.AI_1.life + careerPending.rivalLife;
+      fresh.seats.AI_1.life = life;
+      fresh.seats.AI_1.maxLife = life;
+      fresh.startingHpBySeat = { ...fresh.startingHpBySeat, AI_1: life };
     }
 
     defeatLoggedRef.current = false;
