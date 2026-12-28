@@ -7,7 +7,17 @@ import { getCareerBoosterPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import type { CareerBoosterOutcome, CareerBoosterPull } from './careerTypes';
 
-export const CAREER_BOOSTER_DEFAULT_CARDS = 5;
+export const CAREER_BOOSTER_DEFAULT_CARDS = 15;
+
+/**
+ * Real MTG booster layout (15 cards): 10 commons, 3 uncommons,
+ * 1 rare/mythic headliner and 1 foil wildcard slot.
+ */
+const PACK_COMMONS = 10;
+const PACK_UNCOMMONS = 3;
+const MYTHIC_UPGRADE_CHANCE = 0.135;
+/** Chance a pick prefers an edition the player already owns cards from. */
+const OWNED_SET_BIAS = 0.6;
 
 /** Gold refunded when a pulled copy exceeds the format's copy limit. */
 const RECYCLE_GOLD_BY_TIER: Record<CardTierCap, number> = {
@@ -141,12 +151,32 @@ export function openCareerBooster(
   let cursor = params.rngCursor;
   const rng = () => careerRandom(params.rngSeed, cursor++);
   const usedIds = new Set<string>();
+
+  // Editions the player already owns cards from (career collection). Packs
+  // gently prefer them so opening boosters helps complete those sets.
+  const ownedSetCodes = new Set<string>();
+  for (const [cardId, qty] of Object.entries(params.collection)) {
+    if (qty <= 0) continue;
+    const code = getCanonicalSetCode(cardId)?.toLowerCase();
+    if (code) ownedSetCodes.add(code);
+  }
+
   const pick = (list: CardDef[]): CardDef => {
     // Never repeat a card within the same pack when the pool allows it.
     const unused = list.filter((c) => !usedIds.has(c.id));
     const source = unused.length > 0 ? unused : list;
-    const idx = Math.floor(rng() * source.length) % source.length;
-    const card = source[idx];
+    let candidatePool = source;
+    if (ownedSetCodes.size > 0) {
+      const ownedSet = source.filter((c) => {
+        const code = getCanonicalSetCode(c.id)?.toLowerCase();
+        return code ? ownedSetCodes.has(code) : false;
+      });
+      if (ownedSet.length > 0 && rng() < OWNED_SET_BIAS) {
+        candidatePool = ownedSet;
+      }
+    }
+    const idx = Math.floor(rng() * candidatePool.length) % candidatePool.length;
+    const card = candidatePool[idx];
     usedIds.add(card.id);
     return card;
   };
@@ -155,27 +185,8 @@ export function openCareerBooster(
   let goldGained = 0;
   let recycledCount = 0;
   const pulls: CareerBoosterPull[] = [];
-  const foilChance = params.foilChance ?? 0.08;
-  const forceRareLast = params.forcedRareLastSlot ?? true;
 
-  for (let i = 0; i < cardCount; i += 1) {
-    const isLast = i === cardCount - 1;
-    const roll = rng();
-    let tierPool: CardDef[];
-
-    if (isLast && forceRareLast && rares.length > 0) {
-      tierPool = rares;
-    } else if (roll < 0.62 && commons.length > 0) {
-      tierPool = commons;
-    } else if (roll < 0.9 && uncommons.length > 0) {
-      tierPool = uncommons;
-    } else {
-      tierPool = pool;
-    }
-
-    const card = pick(tierPool.length > 0 ? tierPool : pool);
-    const foil = rng() < foilChance;
-
+  const pushPull = (card: CardDef, foil: boolean): void => {
     const applied = applyCareerPullToCollection(
       collection,
       card.id,
@@ -193,6 +204,58 @@ export function openCareerBooster(
       recycled: applied.recycled,
       recycledGold: applied.recycledGold,
     });
+  };
+
+  if (params.cardCount === undefined) {
+    // Real 15-card booster: 10 commons + 3 uncommons + 1 rare/mythic + 1 foil wildcard.
+    const mythics = pool.filter(
+      (c) => c.tierCap === 'MYTHIC' || c.tierCap === 'RELIC'
+    );
+    const pureRares = pool.filter((c) => c.tierCap === 'RARE');
+
+    for (let i = 0; i < PACK_COMMONS; i += 1) {
+      pushPull(pick(commons.length > 0 ? commons : pool), false);
+    }
+    for (let i = 0; i < PACK_UNCOMMONS; i += 1) {
+      pushPull(pick(uncommons.length > 0 ? uncommons : pool), false);
+    }
+
+    const upgradedToMythic = mythics.length > 0 && rng() < MYTHIC_UPGRADE_CHANCE;
+    const headlinerPool = upgradedToMythic
+      ? mythics
+      : pureRares.length > 0
+        ? pureRares
+        : rares.length > 0
+          ? rares
+          : pool;
+    pushPull(
+      pick(headlinerPool.length > 0 ? headlinerPool : pool),
+      rng() < 0.12
+    );
+
+    // Foil wildcard slot: any legal card, always foil.
+    pushPull(pick(pool), true);
+  } else {
+    const foilChance = params.foilChance ?? 0.08;
+    const forceRareLast = params.forcedRareLastSlot ?? true;
+
+    for (let i = 0; i < cardCount; i += 1) {
+      const isLast = i === cardCount - 1;
+      const roll = rng();
+      let tierPool: CardDef[];
+
+      if (isLast && forceRareLast && rares.length > 0) {
+        tierPool = rares;
+      } else if (roll < 0.62 && commons.length > 0) {
+        tierPool = commons;
+      } else if (roll < 0.9 && uncommons.length > 0) {
+        tierPool = uncommons;
+      } else {
+        tierPool = pool;
+      }
+
+      pushPull(pick(tierPool.length > 0 ? tierPool : pool), rng() < foilChance);
+    }
   }
 
   return {

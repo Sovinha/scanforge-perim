@@ -281,9 +281,9 @@ console.log('\n[5] Persistência isolada (careerSave)');
   // Compra de booster na carreira (custo isolado)
   const purchase = purchaseCareerBooster(save);
   check(
-    'purchaseCareerBooster cobra 60G e devolve 5 cartas',
+    'purchaseCareerBooster cobra 60G e devolve 15 cartas',
     purchase.ok &&
-      purchase.outcome?.pulls.length === 5 &&
+      purchase.outcome?.pulls.length === 15 &&
       purchase.save?.gold ===
         save.gold - CAREER_BOOSTER_COST + (purchase.outcome?.goldGained ?? 0),
     `gold=${purchase.save?.gold}`
@@ -400,9 +400,9 @@ console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
   const beforeGold = fullSave.gold;
   const recycleRun = purchaseCareerBooster(fullSave);
   check(
-    'Booster com coleção cheia recicla as 5 cópias em Gold no save isolado',
+    'Booster com coleção cheia recicla as 15 cópias em Gold no save isolado',
     recycleRun.ok &&
-      recycleRun.outcome?.recycledCount === 5 &&
+      recycleRun.outcome?.recycledCount === 15 &&
       recycleRun.save?.gold ===
         beforeGold - CAREER_BOOSTER_COST + (recycleRun.outcome?.goldGained ?? 0) &&
       recycleRun.save?.recycledGold === (recycleRun.outcome?.goldGained ?? 0),
@@ -539,7 +539,7 @@ console.log('\n[9] Boosters por Edição');
   });
   const pullsAllFromSet =
     setPurchase.ok &&
-    setPurchase.outcome!.pulls.length === 5 &&
+    setPurchase.outcome!.pulls.length === 15 &&
     setPurchase.outcome!.pulls.every(
       (p) => getCanonicalSetCode(p.cardId)?.toLowerCase() === setCode
     );
@@ -575,7 +575,7 @@ console.log('\n[9] Boosters por Edição');
   check(
     'Edição sem cartas locais usa o pool do circuito (fallback)',
     Boolean(fallback.ok) &&
-      fallback.outcome?.pulls.length === 5 &&
+      fallback.outcome?.pulls.length === 15 &&
       fallback.outcome?.setCode === 'zzz-nonexistent' &&
       fallback.outcome?.setName === 'Edição Fantasma'
   );
@@ -584,18 +584,18 @@ console.log('\n[9] Boosters por Edição');
   check(
     'Booster padrão (sem edição) continua funcionando',
     Boolean(noEdition.ok) &&
-      noEdition.outcome?.pulls.length === 5 &&
+      noEdition.outcome?.pulls.length === 15 &&
       noEdition.outcome?.setCode === undefined
   );
 
   const tinyEdition = [...availability.entries()].sort((a, b) => a[1] - b[1])[0];
-  if (tinyEdition && tinyEdition[1] < 5) {
+  if (tinyEdition && tinyEdition[1] < 15) {
     const tiny = purchaseCareerBooster(base, { setCode: tinyEdition[0] });
     check(
-      'Edição com poucas cartas usa o pool do circuito (nunca 5 cartas iguais)',
+      'Edição com poucas cartas usa o pool do circuito (nunca 15 cartas iguais)',
       Boolean(tiny.ok) &&
-        tiny.outcome?.pulls.length === 5 &&
-        new Set(tiny.outcome.pulls.map((p) => p.cardId)).size === 5,
+        tiny.outcome?.pulls.length === 15 &&
+        new Set(tiny.outcome.pulls.map((p) => p.cardId)).size === 15,
       `set=${tinyEdition[0]}/${tinyEdition[1]} pulls=${tiny.outcome?.pulls
         .map((p) => p.cardId)
         .join(', ')}`
@@ -611,7 +611,7 @@ console.log('\n[9] Boosters por Edição');
       now: new Date('2026-12-27T12:00:00Z'),
     });
     const r = purchaseCareerBooster(s);
-    if (!r.ok || new Set(r.outcome!.pulls.map((p) => p.cardId)).size !== 5) {
+    if (!r.ok || new Set(r.outcome!.pulls.map((p) => p.cardId)).size !== 15) {
       allUnique = false;
       break;
     }

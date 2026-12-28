@@ -220,8 +220,10 @@ export function CareerMarket({
               </h2>
               <p className="text-xs text-slate-300">
                 Todas as {SETS_INDEX.length} edições (1993–2026) disponíveis:
-                escolha a coleção, rasgue o pacote físico e receba 5 cartas na
-                coleção da carreira. Duplicatas acima do limite ({maxCopies}x,
+                escolha a coleção, rasgue o pacote físico e receba 15 cartas na
+                coleção da carreira (10 comuns, 3 incomuns, 1 rara/mítica e 1
+                foil), com preferência por edições que você já coleciona.
+                Duplicatas acima do limite ({maxCopies}x,
                 ou 1x em singleton) viram Gold automaticamente.
               </p>
               <p className="font-mono text-[10.5px] text-slate-400">
