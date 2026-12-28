@@ -128,7 +128,7 @@ export function CareerBoosterModal({
   // resolved into playable dynamic cards and registered on the fly.
   const remoteCandidate = useMemo(
     () =>
-      selectedAvailable === 0 &&
+      selectedAvailable < 15 &&
       SETS_INDEX.some(
         (s) => s.code.toLowerCase() === selectedSet.code.toLowerCase()
       ),
@@ -136,7 +136,7 @@ export function CareerBoosterModal({
   );
 
   const handleOpenPack = async () => {
-    if (selectedAvailable === 0) {
+    if (selectedAvailable < 15) {
       if (!remoteCandidate) {
         playSfx('SCAN_ALERT');
         setErrorMsg(
@@ -316,7 +316,7 @@ export function CareerBoosterModal({
                 {pull.foil ? ' ✦' : ''}
               </span>
               {pull.fromEdition === false && (
-                <span className="absolute right-1 top-1 z-10 rounded border border-white/25 bg-slate-900/90 px-1 py-0.5 font-mono text-[7.5px] font-black uppercase text-slate-300">
+                <span className="absolute bottom-1 right-1 z-10 rounded border border-white/20 bg-slate-950/80 px-1 py-0.5 font-mono text-[7.5px] font-black uppercase text-slate-300">
                   Circuito
                 </span>
               )}

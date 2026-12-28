@@ -20,6 +20,7 @@ import {
   startCareerEvent,
 } from '../career';
 import { ALL_CARDS } from '../catalog';
+import type { CardDef } from '../types';
 import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
 import {
@@ -172,6 +173,39 @@ console.log('\n[1b] Booster prioriza a edição escolhida (setCode) sem packs re
   }
 }
 
+// 1c. remotePool (edicao remota): pack de 15 sem NENHUMA repeticao
+console.log('\n[1c] remotePool: zero repeticoes no mesmo pack');
+{
+  const remotePool: CardDef[] = Array.from({ length: 25 }, (_, i) => ({
+    id: `sf_remote_${i}`,
+    name: `Remota ${i}`,
+    manaCost: '{2}',
+    cmc: 2,
+    type: 'CREATURE',
+    keywords: [],
+    colors: ['R'],
+    tierCap: i < 6 ? (i === 0 ? 'MYTHIC' : 'RARE') : 'COMMON',
+    rulesId: 'VANILLA_KEYWORDS',
+  } as unknown as CardDef));
+  const outcome = openCareerBooster({
+    formatId: 'STANDARD',
+    collection: {},
+    rngSeed: 555,
+    rngCursor: 0,
+    cardCount: 15,
+    setCode: 'zzz-remote-test',
+    remotePool,
+  });
+  const ids = outcome.pulls.map((p) => p.cardId);
+  check(
+    'remote pool (25 distintas): 15 pulls, 15 distintas, todas fromEdition',
+    outcome.pulls.length === 15 &&
+    new Set(ids).size === 15 &&
+    ids.every((id) => remotePool.some((c) => c.id === id)) &&
+    outcome.pulls.every((p) => p.fromEdition !== false),
+    `distintas=${new Set(ids).size}/15`
+  );
+}
 // 2. Reciclagem de duplicatas
 console.log('\n[2] Reciclagem de duplicatas acima do limite de cópias');
 {
