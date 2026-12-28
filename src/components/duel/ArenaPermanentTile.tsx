@@ -448,7 +448,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             if (!tagText) return null;
             return (
               <span
-                className={`pointer-events-none absolute left-1 ${
+                className={`pointer-events-none ${
+                  stackCount > 1 ? 'left-5' : 'left-1'
+                } ${
                   faceUrl ? 'top-1' : 'top-4'
                 } z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${tagTone}`}
               >
@@ -548,10 +550,10 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             )
           )}
 
-          {/* Stacked Land Counter Badge (×N) */}
+          {/* MTG Arena Stack Count Badge (xN, top-left corner of the pile) */}
           {stackCount > 1 && (
-            <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded-[5px] border border-[#d6a954] bg-[#0a0d13]/95 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-[#f0cb7f] shadow tabular-nums">
-              ×{stackCount}
+            <span className="pointer-events-none absolute left-0 top-0 z-10 rounded-br-[6px] rounded-tl-[7%] bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-white/95 shadow tabular-nums">
+              x{stackCount}
             </span>
           )}
         </div>
