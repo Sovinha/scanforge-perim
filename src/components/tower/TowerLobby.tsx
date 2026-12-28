@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Check, Dices, Swords } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
-import { COLOR_KEYS, getDeckShape, rateDeck } from '@/engine/deckRating';
+import { COLOR_KEYS, getDeckCoverId, getDeckShape, rateDeck } from '@/engine/deckRating';
 import {
   TOWER_MAX_FLOORS,
   TOWER_MAX_RELICS,
@@ -30,20 +30,6 @@ import { useGameStore } from '@/store/useGameStore';
 import { RelicArt } from './towerUi';
 
 type Pick = { kind: 'STARTER'; id: string } | { kind: 'OWN'; id: string };
-
-/** The strongest spell of a list, whose painting stands for the deck. */
-function coverOf(entries: ReadonlyArray<DeckEntry>): string | undefined {
-  let best: string | undefined;
-  let cost = -1;
-  for (const { cardId } of entries) {
-    const card = CARDS_BY_ID.get(cardId);
-    if (card && card.type !== 'LAND' && card.cmc > cost) {
-      best = cardId;
-      cost = card.cmc;
-    }
-  }
-  return best;
-}
 
 const sizeOf = (entries: ReadonlyArray<DeckEntry>) => entries.reduce((sum, e) => sum + e.qty, 0);
 
@@ -143,7 +129,7 @@ export function TowerLobby({ meta, onStart }: { meta: TowerMetaRecord; onStart: 
           <SectionTitle aside="Um deck maior demora mais para achar as cartas novas">Ou suba com um deck seu</SectionTitle>
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {decks.map((deck) => {
-              const cover = coverOf(deck.entries);
+              const cover = getDeckCoverId(deck.entries);
               const { pips } = getDeckShape(deck.entries);
               return (
                 <button

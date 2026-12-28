@@ -27,19 +27,11 @@ import {
 } from '@/engine/mastery';
 import { loadTowerState } from '@/engine/roguelikeTower';
 import { loadDraftState } from '@/engine/boosterDraft';
+import { PLAYER_AVATAR_CARDS } from '@/engine/playerAvatar';
 import { playSfx } from '@/engine/sfx';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 import { CloudAccountPanel } from '@/components/profile/CloudAccountPanel';
 import { useGameStore } from '@/store/useGameStore';
-
-const AVATAR_NAMES: Record<string, string> = {
-  jace: 'Jace, the Mind Sculptor',
-  chandra: 'Chandra, Torch of Defiance',
-  liliana: 'Liliana, Dreadhorde General',
-  gideon: 'Gideon Blackblade',
-  nissa: 'Nissa, Who Shakes the World',
-  elspeth: 'Elspeth Resplendent',
-};
 
 export default function ProfilePage() {
   const gold = useGameStore((s) => s.gold);
@@ -89,7 +81,7 @@ export default function ProfilePage() {
 
   const levelInfo = getPlaneswalkerLevel(xp);
   const rank = getRankedStatus(rankedPips);
-  const avatarScryfall = AVATAR_NAMES[playerAvatarId] ?? AVATAR_NAMES.jace;
+  const avatarScryfall = PLAYER_AVATAR_CARDS[playerAvatarId] ?? PLAYER_AVATAR_CARDS.jace;
   const completedErasCount = STORY_EXPANSIONS.filter(
     (exp) =>
       exp.chapters.length > 0 &&

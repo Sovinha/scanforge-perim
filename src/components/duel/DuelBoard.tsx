@@ -175,7 +175,6 @@ import { getTotalMana } from '@/engine/rules';
 import {
   MTG_CARD_BACK_SVG,
   getCharacterPortraitUrl,
-  getScryfallArtCropByExactName,
   getScryfallCardImageUrl,
 } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
@@ -192,7 +191,6 @@ import {
   validateDeckForFormat,
   type MtgFormatId,
 } from '@/engine/formats';
-import { getCardBanInfo } from '@/engine/banlist';
 import { validateCommanderDeckOfficial } from '@/engine/officialMtgRules';
 import { requestLlmBossDecision } from '@/engine/llmBossClient';
 import { getRankedStatus } from '@/engine/ranked';
@@ -212,6 +210,7 @@ import {
 } from '@/components/duel/PlaymatBackdrop';
 import { CombatStageFx } from '@/components/duel/CombatStageFx';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
+import { DuelLobby } from '@/components/duel/DuelLobby';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import {
   DuelHistoryModal,
@@ -722,7 +721,7 @@ export function DuelBoard() {
     [decks, activeDeckId]
   );
 
-  // Career Collection Check: Ranked uses ONLY cards unlocked via Boosters/Scans (Basic Lands unlimited)
+  // Copies the player owns; basic lands are unlimited.
   const ownedCountByCardId = useMemo(() => {
     const map = new Map<string, number>();
     for (const sc of scans) {
@@ -730,37 +729,6 @@ export function DuelBoard() {
     }
     return map;
   }, [scans]);
-
-  const rankedDeckCheck = useMemo(() => {
-    const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
-    const missing: Array<{ cardId: string; name: string; missingQty: number }> = [];
-    const banned: Array<{ cardId: string; name: string; reason: string }> = [];
-    if (!activeDeck) return { valid: false, missing, banned };
-    for (const entry of activeDeck.entries) {
-      const cid = extractCardId(entry.cardId);
-      if (BASIC_LANDS.has(cid)) continue;
-      const ban = getCardBanInfo(cid);
-      const isBanned =
-        mtgFormat === 'COMMANDER'
-          ? ban.bannedInCommander
-          : mtgFormat === 'LEGACY' || mtgFormat === 'PAUPER'
-            ? ban.bannedInLegacy
-            : ban.bannedInModern;
-      if (isBanned && mtgFormat !== 'CASUAL') {
-        banned.push({
-          cardId: cid,
-          name: CARDS_BY_ID.get(cid)?.name ?? cid,
-          reason: `Banida em ${mtgFormat}`,
-        });
-      }
-      const owned = ownedCountByCardId.get(cid) ?? 0;
-      if (entry.qty > owned) {
-        const cName = CARDS_BY_ID.get(cid)?.name ?? cid;
-        missing.push({ cardId: cid, name: cName, missingQty: entry.qty - owned });
-      }
-    }
-    return { valid: missing.length === 0 && banned.length === 0, missing, banned };
-  }, [activeDeck, ownedCountByCardId, mtgFormat]);
 
   // Booster-only collection rule for EVERY duel (basic lands unlimited).
   const collectionDeckCheck = useMemo(() => {
@@ -3996,11 +3964,11 @@ export function DuelBoard() {
         </section>
       )}
 
-      {/* Pre-Match Cinematic Arena Screen (NO flat SaaS modal!) */}
       {!arena ? (
+        storyChapter ? (
         <div className="relative min-h-[calc(100dvh-100px)] overflow-hidden rounded-[10px] border border-[#c99a45]/60 p-5 sm:p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.88)] flex flex-col items-center justify-center">
           <PlaymatBackdrop
-            theme={storyChapter ? storyChapter.playmatTheme : preferredPlaymatTheme}
+            theme={storyChapter.playmatTheme}
           />
           <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-black/55 via-black/35 to-black/82" />
           <div className="game-vignette absolute inset-0 z-[1]" />
@@ -4033,8 +4001,7 @@ export function DuelBoard() {
           </div>
 
           <div className="duel-menu-stagger relative z-10 mx-auto w-full max-w-3xl space-y-6">
-            {storyChapter ? (
-              <>
+            <>
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <span className="rounded-md border border-[#d6a954]/50 bg-[#d6a954]/15 px-2.5 py-0.5 font-mono text-xs font-bold uppercase text-[#f0cb7f]">
                     {storyExpansion?.name ?? 'Modo História'} · CAPÍTULO{' '}
@@ -4113,655 +4080,8 @@ export function DuelBoard() {
                   ))}
                 </div>
               </>
-            ) : (
-              <>
-                <div className="flex flex-wrap justify-center gap-2">
-                  <PixelArtBadge kind="stars" value={difficulty} size="md" />
-                  <PixelArtBadge
-                    kind="location"
-                    value={activeLocation.biome}
-                    label={activeLocation.name}
-                    size="md"
-                  />
-                </div>
-                {/* Illustrated Animated VS Medallion Centerpiece */}
-                <div className="flex flex-col items-center gap-3">
-                  <div className="relative flex items-center justify-center gap-6 sm:gap-10">
-                    {/* Rotating arcane rune ring behind centerpiece */}
-                    <div
-                      aria-hidden="true"
-                      className="arena-rune-spin pointer-events-none absolute h-40 w-40 rounded-full border border-dashed border-[#f2cf84]/30 sm:h-48 sm:w-48"
-                    />
-
-                    {/* Player Real Portrait */}
-                    <div className="arena-float flex flex-col items-center gap-1.5">
-                      <div className="relative h-16 w-16 overflow-hidden rounded-full border-2 border-[#f2cf84] shadow-[0_0_24px_rgba(242,207,132,0.5)] sm:h-20 sm:w-20">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={getCharacterPortraitUrl(
-                            playerAvatarId,
-                            playerAvatarId === 'chandra'
-                              ? 'Chandra, Torch of Defiance'
-                              : playerAvatarId === 'liliana'
-                                ? 'Liliana, Dreadhorde General'
-                                : playerAvatarId === 'gideon'
-                                  ? 'Gideon Blackblade'
-                                  : playerAvatarId === 'nissa'
-                                    ? 'Nissa, Who Shakes the World'
-                                    : playerAvatarId === 'elspeth'
-                                      ? 'Elspeth Resplendent'
-                                      : 'Jace, the Mind Sculptor'
-                          )}
-                          alt="Seu Planeswalker"
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <span className="font-mono text-[9.5px] font-bold uppercase tracking-widest text-[#f6dc9c]">
-                        Você
-                      </span>
-                    </div>
-
-                    {/* VS Crest */}
-                    <div className="flex flex-col items-center">
-                      <span className="duel-vs-pulse font-display text-3xl font-black tracking-widest text-[#f6e4ba] drop-shadow-[0_0_18px_rgba(242,207,132,0.75)] sm:text-4xl">
-                        VS
-                      </span>
-                      <span className="mt-0.5 rounded border border-[#c99a45]/60 bg-black/70 px-2 py-0.5 font-mono text-[9px] font-bold uppercase text-[#f2cf84]">
-                        {isRankedMode
-                          ? `${rankedStatus.displayName} · ${rankedStatus.aiDifficultyStars}★`
-                          : `${difficulty}★ · ${format === 'FFA4' ? '4P' : format}`}
-                      </span>
-                    </div>
-
-                    {/* Challenger Real Portrait */}
-                    <div
-                      className="arena-float flex flex-col items-center gap-1.5"
-                      style={{ animationDelay: '1.1s' }}
-                    >
-                      <div className="relative h-16 w-16 overflow-hidden rounded-full border-2 border-rose-400 shadow-[0_0_24px_rgba(251,113,133,0.45)] sm:h-20 sm:w-20">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={getCharacterPortraitUrl(
-                            primaryOpponent.id,
-                            primaryOpponent.name
-                          )}
-                          alt={primaryOpponent.name}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                      <span className="max-w-[92px] truncate font-mono text-[9.5px] font-bold uppercase tracking-widest text-rose-300">
-                        {primaryOpponent.name.split(' ')[0]}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3 Illustrated Art-Card Mode Banners (NOT flat SaaS boxes!) */}
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 text-left">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('CLICK');
-                      setIsRankedMode(true);
-                    }}
-                    className={`group relative h-28 overflow-hidden rounded-[8px] border-2 transition duration-200 ${
-                      isRankedMode
-                        ? 'scale-[1.03] border-[#f2cf84] shadow-[0_0_24px_rgba(242,207,132,0.5)]'
-                        : 'border-[#6f5322]/60 opacity-85 hover:opacity-100 hover:border-[#c99a45]'
-                    }`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getScryfallArtCropByExactName('Gideon Blackblade')}
-                      alt="Ranked"
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
-                    {isRankedMode && (
-                      <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-[#f2cf84]/70 bg-black/80 px-2 py-0.5 font-mono text-[8.5px] font-black uppercase tracking-wider text-[#f6dc9c]">
-                        <CheckCircle2 className="h-3 w-3" /> Ativo
-                      </span>
-                    )}
-                    <div className="absolute inset-x-3 bottom-2.5">
-                      <p className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba] drop-shadow">
-                        Ranked
-                      </p>
-                      <p className="font-mono text-[10px] text-[#f2cf84]">
-                        {rankedStatus.displayName} · IA {rankedStatus.aiDifficultyStars}★
-                      </p>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('CLICK');
-                      setIsRankedMode(false);
-                    }}
-                    className={`group relative h-28 overflow-hidden rounded-[8px] border-2 transition duration-200 ${
-                      !isRankedMode
-                        ? 'scale-[1.03] border-[#5ec2e6] shadow-[0_0_24px_rgba(94,194,230,0.5)]'
-                        : 'border-[#6f5322]/60 opacity-85 hover:opacity-100 hover:border-[#5ec2e6]'
-                    }`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getScryfallArtCropByExactName('Nicol Bolas, Dragon-God')}
-                      alt="Duelo Livre"
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
-                    {!isRankedMode && (
-                      <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full border border-[#5ec2e6]/70 bg-black/80 px-2 py-0.5 font-mono text-[8.5px] font-black uppercase tracking-wider text-sky-200">
-                        <CheckCircle2 className="h-3 w-3" /> Ativo
-                      </span>
-                    )}
-                    <div className="absolute inset-x-3 bottom-2.5">
-                      <p className="font-display text-sm font-extrabold uppercase tracking-wider text-white drop-shadow">
-                        Duelo Livre
-                      </p>
-                      <p className="font-mono text-[10px] text-sky-300">
-                        1v1 · 2v2 · 4P · {difficulty}★
-                      </p>
-                    </div>
-                  </button>
-
-                  <Link
-                    href="/story"
-                    className="group relative h-28 overflow-hidden rounded-[8px] border-2 border-[#6f5322]/60 opacity-90 transition duration-200 hover:scale-[1.02] hover:border-emerald-400 hover:opacity-100"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={getScryfallArtCropByExactName('Weatherlight')}
-                      alt="Modo História"
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-110"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/45 to-black/15" />
-                    <div className="absolute inset-x-3 bottom-2.5">
-                      <p className="font-display text-sm font-extrabold uppercase tracking-wider text-emerald-200 drop-shadow">
-                        Modo História
-                      </p>
-                      <p className="font-mono text-[10px] text-emerald-300/90">
-                        9 Eras · 46 Capítulos
-                      </p>
-                    </div>
-                  </Link>
-                </div>
-
-                {/* Focused Controls for Selected Mode (no conflicting states!) */}
-                {isRankedMode ? (
-                  <div className="space-y-2 rounded-[6px] border border-[#c99a45]/35 bg-black/40 px-3 py-2 text-xs text-slate-200">
-                    <p>
-                      <strong>1v1 Padrão (20 HP)</strong> · Vitória sobe na escada{' '}
-                      <span className="text-[#f2cf84]">Bronze → Mítico Ω</span> e dá{' '}
-                      <span className="text-sky-300">+1 Ticket de Booster</span>.
-                    </p>
-                    {rankedDeckCheck.valid ? (
-                      <p className="font-mono text-[10.5px] font-bold text-emerald-300">
-                        ✓ Todas as cartas do deck <strong>{activeDeck?.name}</strong> estão liberadas e legais na coleção!
-                      </p>
-                    ) : (
-                      <div className="space-y-1.5">
-                        {rankedDeckCheck.banned.length > 0 && (
-                          <p className="rounded-md border border-rose-500/60 bg-rose-950/50 px-2.5 py-1.5 font-mono text-[10.5px] font-bold text-rose-200">
-                            🚫 <strong>{rankedDeckCheck.banned.length} carta(s) banida(s)</strong> ({rankedDeckCheck.banned.slice(0, 3).map((b) => b.name).join(', ')}) — cartas banidas não funcionam em {mtgFormat}!
-                          </p>
-                        )}
-                        {rankedDeckCheck.missing.length > 0 && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-400/50 bg-amber-950/40 px-2.5 py-1.5">
-                            <p className="font-mono text-[10.5px] text-amber-200">
-                              🔒 <strong>{rankedDeckCheck.missing.length} carta(s) bloqueada(s)</strong> no deck{' '}
-                              <em>{activeDeck?.name}</em>. Na Rankeada você só usa cartas liberadas por Boosters!
-                            </p>
-                            <Link
-                              href="/shop"
-                              className="shrink-0 rounded bg-amber-500 px-2.5 py-1 font-display text-[10.5px] font-extrabold text-[#0a0d13] hover:bg-amber-400"
-                            >
-                              🛒 Comprar Boosters
-                            </Link>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-[#c99a45]/40 bg-black/60 p-2.5 text-left backdrop-blur-md sm:p-3">
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="font-display text-[10.5px] font-bold uppercase tracking-wider text-[#f2cf84]">
-                        Configurações do Duelo
-                      </span>
-                      <span className="hidden font-mono text-[9px] text-slate-400 sm:inline">
-                        Formato, dificuldade, série e regras
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
-                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                          Formato da Mesa
-                        </span>
-                        <div className="flex gap-1">
-                          {(
-                            [
-                              { id: '1V1' as ArenaFormat, label: '1v1' },
-                              { id: '2V2' as ArenaFormat, label: '2v2' },
-                              { id: 'FFA4' as ArenaFormat, label: '4P' },
-                            ] as const
-                          ).map((opt) => (
-                            <button
-                              key={opt.id}
-                              type="button"
-                              onClick={() => {
-                                playSfx('CLICK');
-                                setFormat(opt.id);
-                              }}
-                              className={`flex-1 rounded-md border px-2 py-1.5 font-display text-[11px] font-bold transition-all duration-150 active:scale-95 ${
-                                format === opt.id
-                                  ? 'border-[#e8be6c] bg-[#332712] text-[#f6dc9c] shadow-[0_0_14px_rgba(214,169,84,0.4)]'
-                                  : 'border-white/10 bg-black/40 text-slate-400 hover:border-white/25 hover:text-white'
-                              }`}
-                            >
-                              {opt.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
-                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                          Dificuldade
-                        </span>
-                        <div className="flex gap-1">
-                          {([1, 2, 3, 4, 5, 6] as DuelDifficulty[]).map((st) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => {
-                                playSfx('CLICK');
-                                setDifficulty(st);
-                                setSeriesFormat(getRecommendedSeriesForDifficulty(st));
-                              }}
-                              className={`flex-1 rounded-md border px-1 py-1.5 font-mono text-[10.5px] font-bold transition-all duration-150 active:scale-95 ${
-                                difficulty === st
-                                  ? 'border-[#e8be6c] bg-[#332712] text-[#f6dc9c] shadow-[0_0_12px_rgba(214,169,84,0.35)]'
-                                  : 'border-white/10 bg-black/40 text-slate-400 hover:border-white/25 hover:text-white'
-                              }`}
-                            >
-                              {st}★
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
-                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                          Série (MD)
-                        </span>
-                        <div className="flex gap-1">
-                          {(
-                            [
-                              { id: 'BO1' as MatchSeriesFormat, label: 'MD1' },
-                              { id: 'BO3' as MatchSeriesFormat, label: 'MD3' },
-                              { id: 'BO5' as MatchSeriesFormat, label: 'MD5' },
-                            ] as const
-                          ).map((sf) => (
-                            <button
-                              key={sf.id}
-                              type="button"
-                              onClick={() => {
-                                playSfx('CLICK');
-                                setSeriesFormat(sf.id);
-                              }}
-                              className={`flex-1 rounded-md border px-2 py-1.5 font-mono text-[10.5px] font-bold transition-all duration-150 active:scale-95 ${
-                                seriesFormat === sf.id
-                                  ? 'border-cyan-400/80 bg-cyan-950/60 text-cyan-200 shadow-[0_0_12px_rgba(34,211,238,0.3)]'
-                                  : 'border-white/10 bg-black/40 text-slate-400 hover:border-white/25 hover:text-white'
-                              }`}
-                            >
-                              {sf.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border border-white/10 bg-[#0c1018]/80 p-2 transition hover:border-white/20">
-                        <span className="mb-1.5 block font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                          Regras
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playSfx('CLICK');
-                            setRulesMode((prev) =>
-                              prev === 'OFFICIAL_MTG'
-                                ? 'SCANFORGE_HYBRID'
-                                : 'OFFICIAL_MTG'
-                            );
-                          }}
-                          title="Alterna entre Regras Oficiais MTG 2026 (sem Locais/Mugic) e Híbrido Perim"
-                          className={`w-full rounded-md border px-2 py-1.5 font-mono text-[10.5px] font-bold transition-all duration-150 active:scale-95 ${
-                            rulesMode === 'OFFICIAL_MTG'
-                              ? 'border-emerald-400/80 bg-emerald-950/60 text-emerald-200'
-                              : 'border-amber-400/70 bg-amber-950/50 text-amber-200'
-                          }`}
-                        >
-                          {rulesMode === 'OFFICIAL_MTG' ? '⚖️ MTG Oficial' : '🌀 Híbrido Perim'}
-                        </button>
-                        <p className="mt-1 font-mono text-[8.5px] leading-snug text-slate-500">
-                          {rulesMode === 'OFFICIAL_MTG'
-                            ? 'Regras oficiais 2026, sem Locais/Mugic.'
-                            : 'Locais, Mugic e regras híbridas de Perim.'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Prominent Deck Selector + Auto-Filtered Legal Formats */}
-                <div className="mx-auto w-full max-w-3xl space-y-2.5 rounded-xl border border-[#c99a45]/45 bg-black/70 p-3 text-left backdrop-blur-md">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-2 font-display text-[10.5px] font-bold uppercase tracking-wider text-[#f2cf84]">
-                      Seu Deck
-                      <span className="rounded-full border border-[#f2cf84]/40 bg-[#2e2310]/80 px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-normal text-[#f6dc9c]">
-                        {decks.length} {decks.length === 1 ? 'disponível' : 'disponíveis'}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        window.location.href = '/deckbuilder';
-                      }}
-                      className="rounded-md border border-sky-400/45 bg-sky-950/50 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-200 hover:bg-sky-900/60"
-                    >
-                      + Montar / Importar Deck
-                    </button>
-                  </div>
-
-                  {!isRankedMode && !isCareerMode && collectionDeckCheck.missing.length > 0 && (
-                    <div
-                      title={collectionDeckCheck.missing
-                        .map(
-                          (i) =>
-                            `${CARDS_BY_ID.get(i.cardId)?.name ?? i.cardId}: falta(m) ${i.missing} cópia(s)`
-                        )
-                        .join('\n')}
-                      className="flex items-start gap-2 rounded-lg border border-rose-500/45 bg-rose-950/55 px-2.5 py-1.5 font-mono text-[10px] font-semibold text-rose-200"
-                    >
-                      <span className="text-xs leading-none">🔒</span>
-                      <span>
-                        {collectionDeckCheck.missing.length} carta(s) do deck não estão na sua coleção.
-                        Só é possível usar terrenos básicos e cartas tiradas de boosters — abra
-                        boosters ou ajuste o deck para jogar.
-                      </span>
-                    </div>
-                  )}
-
-                  {/* Horizontal Selectable Deck Strip */}
-                  <div className="duel-deck-strip flex snap-x gap-2 overflow-x-auto pb-1.5">
-                    {decks.map((d) => {
-                      const isSel = d.id === activeDeck?.id;
-                      const totalCards = d.entries.reduce((sum, e) => sum + e.qty, 0);
-                      const sbCards = (d.sideboard ?? []).reduce((sum, e) => sum + e.qty, 0);
-                      return (
-                        <button
-                          key={d.id}
-                          type="button"
-                          onClick={() => {
-                            playSfx('CLICK');
-                            selectActiveDeck(d.id);
-                          }}
-                          className={`duel-card-pop flex min-w-[168px] shrink-0 snap-start flex-col gap-1 rounded-lg border px-3 py-2 text-left transition-all duration-200 active:scale-[0.98] ${
-                            isSel
-                              ? 'duel-selected-glow border-[#f2cf84] bg-[#2e2310]/85 ring-1 ring-[#f2cf84]/70'
-                              : 'border-white/15 bg-[#0c1018]/90 hover:-translate-y-0.5 hover:border-white/35 hover:bg-[#141a26]'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="flex items-center gap-0.5">
-                              {(d.colors && d.colors.length > 0 ? d.colors : (['C'] as ManaColor[])).map(
-                                (col) => (
-                                  <MtgManaIcon key={col} color={col} size="xs" />
-                                )
-                              )}
-                            </span>
-                            <span className="font-mono text-[9.5px] font-bold text-slate-300">
-                              {totalCards}c{sbCards > 0 ? ` +${sbCards} SB` : ''}
-                            </span>
-                          </div>
-                          <span className="flex items-center justify-between gap-1">
-                            <span className="truncate font-display text-xs font-extrabold text-white">
-                              {d.name}
-                            </span>
-                            {isSel && (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#f2cf84]" />
-                            )}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Legal Formats for Selected Complete Deck */}
-                  <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-white/10 bg-[#0c1018]/60 p-2">
-                    <span className="mr-1 font-mono text-[9.5px] font-bold uppercase tracking-wider text-slate-400">
-                      Formatos válidos:
-                    </span>
-                    {deckFormatEligibility.map(({ format: f, legal, reason }) => {
-                      const active = mtgFormat === f.id;
-                      return (
-                        <button
-                          key={f.id}
-                          type="button"
-                          disabled={!legal}
-                          title={
-                            legal
-                              ? `${f.label}: ${f.rulesSummary}`
-                              : `Indisponível para este deck: ${reason}`
-                          }
-                          onClick={() => {
-                            if (!legal) return;
-                            playSfx('CLICK');
-                            setMtgFormat(f.id);
-                            setLifeMode(
-                              f.id === 'COMMANDER' || f.id === 'CASUAL'
-                                ? 'COMMANDER_40'
-                                : 'STANDARD'
-                            );
-                          }}
-                          className={`rounded-md border px-2 py-1 font-mono text-[10px] font-bold transition ${
-                            !legal
-                              ? 'cursor-not-allowed border-white/5 bg-black/30 text-slate-600 opacity-60'
-                              : active
-                                ? 'border-[#f2cf84] bg-[#d6a954] text-[#0a0d13] shadow'
-                                : 'border-emerald-400/40 bg-emerald-950/40 text-emerald-200 hover:border-emerald-300 hover:bg-emerald-900/50'
-                          }`}
-                        >
-                          {legal ? '✔ ' : '🔒 '}
-                          {f.shortLabel} ({f.startingLife} HP)
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="mx-auto flex flex-wrap items-center justify-center gap-2 rounded-full border border-white/[0.07] bg-black/35 px-2 py-1">
-                  <GameButton
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowConfigDrawer((v) => !v)}
-                  >
-                    <span
-                      className={`inline-block transition-transform duration-200 ${
-                        showConfigDrawer ? 'rotate-180' : ''
-                      }`}
-                    >
-                      ▾
-                    </span>
-                    {showConfigDrawer ? 'Ocultar Opções' : 'Opções Avançadas'}
-                  </GameButton>
-                  <span className="h-4 w-px bg-white/10" />
-                  <GameButton
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => setShowHistoryModal(true)}
-                  >
-                    <History className="h-3.5 w-3.5 text-[#5ec2e6]" />
-                    Histórico ({duelHistory.length})
-                  </GameButton>
-                </div>
-
-                {/* Inline Expandable Options inside the SAME single Arena screen */}
-                {showConfigDrawer && (
-                  <div className="duel-panel-expand mx-auto grid max-w-3xl grid-cols-1 gap-2 rounded-[8px] border border-[#c99a45]/40 bg-black/70 p-3 text-left backdrop-blur-md sm:grid-cols-2 md:grid-cols-3">
-                    <label className="space-y-1">
-                      <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                        Formato
-                      </span>
-                      <select
-                        value={mtgFormat}
-                        onChange={(e) => {
-                          const nextFmt = e.target.value as MtgFormatId;
-                          setMtgFormat(nextFmt);
-                          setLifeMode(
-                            nextFmt === 'COMMANDER' || nextFmt === 'CASUAL'
-                              ? 'COMMANDER_40'
-                              : 'STANDARD'
-                          );
-                        }}
-                        className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-[#f4e8ca]"
-                      >
-                        {eligibleFormats.map(({ format: f }) => (
-                          <option key={f.id} value={f.id}>
-                            {f.shortLabel} ({f.startingLife} HP)
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                        Cenário
-                      </span>
-                      <select
-                        value={preferredPlaymatTheme}
-                        onChange={(e) =>
-                          setPreferredPlaymatTheme(e.target.value as PlaymatTheme)
-                        }
-                        className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-[#7dd3fc]"
-                      >
-                        <option value="AURORA">Geleira</option>
-                        <option value="FOREST">Floresta</option>
-                        <option value="ICE">Fortaleza de Gelo</option>
-                        <option value="DESERT">Cânion</option>
-                        <option value="RAVNICA">Ravnica</option>
-                        <option value="CITADEL">Cidadela de Bolas</option>
-                      </select>
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                        Desafiante
-                      </span>
-                      <select
-                        value={selectedNpcId}
-                        onChange={(e) => {
-                          setSelectedNpcId(e.target.value);
-                          setCustomArchetypeId('');
-                        }}
-                        className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-white"
-                      >
-                        {allChallengers.map(({ npc, isRival, regionName }) => (
-                          <option key={npc.id} value={npc.id}>
-                            {isRival ? '★ ' : ''}
-                            {npc.name} [{regionName}]
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                        Deck do Oponente
-                      </span>
-                      <select
-                        value={customArchetypeId}
-                        onChange={(e) => setCustomArchetypeId(e.target.value)}
-                        className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-white"
-                      >
-                        <option value="">Padrão do Desafiante</option>
-                        {TOP200_ARCHETYPES.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.name} ({a.tier})
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                        Local
-                      </span>
-                      <select
-                        value={selectedLocationId}
-                        onChange={(e) => setSelectedLocationId(e.target.value)}
-                        className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-white"
-                      >
-                        {ALL_LOCATIONS.map((l) => (
-                          <option key={l.id} value={l.id}>
-                            {l.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="space-y-1">
-                      <span className="block font-display text-[9px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                        Equipamento
-                      </span>
-                      <select
-                        value={selectedGearId}
-                        onChange={(e) => setSelectedGearId(e.target.value)}
-                        className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2 py-1 text-xs text-white"
-                      >
-                        {ALL_GEARS.map((g) => (
-                          <option key={g.id} value={g.id}>
-                            {g.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                )}
-              </>
-            )}
 
             <div className="space-y-3">
-              {!storyChapter && (
-                <div className="mx-auto flex max-w-md flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-full border border-white/[0.08] bg-black/45 px-3 py-1 font-mono text-[9.5px] text-slate-300">
-                  <span className="font-bold text-[#f2cf84]">
-                    {isRankedMode ? 'Ranked' : 'Duelo Livre'}
-                  </span>
-                  <span className="text-slate-600">·</span>
-                  <span>{format === 'FFA4' ? '4P' : format}</span>
-                  <span className="text-slate-600">·</span>
-                  <span>{difficulty}★</span>
-                  <span className="text-slate-600">·</span>
-                  <span>
-                    {rulesMode === 'OFFICIAL_MTG' ? 'MTG Oficial' : 'Híbrido'}
-                  </span>
-                  <span className="text-slate-600">·</span>
-                  <span className="max-w-[150px] truncate text-sky-300">
-                    {activeDeck?.name ?? 'Sem deck'}
-                  </span>
-                </div>
-              )}
               <GameButton
                 variant="primary"
                 size="lg"
@@ -4769,11 +4089,61 @@ export function DuelBoard() {
                 className="arena-cta-shimmer w-full max-w-sm py-3.5 text-base tracking-[0.12em]"
               >
                 <Swords className="h-5 w-5" />
-                {isRankedMode ? 'Jogar Ranked' : 'Iniciar Duelo'}
+                Iniciar duelo
               </GameButton>
             </div>
           </div>
         </div>
+        ) : (
+        <DuelLobby
+          ranked={isRankedMode}
+          onRanked={setIsRankedMode}
+          rankedStatus={rankedStatus}
+          cup={activeCupRound && activeCupDef ? { name: activeCupDef.name, roundLabel: activeCupRound.stageLabel } : undefined}
+          decks={decks}
+          activeDeck={activeDeck}
+          onDeck={selectActiveDeck}
+          missingCards={collectionDeckCheck.missing}
+          formats={deckFormatEligibility}
+          mtgFormat={mtgFormat}
+          onMtgFormat={(next) => {
+            setMtgFormat(next);
+            setLifeMode(next === 'COMMANDER' || next === 'CASUAL' ? 'COMMANDER_40' : 'STANDARD');
+          }}
+          table={format}
+          onTable={setFormat}
+          difficulty={difficulty}
+          onDifficulty={(level) => {
+            setDifficulty(level);
+            setSeriesFormat(getRecommendedSeriesForDifficulty(level));
+          }}
+          series={seriesFormat}
+          onSeries={setSeriesFormat}
+          rules={rulesMode}
+          onRules={setRulesMode}
+          opponent={primaryOpponent}
+          challengers={allChallengers}
+          onChallenger={(id) => {
+            setSelectedNpcId(id);
+            setCustomArchetypeId('');
+          }}
+          opponentDecks={TOP200_ARCHETYPES}
+          opponentDeckId={customArchetypeId}
+          onOpponentDeck={setCustomArchetypeId}
+          scene={preferredPlaymatTheme}
+          onScene={setPreferredPlaymatTheme}
+          locations={ALL_LOCATIONS}
+          locationId={activeLocation.id}
+          onLocation={setSelectedLocationId}
+          gears={ALL_GEARS}
+          gearId={selectedGearId}
+          onGear={setSelectedGearId}
+          avatarId={playerAvatarId}
+          historyCount={duelHistory.length}
+          onHistory={() => setShowHistoryModal(true)}
+          onStart={startArenaMatch}
+        />
+        )
       ) : (
         /* The table fills the screen; HUD, actions and dialogs float over it */
         <div className="relative flex min-h-dvh w-full flex-col overflow-hidden md:h-dvh md:min-h-0">

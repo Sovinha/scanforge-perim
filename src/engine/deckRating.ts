@@ -383,3 +383,17 @@ export function applyDeckSwap(entries: ReadonlyArray<DeckEntry>, swap: DeckSwap)
     ? without.map((e) => (e.cardId === swap.inId ? { ...e, qty: e.qty + 1 } : e))
     : [...without, { cardId: swap.inId, qty: 1 }];
 }
+
+/** The most expensive spell of a list, whose painting stands for the deck. */
+export function getDeckCoverId(entries: ReadonlyArray<DeckEntry>): string | undefined {
+  let best: string | undefined;
+  let cost = -1;
+  for (const { cardId } of entries) {
+    const card = CARDS_BY_ID.get(cardId);
+    if (card && card.type !== 'LAND' && card.cmc > cost) {
+      best = cardId;
+      cost = card.cmc;
+    }
+  }
+  return best;
+}

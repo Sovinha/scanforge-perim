@@ -3,56 +3,42 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import {
-  BookOpen,
-  Coins,
-  Crown,
-  Flame,
-  Layers,
-  Music,
-  PackageOpen,
-  ScanLine,
-  Sparkles,
-  Swords,
-  Trophy,
-  User,
-  Users,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Coins, Menu, Music, ScanLine, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { getPlaneswalkerLevel } from '@/engine/quests';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
-import { ALL_STORY_CHAPTERS } from '@/engine/storyCampaign';
+import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
+import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx, setAmbientEnabled, setSfxEnabled } from '@/engine/sfx';
 import { useGameStore } from '@/store/useGameStore';
 
+/** `art` is the painting each place gets in the phone menu. */
 const NAV_ITEMS = [
-  { href: '/', label: 'Nexus', icon: ScanLine },
-  { href: '/story', label: 'História', icon: BookOpen },
-  { href: '/duel', label: 'Mesa', icon: Swords },
-  { href: '/pvp', label: 'PvP', icon: Users },
-  { href: '/draft', label: 'Draft', icon: PackageOpen },
-  { href: '/tower', label: 'Torre', icon: Flame },
-  { href: '/career', label: 'Carreira', icon: Trophy },
-  { href: '/deckbuilder', label: 'Decks', icon: Layers },
-  { href: '/profile', label: 'Perfil', icon: User },
+  { href: '/', label: 'Início', art: 'Command Tower' },
+  { href: '/career', label: 'Carreira', art: 'Gideon Blackblade' },
+  { href: '/story', label: 'História', art: 'Weatherlight' },
+  { href: '/tower', label: 'Torre', art: 'Nicol Bolas, Dragon-God' },
+  { href: '/draft', label: 'Draft', art: 'Jace, the Mind Sculptor' },
+  { href: '/duel', label: 'Mesa', art: 'Arid Mesa' },
+  { href: '/pvp', label: 'PvP', art: 'Chandra, Torch of Defiance' },
+  { href: '/deckbuilder', label: 'Decks', art: "Bolas's Citadel" },
 ];
+
+const ICON_BUTTON =
+  'flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white';
 
 export function TopNav() {
   const pathname = usePathname();
   const gold = useGameStore((state) => state.gold);
   const scanShards = useGameStore((state) => state.scanShards);
   const xp = useGameStore((state) => state.xp);
-  const completedStoryChapterIds = useGameStore(
-    (state) => state.completedStoryChapterIds
-  );
   const equippedTitle = useGameStore((state) => state.equippedTitle);
+  const avatarId = useGameStore((state) => state.playerAvatarId);
   const soundEnabled = useGameStore((state) => state.soundEnabled);
   const toggleSound = useGameStore((state) => state.toggleSound);
   const [ambientOn, setAmbientOn] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const levelInfo = getPlaneswalkerLevel(xp);
-  const storyProgress = `${completedStoryChapterIds.length}/${ALL_STORY_CHAPTERS.length}`;
+  const level = getPlaneswalkerLevel(xp);
 
   useEffect(() => {
     setSfxEnabled(soundEnabled);
@@ -65,136 +51,162 @@ export function TopNav() {
     }
   }, []);
 
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false);
+    window.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = '';
+    };
+  }, [menuOpen]);
+
+  const toggleMusic = () => {
+    setAmbientOn(!ambientOn);
+    setAmbientEnabled(!ambientOn);
+  };
+
+  const musicButton = (
+    <button
+      type="button"
+      onClick={toggleMusic}
+      aria-pressed={ambientOn}
+      title={ambientOn ? 'Desligar música' : 'Ligar música'}
+      aria-label="Música"
+      className={`${ICON_BUTTON} ${ambientOn ? 'text-[#f2cf84]' : ''}`}
+    >
+      <Music className="h-[18px] w-[18px]" />
+    </button>
+  );
+  const soundButton = (
+    <button
+      type="button"
+      onClick={toggleSound}
+      aria-pressed={soundEnabled}
+      title={soundEnabled ? 'Desligar efeitos sonoros' : 'Ligar efeitos sonoros'}
+      aria-label="Efeitos sonoros"
+      className={ICON_BUTTON}
+    >
+      {soundEnabled ? <Volume2 className="h-[18px] w-[18px]" /> : <VolumeX className="h-[18px] w-[18px] text-slate-500" />}
+    </button>
+  );
+
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-[#c99a45]/45 bg-gradient-to-b from-[#1a1f2b]/98 via-[#10141d]/98 to-[#0a0d13]/99 shadow-[0_6px_22px_rgba(0,0,0,0.75)]">
-      {/* Subtle top bronze specular line */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#f2cf84]/55 to-transparent"
-      />
-      <div className="mx-auto flex h-full max-w-[1800px] items-center justify-between gap-2 px-2.5 sm:px-4">
-        {/* Emblem Brand */}
-        <Link
-          href="/"
-          onClick={() => playSfx('CLICK')}
-          className="group flex items-center gap-2 shrink-0"
-        >
-          <div className="game-chamfer-sm flex h-8 w-8 items-center justify-center border border-[#c99a45]/80 bg-gradient-to-b from-[#3b2c12] to-[#1a1409] text-[#f2cf84] shadow-[inset_0_1px_0_rgba(255,235,180,0.45),0_2px_8px_rgba(0,0,0,0.65)] transition group-hover:brightness-115">
-            <ScanLine className="h-4 w-4" />
-          </div>
-          <div className="hidden flex-col leading-none sm:flex">
-            <span className="font-display text-sm font-extrabold tracking-[0.14em] text-[#f6e4ba] drop-shadow">
-              SCANFORGE
-            </span>
-            <span className="font-mono text-[9px] uppercase tracking-[0.22em] text-[#b48a3e]">
-              Perim
-            </span>
-          </div>
+    <header className="sticky top-0 z-40 h-14 border-b border-[#c99a45]/30 bg-[#0b0e15]">
+      <div className="mx-auto flex h-full max-w-[1680px] items-stretch gap-4 px-3 sm:px-4 xl:gap-8">
+        <Link href="/" onClick={() => playSfx('CLICK')} aria-label="ScanForge, início" className="flex shrink-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-b from-[#f2cf84] to-[#b98b38] text-[#140e04]">
+            <ScanLine className="h-5 w-5" strokeWidth={2.5} />
+          </span>
+          <span className="font-display text-lg font-extrabold text-[#fbeecb] lg:hidden xl:inline">ScanForge</span>
         </Link>
 
-        {/* Diegetic RPG Plaque Tabs */}
-        <nav
-          aria-label="Navegação principal"
-          className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1"
-        >
-          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+        <nav aria-label="Navegação principal" className="hidden items-stretch lg:flex">
+          {NAV_ITEMS.map(({ href, label }) => {
             const active = pathname === href;
             return (
               <Link
                 key={href}
                 href={href}
+                aria-current={active ? 'page' : undefined}
                 onClick={() => playSfx('CLICK')}
-                className={`relative flex shrink-0 items-center gap-1.5 rounded-[5px] border px-2.5 py-1.5 font-display text-[13px] font-bold tracking-[0.02em] transition-colors ${
-                  active
-                    ? 'border-[#e8be6c]/80 border-b-[#6f5322] bg-gradient-to-b from-[#2f2514] via-[#1f190e] to-[#14110b] text-[#f6dc9c] shadow-[inset_0_1px_0_rgba(242,207,132,0.4),0_2px_10px_rgba(201,154,69,0.28)]'
-                    : 'border-transparent bg-transparent text-slate-400 hover:border-[#6f5322]/60 hover:bg-[#1a202c]/80 hover:text-[#ebd6a5]'
+                className={`relative flex items-center px-3 font-display text-[15px] font-bold transition-colors xl:px-4 ${
+                  active ? 'bg-gradient-to-t from-[#f2cf84]/16 to-transparent text-[#fbeecb]' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                <Icon
-                  className={`h-3.5 w-3.5 shrink-0 ${
-                    active ? 'text-[#f2cf84]' : 'text-slate-400'
-                  }`}
-                />
-                <span className="hidden lg:inline">{label}</span>
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-2 -bottom-[5px] h-[2px] rounded-full bg-gradient-to-r from-transparent via-[#f2cf84] to-transparent shadow-[0_0_8px_#f2cf84]"
-                  />
-                )}
+                {label}
+                {active && <span aria-hidden="true" className="absolute inset-x-0 -bottom-px h-[3px] bg-[#f2cf84]" />}
               </Link>
             );
           })}
         </nav>
 
-        {/* Metallic Medallion Resource Bar */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="hidden items-center gap-1.5 rounded-[6px] border border-[#6f5322]/80 bg-[#0b0e14]/90 p-1 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)] sm:flex">
-            <span
-              title={`${equippedTitle ?? levelInfo.rankTitle} · Campanha: ${storyProgress} capítulos`}
-              className="game-medallion inline-flex items-center gap-1 rounded-[4px] px-2 py-0.5 font-display text-[11px] font-bold text-[#f3e5c3]"
-            >
-              <Crown className="h-3 w-3 text-[#d6a954]" />
-              Nv.{levelInfo.level}
-              <span className="hidden font-mono text-[9.5px] text-slate-400 xl:inline">
-                ({storyProgress})
+        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
+          <span title="Gold" className="flex items-center gap-1.5 px-1 font-display text-[15px] font-bold tabular-nums text-[#f2cf84]">
+            <Coins className="h-[18px] w-[18px]" aria-hidden="true" />
+            {gold.toLocaleString('pt-BR')}
+            <span className="sr-only">de Gold</span>
+          </span>
+          <span title="Fragmentos" className="hidden items-center gap-1.5 px-1 font-display text-[15px] font-bold tabular-nums text-sky-200 sm:flex">
+            <Sparkles className="h-[18px] w-[18px] text-[#5ec2e6]" aria-hidden="true" />
+            {scanShards.toLocaleString('pt-BR')}
+            <span className="sr-only">fragmentos</span>
+          </span>
+
+          <span className="hidden items-center lg:flex">
+            {musicButton}
+            {soundButton}
+          </span>
+
+          <Link
+            href="/profile"
+            onClick={() => playSfx('CLICK')}
+            aria-current={pathname === '/profile' ? 'page' : undefined}
+            title={`${equippedTitle ?? level.rankTitle}: ${level.currentLevelXp} de ${level.nextLevelXp} XP`}
+            className={`flex items-center gap-2.5 rounded-lg p-1 transition-colors hover:bg-white/10 xl:pr-3 ${pathname === '/profile' ? 'bg-white/10' : ''}`}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={getPlayerPortraitUrl(avatarId)} alt="" className="h-9 w-9 rounded-md object-cover object-top ring-1 ring-[#f2cf84]/70" />
+            <span className="hidden w-20 xl:block">
+              <span className="block font-display text-[13px] font-bold leading-tight text-white">Nível {level.level}</span>
+              <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-white/15">
+                <span className="block h-full rounded-full bg-[#f2cf84]" style={{ width: `${level.pct}%` }} />
               </span>
             </span>
-            <span
-              title="Gold"
-              className="game-medallion inline-flex items-center gap-1 rounded-[4px] border-[#c99a45]/65 px-2 py-0.5 font-display text-[11px] font-bold text-[#f5d388]"
-            >
-              <Coins className="h-3 w-3 text-[#f2cf84]" />
-              {gold}
-            </span>
-            <span
-              title="Scan Shards"
-              className="game-medallion inline-flex items-center gap-1 rounded-[4px] border-sky-400/45 px-2 py-0.5 font-display text-[11px] font-bold text-sky-200"
-            >
-              <Sparkles className="h-3 w-3 text-[#5ec2e6]" />
-              {scanShards}
-            </span>
-          </div>
-
-          {/* Mobile compact gold badge */}
-          <span className="game-medallion inline-flex items-center gap-1 rounded-[4px] px-2 py-1 font-display text-[11px] font-bold text-[#f5d388] sm:hidden">
-            <Coins className="h-3 w-3" />
-            {gold}
-          </span>
+            <span className="sr-only">Perfil</span>
+          </Link>
 
           <button
             type="button"
             onClick={() => {
-              const next = !ambientOn;
-              setAmbientOn(next);
-              setAmbientEnabled(next);
+              playSfx('CLICK');
+              setMenuOpen((open) => !open);
             }}
-            title={ambientOn ? 'Desligar música ambiente' : 'Ligar música ambiente'}
-            aria-label={ambientOn ? 'Desligar música ambiente' : 'Ligar música ambiente'}
-            className={`game-medallion flex h-8 w-8 items-center justify-center rounded-[5px] transition active:translate-y-[1px] ${
-              ambientOn
-                ? 'border-[#f2cf84] text-[#f2cf84] shadow-[0_0_10px_rgba(242,207,132,0.3)]'
-                : 'text-slate-400 hover:border-[#c99a45] hover:text-[#f2cf84]'
-            }`}
+            aria-expanded={menuOpen}
+            aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
+            className={`${ICON_BUTTON} lg:hidden`}
           >
-            <Music className="h-3.5 w-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleSound}
-            title={soundEnabled ? 'Silenciar efeitos sonoros' : 'Ativar efeitos sonoros'}
-            aria-label={soundEnabled ? 'Silenciar som' : 'Ativar som'}
-            className="game-medallion flex h-8 w-8 items-center justify-center rounded-[5px] text-slate-300 transition hover:border-[#c99a45] hover:text-[#f2cf84] active:translate-y-[1px]"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5" />
-            ) : (
-              <VolumeX className="h-3.5 w-3.5 text-slate-500" />
-            )}
+            {menuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
           </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <div className="fixed inset-x-0 bottom-0 top-14 z-50 overflow-y-auto bg-[#0b0e15] p-3 lg:hidden">
+          <nav aria-label="Menu" className="grid grid-cols-2 gap-2.5">
+            {NAV_ITEMS.map(({ href, label, art }) => (
+              <Link
+                key={href}
+                href={href}
+                aria-current={pathname === href ? 'page' : undefined}
+                onClick={() => {
+                  playSfx('CLICK');
+                  setMenuOpen(false);
+                }}
+                className={`art-tile flex h-28 items-end p-3 font-display text-lg font-bold ${
+                  pathname === href ? 'text-[#f2cf84] outline-2 outline-[#f2cf84]' : 'text-white'
+                }`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={getScryfallArtCropByExactName(art)} alt="" className="art-tile-img" />
+                {label}
+              </Link>
+            ))}
+          </nav>
+          <div className="mt-3 flex items-center gap-1 text-sm text-slate-300">
+            <span className="mr-auto px-1">
+              Nível {level.level}, {level.currentLevelXp} de {level.nextLevelXp} XP
+            </span>
+            {musicButton}
+            {soundButton}
+          </div>
+        </div>
+      )}
     </header>
   );
 }

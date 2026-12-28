@@ -390,3 +390,14 @@ export function hasOfficialMtgArt(card: CardDef): boolean {
  * (used for opponent hands and GRIM library piles with zero external network latency).
  */
 export const MTG_CARD_BACK_SVG = '/mtg-card-back.webp';
+
+/** Portrait for any rival: their own, a match by name, or a fixed pick from the pool. */
+export function getRivalPortraitUrl(id: string, name: string): string {
+  if (CHARACTER_PORTRAIT_EXACT[id]) return getCharacterPortraitUrl(id);
+  const byName = getCharacterPortraitUrl(name);
+  if (byName !== getCharacterPortraitUrl('')) return byName;
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  const pool = CAREER_NPC_PORTRAITS.flat();
+  return getScryfallArtCropByExactName(pool[hash % pool.length]);
+}
