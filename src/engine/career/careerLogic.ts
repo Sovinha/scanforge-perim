@@ -14,6 +14,9 @@ import {
   rollPostMatchEvent,
 } from './careerEvents';
 import { openCareerBooster } from './careerBoosters';
+import {
+  rollPreMatchEvent,
+} from './careerEvents';
 import { getCareerCardPool } from './careerPool';
 import { createCareerSeed } from './careerRng';
 import type {
@@ -339,10 +342,27 @@ export function startCareerEvent(
     startedAt: now.toISOString(),
   };
 
+  // Random pre-match event (deterministic per seed/cursor).
+  const preRoll = rollPreMatchEvent(save.rngSeed, save.rngCursor);
+  let giftGold = 0;
+  if (preRoll.event.kind === 'GOLD_GIFT' && preRoll.event.goldDelta) {
+    giftGold = preRoll.event.goldDelta;
+  }
+  pendingMatch.preEvent = {
+    id: preRoll.event.id,
+    kind: preRoll.event.kind,
+    label: preRoll.event.label,
+    description: preRoll.event.description,
+    goldDelta: giftGold || undefined,
+  };
+
   const nextSave: CareerSave = {
     ...refreshed,
     gold: refreshed.gold - event.entryCost,
+    // Gift events become a bonus on the NEXT win (economy: only winning pays).
+    bonusNextWinGold: (refreshed.bonusNextWinGold ?? 0) + giftGold,
     pendingMatch,
+    rngCursor: preRoll.rngCursor,
   };
 
   return { ok: true, save: nextSave, pendingMatch };
@@ -352,6 +372,30 @@ export function startCareerEvent(
  * Resolves a real duel result. Winning pays the event prize (+ random post-match
  * event); losing pays NOTHING and resets the streak. Entry fee is never refunded.
  */
+/**
+ * Settles the pre-match stake choice: accepting charges the stake up front and
+ * marks the pending match to pay double on victory.
+ */
+export function resolvePreMatchStake(
+  save: CareerSave,
+  accept: boolean,
+  now: Date = new Date()
+): CareerSave {
+  const pending = save.pendingMatch;
+  if (!pending || pending.stakeSettled) return save;
+  const pre = pending.preEvent;
+  if (!pre || pre.kind !== 'STAKE_CHOICE' || !pre.stakeAmount) return save;
+  const nextPending: CareerSave['pendingMatch'] = {
+    ...pending,
+    stakeSettled: true,
+    ...(accept ? { stake: pre.stakeAmount } : {}),
+  };
+  return {
+    ...save,
+    gold: accept ? save.gold - pre.stakeAmount : save.gold,
+    pendingMatch: nextPending,
+  };
+}
 export function resolveCareerMatch(
   save: CareerSave,
   result: CareerMatchResult,
@@ -368,8 +412,10 @@ export function resolveCareerMatch(
   const todayKey = getCareerDayKey(now);
   const dailyBonus =
     won && save.lastDailyBonusDate !== todayKey ? CAREER_DAILY_WIN_BONUS : 0;
+  const stakePayout = won && pending.stake ? pending.stake * 2 : 0;
+  const nextWinBonus = won ? (save.bonusNextWinGold ?? 0) : 0;
   const goldGained = won
-    ? pending.rewardGold + postRoll.event.goldDelta + dailyBonus
+    ? pending.rewardGold + postRoll.event.goldDelta + dailyBonus + stakePayout + nextWinBonus
     : 0;
   const goldSpent = pending.entryCost;
 
@@ -415,6 +461,10 @@ export function resolveCareerMatch(
     ].slice(0, 100),
     rngCursor: postRoll.rngCursor,
     pendingMatch: null,
+    freeBoosterCredits:
+      (save.freeBoosterCredits ?? 0) +
+      (won && postRoll.event.grantBooster ? 1 : 0),
+    bonusNextWinGold: won ? 0 : (save.bonusNextWinGold ?? 0),
     lastDailyBonusDate:
       dailyBonus > 0 ? todayKey : save.lastDailyBonusDate,
   };
@@ -488,7 +538,8 @@ export function purchaseCareerBooster(
   save: CareerSave,
   options?: CareerBoosterOptions
 ): CareerBoosterPurchaseResult {
-  if (save.gold < CAREER_BOOSTER_COST) {
+  const freeCredit = (save.freeBoosterCredits ?? 0) > 0;
+  if (!freeCredit && save.gold < CAREER_BOOSTER_COST) {
     return {
       ok: false,
       error: `Gold insuficiente (${CAREER_BOOSTER_COST}G por booster).`,
@@ -497,7 +548,12 @@ export function purchaseCareerBooster(
   const { save: afterPull, outcome } = applyCareerBooster(save, options);
   const nextSave: CareerSave = {
     ...afterPull,
-    gold: afterPull.gold - CAREER_BOOSTER_COST,
+    gold: freeCredit
+      ? afterPull.gold
+      : afterPull.gold - CAREER_BOOSTER_COST,
+    freeBoosterCredits: freeCredit
+      ? Math.max(0, (afterPull.freeBoosterCredits ?? 0) - 1)
+      : afterPull.freeBoosterCredits,
   };
   return { ok: true, save: nextSave, outcome };
 }

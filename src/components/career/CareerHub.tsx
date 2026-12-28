@@ -25,6 +25,7 @@ import { GameButton, GamePanel } from '@/components/ui/GameControls';
 interface CareerHubProps {
   save: CareerSave;
   onStartEvent: (eventId: string) => void;
+  onStakeDecision: (accept: boolean) => void;
   onOpenBooster: () => void;
   onReset: () => void;
   onNavigate: (tab: 'CIRCUIT' | 'DECK' | 'MARKET') => void;
@@ -59,6 +60,7 @@ const EVENT_META: Record<
 export function CareerHub({
   save,
   onStartEvent,
+  onStakeDecision,
   onOpenBooster,
   onReset,
   onNavigate,
@@ -168,6 +170,46 @@ export function CareerHub({
           >
             Continuar na Mesa
           </a>
+                  {save.pendingMatch.preEvent && (
+            <div className="mt-1 border-t border-amber-400/30 pt-1 text-left">
+              <p>
+                <strong>{save.pendingMatch.preEvent.label}</strong> -
+                {save.pendingMatch.preEvent.description}
+              </p>
+              {save.pendingMatch.preEvent.kind === 'GOLD_GIFT' && (
+                <p className="text-emerald-300">
+                  +{save.pendingMatch.preEvent.goldDelta}G recebidos na entrada.
+                </p>
+              )}
+              {save.pendingMatch.preEvent.kind === 'STAKE_CHOICE' &&
+                !save.pendingMatch.stakeSettled && (
+                <div className="mt-1 flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onStakeDecision(true)}
+                    className="rounded border border-emerald-400/60 bg-emerald-950/60 px-2 py-0.5 font-bold text-emerald-200 hover:bg-emerald-900/60"
+                  >
+                    Apostar {save.pendingMatch.preEvent.stakeAmount}G (dobro se vencer)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onStakeDecision(false)}
+                    className="rounded border border-white/25 bg-black/50 px-2 py-0.5 font-bold text-slate-300 hover:bg-white/10"
+                  >
+                    Recusar
+                  </button>
+                </div>
+              )}
+              {save.pendingMatch.preEvent.kind === 'STAKE_CHOICE' &&
+                save.pendingMatch.stakeSettled && (
+                <p>
+                  {save.pendingMatch.stake
+                    ? 'Aposta ativa: vencer paga o DOBRO de volta!'
+                    : 'Aposta recusada.'}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 

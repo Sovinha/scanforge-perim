@@ -111,6 +111,7 @@ interface PostMatchPoolEntry {
   impact: CareerPostMatchEvent['impact'];
   winOnly: boolean;
   goldDelta: number;
+  grantBooster?: boolean;
 }
 
 const POST_MATCH_EVENTS: ReadonlyArray<PostMatchPoolEntry> = [
@@ -142,6 +143,42 @@ const POST_MATCH_EVENTS: ReadonlyArray<PostMatchPoolEntry> = [
     winOnly: false,
     goldDelta: 0,
   },
+  {
+    label: 'Contrato de Publicidade',
+    description: 'Sua partida virou comercial - contrato assinado e um booster gratis.',
+    impact: 'POSITIVE',
+    winOnly: true,
+    goldDelta: 15,
+    grantBooster: true,
+  },
+  {
+    label: 'Clips Virais',
+    description: 'Seu gameplay virou meme no forum - a assinatura do oponente te mandou Gold.',
+    impact: 'POSITIVE',
+    winOnly: true,
+    goldDelta: 15,
+  },
+  {
+    label: 'Audiencia Recorde',
+    description: 'Recorde de espectadores na transmissao - bonus de plataforma.',
+    impact: 'POSITIVE',
+    winOnly: true,
+    goldDelta: 20,
+  },
+  {
+    label: 'Cartas Autografadas',
+    description: 'Fans compraram suas cartas autografadas no corredor.',
+    impact: 'POSITIVE',
+    winOnly: false,
+    goldDelta: 10,
+  },
+  {
+    label: 'Caixa Beneficente',
+    description: 'A mesa fez uma vaquinha em seu nome apos a luta.',
+    impact: 'POSITIVE',
+    winOnly: false,
+    goldDelta: 8,
+  },
 ];
 
 export interface PostMatchRollResult {
@@ -169,6 +206,79 @@ export function rollPostMatchEvent(
       description: picked.description,
       impact: picked.impact,
       goldDelta: won ? picked.goldDelta : 0,
+      grantBooster: won ? picked.grantBooster : undefined,
+    },
+    rngCursor: rngCursor + 1,
+  };
+}
+
+export type CareerPreMatchKind = 'GOLD_GIFT' | 'STAKE_CHOICE' | 'FLAVOR';
+
+export interface CareerPreMatchEvent {
+  id: string;
+  kind: CareerPreMatchKind;
+  label: string;
+  description: string;
+  goldDelta?: number;
+  /** Up-front stake amount for STAKE_CHOICE. */
+  stakeAmount?: number;
+}
+
+interface PreMatchPoolEntry {
+  label: string;
+  description: string;
+  kind: CareerPreMatchKind;
+  goldDelta?: number;
+  stakeAmount?: number;
+}
+
+const PRE_MATCH_EVENTS: ReadonlyArray<PreMatchPoolEntry> = [
+  {
+    label: 'Aposta de Corredor',
+    description: 'Um apostador oferece dobrar 25G apostados se voc? vencer esta partida.',
+    kind: 'STAKE_CHOICE',
+    stakeAmount: 25,
+  },
+  {
+    label: 'Presente de F?',
+    description: 'Um f? te entregou um envelope com Gold antes da partida.',
+    kind: 'GOLD_GIFT',
+    goldDelta: 15,
+  },
+  {
+    label: 'Dica do Veterano',
+    description: 'Um veterano do circuito passou dicas sobre o meta atual.',
+    kind: 'FLAVOR',
+  },
+  {
+    label: 'Credencial de Imprensa',
+    description: 'Voc? ganhou acesso VIP ? ?rea de imprensa. S? fama.',
+    kind: 'FLAVOR',
+  },
+];
+
+export interface PreMatchRollResult {
+  event: CareerPreMatchEvent;
+  rngCursor: number;
+}
+
+/**
+ * Draws the pre-match random event when entering an event.
+ */
+export function rollPreMatchEvent(
+  rngSeed: number,
+  rngCursor: number
+): PreMatchRollResult {
+  const roll = careerRandom(rngSeed, rngCursor);
+  const picked = PRE_MATCH_EVENTS[Math.floor(roll * PRE_MATCH_EVENTS.length) % PRE_MATCH_EVENTS.length];
+  return {
+    event: {
+      id: `pre-${rngCursor}-${picked.kind.toLowerCase()}`,
+      kind: picked.kind,
+      label: picked.label,
+      description: picked.description,
+      goldDelta: picked.goldDelta,
+      stakeAmount: picked.stakeAmount,
     },
     rngCursor: rngCursor + 1,
   };

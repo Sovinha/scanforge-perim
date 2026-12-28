@@ -56,6 +56,18 @@ export interface CareerPendingMatch {
   deckCardIds: string[];
   sideboardIds: string[];
   startedAt: string;
+  /** Random pre-match event rolled when entering the event. */
+  preEvent?: {
+    id: string;
+    kind: 'GOLD_GIFT' | 'STAKE_CHOICE' | 'FLAVOR';
+    label: string;
+    description: string;
+    goldDelta?: number;
+    stakeAmount?: number;
+  };
+  /** Stake accepted from a pre-match choice event (charged up front). */
+  stake?: number;
+  stakeSettled?: boolean;
 }
 
 export interface CareerDeckState {
@@ -90,6 +102,10 @@ export interface CareerSave {
   marketRotation?: number;
   /** UTC day key (YYYY-MM-DD) of the last claimed first-win bonus. */
   lastDailyBonusDate?: string;
+  /** Free booster openings granted by post-match events. */
+  freeBoosterCredits?: number;
+  /** Bonus gold applied to the NEXT win (from pre-match events). */
+  bonusNextWinGold?: number;
 }
 
 export interface CareerBoosterPull {
@@ -121,6 +137,8 @@ export interface CareerPostMatchEvent {
   description: string;
   impact: 'POSITIVE' | 'NEUTRAL' | 'NEGATIVE';
   goldDelta: number;
+  /** Grants one free career booster opening. */
+  grantBooster?: boolean;
 }
 
 export interface CareerMatchResult {

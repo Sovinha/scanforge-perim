@@ -17,6 +17,7 @@ import {
   openCareerBooster,
   purchaseCareerBooster,
   resolveCareerMatch,
+  resolvePreMatchStake,
   startCareerEvent,
 } from '../career';
 import { ALL_CARDS } from '../catalog';
@@ -481,6 +482,68 @@ console.log('\n[6] QA de campo — fluxo de carreira e telemetria');
 }
 
 // 7. Reciclagem em massa + quarentena de catálogo + comandante
+// 6b. Eventos aleatorios pre/partida + aposta + booster gratis
+console.log('\n[6b] Eventos aleatorios de carreira');
+{
+  const base = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'AGGRO',
+    seed: 20261228,
+    now: new Date('2026-12-28T12:00:00Z'),
+  });
+  const ev = base.events.find((e) => e.arenaFormat === '1V1')!;
+  const started = startCareerEvent(base, ev.id, new Date('2026-12-28T12:00:00Z'));
+  check(
+    'startCareerEvent registra preEvent aleatorio',
+    started.ok && Boolean(started.save?.pendingMatch?.preEvent),
+  );
+  const pre = started.save?.pendingMatch?.preEvent!;
+  const gift = pre.kind === 'GOLD_GIFT' ? pre.goldDelta ?? 0 : 0;
+  check(
+    'gift pre-partida vira bonus na proxima vitoria',
+    (started.save!.bonusNextWinGold ?? 0) === gift,
+  );
+  const pending = started.save!.pendingMatch!;
+  const crafted = {
+    ...started.save!,
+    pendingMatch: {
+      ...pending,
+      preEvent: {
+        id: 'x',
+        kind: 'STAKE_CHOICE' as const,
+        label: 'Aposta',
+        description: 'd',
+        stakeAmount: 25,
+      },
+    },
+  };
+  const accepted = resolvePreMatchStake(crafted, true);
+  check(
+    'stake aceito debita 25G e ativa dobro',
+    accepted.gold === crafted.gold - 25 &&
+    accepted.pendingMatch?.stake === 25 &&
+    accepted.pendingMatch?.stakeSettled === true,
+  );
+  const declined = resolvePreMatchStake(crafted, false);
+  check(
+    'stake recusado nao debita gold',
+    declined.gold === crafted.gold &&
+    declined.pendingMatch?.stakeSettled === true &&
+    !declined.pendingMatch?.stake,
+  );
+  const wonRes = resolveCareerMatch(accepted, { won: true, turns: 5 }, new Date('2026-12-28T13:00:00Z'));
+  check(
+    'vitoria com stake paga stake*2',
+    wonRes.goldGained >= 50,
+  );
+  const withCredit = { ...wonRes.save, freeBoosterCredits: 1, gold: 10 };
+  const booster = purchaseCareerBooster(withCredit);
+  check(
+    'credito de booster gratis nao debita gold e consome credito',
+    booster.ok && booster.save?.gold === 10 && booster.save?.freeBoosterCredits === 0,
+  );
+}
+
 console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
 {
   const base = createCareerSave({
@@ -748,7 +811,8 @@ console.log('\n[10] Bônus Diário (Primeira Vitória do Dia)');
   check(
     'Primeira vitória do dia concede bônus diário',
     win1.dailyBonus === CAREER_DAILY_WIN_BONUS &&
-      win1.goldGained === shop.rewardGold + CAREER_DAILY_WIN_BONUS + (win1.postMatchEvent?.goldDelta ?? 0) &&
+      win1.goldGained ===
+        shop.rewardGold + CAREER_DAILY_WIN_BONUS + (win1.postMatchEvent?.goldDelta ?? 0) + (started.save!.bonusNextWinGold ?? 0) &&
       win1.save.gold === goldAfterFee + win1.goldGained &&
       win1.save.lastDailyBonusDate === getCareerDayKey(day1) &&
       win1.save.history[0].dailyBonus === CAREER_DAILY_WIN_BONUS

@@ -10,6 +10,7 @@ import {
   purchaseCareerBooster,
   refreshCareerWeek,
   saveCareerSave,
+  resolvePreMatchStake,
   startCareerEvent,
   type CareerBasicDeckId,
   type CareerBoosterOutcome,
@@ -82,7 +83,20 @@ export default function CareerPage() {
     [notify, persist]
   );
 
-  const handleStartEvent = useCallback(
+    const handleStakeDecision = useCallback(
+    (accept: boolean) => {
+      if (!save) return;
+      const next = resolvePreMatchStake(save, accept);
+      persist(next);
+      notify(
+        accept
+          ? 'Aposta aceita: vencer paga o dobro de volta!'
+          : 'Aposta recusada.',
+      );
+    },
+    [save, persist, notify]
+  );
+const handleStartEvent = useCallback(
     (eventId: string) => {
       if (!save) return;
       const res = startCareerEvent(save, eventId);
@@ -183,6 +197,7 @@ export default function CareerPage() {
             <CareerHub
               save={save}
               onStartEvent={handleStartEvent}
+              onStakeDecision={handleStakeDecision}
               onOpenBooster={handleOpenBooster}
               onReset={handleReset}
               onNavigate={setTab}
