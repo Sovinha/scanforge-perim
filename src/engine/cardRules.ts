@@ -145,6 +145,24 @@ function getTokenRulesText(card: CardDef): string {
   return `${parts.join(' — ')}.`;
 }
 
+const KEYWORD_PT: Record<string, string> = {
+  flying: 'Voar',
+  vigilance: 'Vigilância',
+  haste: 'Ímpeto',
+  trample: 'Atropelar',
+  lifelink: 'Vínculo com a vida',
+  deathtouch: 'Toque mortífero',
+  'first strike': 'Iniciativa',
+  'double strike': 'Golpe duplo',
+  reach: 'Alcance',
+  menace: 'Ameaça',
+  hexproof: 'Resistência a magia',
+  indestructible: 'Indestrutível',
+  defender: 'Defensor',
+  flash: 'Lampejo',
+  prowess: 'Destreza',
+};
+
 export function getCardRulesText(card: CardDef): string {
   const dynOracle = getDynamicCardOracleText(card.id);
   if (dynOracle) return dynOracle;
@@ -154,6 +172,12 @@ export function getCardRulesText(card: CardDef): string {
   if (canonicalOracle) return canonicalOracle;
   if (card.id.startsWith('token-') || card.regionTag === 'TOKEN') {
     return getTokenRulesText(card);
+  }
+  if (card.rulesId === 'VANILLA_KEYWORDS') {
+    const names = card.keywords
+      .map((k) => KEYWORD_PT[k.toLowerCase().replace(/_/g, ' ')])
+      .filter(Boolean);
+    return names.join(', ') || 'Criatura sem habilidades.';
   }
   return (
     RULES_TEXT_BY_ID[card.rulesId] ??

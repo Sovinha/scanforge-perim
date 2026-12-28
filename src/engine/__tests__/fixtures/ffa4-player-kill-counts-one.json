@@ -18,7 +18,7 @@
     "seats": {
       "PLAYER": {
         "battlefield": [
-          { "instanceId": "p_atk", "cardId": "kroxa-flame-titan", "controller": "PLAYER" }
+          { "instanceId": "p_atk", "cardId": "craterhoof-behemoth", "controller": "PLAYER" }
         ]
       },
       "AI_1": { "life": 1, "battlefield": [] }

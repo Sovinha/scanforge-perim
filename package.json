@@ -19,6 +19,7 @@
     "audit:cards": "tsx scripts/audit-cards.ts",
     "test:targets": "tsx src/engine/__tests__/targetContract.test.ts",
     "test:quarantine": "tsx src/engine/__tests__/quarantine.test.ts",
+    "test:engine": "tsx src/engine/__tests__/engineValidation.test.ts",
     "audit:remote": "tsx scripts/audit-remote-set.ts"
   },
   "dependencies": {

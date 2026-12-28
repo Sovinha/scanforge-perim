@@ -1041,7 +1041,7 @@ function runArenaAutomationTests(): void {
       ...ffaOtherKill.seats,
       AI_2: {
         ...ffaOtherKill.seats.AI_2,
-        battlefield: [mkPerm('ai2_atk', 'kroxa-flame-titan', 'AI_2')],
+        battlefield: [mkPerm('ai2_atk', 'craterhoof-behemoth', 'AI_2')],
       },
       AI_3: { ...ffaOtherKill.seats.AI_3, life: 1, battlefield: [] },
     },
@@ -1065,7 +1065,7 @@ function runArenaAutomationTests(): void {
       ...ffaPlayerKill.seats,
       PLAYER: {
         ...ffaPlayerKill.seats.PLAYER,
-        battlefield: [mkPerm('p_atk', 'kroxa-flame-titan', 'PLAYER')],
+        battlefield: [mkPerm('p_atk', 'craterhoof-behemoth', 'PLAYER')],
       },
       AI_1: { ...ffaPlayerKill.seats.AI_1, life: 1, battlefield: [] },
     },
@@ -1080,7 +1080,7 @@ function runArenaAutomationTests(): void {
     'Eliminação causada pelo próprio jogador deve contar exatamente 1 kill'
   );
 
-  // 9c. Trample damage counts only the life damage (3), not the 2 dealt to the blocker.
+  // 9c. Trample damage counts only the life damage (4), not the 2 dealt to the blocker.
   let trampleState = mkCombatState('1V1');
   trampleState = {
     ...trampleState,
@@ -1089,7 +1089,7 @@ function runArenaAutomationTests(): void {
       ...trampleState.seats,
       PLAYER: {
         ...trampleState.seats.PLAYER,
-        battlefield: [mkPerm('p_kroxa', 'kroxa-flame-titan', 'PLAYER')],
+        battlefield: [mkPerm('p_titan', 'primeval-titan', 'PLAYER')],
       },
       AI_1: {
         ...trampleState.seats.AI_1,
@@ -1098,19 +1098,19 @@ function runArenaAutomationTests(): void {
       },
     },
   };
-  trampleState = arenaDeclareAttackers(trampleState, ['p_kroxa'], 'AI_1');
+  trampleState = arenaDeclareAttackers(trampleState, ['p_titan'], 'AI_1');
   trampleState = arenaAssignBlockers(trampleState, [
-    { attackerId: 'p_kroxa', blockerId: 'ai_blocker' },
+    { attackerId: 'p_titan', blockerId: 'ai_blocker' },
   ]);
   trampleState = arenaResolveCombat(trampleState);
   assert.equal(
     trampleState.seats.AI_1.life,
-    17,
-    'Kroxa 5/4 Atropelar deve causar 3 de dano à vida após matar o bloqueador 2/2'
+    16,
+    'Primeval Titan 6/6 Atropelar deve causar 4 de dano à vida após matar o bloqueador 2/2'
   );
   assert.equal(
     trampleState.highlights.damageDealtByPlayer,
-    3,
+    4,
     'Dano Causado deve contar só o dano à vida (Atropelar 3), não o dano ao bloqueador'
   );
 

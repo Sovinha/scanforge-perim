@@ -20,7 +20,7 @@
       "PLAYER": {
         "life": 20,
         "battlefield": [
-          { "instanceId": "p_kroxa", "cardId": "kroxa-flame-titan", "controller": "PLAYER" }
+          { "instanceId": "p_hoof", "cardId": "craterhoof-behemoth", "controller": "PLAYER" }
         ]
       },
       "ALLY": { "life": 20 },
@@ -29,7 +29,7 @@
     }
   },
   "actions": [
-    { "op": "declareAttackers", "attackerIds": ["p_kroxa"], "defenderSeatId": "AI_1" },
+    { "op": "declareAttackers", "attackerIds": ["p_hoof"], "defenderSeatId": "AI_1" },
     { "op": "assignBlockers", "blockerPairs": [] },
     { "op": "resolveCombat" }
   ],

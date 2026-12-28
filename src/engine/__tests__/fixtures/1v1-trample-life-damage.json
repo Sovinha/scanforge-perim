@@ -19,7 +19,7 @@
       "PLAYER": {
         "life": 20,
         "battlefield": [
-          { "instanceId": "p_kroxa", "cardId": "kroxa-flame-titan", "controller": "PLAYER" }
+          { "instanceId": "p_titan", "cardId": "primeval-titan", "controller": "PLAYER" }
         ]
       },
       "AI_1": {
@@ -31,13 +31,13 @@
     }
   },
   "actions": [
-    { "op": "declareAttackers", "attackerIds": ["p_kroxa"], "defenderSeatId": "AI_1" },
-    { "op": "assignBlockers", "blockerPairs": [{ "attackerId": "p_kroxa", "blockerId": "ai_blocker" }] },
+    { "op": "declareAttackers", "attackerIds": ["p_titan"], "defenderSeatId": "AI_1" },
+    { "op": "assignBlockers", "blockerPairs": [{ "attackerId": "p_titan", "blockerId": "ai_blocker" }] },
     { "op": "resolveCombat" }
   ],
   "assertions": [
-    { "path": "seats.AI_1.life", "op": "eq", "value": 17, "message": "Kroxa 5/4 Atropelar deve causar 3 de dano à vida após matar o bloqueador 2/2" },
-    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 3, "message": "Dano Causado deve contar só o dano à vida (Atropelar 3)" },
+    { "path": "seats.AI_1.life", "op": "eq", "value": 16, "message": "Primeval Titan 6/6 Atropelar deve causar 4 de dano à vida após matar o bloqueador 2/2" },
+    { "path": "highlights.damageDealtByPlayer", "op": "eq", "value": 4, "message": "Dano Causado deve contar só o dano à vida (Atropelar 4)" },
     { "path": "seats.AI_1.battlefield.length", "op": "eq", "value": 0, "message": "O bloqueador 2/2 deve morrer" }
   ],
   "oracleNotes": [

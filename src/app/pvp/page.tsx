@@ -631,7 +631,7 @@ function PvpArenaContent() {
             myNonLands.map((p) => {
               const card = CARDS_BY_ID.get(extractCardId(p.cardId));
               const st = arenaGetEffectiveStats(duel, p);
-              const canAtk = isMyTurn && arenaCanAttack(p);
+              const canAtk = isMyTurn && arenaCanAttack(p, duel);
               const isAtkSel = selectedAttackers.includes(p.instanceId);
               const isBlkSel = pendingBlockerId === p.instanceId;
               const isPw = (p.counters?.loyalty ?? 0) > 0;
@@ -685,6 +685,7 @@ function PvpArenaContent() {
                                 action: 'activate_loyalty',
                                 pwPermId: p.instanceId,
                                 loyaltyMode: ab.mode,
+                                targetPermId: selectedTargetPermId ?? undefined,
                               })
                             }
                             className={`rounded px-1.5 py-0.5 text-[10px] font-bold disabled:opacity-40 ${

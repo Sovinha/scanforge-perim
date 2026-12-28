@@ -14,7 +14,9 @@ export type ActivatedEffectKind =
   | 'CREATE_TOKEN'
   | 'GAIN_LIFE'
   | 'ANIMATE_SELF'
-  | 'CONNIVE';
+  | 'CONNIVE'
+  | 'GAIN_KEYWORD_SELF'
+  | 'PUT_CREATURE_FROM_HAND';
 
 export type ActivatedTargetMode =
   | 'NONE'
@@ -35,6 +37,8 @@ export interface ParsedActivatedAbility {
   amount: number;
   powerMod?: number;
   toughnessMod?: number;
+  /** Keyword granted by GAIN_KEYWORD_SELF. */
+  keyword?: string;
   /** "Activate only during your turn" restriction */
   ownTurnOnly?: boolean;
 }
@@ -55,11 +59,11 @@ function isEquipLine(line: string): boolean {
 }
 
 function stripReminderText(text: string): string {
-  return text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  return text.replace(/\([^)]*\)/g, ' ').replace(/[^\S\n]+/g, ' ').trim();
 }
 
 function extractManaCostFromCost(costStr: string): string {
-  const tokens = costStr.match(/\{([0-9]+|[WUBRGC])\}/gi) ?? [];
+  const tokens = costStr.match(/\{([0-9]+|[WUBRGC2](?:\/[WUBRGP])*)\}/gi) ?? [];
   return tokens.map((t) => t.toUpperCase()).join('');
 }
 
@@ -69,9 +73,23 @@ function classifyEffect(effectRaw: string): {
   amount: number;
   powerMod?: number;
   toughnessMod?: number;
+  keyword?: string;
   shortLabel: string;
 } | null {
   const low = effectRaw.toLowerCase();
+
+  // 0. Aether Vial
+  if (/put a creature card with mana value equal to the number of charge counters/.test(low)) {
+    return { effectKind: 'PUT_CREATURE_FROM_HAND', targetMode: 'NONE', amount: 1, shortLabel: 'Pôr Criatura' };
+  }
+  // 0b. "This creature gains <keyword> until end of turn" (Adanto Vanguard)
+  const gains = low.match(
+    /^(?:this creature|it) gains (indestructible|flying|trample|lifelink|first strike|double strike|hexproof|haste|vigilance|deathtouch|menace) until end of turn/
+  );
+  if (gains) {
+    const keyword = gains[1].replace(/\b\w/g, (c) => c.toUpperCase());
+    return { effectKind: 'GAIN_KEYWORD_SELF', targetMode: 'NONE', amount: 1, keyword, shortLabel: keyword };
+  }
 
   // 1. Damage equal to number of creatures you control (e.g. Stadium Headliner!)
   if (
@@ -303,10 +321,13 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
 
       const manaCost = extractManaCostFromCost(costPart);
       const requiresTap = /\{T\}/i.test(costPart);
-      const requiresSacrificeSelf = /sacrifice\s+(this|~|a\s+creature)/i.test(costPart) ||
+      const requiresSacrificeSelf = /sacrifice\s+(this|~)/i.test(costPart) ||
         costPart.toLowerCase().includes(`sacrifice ${card.name.toLowerCase()}`);
       const lifeMatch = costPart.match(/pay\s+(\d+)\s+life/i);
       const lifeCost = lifeMatch ? Number.parseInt(lifeMatch[1], 10) || 0 : 0;
+
+      // Sacrificing something else is a cost this parser does not model: never offer it for free.
+      if (/sacrifice/i.test(costPart) && !requiresSacrificeSelf) continue;
 
       // Must have at least one recognized MTG cost component
       if (!manaCost && !requiresTap && !requiresSacrificeSelf && lifeCost === 0) {
@@ -339,6 +360,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         amount: classified.amount,
         powerMod: classified.powerMod,
         toughnessMod: classified.toughnessMod,
+        keyword: classified.keyword,
         ownTurnOnly:
           /activate only during your turn|ative apenas durante o seu turno/i.test(
             effectPart
@@ -373,7 +395,7 @@ export function makeAbilityCostCard(ability: ParsedActivatedAbility): CardDef {
     realBrlRef: 0,
     goldPrice: 0,
     tierCap: 'COMMON',
-    regionTag: 'MTG',
+    regionTag: 'COST',
   };
 }
 

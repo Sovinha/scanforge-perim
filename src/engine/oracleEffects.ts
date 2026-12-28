@@ -56,6 +56,8 @@ export interface OracleEffectAction {
   tappedOnly?: boolean;
   tapped?: boolean;
   canTargetPlayer?: boolean;
+  /** "Target player/opponent/planeswalker": creatures are never legal targets. */
+  playerOnly?: boolean;
   kickerPowerMod?: number;
   kickerToughnessMod?: number;
   kickerRequiresSacrifice?: boolean;
@@ -296,7 +298,15 @@ export function parseOracleActionsFromText(rawText: string): OracleEffectAction[
       /any target|target player|target opponent|qualquer alvo|jogador alvo|oponente alvo/i.test(
         low
       );
-    actions.push({ kind: 'DEAL_DAMAGE', amount, canTargetPlayer });
+    const playerOnly =
+      canTargetPlayer &&
+      !/any target|qualquer alvo|target creature|criatura alvo/i.test(low);
+    actions.push({
+      kind: 'DEAL_DAMAGE',
+      amount,
+      canTargetPlayer,
+      ...(playerOnly ? { playerOnly: true } : {}),
+    });
   }
 
   // 8. Destroy own land (e.g. Efeito Gênesis: "Destrua o terreno alvo que você controla")

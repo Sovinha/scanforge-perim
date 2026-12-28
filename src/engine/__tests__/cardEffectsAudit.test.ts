@@ -1065,7 +1065,6 @@ function runCardEffectsAudit(): void {
         ...makeDuel().seats.AI_1,
         battlefield: [
           makePerm('enemy-guide', 'goblin-guide', 'AI_1'),
-          makePerm('enemy-angel', 'serra-angel', 'AI_1'),
         ],
       },
     },
@@ -1074,9 +1073,20 @@ function runCardEffectsAudit(): void {
   banisherDuel = arenaResolveTopOfStack(banisherDuel);
   assert.equal(
     banisherDuel.seats.AI_1.battlefield.length,
-    1,
+    0,
     'Banisher Priest deve exilar uma criatura inimiga ao entrar'
   );
+  // The attacker arrives after the exile: the Priest always takes the best creature available.
+  banisherDuel = {
+    ...banisherDuel,
+    seats: {
+      ...banisherDuel.seats,
+      AI_1: {
+        ...banisherDuel.seats.AI_1,
+        battlefield: [makePerm('enemy-angel', 'serra-angel', 'AI_1')],
+      },
+    },
+  };
   const banisherPerm = banisherDuel.seats.PLAYER.battlefield.find(
     (p) => p.cardId === 'banisher-priest'
   )!;

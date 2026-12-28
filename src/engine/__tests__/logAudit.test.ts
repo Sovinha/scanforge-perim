@@ -69,7 +69,7 @@ function runLogAuditTests(): void {
         ...s.seats,
         PLAYER: {
           ...s.seats.PLAYER,
-          battlefield: [mkPerm('p_kroxa', 'kroxa-flame-titan', 'PLAYER')],
+          battlefield: [mkPerm('p_titan', 'primeval-titan', 'PLAYER')],
         },
         AI_1: {
           ...s.seats.AI_1,
@@ -78,8 +78,8 @@ function runLogAuditTests(): void {
         },
       },
     };
-    s = arenaDeclareAttackers(s, ['p_kroxa'], 'AI_1');
-    s = arenaAssignBlockers(s, [{ attackerId: 'p_kroxa', blockerId: 'ai_blocker' }]);
+    s = arenaDeclareAttackers(s, ['p_titan'], 'AI_1');
+    s = arenaAssignBlockers(s, [{ attackerId: 'p_titan', blockerId: 'ai_blocker' }]);
     s = arenaResolveCombat(s);
 
     const report = auditDuelState(s);
@@ -101,7 +101,7 @@ function runLogAuditTests(): void {
         ...s.seats,
         AI_2: {
           ...s.seats.AI_2,
-          battlefield: [mkPerm('ai2_atk', 'kroxa-flame-titan', 'AI_2')],
+          battlefield: [mkPerm('ai2_atk', 'craterhoof-behemoth', 'AI_2')],
         },
         AI_3: { ...s.seats.AI_3, life: 1, battlefield: [] },
       },
@@ -133,7 +133,7 @@ function runLogAuditTests(): void {
         ...s.seats,
         AI_2: {
           ...s.seats.AI_2,
-          battlefield: [mkPerm('ai2_atk', 'kroxa-flame-titan', 'AI_2')],
+          battlefield: [mkPerm('ai2_atk', 'craterhoof-behemoth', 'AI_2')],
         },
         AI_3: { ...s.seats.AI_3, life: 1, battlefield: [] },
       },

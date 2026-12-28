@@ -50,8 +50,10 @@ import {
   arenaCanCrewVehicle,
   arenaCastCommanderSmart,
   arenaExecuteSingleAiStep,
+  arenaFastForwardAiTurns,
   arenaGetNextClassLevel,
   arenaLevelUpClassSmart,
+  arenaCastFromGraveyardSmart,
   arenaPushSpellToStackSmart,
   arenaResolveTopOfStack,
   arenaSmartAutoStep,
@@ -94,7 +96,6 @@ import {
   arenaActivateLoyalty,
   arenaActivateToken,
   arenaActivateTowerModifier,
-  arenaAdvanceUntilPlayerTurn,
   arenaAssignBlockers,
   arenaAutoTapAll,
   hasFlashSpeedForSeat,
@@ -103,7 +104,9 @@ import {
   arenaCanCastCommander,
   arenaCanTapMana,
   getEquipmentEquipCost,
-  arenaCastFromGraveyard,
+  canCastSpellAtTarget,
+  getFlashbackCost,
+  getLoyaltyAbilityTargets,
   arenaChooseSmartBlockers,
   arenaChooseStartingOrder,
   arenaCrewVehicle,
@@ -149,6 +152,7 @@ import {
   type ParsedActivatedAbility,
 } from '@/engine/activatedAbilities';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
+import { isPlaneswalkerCard } from '@/engine/officialMtgRules';
 import {
   hasFlashSpeed,
   isPureCounterspell,
@@ -161,7 +165,6 @@ import {
   getTransformActivationCost,
   isRoomCard,
   parseEscapeCost,
-  parseFlashbackCost,
   parseRoomUnlockCost,
   parseUnearthCost,
 } from '@/engine/mtgAdvancedMechanics';
@@ -269,6 +272,16 @@ type PendingTarget =
       allowFace: boolean;
       allowFriendlyCreature?: boolean;
       chosenModeIndex?: number;
+      /** Set when casting from the graveyard with Flashback. */
+      graveyardIndex?: number;
+    }
+  | {
+      kind: 'LOYALTY';
+      permId: string;
+      card: CardDef;
+      ability: PlaneswalkerAbilityOption;
+      targets: ArenaTarget[];
+      allowFace: boolean;
     }
   | {
       kind: 'ACTIVATED_ABILITY';
@@ -448,6 +461,7 @@ export function DuelBoard() {
     'OFFICIAL_MTG'
   );
   const [pendingModalSpell, setPendingModalSpell] = useState<{
+    graveyardIndex?: number;
     handId: string;
     card: CardDef;
     modes: OracleSpellMode[];
@@ -461,6 +475,8 @@ export function DuelBoard() {
   const [targetSeatId, setTargetSeatId] = useState<SeatId>('AI_1');
   const [mobileFocusSeatId, setMobileFocusSeatId] = useState<SeatId>('AI_1');
   const [selectedAttackers, setSelectedAttackers] = useState<string[]>([]);
+  /** attacker instanceId -> planeswalker instanceId (missing = attacks the player). */
+  const [planeswalkerAttacks, setPlaneswalkerAttacks] = useState<Record<string, string>>({});
   const [selectedBlockerId, setSelectedBlockerId] = useState<string | null>(null);
   const [dragAttack, setDragAttack] = useState<{
     permId: string;
@@ -1492,7 +1508,7 @@ export function DuelBoard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAutoStart, arena]);
 
-  // MTG Arena Keyboard Shortcuts (Space = Resolve Stack / Pass Turn, Escape = Close overlays)
+  // Escape = close overlays (Space and the other shortcuts live in the duel handler below)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -1510,29 +1526,10 @@ export function DuelBoard() {
         setShowConfigDrawer(false);
         return;
       }
-      if (e.key === ' ' && arena && !arena.winnerTeam) {
-        if (
-          arena.coinFlip.status !== 'DONE' ||
-          arena.mulligan.status !== 'DONE'
-        ) {
-          return;
-        }
-        e.preventDefault();
-        if (arena.stack.length > 0) {
-          playSfx('SPELL');
-          setArena((cur) => (cur ? arenaResolveTopOfStack(cur) : cur));
-        } else if (
-          arena.activeSeatId === 'PLAYER' &&
-          !arena.combat
-        ) {
-          playSfx('CLICK');
-          setArena((cur) => (cur ? arenaPassTurn(cur) : cur));
-        }
-      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [arena]);
+  }, []);
 
   const handleCoinCall = (call: CoinFace) => {
     if (!arena || coinFlipping) return;
@@ -1633,6 +1630,13 @@ export function DuelBoard() {
     setSelectedBlockerId(null);
     setAiStage('END_TURN');
     setArena(resolved);
+  };
+
+  const fastForwardAiTurns = (from: ArenaDuelState) => {
+    const skipped = arenaFastForwardAiTurns(from, { stage: aiStage, castsDone: aiCasts });
+    setAiStage(skipped.stage);
+    setAiCasts(skipped.castsDone);
+    setArena(skipped.state);
   };
 
   const applyArenaUpdate = (nextState: ArenaDuelState) => {
@@ -1742,15 +1746,13 @@ export function DuelBoard() {
     if (arena.activeSeatId !== 'PLAYER') {
       // Clicking primary button during AI turn skips remaining AI turns cleanly
       setAiSpotlight(null);
-      setAiStage('LAND');
-      setAiCasts(0);
-      setArena(arenaAdvanceUntilPlayerTurn(arena));
+      fastForwardAiTurns(arena);
       return;
     }
 
     if (arena.phase === 'MAIN_1') {
       const hasAttackers = arena.seats.PLAYER.battlefield.some((p) =>
-        arenaCanAttack(p)
+        arenaCanAttack(p, arena)
       );
       if (!hasAttackers && !autoPrefs.holdPriority) {
         // Smart Priority: skip empty combat automatically and pass smoothly to paced AI turn!
@@ -1772,8 +1774,14 @@ export function DuelBoard() {
 
     if (arena.phase === 'COMBAT_DECLARE_ATTACKERS') {
       if (selectedAttackers.length > 0) playSfx('ATTACK');
-      const declared = arenaDeclareAttackers(arena, selectedAttackers, targetSeatId);
+      const declared = arenaDeclareAttackers(
+        arena,
+        selectedAttackers,
+        targetSeatId,
+        planeswalkerAttacks
+      );
       setSelectedAttackers([]);
+      setPlaneswalkerAttacks({});
       if (
         declared.phase === 'COMBAT_DECLARE_BLOCKERS' &&
         declared.combat.defenderSeatId
@@ -1820,10 +1828,8 @@ export function DuelBoard() {
     playSfx('CLICK');
     setAiPaused(false);
     setAiSpotlight(null);
-    setAiStage('LAND');
-    setAiCasts(0);
     setSkipNonce((n) => n + 1);
-    setArena(arenaAdvanceUntilPlayerTurn(arena));
+    fastForwardAiTurns(arena);
   };
 
   useEffect(() => {
@@ -1885,7 +1891,30 @@ export function DuelBoard() {
 
   const resolvePendingTarget = (target: ArenaTarget) => {
     if (!arena || !pendingTarget) return;
-    if (pendingTarget.kind === 'SPELL') {
+    if (pendingTarget.kind === 'SPELL' && pendingTarget.graveyardIndex !== undefined) {
+      playSfx('SPELL');
+      setArena(
+        arenaCastFromGraveyardSmart(
+          arena,
+          'PLAYER',
+          pendingTarget.graveyardIndex,
+          'FLASHBACK',
+          target,
+          pendingTarget.chosenModeIndex
+        )
+      );
+    } else if (pendingTarget.kind === 'LOYALTY') {
+      playSfx('MUGIC');
+      applyArenaUpdate(
+        arenaActivateLoyalty(
+          arena,
+          'PLAYER',
+          pendingTarget.permId,
+          pendingTarget.ability.mode,
+          target
+        )
+      );
+    } else if (pendingTarget.kind === 'SPELL') {
       playSfx('SPELL');
       setArena(
         arenaPushSpellToStackSmart(
@@ -1912,6 +1941,57 @@ export function DuelBoard() {
       applyArenaUpdate(arenaSpendMugic(arena, 'PLAYER', pendingTarget.ability, target));
     }
     setPendingTarget(null);
+  };
+
+  /** Loyalty abilities ask for their target first, unless there is nothing to choose. */
+  const activateLoyaltyAbility = (
+    permId: string,
+    card: CardDef,
+    ability: PlaneswalkerAbilityOption
+  ) => {
+    if (!arena) return;
+    setPendingPlaneswalker(null);
+    const targets = getLoyaltyAbilityTargets(arena, 'PLAYER', permId, ability.description);
+    if (targets.length > 1 || targets.some((t) => t.permanentId)) {
+      playSfx('CLICK');
+      setPendingTarget({
+        kind: 'LOYALTY',
+        permId,
+        card,
+        ability,
+        targets,
+        allowFace: targets.some((t) => t.face && t.seatId !== 'PLAYER'),
+      });
+      return;
+    }
+    playSfx('MUGIC');
+    applyArenaUpdate(arenaActivateLoyalty(arena, 'PLAYER', permId, ability.mode, targets[0]));
+  };
+
+  const castFlashback = (graveyardIndex: number, card: CardDef) => {
+    if (!arena) return;
+    setZoneViewer(null);
+    const modes = parseOracleSpellModes(card);
+    if (modes.length >= 2) {
+      playSfx('CLICK');
+      setPendingModalSpell({ handId: card.id, card, modes, graveyardIndex });
+      return;
+    }
+    const req = getArenaSpellTargetKind(card, { rulesMode: arena.rulesMode });
+    if (req === 'NONE') {
+      playSfx('SPELL');
+      setArena(arenaCastFromGraveyardSmart(arena, 'PLAYER', graveyardIndex, 'FLASHBACK'));
+      return;
+    }
+    playSfx('CLICK');
+    setPendingTarget({
+      kind: 'SPELL',
+      cardInstanceId: card.id,
+      card,
+      allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER',
+      allowFriendlyCreature: req === 'FRIENDLY_CREATURE',
+      graveyardIndex,
+    });
   };
 
   const handleClaimVictory = () => {
@@ -2005,6 +2085,11 @@ export function DuelBoard() {
     arena.phase === 'COMBAT_DECLARE_ATTACKERS';
   const isDamageStep = !isPreGamePending && arena?.phase === 'COMBAT_DAMAGE';
 
+  useEffect(() => {
+    // Planeswalker aims only live during the current declaration.
+    if (!isAttackStep) setPlaneswalkerAttacks({});
+  }, [isAttackStep]);
+
   // Live 2-Step Combat Lethality Preview (Iniciativa -> Normal)
   const combatPreviewMap = useMemo(() => {
     const map = new Map<string, AttackerMatchupPreview>();
@@ -2076,7 +2161,7 @@ export function DuelBoard() {
     }
     if (isDamageStep) return 'Dano';
     if (arena.phase === 'MAIN_1') {
-      const canAtk = arena.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p));
+      const canAtk = arena.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p, arena));
       return canAtk || autoPrefs.holdPriority ? 'Combate' : 'Passar';
     }
     return 'Passar';
@@ -2161,7 +2246,7 @@ export function DuelBoard() {
 
       const legalAttackersForThisBlocker =
         isHumanSeat && isPlayerBlocking && card.type === 'CREATURE' && !perm.tapped
-          ? activeAttackerPerms.filter((atkPerm) => arenaCanBlock(perm, atkPerm))
+          ? activeAttackerPerms.filter((atkPerm) => arenaCanBlock(perm, atkPerm, arena))
           : [];
       const canBlockNow = legalAttackersForThisBlocker.length > 0;
       const assignedBlock = isHumanSeat
@@ -2181,34 +2266,30 @@ export function DuelBoard() {
         isPlayerBlocking &&
         arena.combat.attackers.includes(perm.instanceId) &&
         Boolean(
-          selectedBlockerPerm && arenaCanBlock(selectedBlockerPerm, perm)
+          selectedBlockerPerm && arenaCanBlock(selectedBlockerPerm, perm, arena)
         );
       const blockersOnThisAttacker =
         isEnemy && isPlayerBlocking
           ? playerBlockPairs.filter((b) => b.attackerId === perm.instanceId).length
           : 0;
 
-      const spellAllowsEnemyCreature =
-        pendingSpellTargetKind === 'ENEMY_CREATURE' ||
-        pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT' ||
-        pendingSpellTargetKind === 'ENEMY_CREATURE_OR_FACE';
-      const spellAllowsEnemyArtifact =
-        pendingSpellTargetKind === 'ENEMY_ARTIFACT' ||
-        pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT';
-      const spellAllowsEnemyEnchantment =
-        pendingSpellTargetKind === 'ENEMY_ENCHANTMENT';
-      const spellAllowsEnemyNonland =
-        pendingSpellTargetKind === 'ENEMY_NONLAND_PERMANENT';
-      const isSpellTargetablePermanent =
-        (spellAllowsEnemyCreature && card.type === 'CREATURE') ||
-        (spellAllowsEnemyArtifact && card.type === 'ARTIFACT') ||
-        (spellAllowsEnemyEnchantment && card.type === 'ENCHANTMENT') ||
-        (spellAllowsEnemyNonland && card.type !== 'LAND');
+      // Same legality check the engine applies when the spell/ability is announced.
+      const isLegalChoice =
+        pendingTarget?.kind === 'SPELL'
+          ? canCastSpellAtTarget(
+              arena,
+              'PLAYER',
+              pendingTarget.card,
+              { seatId, permanentId: perm.instanceId },
+              pendingTarget.chosenModeIndex
+            )
+          : pendingTarget?.kind === 'LOYALTY' &&
+            pendingTarget.targets.some((t) => t.permanentId === perm.instanceId);
       const isValidEnemyTarget =
         isEnemy &&
         Boolean(pendingTarget) &&
-        (pendingTarget!.kind === 'SPELL'
-          ? isSpellTargetablePermanent
+        (pendingTarget!.kind === 'SPELL' || pendingTarget!.kind === 'LOYALTY'
+          ? isLegalChoice
           : card.type === 'CREATURE' &&
             (pendingTarget!.kind === 'ACTIVATED_ABILITY' ||
               (pendingTarget!.kind === 'MUGIC' &&
@@ -2220,9 +2301,18 @@ export function DuelBoard() {
         pendingTarget.ability === 'PUMP';
       const isValidFriendlySpellTarget =
         isHumanSeat &&
-        card.type === 'CREATURE' &&
-        pendingTarget?.kind === 'SPELL' &&
-        Boolean(pendingTarget.allowFriendlyCreature);
+        isLegalChoice &&
+        (pendingTarget?.kind === 'LOYALTY' ||
+          (pendingTarget?.kind === 'SPELL' && Boolean(pendingTarget.allowFriendlyCreature)));
+      const isAttackablePlaneswalker =
+        isEnemy &&
+        isAttackStep &&
+        selectedAttackers.length > 0 &&
+        isPlaneswalkerCard(card) &&
+        (perm.counters?.loyalty ?? 0) > 0;
+      const attackersOnThisPlaneswalker = isEnemy
+        ? selectedAttackers.filter((id) => planeswalkerAttacks[id] === perm.instanceId).length
+        : 0;
       const isValidEquipTarget =
         isHumanSeat && card.type === 'CREATURE' && Boolean(pendingEquip);
 
@@ -2251,6 +2341,24 @@ export function DuelBoard() {
         }
         if (isValidFriendlySpellTarget) {
           resolvePendingTarget({ seatId: 'PLAYER', permanentId: perm.instanceId });
+          return;
+        }
+        // Clicking an enemy planeswalker redirects the selected attackers that still aim at the player.
+        if (isAttackablePlaneswalker) {
+          playSfx('CLICK');
+          setTargetSeatId(seatId);
+          setPlaneswalkerAttacks((prev) => {
+            const unassigned = selectedAttackers.filter((id) => !prev[id]);
+            const next = { ...prev };
+            if (unassigned.length > 0) {
+              for (const id of unassigned) next[id] = perm.instanceId;
+            } else {
+              for (const id of selectedAttackers) {
+                if (next[id] === perm.instanceId) delete next[id];
+              }
+            }
+            return next;
+          });
           return;
         }
         // Step A: Clicking an enemy attacker while a Player blocker is selected -> assign block!
@@ -2288,7 +2396,7 @@ export function DuelBoard() {
           }
           return;
         }
-        if (isHumanSeat && isAttackStep && arenaCanAttack(perm)) {
+        if (isHumanSeat && isAttackStep && arenaCanAttack(perm, arena)) {
           playSfx('CLICK');
           setSelectedAttackers((prev) =>
             prev.includes(perm.instanceId)
@@ -2558,6 +2666,14 @@ export function DuelBoard() {
       // Visual activated ability pill right on the tile
       const abilityPill = isValidEquipTarget
         ? { text: '⚔️ Equipar aqui', tone: 'bg-sky-400 text-[#0a0d13]' }
+        : isAttackablePlaneswalker
+          ? {
+              text:
+                attackersOnThisPlaneswalker > 0
+                  ? `🎯 ${attackersOnThisPlaneswalker} atacando`
+                  : '🎯 Atacar aqui',
+              tone: 'bg-orange-500/95 text-white',
+            }
         : isHumanSeat && isAttackStep && arenaCanAttack(perm, arena) && !isAtk
           ? { text: '⚔️ Atacar', tone: 'bg-orange-500/95 text-white' }
           : canCrewNow
@@ -2625,14 +2741,7 @@ export function DuelBoard() {
             canPay:
               ab.costDelta >= 0 ||
               (perm.counters?.loyalty ?? 0) >= Math.abs(ab.costDelta),
-            onActivate: () => {
-              playSfx('MUGIC');
-              setArena((cur) =>
-                cur
-                  ? arenaActivateLoyalty(cur, 'PLAYER', perm.instanceId, ab.mode)
-                  : cur
-              );
-            },
+            onActivate: () => activateLoyaltyAbility(perm.instanceId, card, ab),
           }))
         : undefined;
 
@@ -2673,7 +2782,7 @@ export function DuelBoard() {
               arena.activeSeatId === 'PLAYER' &&
               arena.stack.length === 0 &&
               (isAttackStep || arena.phase === 'MAIN_1') &&
-              arenaCanAttack(perm) &&
+              arenaCanAttack(perm, arena) &&
               !arena.winnerTeam
             ) {
               const rect = e.currentTarget.getBoundingClientRect();
@@ -2725,6 +2834,12 @@ export function DuelBoard() {
         perm.tapped ? 't' : 'u',
         stats ? `${stats.power}/${stats.toughness}` : '',
         (perm.tempKeywords ?? []).slice().sort().join(','),
+        (perm.permanentKeywords ?? []).slice().sort().join(','),
+        Object.keys(perm.attachedGrants ?? {}).sort().join(','),
+        perm.damageMarked ? `dmg${perm.damageMarked}` : '',
+        card.type === 'CREATURE' && perm.summoningSickness ? 'sick' : '',
+        perm.loyaltyActivatedTurn === arena.turn ? 'loy' : '',
+        planeswalkerAttacks[perm.instanceId] ?? '',
         JSON.stringify(perm.counters ?? {}),
         perm.attachedGearId ?? '',
         perm.attachedToPermId ?? '',
@@ -4883,6 +4998,8 @@ export function DuelBoard() {
                             ? ' — criatura ou artefato'
                             : pendingSpellTargetKind === 'ENEMY_NONLAND_PERMANENT'
                               ? ' — permanente não de terreno'
+                            : pendingSpellTargetKind === 'ENEMY_PERMANENT'
+                              ? ' — qualquer permanente'
                             : pendingSpellTargetKind === 'ENEMY_ARTIFACT'
                               ? ' — artefato alvo'
                               : pendingSpellTargetKind === 'ENEMY_ENCHANTMENT'
@@ -4893,6 +5010,8 @@ export function DuelBoard() {
                                     ? ' — escolha a criatura'
                                     : ''
                     }`
+                  : pendingTarget.kind === 'LOYALTY'
+                    ? `${pendingTarget.card.name} (${pendingTarget.ability.costLabel}) — escolha o alvo`
                   : pendingTarget.kind === 'ACTIVATED_ABILITY'
                     ? `⚡ ${pendingTarget.card.name} (${pendingTarget.ability.shortLabel}) — escolha o alvo`
                     : pendingTarget.ability === 'PUMP'
@@ -4910,6 +5029,16 @@ export function DuelBoard() {
                   Mirar em {arena.seats[targetSeatId]?.name}
                 </button>
               )}
+              {pendingTarget.kind === 'LOYALTY' &&
+                pendingTarget.targets.some((t) => t.face && t.seatId === 'PLAYER') && (
+                  <button
+                    type="button"
+                    onClick={() => resolvePendingTarget({ seatId: 'PLAYER', face: true })}
+                    className="rounded-md bg-emerald-500 px-2.5 py-1 font-display text-[11px] font-bold text-[#0a0d13]"
+                  >
+                    Mirar em você
+                  </button>
+                )}
               <button
                 type="button"
                 onClick={() => setPendingTarget(null)}
@@ -5508,7 +5637,7 @@ export function DuelBoard() {
                   )}
 
                   {isAttackStep &&
-                    playerSeat?.battlefield.some((p) => arenaCanAttack(p)) && (
+                    playerSeat?.battlefield.some((p) => arenaCanAttack(p, arena)) && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -5516,7 +5645,7 @@ export function DuelBoard() {
                             playSfx('CLICK');
                             setSelectedAttackers(
                               playerSeat.battlefield
-                                .filter((p) => arenaCanAttack(p))
+                                .filter((p) => arenaCanAttack(p, arena))
                                 .map((p) => p.instanceId)
                             );
                           }}
@@ -5677,7 +5806,7 @@ export function DuelBoard() {
                           zoneViewer.seatId === 'PLAYER' &&
                           zoneViewer.zone === 'GRAVEYARD' &&
                           !arena.winnerTeam;
-                        const fbCost = isOwnGy ? parseFlashbackCost(c) : null;
+                        const fbCost = isOwnGy ? getFlashbackCost(arena, 'PLAYER', c) : null;
                         const ueCost = isOwnGy ? parseUnearthCost(c) : null;
                         const escInfo = isOwnGy ? parseEscapeCost(c) : null;
                         return (
@@ -5686,10 +5815,7 @@ export function DuelBoard() {
                             {fbCost && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  playSfx('SPELL');
-                                  setArena(arenaCastFromGraveyard(arena, 'PLAYER', i, 'FLASHBACK'));
-                                }}
+                                onClick={() => castFlashback(i, c)}
                                 className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-indigo-500"
                               >
                                 Recap. {fbCost}
@@ -5700,7 +5826,7 @@ export function DuelBoard() {
                                 type="button"
                                 onClick={() => {
                                   playSfx('SPELL');
-                                  setArena(arenaCastFromGraveyard(arena, 'PLAYER', i, 'UNEARTH'));
+                                  setArena(arenaCastFromGraveyardSmart(arena, 'PLAYER', i, 'UNEARTH'));
                                 }}
                                 className="rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-rose-500"
                               >
@@ -5712,7 +5838,7 @@ export function DuelBoard() {
                                 type="button"
                                 onClick={() => {
                                   playSfx('SPELL');
-                                  setArena(arenaCastFromGraveyard(arena, 'PLAYER', i, 'ESCAPE'));
+                                  setArena(arenaCastFromGraveyardSmart(arena, 'PLAYER', i, 'ESCAPE'));
                                 }}
                                 className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-amber-500"
                               >
@@ -6420,19 +6546,29 @@ export function DuelBoard() {
                           allowFriendlyCreature:
                             modeTargetKind === 'FRIENDLY_CREATURE',
                           chosenModeIndex: idx,
+                          graveyardIndex: pendingModalSpell.graveyardIndex,
                         });
                         setPendingModalSpell(null);
                         return;
                       }
                       playSfx('SPELL');
                       setArena(
-                        arenaPushSpellToStackSmart(
-                          arena,
-                          'PLAYER',
-                          pendingModalSpell.handId,
-                          undefined,
-                          idx
-                        )
+                        pendingModalSpell.graveyardIndex !== undefined
+                          ? arenaCastFromGraveyardSmart(
+                              arena,
+                              'PLAYER',
+                              pendingModalSpell.graveyardIndex,
+                              'FLASHBACK',
+                              undefined,
+                              idx
+                            )
+                          : arenaPushSpellToStackSmart(
+                              arena,
+                              'PLAYER',
+                              pendingModalSpell.handId,
+                              undefined,
+                              idx
+                            )
                       );
                       setPendingModalSpell(null);
                     }}
@@ -6777,16 +6913,10 @@ export function DuelBoard() {
                     type="button"
                     disabled={!canPay}
                     onClick={() => {
-                      playSfx('MUGIC');
-                      setArena((cur) =>
-                        cur
-                          ? arenaActivateLoyalty(
-                              cur,
-                              'PLAYER',
-                              pendingPlaneswalker.permId,
-                              ab.mode
-                            )
-                          : cur
+                      activateLoyaltyAbility(
+                        pendingPlaneswalker.permId,
+                        pendingPlaneswalker.card,
+                        ab
                       );
                       setPendingPlaneswalker(null);
                     }}

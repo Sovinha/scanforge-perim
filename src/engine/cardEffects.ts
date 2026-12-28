@@ -122,18 +122,19 @@ export function parseStaticStatModifiers(card: CardDef): StaticStatModifier[] {
 }
 
 /**
- * Infers printed keyword abilities from the first line of an Oracle text when the
+ * Infers printed keyword abilities from the keyword lines of an Oracle text when the
  * card registry's `keywords` array is incomplete (common for dynamic Scryfall cards).
- * Only the leading keyword line (e.g. "Flying, lifelink") is inspected.
+ * Only pure keyword lines (e.g. "Flying, lifelink") are inspected; reminder text is ignored.
  */
 export function inferKeywordsFromOracle(oracleText: string): string[] {
   const text = oracleText ?? '';
   const cached = ORACLE_KEYWORD_CACHE.get(text);
   if (cached) return cached;
   const out: string[] = [];
-  const firstLine = text.split('\n')[0]?.trim() ?? '';
-  if (firstLine && !/[.:]/.test(firstLine)) {
-    for (const rawToken of firstLine.split(/[,;]/)) {
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.replace(/\([^)]*\)/g, '').trim();
+    if (!line || /[.:•]/.test(line)) continue;
+    for (const rawToken of line.split(/[,;]/)) {
       const token = rawToken.trim();
       if (!token || token.length > 24) continue;
       for (const [rx, name] of KEYWORD_PATTERNS) {

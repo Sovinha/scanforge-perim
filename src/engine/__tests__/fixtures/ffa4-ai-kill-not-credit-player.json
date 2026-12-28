@@ -18,7 +18,7 @@
     "seats": {
       "AI_2": {
         "battlefield": [
-          { "instanceId": "ai2_atk", "cardId": "kroxa-flame-titan", "controller": "AI_2" }
+          { "instanceId": "ai2_atk", "cardId": "craterhoof-behemoth", "controller": "AI_2" }
         ]
       },
       "AI_3": { "life": 1, "battlefield": [] }

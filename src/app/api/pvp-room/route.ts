@@ -11,10 +11,14 @@ import {
   arenaPassTurn,
   arenaPlayLand,
   arenaPushSpellToStack,
+  arenaGetEffectiveStats,
+  getArenaSpellTargetKind,
+  isPermanentCurrentlyCreature,
   arenaResolveCombat,
   arenaResolveTopOfStack,
   createArenaDuel,
   type ArenaDuelState,
+  type ArenaTarget,
   type SeatId,
 } from '@/engine/arenaDuel';
 import { checkApiRateLimit } from '@/engine/rateLimit';
@@ -89,6 +93,20 @@ function pruneOldRooms(): void {
   for (const [k, v] of ROOMS.entries()) {
     if (v.updatedAt < cutoff) ROOMS.delete(k);
   }
+}
+
+/** The seat always comes from the chosen permanent itself, never from what the client claims. */
+function resolveTarget(
+  state: ArenaDuelState,
+  permanentId: string | undefined,
+  fallbackSeatId: SeatId
+): ArenaTarget {
+  const owner = permanentId
+    ? state.seatOrder.find((sid) =>
+        state.seats[sid].battlefield.some((perm) => perm.instanceId === permanentId)
+      )
+    : undefined;
+  return owner ? { seatId: owner, permanentId } : { seatId: fallbackSeatId, face: true };
 }
 
 function slotToSeat(slot: 1 | 2): SeatId {
@@ -382,13 +400,24 @@ export async function POST(req: Request) {
     const cardDef = CARDS_BY_ID.get(extractCardId(body.cardInstanceId));
     if (cardDef) {
       const tapped =
-        arenaCanPayMana(next.seats[seatId].manaPool, cardDef, next) !== null
+        arenaCanPayMana(next.seats[seatId].manaPool, cardDef, next, 0, seatId) !== null
           ? next
           : arenaAutoTapAll(next, seatId);
-      const pushed = arenaPushSpellToStack(tapped, seatId, body.cardInstanceId, {
-        seatId: body.targetSeatId ?? oppSeatId,
-        permanentId: body.targetPermId,
-      });
+      let target = resolveTarget(next, body.targetPermId, oppSeatId);
+      if (
+        getArenaSpellTargetKind(cardDef, { rulesMode: next.rulesMode }) === 'FRIENDLY_CREATURE' &&
+        target.seatId !== seatId
+      ) {
+        const board = next;
+        const best = board.seats[seatId].battlefield
+          .filter((perm) => isPermanentCurrentlyCreature(board, perm))
+          .sort(
+            (a, b) =>
+              arenaGetEffectiveStats(board, b).power - arenaGetEffectiveStats(board, a).power
+          )[0];
+        if (best) target = { seatId, permanentId: best.instanceId };
+      }
+      const pushed = arenaPushSpellToStack(tapped, seatId, body.cardInstanceId, target);
       if (pushed !== tapped) {
         next = pushed;
       }
@@ -406,7 +435,8 @@ export async function POST(req: Request) {
       next,
       seatId,
       body.pwPermId,
-      typeof body.loyaltyMode === 'string' ? body.loyaltyMode : 'PLUS_1'
+      typeof body.loyaltyMode === 'string' ? body.loyaltyMode : 'PLUS_1',
+      body.targetPermId ? resolveTarget(next, body.targetPermId, oppSeatId) : undefined
     );
   } else if (action === 'declare_attackers') {
     if (next.activeSeatId === seatId && (body.attackerIds?.length ?? 0) > 0) {

@@ -168,8 +168,19 @@ export function applyCanonicalCardData(card: CardDef): CardDef {
     colors = card.colors.length > 0 ? card.colors : ['C'];
   }
 
+  // Printed power/toughness; "*" values are computed by the engine. Spark Double is 0/0 only
+  // because it copies something, which the engine does not model, so it keeps its catalog body.
+  const printedPt =
+    card.type === 'CREATURE' &&
+    card.id !== 'spark-double' &&
+    /^\d+$/.test(canonical.power ?? '') &&
+    /^\d+$/.test(canonical.toughness ?? '')
+      ? { power: Number(canonical.power), toughness: Number(canonical.toughness) }
+      : {};
+
   return {
     ...card,
+    ...printedPt,
     name: canonical.displayName,
     manaCost: canonical.manaCost || card.manaCost,
     cmc: canonical.cmc,

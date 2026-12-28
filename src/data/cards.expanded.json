@@ -1441,7 +1441,7 @@
     ],
     "manaCost": "{1}{B}",
     "cmc": 2,
-    "type": "ARTIFACT",
+    "type": "ENCHANTMENT",
     "keywords": [
       "Amass"
     ],
