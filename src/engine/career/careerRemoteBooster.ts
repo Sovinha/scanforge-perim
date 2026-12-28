@@ -1,196 +1,187 @@
 'use client';
 
+import { classifyCardSupport, isCardSupportedForCareer } from '../cardAudit';
 import { CARDS_BY_ID } from '../catalog';
-import { registerDynamicCards, type DynamicMtgCardRecord } from '../dynamicCards';
-import { loadSetCards, SETS_INDEX } from '../fullCatalog';
-import type { CardDef } from '../types';
-import { CAREER_BOOSTER_DEFAULT_CARDS } from './careerBoosters';
+import {
+  getDynamicCardRecord,
+  registerDynamicCards,
+  resolveDynamicAliasCard,
+  unregisterDynamicCards,
+  type DynamicMtgCardRecord,
+} from '../dynamicCards';
+import { isCardLegalInFormat, MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
+import { loadSetCards, type CatalogCardView } from '../fullCatalog';
+import {
+  getCareerEdition,
+  getEditionBoosterProfile,
+  planEditionPack,
+  RARITY_FALLBACK,
+  type CareerPackCard,
+  type EditionRarity,
+} from './careerEditions';
+import { careerRandom } from './careerRng';
 
-export interface RemoteBoosterPreparation {
+export interface EditionBoosterPreparation {
   ok: boolean;
   error?: string;
-  /** Resolved + registered dynamic cards forming the remote edition pool. */
-  pool: CardDef[];
-  setName?: string;
+  /** The exact cards of the pack, all from the chosen edition. */
+  pack: CareerPackCard[];
 }
 
-interface RarityBuckets {
-  commons: CatalogNameEntry[];
-  uncommons: CatalogNameEntry[];
-  rares: CatalogNameEntry[];
-  mythics: CatalogNameEntry[];
+export interface EditionBoosterRequest {
+  formatId: MtgFormatId;
+  rngSeed: number;
+  rngCursor: number;
+  guaranteeMythic?: boolean;
 }
 
-interface CatalogNameEntry {
-  name: string;
-  typeLine: string;
-}
+/** Extra candidates resolved up front so a rejected card rarely needs a second trip. */
+const PREFETCH_PER_RARITY = 3;
+const MAX_RESOLVE_ROUNDS = 5;
 
-interface SimpleRng {
-  (): number;
-}
+const keyOf = (name: string) => name.trim().toLowerCase();
 
-function createRng(seed: number): SimpleRng {
-  let s = (seed >>> 0) || 1;
-  return () => {
-    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-function isBasicLandType(typeLine: string): boolean {
-  return /^basic land/i.test(typeLine);
-}
-
-function bucketByRarity(
-  cards: Array<{ name: string; typeLine: string; rarity: string }>
-): RarityBuckets {
-  const buckets: RarityBuckets = {
-    commons: [],
-    uncommons: [],
-    rares: [],
-    mythics: [],
-  };
-  const seen = new Set<string>();
-  for (const card of cards) {
-    const key = card.name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (isBasicLandType(card.typeLine)) continue;
-    const rarity = card.rarity.toLowerCase();
-    if (rarity === 'common') buckets.commons.push(card);
-    else if (rarity === 'uncommon') buckets.uncommons.push(card);
-    else if (rarity === 'rare') buckets.rares.push(card);
-    else if (rarity === 'mythic' || rarity === 'special' || rarity === 'bonus')
-      buckets.mythics.push(card);
-  }
-  return buckets;
-}
-
-function pickDistinct(
-  list: CatalogNameEntry[],
-  count: number,
-  rng: SimpleRng,
-  used: Set<string>
-): string[] {
-  const picked: string[] = [];
-  const available = list.filter((c) => !used.has(c.name.toLowerCase()));
-  for (let i = 0; i < count && available.length > 0; i += 1) {
-    const idx = Math.floor(rng() * available.length) % available.length;
-    const chosen = available.splice(idx, 1)[0];
-    used.add(chosen.name.toLowerCase());
-    picked.push(chosen.name);
-  }
-  return picked;
+function isPlayable(cardId: string, formatId: MtgFormatId): boolean {
+  const card = CARDS_BY_ID.get(cardId);
+  if (!card || !isCardLegalInFormat(cardId, formatId)) return false;
+  // Downloaded cards have no local manifest entry to audit, so only rules coverage counts.
+  return getDynamicCardRecord(cardId)
+    ? classifyCardSupport(card).status !== 'UNSUPPORTED'
+    : isCardSupportedForCareer(card);
 }
 
 /**
- * Rolls a real edition booster layout (10C + 3U + 1R/M + 1 foil wildcard) from
- * the edition's full Scryfall catalog and resolves each pulled name into a
- * playable dynamic card via /api/scryfall-resolve (batched, persisted).
+ * Builds a booster with the real recipe of the chosen edition, drawn from its
+ * full card list. Cards the engine cannot play or the format forbids are
+ * swapped for others of the same rarity. Nothing is charged here.
  */
-export async function prepareRemoteCareerBooster(
+export async function prepareEditionBooster(
   setCode: string,
-  options?: {
-    cardCount?: number;
-    rngSeed?: number;
-    maxPages?: number;
-  }
-): Promise<RemoteBoosterPreparation> {
-  const code = setCode.trim().toLowerCase();
-  const cardCount = Math.max(
-    1,
-    Math.floor(options?.cardCount ?? CAREER_BOOSTER_DEFAULT_CARDS)
-  );
-  const setEntry = SETS_INDEX.find((s) => s.code.toLowerCase() === code);
-  if (!setEntry) {
-    return { ok: false, error: `Edição "${code.toUpperCase()}" não encontrada no índice.`, pool: [] };
+  request: EditionBoosterRequest
+): Promise<EditionBoosterPreparation> {
+  const fail = (error: string): EditionBoosterPreparation => ({ ok: false, error, pack: [] });
+  const entry = getCareerEdition(setCode);
+  if (!entry) return fail(`Edição "${setCode.toUpperCase()}" não encontrada.`);
+
+  const catalog = await loadSetCards(entry.code, { maxPages: 6 });
+  // The offline fallback is the whole local catalog, not this edition.
+  if (catalog.source === 'LOCAL_FALLBACK' || catalog.cards.length === 0) {
+    return fail(`Não foi possível baixar ${entry.name}. Verifique a conexão; nada foi cobrado.`);
   }
 
-  let catalog;
-  try {
-    catalog = await loadSetCards(code, { maxPages: options?.maxPages ?? 6 });
-  } catch {
-    return { ok: false, error: 'Falha ao baixar o catálogo da edição.', pool: [] };
-  }
-  if (catalog.cards.length === 0) {
-    return {
-      ok: false,
-      error: `Nenhuma carta disponível para ${setEntry.name} (${code.toUpperCase()}).`,
-      pool: [],
-    };
-  }
-
-  const buckets = bucketByRarity(
-    catalog.cards.map((c) => ({
-      name: c.name,
-      typeLine: c.typeLine,
-      rarity: c.rarity,
-    }))
-  );
-  const rng = createRng(options?.rngSeed ?? 20261228);
-  const used = new Set<string>();
-  const names: string[] = [];
-  const pickInto = (list: CatalogNameEntry[], count: number) => {
-    for (const name of pickDistinct(list, count, rng, used)) names.push(name);
-  };
-  // Real pack layout: 10 commons, 3 uncommons, 1 rare/mythic headliner.
-  pickInto(buckets.commons, Math.min(10, Math.max(0, cardCount - 5)));
-  pickInto(buckets.uncommons, Math.min(3, Math.max(0, cardCount - names.length - 1)));
-  pickInto(
-    buckets.mythics.length > 0 ? buckets.mythics : buckets.rares,
-    1
-  );
-  // Remaining slots (incl. the foil wildcard): any rarity from the edition.
-  pickInto(
-    [...buckets.commons, ...buckets.uncommons, ...buckets.rares, ...buckets.mythics],
-    cardCount - names.length
-  );
-  // Safety: fill any remaining slot from the whole edition.
-  while (names.length < cardCount) {
-    const all = [...buckets.commons, ...buckets.uncommons, ...buckets.rares, ...buckets.mythics]
-      .filter((c) => !used.has(c.name.toLowerCase()));
-    if (all.length === 0) break;
-    const idx = Math.floor(rng() * all.length) % all.length;
-    const chosen = all[idx];
-    used.add(chosen.name.toLowerCase());
-    names.push(chosen.name);
-  }
-
-  if (names.length === 0) {
-    return { ok: false, error: 'Edição sem cartas utilizáveis.', pool: [] };
-  }
-
-  let resolved: DynamicMtgCardRecord[] = [];
-  try {
-    const res = await fetch('/api/scryfall-resolve', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ names }),
-    });
-    if (!res.ok) {
-      return { ok: false, error: `Falha ao resolver cartas (${res.status}).`, pool: [] };
+  let cursor = request.rngCursor;
+  const { slots, queues } = planEditionPack(
+    catalog.cards,
+    getEditionBoosterProfile(entry),
+    () => careerRandom(request.rngSeed, cursor++),
+    {
+      guaranteeMythic: request.guaranteeMythic,
+      commonsOnly: MTG_FORMATS_BY_ID.get(request.formatId)?.commonsOnly,
     }
-    const json = (await res.json()) as { resolved?: DynamicMtgCardRecord[] };
-    resolved = json.resolved ?? [];
-  } catch {
-    return { ok: false, error: 'Erro de rede ao resolver cartas da edição.', pool: [] };
-  }
+  );
 
-  if (resolved.length === 0) {
-    return { ok: false, error: 'Nenhuma carta pôde ser resolvida via Scryfall.', pool: [] };
-  }
+  const known = new Map<string, string | null>();
+  const downloaded = new Map<string, DynamicMtgCardRecord>();
+  const lookup = (card: CatalogCardView): string | null | undefined => {
+    const key = keyOf(card.name);
+    if (known.has(key)) return known.get(key);
+    const localId =
+      card.localCardId && CARDS_BY_ID.has(card.localCardId)
+        ? card.localCardId
+        : resolveDynamicAliasCard(card.name)?.id;
+    if (localId === undefined) return undefined;
+    const usable = isPlayable(localId, request.formatId) ? localId : null;
+    known.set(key, usable);
+    return usable;
+  };
 
-  registerDynamicCards(resolved, true);
+  const resolveNames = async (names: string[]): Promise<boolean> => {
+    try {
+      const res = await fetch('/api/scryfall-resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names }),
+      });
+      if (!res.ok) return false;
+      const json = (await res.json()) as { resolved?: DynamicMtgCardRecord[] };
+      const records = json.resolved ?? [];
+      registerDynamicCards(records, false);
+      const byName = new Map<string, DynamicMtgCardRecord>();
+      for (const rec of records) {
+        for (const alias of [rec.exactName, rec.card.name, ...(rec.aliases ?? [])]) {
+          byName.set(keyOf(alias), rec);
+        }
+      }
+      for (const name of names) {
+        const rec = byName.get(keyOf(name)) ?? byName.get(keyOf(name.split('//')[0]));
+        if (rec) downloaded.set(rec.card.id, rec);
+        known.set(
+          keyOf(name),
+          rec && isPlayable(rec.card.id, request.formatId) ? rec.card.id : null
+        );
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
-  const pool: CardDef[] = [];
-  for (const rec of resolved) {
-    const def = CARDS_BY_ID.get(rec.card.id);
-    if (def) pool.push(def);
-  }
-  if (pool.length === 0) {
-    return { ok: false, error: 'Cartas resolvidas inválidas.', pool: [] };
-  }
+  for (let round = 0; round < MAX_RESOLVE_ROUNDS; round += 1) {
+    const next: Record<EditionRarity, number> = { COMMON: 0, UNCOMMON: 0, RARE: 0, MYTHIC: 0 };
+    const pack: CareerPackCard[] = [];
+    const missing = new Set<string>();
+    const usedRarities = new Set<EditionRarity>();
+    const usedIds = new Set<string>();
 
-  return { ok: true, pool, setName: setEntry.name };
+    for (const slot of slots) {
+      search: for (const rarity of RARITY_FALLBACK[slot.rarity]) {
+        while (next[rarity] < queues[rarity].length) {
+          const candidate = queues[rarity][next[rarity]];
+          next[rarity] += 1;
+          const cardId = lookup(candidate);
+          if (cardId === null || (cardId && usedIds.has(cardId))) continue;
+          usedRarities.add(rarity);
+          if (cardId === undefined) {
+            missing.add(candidate.name);
+          } else {
+            usedIds.add(cardId);
+            pack.push({
+              cardId,
+              name: candidate.name,
+              rarity,
+              foil: slot.foil,
+              imageUrl: candidate.imageUrl || undefined,
+            });
+          }
+          break search;
+        }
+      }
+    }
+
+    if (missing.size === 0) {
+      if (pack.length < slots.length) {
+        return fail(
+          `${entry.name} não tem cartas suficientes no seu formato. Escolha outra edição; nada foi cobrado.`
+        );
+      }
+      // Persist only what the player actually receives.
+      const received = pack
+        .map((card) => downloaded.get(card.cardId))
+        .filter((rec): rec is DynamicMtgCardRecord => Boolean(rec));
+      // Candidates that were downloaded but not drawn leave the catalog again.
+      unregisterDynamicCards([...downloaded.keys()]);
+      registerDynamicCards(received, true);
+      return { ok: true, pack };
+    }
+
+    for (const rarity of usedRarities) {
+      queues[rarity]
+        .slice(next[rarity], next[rarity] + PREFETCH_PER_RARITY)
+        .forEach((card) => lookup(card) === undefined && missing.add(card.name));
+    }
+    if (!(await resolveNames([...missing]))) {
+      return fail('Falha de rede ao preparar o booster. Tente de novo; nada foi cobrado.');
+    }
+  }
+  return fail('Não foi possível montar este booster agora. Nada foi cobrado.');
 }

@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHero } from '@/components/ui/PageHero';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -177,21 +178,16 @@ function PvpArenaContent() {
   // ===================== LOBBY =====================
   if (!room || !slot) {
     return (
-      <div className="mx-auto max-w-4xl space-y-5 p-4 md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-mono text-xs uppercase tracking-widest text-cyan-300">
-              Engine Oficial ArenaDuel · Pilha LIFO · Fog-of-War
-            </p>
-            <h1 className="font-display text-2xl font-black text-white md:text-3xl">
-              Arena PvP Online 1v1
-            </h1>
-          </div>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-300">
-            <Users className="h-3.5 w-3.5" /> Deck Ativo:{' '}
-            {activeDeckCardIds.length || 40} cartas
-          </span>
-        </div>
+      <div className="mx-auto max-w-5xl space-y-5 pb-8">
+        <PageHero
+          art="Lightning Bolt"
+          title="PvP online"
+          description="Crie uma sala, mande o código para um amigo e joguem um contra o outro em tempo real."
+        >
+          <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
+            <Users className="h-4 w-4 text-[#f2cf84]" /> Seu deck ativo tem {activeDeckCardIds.length || 40} cartas
+          </p>
+        </PageHero>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <GamePanel className="space-y-3 p-5">

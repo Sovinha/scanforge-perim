@@ -1,5 +1,6 @@
 'use client';
 
+import { ManaText } from './ManaText';
 import { useMemo, useState } from 'react';
 import { ArrowLeftRight, CheckCircle2, Layers, Shield, Swords } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
@@ -147,7 +148,7 @@ export function SideboardModal({
                     {g.name}
                   </span>
                   <span className="ml-2 shrink-0 font-mono text-[10px] text-slate-400">
-                    {g.manaCost || g.type} → SB
+                    {g.manaCost ? <ManaText text={g.manaCost} /> : g.type} → SB
                   </span>
                 </button>
               ))}

@@ -3,6 +3,7 @@ import { getCanonicalSetCode, getCanonicalSetName } from '../cardCanonical';
 import { isBasicLandId } from '../collection';
 import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
 import type { CardDef, CardTierCap } from '../types';
+import type { CareerPackCard } from './careerEditions';
 import { getCareerBoosterPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import type { CareerBoosterOutcome, CareerBoosterPull } from './careerTypes';
@@ -90,13 +91,8 @@ export interface OpenCareerBoosterParams {
    */
   setCode?: string;
   setName?: string;
-  /**
-   * Client-fetched edition pool (e.g. Fallout/PIP cards resolved via
-   * /api/scryfall-resolve and registered as dynamic cards). Used as the
-   * edition pool when the local catalog has zero cards for the set — the
-   * global circuit fallback is never applied to remote editions.
-   */
-  remotePool?: CardDef[];
+  /** Exact pack already rolled by `prepareEditionBooster` from the full edition. */
+  pack?: CareerPackCard[];
 }
 
 /**
@@ -133,12 +129,6 @@ export function openCareerBooster(
       setName = setName ?? getCanonicalSetName(setPool[0].id);
       const setIds = new Set(setPool.map((c) => c.id));
       fillerPool = basePool.filter((c) => !setIds.has(c.id));
-    } else if (params.remotePool && params.remotePool.length > 0) {
-      // Remote edition (e.g. Fallout/PIP fetched via Scryfall): the pack rolls
-      // exclusively from the caller-provided edition pool — the global circuit
-      // fallback is NEVER applied here.
-      pool = params.remotePool;
-      setName = setName ?? requestedSet.toUpperCase();
     }
   }
 
@@ -149,7 +139,7 @@ export function openCareerBooster(
       }
     : {};
 
-  if (pool.length === 0) {
+  if (pool.length === 0 && !params.pack) {
     return {
       pulls: [],
       collection: { ...params.collection },
@@ -232,7 +222,12 @@ export function openCareerBooster(
   const pulls: CareerBoosterPull[] = [];
   const fillerIds = new Set(fillerPool.map((c) => c.id));
 
-  const pushPull = (card: CardDef, foil: boolean): void => {
+  const pushPull = (
+    card: Pick<CardDef, 'id' | 'name' | 'tierCap'>,
+    foil: boolean,
+    imageUrl?: string
+  ): void => {
+    const isNew = (collection[card.id] ?? 0) === 0;
     const applied = applyCareerPullToCollection(
       collection,
       card.id,
@@ -249,13 +244,21 @@ export function openCareerBooster(
       foil,
       recycled: applied.recycled,
       recycledGold: applied.recycledGold,
+      isNew,
+      imageUrl,
       // When a small edition is padded with circuit-pool cards, mark the
       // origin so the UI can label them honestly ("Circuito").
-      fromEdition: fillerIds.size === 0 ? true : !fillerIds.has(card.id),
+      fromEdition: params.pack || fillerIds.size === 0 ? true : !fillerIds.has(card.id),
     });
   };
 
-  if (params.cardCount === undefined) {
+  if (params.pack) {
+    for (const card of params.pack) {
+      pushPull({ id: card.cardId, name: card.name, tierCap: card.rarity }, card.foil, card.imageUrl);
+    }
+    // Moves the stream far enough that the next pack is a different draw.
+    cursor += 997;
+  } else if (params.cardCount === undefined) {
     // Real 15-card booster: 10 commons + 3 uncommons + 1 rare/mythic + 1 foil wildcard.
     const mythics = pool.filter(
       (c) => c.tierCap === 'MYTHIC' || c.tierCap === 'RELIC'

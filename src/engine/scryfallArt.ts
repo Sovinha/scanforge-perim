@@ -1,6 +1,7 @@
 import type { CardDef } from './types';
 import { LIMITED_SCRYFALL_NAME_BY_ID } from './limitedPool';
 import cardImageManifest from '@/data/cardImageManifest.json';
+import artCropIds from '@/data/artCropIds.json';
 
 export interface ManifestEntry {
   exactName: string;
@@ -204,9 +205,16 @@ export function getScryfallCardImageUrl(
   return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(exactName)}&format=image&version=${version}`;
 }
 
+/** Straight to the image CDN: no API redirect, no rate limit. */
+export function getScryfallArtCropById(scryfallId: string): string {
+  return `https://cards.scryfall.io/art_crop/front/${scryfallId[0]}/${scryfallId[1]}/${scryfallId}.jpg`;
+}
+
 export function getScryfallArtCropByExactName(exactName: string): string {
   const byName = IMAGE_MANIFEST.byExactName[exactName.toLowerCase()];
   if (byName?.artCrop) return byName.artCrop;
+  const id = (artCropIds as Record<string, string>)[exactName.toLowerCase()];
+  if (id) return getScryfallArtCropById(id);
   return `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(exactName)}&format=image&version=art_crop`;
 }
 
@@ -254,7 +262,26 @@ const CHARACTER_PORTRAIT_EXACT: Record<string, string> = {
   'npc-guild-rakdos': 'Rakdos, the Showstopper',
   'npc-guild-simic': 'Kiora, Behemoth Beckoner',
   'npc-guild-boros': 'Aurelia, Exemplar of Justice',
+  // Career season rivals
+  'career-rival-0': 'Sarkhan Vol',
+  'career-rival-1': 'Saheeli Rai',
+  'career-rival-2': 'Urza, Lord High Artificer',
+  'career-rival-3': 'Nissa, Who Shakes the World',
 };
+
+/** Career circuit players: one row per deck style, one face per tier. */
+const CAREER_NPC_PORTRAITS: ReadonlyArray<ReadonlyArray<string>> = [
+  ['Halana, Kessig Ranger', 'Radha, Heart of Keld', 'Samut, Voice of Dissent', 'Tana, the Bloodsower', 'Alesha, Who Smiles at Death'],
+  ["Raff Capashen, Ship's Mage", 'Taigam, Ojutai Master', 'Dovin, Grand Arbiter', 'Brago, King Eternal', 'Grand Arbiter Augustin IV'],
+  ['Nath of the Gilt-Leaf', 'Varolz, the Scar-Striped', 'Jarad, Golgari Lich Lord', 'Garruk, Apex Predator', 'Garruk, Cursed Huntsman'],
+  ['Sygg, River Cutthroat', 'Lazav, Dimir Mastermind', 'Dack Fayden', 'Ashiok, Nightmare Weaver', 'Tezzeret, Agent of Bolas'],
+  ['Kari Zev, Skyship Raider', 'Laelia, the Blade Reforged', 'Jaya Ballard', 'Jaya, Venerated Firemage', 'Chandra, Torch of Defiance'],
+  ['Lena, Selfless Champion', 'Thalia, Guardian of Thraben', 'Adeline, Resplendent Cathar', 'Linvala, Keeper of Silence', 'Elspeth, Knight-Errant'],
+  ['Azusa, Lost but Seeking', "Yeva, Nature's Herald", 'Selvala, Heart of the Wilds', 'Vivien Reid', 'Nissa, Worldwaker'],
+  ['Chainer, Dementia Master', 'Josu Vess, Lich Knight', 'Sorin, Solemn Visitor', 'Ob Nixilis of the Black Oath', 'Sorin Markov'],
+  ['Daxos of Meletis', 'Kangee, Aerie Keeper', 'Noyan Dar, Roil Shaper', 'Geist of Saint Traft', 'Teferi, Time Raveler'],
+  ['Kess, Dissident Mage', 'Vela the Night-Clad', "Yuriko, the Tiger's Shadow", 'Oona, Queen of the Fae', 'Narset, Parter of Veils'],
+];
 
 export function getCharacterPortraitUrl(
   npcIdOrName: string,
@@ -262,6 +289,12 @@ export function getCharacterPortraitUrl(
 ): string {
   const mapped = CHARACTER_PORTRAIT_EXACT[npcIdOrName];
   if (mapped) return getScryfallArtCropByExactName(mapped);
+  const careerNpc = /^career-npc-(\d+)$/.exec(npcIdOrName);
+  if (careerNpc) {
+    const index = Number(careerNpc[1]);
+    const portrait = CAREER_NPC_PORTRAITS[index % 10][Math.floor(index / 10) % 5];
+    return getScryfallArtCropByExactName(portrait);
+  }
   if (fallbackScryfallName) return getScryfallArtCropByExactName(fallbackScryfallName);
 
   // Heuristic match by character name for dynamic seats
@@ -353,7 +386,7 @@ export function hasOfficialMtgArt(card: CardDef): boolean {
 }
 
 /**
- * Authentic official Magic: The Gathering card back served locally from /public/mtg-card-back.jpg
+ * Authentic official Magic: The Gathering card back served locally from /public/mtg-card-back.webp
  * (used for opponent hands and GRIM library piles with zero external network latency).
  */
-export const MTG_CARD_BACK_SVG = '/mtg-card-back.jpg';
+export const MTG_CARD_BACK_SVG = '/mtg-card-back.webp';

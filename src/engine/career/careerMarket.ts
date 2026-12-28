@@ -3,6 +3,7 @@ import { getMaxCopiesForCard } from './careerBoosters';
 import { getCareerCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
+import { getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditions';
 import type { CareerSave } from './careerTypes';
 
 export const CAREER_MARKET_OFFER_COUNT = 6;
@@ -151,19 +152,12 @@ export interface CareerBoosterOffer {
   price: number;
 }
 
-function boosterBasePrice(entry: SetIndexEntry): number {
-  if (entry.setType === 'masters' || entry.setType === 'draft_innovation') return 75;
-  if (entry.year <= 1995) return 90;
-  if (entry.setType === 'commander') return 65;
-  return 45;
-}
-
 /**
- * Balc?o de Boosters: 5 edi??es aleat?rias (determin?sticas por semana/
- * rota??o) com promo??es de 10?30% sobre o pre?o base do booster.
+ * Balcão de Boosters: 5 edições aleatórias (determinísticas por semana e
+ * rotação) com 10 a 30% de desconto sobre o preço do booster daquela edição.
  */
 export function getCareerBoosterOffers(save: CareerSave): CareerBoosterOffer[] {
-  const pool = SETS_INDEX.filter((s) => s.isMainOrUb && s.cardCount >= 40);
+  const pool = SETS_INDEX.filter((s) => isCareerBoosterEdition(s));
   if (pool.length === 0) return [];
   const rotation = save.marketRotation ?? 0;
   const seed =
@@ -179,7 +173,7 @@ export function getCareerBoosterOffers(save: CareerSave): CareerBoosterOffer[] {
     picked.push(entry);
   }
   return picked.map((entry, index) => {
-    const basePrice = boosterBasePrice(entry);
+    const basePrice = getEditionBoosterProfile(entry).price;
     const discountPct = 10 + Math.floor(careerRandom(seed, 2000 + index) * 21);
     const price = Math.max(10, Math.round(basePrice * (1 - discountPct / 100)));
     return {
@@ -201,10 +195,10 @@ export interface CareerBoosterOfferBuyResult {
   setName?: string;
 }
 
-/** Compra um booster do balc?o e credita 1 abertura gr?tis daquela edi??o. */
+/** Compra um booster do balcão e credita 1 abertura daquela edição. */
 export function buyCareerBoosterOffer(save: CareerSave, offerId: string): CareerBoosterOfferBuyResult {
   const offer = getCareerBoosterOffers(save).find((o) => o.offerId === offerId);
-  if (!offer) return { ok: false, error: 'Oferta n?o dispon?vel.' };
+  if (!offer) return { ok: false, error: 'Oferta não disponível.' };
   if (save.gold < offer.price) {
     return { ok: false, error: `Gold insuficiente (${offer.price}G).` };
   }

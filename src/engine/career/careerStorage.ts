@@ -5,6 +5,7 @@ import {
   CAREER_STARTING_GOLD,
   CAREER_STORAGE_KEY,
 } from './careerLogic';
+import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import type { CareerSave } from './careerTypes';
 
 const VALID_ARENA_FORMATS: ReadonlyArray<ArenaFormat> = ['1V1', '2V2', 'FFA4'];
@@ -18,6 +19,17 @@ function sanitizeCollection(raw: unknown): Record<string, number> {
     out[cardId] = Math.floor(qty);
   }
   return out;
+}
+
+function stringList(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function sanitizeAlbum(raw: unknown): Record<string, string[]> {
+  if (!raw || typeof raw !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).map(([code, ids]) => [code, stringList(ids)])
+  );
 }
 
 /**
@@ -113,10 +125,22 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
         : undefined,
     freeBoosterCredits: numberOr(input.freeBoosterCredits, 0),
     bonusNextWinGold: numberOr(input.bonusNextWinGold, 0),
+    league: Math.min(CAREER_LEAGUES.length - 1, numberOr(input.league, 0)),
+    // Saves from before levels existed start with the XP their record is worth.
+    xp: numberOr(input.xp, numberOr(input.wins, 0) * 100 + numberOr(input.losses, 0) * 40),
+    claimedLevel: Math.max(1, numberOr(input.claimedLevel, 1)),
+    daily: Array.isArray(input.daily?.missions) ? input.daily : undefined,
+    stats: { ...EMPTY_CAREER_STATS, ...input.stats },
+    claimedAchievements: stringList(input.claimedAchievements),
+    album: sanitizeAlbum(input.album),
+    claimedAlbum: stringList(input.claimedAlbum),
+    mythicPity: numberOr(input.mythicPity, 0),
+    bossClearedWeek:
+      typeof input.bossClearedWeek === 'string' ? input.bossClearedWeek : undefined,
     fans: numberOr(input.fans, 20),
     season: input.season ?? undefined,
     contract: input.contract ?? undefined,
-    inbox: Array.isArray(input.inbox) ? input.inbox.slice(0, 30) : [],
+    inbox: Array.isArray(input.inbox) ? input.inbox : [],
     editionBoosterCredits:
       input.editionBoosterCredits && typeof input.editionBoosterCredits === 'object'
         ? input.editionBoosterCredits

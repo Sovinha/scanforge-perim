@@ -1,0 +1,69 @@
+'use client';
+
+import { CAREER_LEAGUES, getCareerLevel } from '@/engine/career/careerProgress';
+import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
+import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
+
+/** What the duel changed in the career, shown on the end-of-game screen. */
+export function CareerResultPanel({ result }: { result: CareerMatchResolveResult }) {
+  const before = getCareerLevel(result.xpBefore ?? 0);
+  const after = getCareerLevel(result.save.xp ?? 0);
+  const season = result.seasonResult;
+  const missions = (result.save.daily?.missions ?? []).filter((m) => !m.claimed && m.progress >= m.target);
+  return (
+    <div className="space-y-4 rounded-xl bg-black/45 p-4 text-left ring-1 ring-white/10">
+      <div className="flex items-center justify-between gap-3">
+        {result.won ? (
+          <Gold value={result.goldGained} className="text-3xl" />
+        ) : (
+          <p className="text-sm text-slate-200">Sem prêmio desta vez, mas a experiência fica.</p>
+        )}
+        <span className="font-display text-lg font-bold text-sky-200">+{result.xpGained ?? 0} XP</span>
+      </div>
+
+      <div>
+        <p className="mb-1.5 flex justify-between text-sm">
+          <span className="font-display font-bold text-white">Nível {after.level}</span>
+          <span className="tabular-nums text-slate-300">{after.xpInLevel} / {after.xpNeeded}</span>
+        </p>
+        <ProgressBar value={after.xpInLevel} max={after.xpNeeded} label="Experiência" className="h-2.5" />
+        {after.level > before.level && (
+          <p className="reward-pop mt-2 font-display font-bold text-[#f2cf84]">Você subiu de nível. O prêmio está no circuito.</p>
+        )}
+      </div>
+
+      {season && (
+        <div className="flex items-center gap-3 rounded-lg bg-[#2a2112] p-3">
+          <LeagueEmblem league={season.leagueAfter} size={52} />
+          <div className="text-sm text-slate-200">
+            <p className="font-display text-base font-bold text-[#fbeecb]">
+              Temporada {season.index}: {season.place}º lugar
+            </p>
+            <p>
+              {season.leagueAfter > season.leagueBefore
+                ? `Você subiu para a Liga ${CAREER_LEAGUES[season.leagueAfter].name}. `
+                : season.leagueAfter < season.leagueBefore
+                  ? `Você caiu para a Liga ${CAREER_LEAGUES[season.leagueAfter].name}. `
+                  : ''}
+              A premiação chegou nas mensagens.
+            </p>
+          </div>
+        </div>
+      )}
+
+      <ul className="space-y-1 text-sm text-slate-200">
+        {result.dailyBonus > 0 && <li>Primeira vitória do dia: +{result.dailyBonus} Gold incluídos</li>}
+        {result.postMatchEvent && (
+          <li>
+            {result.postMatchEvent.label}: {result.postMatchEvent.description}
+          </li>
+        )}
+        {result.trophy && <li className="text-[#f2cf84]">Troféu: {result.trophy.label}</li>}
+        {result.contractCompleted && <li className="text-emerald-300">Contrato da semana cumprido</li>}
+        {missions.map((m) => (
+          <li key={m.label} className="text-emerald-300">Missão pronta para coletar: {m.label}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}

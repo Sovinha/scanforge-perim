@@ -22,9 +22,33 @@ import {
   claimCareerEmailReward,
   resolvePreMatchStake,
   startCareerEvent,
+  ALBUM_MILESTONES,
+  CAREER_ACHIEVEMENTS,
+  CAREER_MYTHIC_PITY,
+  CAREER_SEASON_PRIZES,
+  CAREER_SEASON_ROUNDS,
+  careerRandom,
+  claimCareerAchievement,
+  claimCareerAlbum,
+  claimCareerDailyBonus,
+  claimCareerLevels,
+  claimCareerMission,
+  getCareerAlbum,
+  getCareerBoosterPrice,
+  getCareerEdition,
+  getCareerEventOpponent,
+  getCareerEventTerms,
+  getCareerLevel,
+  getCareerSeasonView,
+  getEditionBoosterProfile,
+  getUnclaimedCareerLevels,
+  planEditionPack,
+  refreshCareerWeek,
+  type CareerPackCard,
+  type CareerSave,
 } from '../career';
 import { ALL_CARDS } from '../catalog';
-import type { CardDef } from '../types';
+import type { CatalogCardView } from '../fullCatalog';
 import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
 import {
@@ -177,37 +201,79 @@ console.log('\n[1b] Booster prioriza a edição escolhida (setCode) sem packs re
   }
 }
 
-// 1c. remotePool (edicao remota): pack de 15 sem NENHUMA repeticao
-console.log('\n[1c] remotePool: zero repeticoes no mesmo pack');
+// 1c. Pacote montado a partir da edição completa
+console.log('\n[1c] Pacote de edição: carta, raridade, foil e arte preservados');
 {
-  const remotePool: CardDef[] = Array.from({ length: 25 }, (_, i) => ({
-    id: `sf_remote_${i}`,
+  const pack: CareerPackCard[] = Array.from({ length: 15 }, (_, i) => ({
+    cardId: `sf_remote_${i}`,
     name: `Remota ${i}`,
-    manaCost: '{2}',
-    cmc: 2,
-    type: 'CREATURE',
-    keywords: [],
-    colors: ['R'],
-    tierCap: i < 6 ? (i === 0 ? 'MYTHIC' : 'RARE') : 'COMMON',
-    rulesId: 'VANILLA_KEYWORDS',
-  } as unknown as CardDef));
+    rarity: i === 0 ? 'MYTHIC' : i < 4 ? 'UNCOMMON' : 'COMMON',
+    foil: i === 14,
+    imageUrl: `https://cards.scryfall.io/normal/${i}.jpg`,
+  }));
   const outcome = openCareerBooster({
     formatId: 'STANDARD',
-    collection: {},
+    collection: { sf_remote_1: 1 },
     rngSeed: 555,
     rngCursor: 0,
-    cardCount: 15,
-    setCode: 'zzz-remote-test',
-    remotePool,
+    setCode: 'fdn',
+    pack,
   });
-  const ids = outcome.pulls.map((p) => p.cardId);
   check(
-    'remote pool (25 distintas): 15 pulls, 15 distintas, todas fromEdition',
+    'pulls iguais ao pacote preparado, com "nova" só para cartas inéditas',
     outcome.pulls.length === 15 &&
-    new Set(ids).size === 15 &&
-    ids.every((id) => remotePool.some((c) => c.id === id)) &&
-    outcome.pulls.every((p) => p.fromEdition !== false),
-    `distintas=${new Set(ids).size}/15`
+      outcome.pulls.every(
+        (p, i) =>
+          p.cardId === pack[i].cardId &&
+          p.rarity === pack[i].rarity &&
+          p.foil === pack[i].foil &&
+          p.imageUrl === pack[i].imageUrl &&
+          p.fromEdition !== false &&
+          p.isNew === (i !== 1)
+      )
+  );
+}
+
+// 1d. Receita por edição
+console.log('\n[1d] Receita e preço por edição');
+{
+  const profileOf = (code: string) => getEditionBoosterProfile(getCareerEdition(code)!);
+  check(
+    'cada era tem o seu produto (Alpha, Mirage, WAR, FDN, Modern Horizons 2)',
+    profileOf('lea').kind === 'VINTAGE' &&
+      profileOf('mir').kind === 'CLASSIC' &&
+      profileOf('war').kind === 'DRAFT' &&
+      profileOf('fdn').kind === 'PLAY',
+    ['lea', 'mir', 'war', 'fdn'].map((c) => profileOf(c).kind).join(', ')
+  );
+  check('sem mítica antes de 2008', profileOf('lea').mythicChance === 0 && profileOf('war').mythicChance > 0);
+  check('preço da edição é o cobrado', getCareerBoosterPrice('lea') === profileOf('lea').price && getCareerBoosterPrice() === CAREER_BOOSTER_COST);
+  const cards = Array.from({ length: 100 }, (_, i) => ({
+    name: `C${i}`,
+    typeLine: 'Creature',
+    rarity: i < 60 ? 'common' : i < 85 ? 'uncommon' : i < 96 ? 'rare' : 'mythic',
+  })) as unknown as CatalogCardView[];
+  let mythics = 0;
+  let badRecipe = 0;
+  for (let seed = 1; seed <= 2000; seed += 1) {
+    let c = 0;
+    const plan = planEditionPack(cards, profileOf('war'), () => careerRandom(seed, c++));
+    const fixed = plan.slots.filter((x) => !x.foil);
+    if (
+      plan.slots.length !== 15 ||
+      fixed.filter((x) => x.rarity === 'COMMON').length !== 10 ||
+      fixed.filter((x) => x.rarity === 'UNCOMMON').length !== 3
+    ) {
+      badRecipe += 1;
+    }
+    if (fixed.some((x) => x.rarity === 'MYTHIC')) mythics += 1;
+  }
+  check('Draft Booster: sempre 10 comuns, 3 incomuns, 1 rara ou mítica e 1 foil', badRecipe === 0);
+  check('mítica em cerca de 1 a cada 7,4 pacotes', mythics > 210 && mythics < 330, `${mythics}/2000`);
+  let k = 0;
+  check(
+    'garantia força uma mítica',
+    planEditionPack(cards, profileOf('war'), () => careerRandom(9, k++), { guaranteeMythic: true }).slots.some((x) => x.rarity === 'MYTHIC')
   );
 }
 // 2. Reciclagem de duplicatas
@@ -561,30 +627,35 @@ console.log('\n[6c] Temporada / contrato / fas');
     (save.season?.rivals.length ?? 0) === 4 && (save.contract?.target ?? 0) > 0,
   );
   const fans0 = save.fans ?? 20;
-  const seasonEvents: string[] = [];
-  for (let i = 0; i < 24; i += 1) {
+  
+  for (let i = 0; i < CAREER_SEASON_ROUNDS; i += 1) {
     const shop = save.events.find((e) => e.type === 'SHOP_TABLE')!;
     const s = startCareerEvent(save, shop.id, new Date('2026-12-28T12:00:00Z'));
     save = s.save!;
     const r = resolveCareerMatch(save, { won: true, turns: 3 }, new Date('2026-12-28T12:30:00Z'));
     save = r.save;
-    seasonEvents.push(String(r.goldGained));
   }
+  const seasonMail = save.inbox?.find((m) => m.subject.startsWith('Temporada 1'));
   check(
-    'temporada avanca e premia 200G + trofeu na rodada 24',
-    (save.season?.index ?? 0) === 2 &&
-    save.trophies.some((tr) => tr.eventId === 'SEASON') &&
-    seasonEvents.some((g) => Number(g) >= 200),
+    'temporada de 12 duelos: campeão invicto recebe troféu, prêmio por e-mail e sobe de liga',
+    save.season?.index === 2 &&
+      save.season?.round === 0 &&
+      save.trophies.some((tr) => tr.eventId === 'SEASON') &&
+      seasonMail?.rewardGold === CAREER_SEASON_PRIZES[0].gold &&
+      seasonMail?.rewardBoosters === CAREER_SEASON_PRIZES[0].boosters &&
+      save.league === 1
   );
   check(
     'fans sobem com vitorias',
     (save.fans ?? 0) > fans0 || (save.fans ?? 0) === 100,
   );
   check(
-    'contrato semanal reinicia apos conclusao',
-    Boolean(save.contract) && (save.contract?.completed === false || save.contract === undefined || save.contract.weekKey === '__done__'),
+    'contrato paga uma vez e só volta na semana seguinte',
+    save.contract?.completed === true &&
+      save.inbox?.filter((m) => m.subject.startsWith('Contrato')).length === 1 &&
+      refreshCareerWeek(save, new Date('2027-01-06T12:00:00Z')).contract?.completed === false
   );
-  const inbox = save.inbox ?? []; // save vem do bloco [6c] acima (24 rodadas)
+  const inbox = save.inbox ?? []; // save vem do bloco [6c] acima (temporada inteira)
   check(
     'inbox recebe e-mails de contrato/temporada',
     inbox.length > 0,
@@ -630,7 +701,7 @@ console.log('\n[6f] Balcao de Boosters');
   const opened = purchaseCareerBooster(bought.save!, { setCode: offer.setCode });
   check(
     'abertura com credito nao debita gold e consome credito',
-    opened.ok && opened.save?.gold === bought.save!.gold &&
+    opened.ok && opened.save?.gold === bought.save!.gold + opened.outcome!.goldGained &&
     (opened.save?.editionBoosterCredits?.[offer.setCode] ?? 0) === 0,
   );
 }
@@ -799,7 +870,7 @@ console.log('\n[9] Boosters por Edição');
       pullsAllFromSet &&
       setPurchase.outcome?.setCode === setCode &&
       setPurchase.outcome?.setName === 'Edição Teste' &&
-      setPurchase.save?.gold === base.gold - CAREER_BOOSTER_COST + (setPurchase.outcome?.goldGained ?? 0),
+      setPurchase.save?.gold === base.gold - getCareerBoosterPrice(setCode) + (setPurchase.outcome?.goldGained ?? 0),
     `set=${setCode} cards=${cardCount} pulls=${setPurchase.outcome?.pulls
       .map((p) => p.cardId)
       .join(', ')}`
@@ -938,6 +1009,155 @@ console.log('\n[10] Bônus Diário (Primeira Vitória do Dia)');
     loss.dailyBonus === 0 &&
       loss.goldGained === 0 &&
       loss.save.lastDailyBonusDate === undefined
+  );
+}
+
+// 11. Progressão: níveis, missões, conquistas, álbum, rival e garantia
+console.log('\n[11] Progressão da carreira');
+{
+  const now = new Date('2026-12-28T12:00:00Z');
+  const fresh = (seed = 321): CareerSave =>
+    createCareerSave({ formatId: 'STANDARD', basicDeckId: 'MIDRANGE', seed, now });
+  const base = fresh();
+
+  // Níveis
+  check('níveis: 120 XP leva ao nível 2', getCareerLevel(119).level === 1 && getCareerLevel(120).level === 2);
+  const leveled = { ...base, xp: 400 };
+  const pendingLevels = getUnclaimedCareerLevels(leveled);
+  const paid = claimCareerLevels(leveled);
+  check(
+    'recompensas de nível são pagas uma única vez',
+    pendingLevels.length > 0 &&
+      (paid.gold > leveled.gold || (paid.freeBoosterCredits ?? 0) > 0) &&
+      claimCareerLevels(paid) === paid
+  );
+
+  // Missões
+  const daily = base.daily!;
+  check('três missões por dia, iguais ao recarregar no mesmo dia', daily.missions.length === 3 && refreshCareerWeek(base, now).daily === daily);
+  let done: CareerSave = {
+    ...base,
+    daily: { ...daily, missions: daily.missions.map((m) => ({ ...m, progress: m.target })) },
+  };
+  check('missão incompleta não paga', claimCareerMission(base, 0) === base && claimCareerDailyBonus(done) === done);
+  for (let i = 0; i < 3; i += 1) done = claimCareerMission(done, i);
+  const bonus = claimCareerDailyBonus(done);
+  check(
+    'missões pagam Gold e XP, e as três juntas dão um booster',
+    done.gold === base.gold + daily.missions.reduce((n, m) => n + m.reward, 0) &&
+      (bonus.freeBoosterCredits ?? 0) === (base.freeBoosterCredits ?? 0) + 1 &&
+      claimCareerDailyBonus(bonus) === bonus &&
+      claimCareerMission(bonus, 0) === bonus
+  );
+  check('dia novo traz missões novas', refreshCareerWeek(bonus, new Date('2026-12-29T12:00:00Z')).daily?.bonusClaimed === false);
+
+  // Conquistas
+  const achievement = CAREER_ACHIEVEMENTS.find((a) => a.id === 'win-1')!;
+  const winner = { ...base, wins: 1 };
+  const claimedOnce = claimCareerAchievement(winner, achievement.id);
+  check(
+    'conquista paga uma vez, só quando cumprida',
+    claimCareerAchievement(base, achievement.id) === base &&
+      claimedOnce.gold === base.gold + (achievement.reward.gold ?? 0) &&
+      claimCareerAchievement(claimedOnce, achievement.id) === claimedOnce
+  );
+
+  // Álbum
+  const code = [...getCareerEditionAvailability('STANDARD')].sort((a, b) => b[1] - a[1])[0][0];
+  const opened = purchaseCareerBooster({ ...base, gold: 999 }, { setCode: code }).save!;
+  const owned = getCareerAlbum(opened).get(code)?.length ?? 0;
+  const albumPaid = claimCareerAlbum(opened, code);
+  check(
+    'abrir booster preenche o álbum da edição e o marco paga uma vez',
+    owned >= ALBUM_MILESTONES[0].cards &&
+      albumPaid.gold >= opened.gold + (ALBUM_MILESTONES[0].reward.gold ?? 0) &&
+      claimCareerAlbum(albumPaid, code) === albumPaid,
+    `${code}: ${owned}`
+  );
+  check('booster conta para estatística, XP e garantia', opened.stats?.boostersOpened === 1 && (opened.xp ?? 0) > 0 && typeof opened.mythicPity === 'number' && CAREER_MYTHIC_PITY > 0);
+
+  // Rival da temporada
+  const boss = base.events.find((e) => e.type === 'RIVAL_BOSS')!;
+  check('Desafio do Rival trancado sem 3 vitórias', !startCareerEvent(base, boss.id, now).ok);
+  const ready = { ...base, wins: 3, played: 3 };
+  const bossStart = startCareerEvent(ready, boss.id, now);
+  check(
+    'o rival exibido antes é o que aparece na mesa',
+    bossStart.ok && bossStart.pendingMatch?.opponent?.name === getCareerEventOpponent(ready, boss).name
+  );
+  const bossWin = resolveCareerMatch(bossStart.save!, { won: true, turns: 6 }, now);
+  check(
+    'vencer o rival vale 5 pontos, um booster e fecha o desafio da semana',
+    getCareerSeasonView(bossWin.save).standings.find((x) => x.isPlayer)!.points -
+      getCareerSeasonView(ready).standings.find((x) => x.isPlayer)!.points ===
+      5 &&
+      (bossWin.save.freeBoosterCredits ?? 0) >= 1 &&
+      !startCareerEvent(bossWin.save, boss.id, now).ok
+  );
+
+  // Adversário e aposta
+  const duel = base.events.find((e) => e.type === 'DUEL_1V1')!;
+  const names = new Set(
+    Array.from({ length: 8 }, (_, i) => getCareerEventOpponent({ ...base, played: i }, duel).name)
+  );
+  check('o adversário muda de um duelo para o outro', names.size >= 4, [...names].join(', '));
+  let stakeSeen = false;
+  for (let seed = 1; seed < 60 && !stakeSeen; seed += 1) {
+    const st = startCareerEvent(fresh(seed), duel.id, now);
+    const pre = st.pendingMatch?.preEvent;
+    if (pre?.kind !== 'STAKE_CHOICE') continue;
+    stakeSeen = true;
+    const accepted = resolvePreMatchStake(st.save!, true);
+    check(
+      'aposta sorteada de verdade traz valor e é debitada',
+      (pre.stakeAmount ?? 0) > 0 && accepted.gold === st.save!.gold - pre.stakeAmount!
+    );
+    const poor = { ...st.save!, gold: 0 };
+    check('aposta recusada sem Gold para cobrir', resolvePreMatchStake(poor, true) === poor);
+  }
+  check('aposta aparece no sorteio', stakeSeen);
+
+  // Desistência e ligas
+  const quit = resolveCareerMatch(startCareerEvent(base, duel.id, now).save!, { won: false, turns: 0 }, now);
+  check('desistir não dá XP nem missão', quit.xpGained === 0 && quit.save.daily!.missions.every((m) => m.progress === 0));
+  check(
+    'ligas altas pagam mais e cobram mais',
+    getCareerEventTerms({ ...base, league: 3 }, duel).rewardGold > duel.rewardGold &&
+      getCareerEventTerms({ ...base, league: 3 }, duel).difficulty > duel.difficulty
+  );
+  let losing = { ...base, league: 2 };
+  for (let i = 0; i < CAREER_SEASON_ROUNDS; i += 1) {
+    const st = startCareerEvent(losing, losing.events[0].id, now);
+    losing = { ...resolveCareerMatch(st.save!, { won: false, turns: 5 }, now).save, league: resolveCareerMatch(st.save!, { won: false, turns: 5 }, now).save.league ?? 0 };
+  }
+  check('último lugar cai de liga e não vira campeão', losing.league === 1 && !losing.trophies.some((t) => t.eventId === 'SEASON'));
+
+  // Saves antigos
+  const legacy = JSON.parse(JSON.stringify(base)) as Partial<CareerSave>;
+  for (const key of ['xp', 'league', 'daily', 'stats', 'album', 'claimedLevel', 'claimedAchievements', 'mythicPity'] as const) {
+    delete legacy[key];
+  }
+  legacy.wins = 4;
+  legacy.losses = 2;
+  legacy.played = 6;
+  legacy.events = base.events.filter((e) => e.type !== 'RIVAL_BOSS');
+  legacy.season = { index: 1, rivals: base.season!.rivals, rivalWins: 0 };
+  const migrated = refreshCareerWeek(normalizeCareerSave(legacy)!, now);
+  check(
+    'save antigo ganha XP pelo histórico, missões, rival e tabela coerente',
+    migrated.xp === 480 &&
+      migrated.daily?.missions.length === 3 &&
+      migrated.events.some((e) => e.type === 'RIVAL_BOSS') &&
+      getCareerSeasonView(migrated).round === 6 &&
+      getCareerSeasonView(migrated).standings.length === 5
+  );
+  const reloaded = normalizeCareerSave(JSON.parse(JSON.stringify(albumPaid)))!;
+  check(
+    'progresso sobrevive a salvar e carregar',
+    reloaded.xp === albumPaid.xp &&
+      JSON.stringify(reloaded.album) === JSON.stringify(albumPaid.album) &&
+      JSON.stringify(reloaded.claimedAlbum) === JSON.stringify(albumPaid.claimedAlbum) &&
+      JSON.stringify(reloaded.stats) === JSON.stringify(albumPaid.stats)
   );
 }
 

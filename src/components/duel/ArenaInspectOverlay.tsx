@@ -1,12 +1,10 @@
 'use client';
 
-import {
-  getCardRulesText,
-  localizeRulesTextForDisplay,
-} from '@/engine/cardRules';
+import { getRulesLines } from '@/engine/abilityText';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
 import { KeywordSvgIcon } from '@/components/duel/ArenaPermanentTile';
+import { ManaText } from '@/components/duel/ManaText';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 
 export interface ArenaInspectOverlayProps {
@@ -46,7 +44,7 @@ export function ArenaInspectOverlay({
     hasShieldCounter,
     rulesId: card.rulesId,
   });
-  const rulesText = localizeRulesTextForDisplay(getCardRulesText(card));
+  const rulesLines = getRulesLines(card);
   const activeCounterPills: Array<{ label: string; cls: string }> = [];
   if (isToken) {
     activeCounterPills.push({
@@ -142,9 +140,22 @@ export function ArenaInspectOverlay({
 
               <div className="my-2 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
 
-              <p className="font-readable text-[11.5px] leading-snug text-slate-200">
-                {rulesText}
-              </p>
+              <div className="space-y-1.5 font-readable text-[12.5px] leading-snug text-slate-200">
+                {rulesLines.map((line, i) =>
+                  line.cost ? (
+                    <p key={i} className="rounded-md border border-[#f2cf84]/30 bg-[#f2cf84]/[0.07] px-2 py-1.5">
+                      <strong className="font-bold text-[#fbe7b0]">
+                        <ManaText text={line.cost} />:
+                      </strong>{' '}
+                      <ManaText text={line.text} />
+                    </p>
+                  ) : (
+                    <p key={i}>
+                      <ManaText text={line.text} />
+                    </p>
+                  )
+                )}
+              </div>
             </div>
           </div>
 
@@ -242,9 +253,22 @@ export function ArenaInspectOverlay({
 
               <div className="h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
 
-              <p className="font-readable text-[12px] leading-snug text-slate-200">
-                {rulesText}
-              </p>
+              <div className="space-y-1.5 font-readable text-[13px] leading-snug text-slate-200">
+                {rulesLines.map((line, i) =>
+                  line.cost ? (
+                    <p key={i} className="rounded-md border border-[#f2cf84]/30 bg-[#f2cf84]/[0.07] px-2 py-1.5">
+                      <strong className="font-bold text-[#fbe7b0]">
+                        <ManaText text={line.cost} />:
+                      </strong>{' '}
+                      <ManaText text={line.text} />
+                    </p>
+                  ) : (
+                    <p key={i}>
+                      <ManaText text={line.text} />
+                    </p>
+                  )
+                )}
+              </div>
 
               {kwEntries.length > 0 && (
                 <div className="space-y-2 border-t border-white/10 pt-2.5">

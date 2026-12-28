@@ -12,6 +12,7 @@ import {
   getCachedCardArt,
   loadCardArtLazy,
 } from '@/components/pixel/cardArtCache';
+import { ManaText } from './ManaText';
 
 const FRAME_BG_BY_COLOR: Record<string, string> = {
   W: 'from-[#f4eed8] via-[#e6dcc0] to-[#c9bc99] text-slate-900',
@@ -113,7 +114,7 @@ export const RealMtgCard = memo(function RealMtgCard({
           <div className="flex items-center justify-between gap-1 rounded-[3px] border border-white/15 bg-black/50 px-1.5 py-0.5">
             <span className="truncate font-display text-[8px] font-bold text-amber-200">{card.name}</span>
             {card.manaCost && (
-              <span className="shrink-0 font-mono text-[7px] text-slate-300">{card.manaCost.replace(/[{}]/g, '')}</span>
+              <span className="shrink-0 text-[8px]"><ManaText text={card.manaCost} /></span>
             )}
           </div>
           <div className="text-center font-display text-[7px] uppercase tracking-widest text-slate-500">
@@ -126,7 +127,7 @@ export const RealMtgCard = memo(function RealMtgCard({
           ref={imgRef}
           src={scryfallUrl}
           alt={card.name}
-          loading="eager"
+          loading="lazy"
           decoding="async"
           draggable={false}
           onLoad={() => setImageLoaded(true)}
@@ -134,7 +135,7 @@ export const RealMtgCard = memo(function RealMtgCard({
             markScryfallImageFailed(card.id);
             setUseFallback(true);
           }}
-          className={`relative aspect-[5/7] w-full rounded-[4.8%] object-cover transition-[opacity,transform] duration-200 ease-out will-change-transform ${
+          className={`relative aspect-[5/7] w-full rounded-[4.8%] object-cover transition-[opacity,transform] duration-200 ease-out ${
             imageLoaded ? 'opacity-100 scale-100' : 'opacity-0 scale-[0.985]'
           }`}
         />
@@ -190,7 +191,7 @@ export const RealMtgCard = memo(function RealMtgCard({
           </span>
           {card.manaCost && (
             <span className="shrink-0 font-display text-[8px] font-bold leading-none text-slate-800">
-              {card.manaCost.replace(/[{}]/g, '')}
+              <ManaText text={card.manaCost} />
             </span>
           )}
         </div>

@@ -8,9 +8,9 @@ import {
 } from '@/engine/cardRules';
 import { getDynamicCardOracleText } from '@/engine/dynamicCards';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
-import type { CardDef, ManaColor } from '@/engine/types';
+import type { CardDef } from '@/engine/types';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
-import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
+import { ManaText } from '@/components/duel/ManaText';
 
 const HOVER_DELAY_MS = 2000;
 
@@ -30,29 +30,6 @@ const RARITY_LABEL_PT: Record<CardDef['tierCap'], string> = {
   MYTHIC: 'Mítica',
   RELIC: 'Relíquia',
 };
-
-function renderManaCostPips(manaCost: string) {
-  const tokens = manaCost.match(/\{([^}]+)\}/g) ?? [];
-  if (tokens.length === 0) return null;
-  return (
-    <span className="inline-flex items-center gap-1">
-      {tokens.map((raw, idx) => {
-        const sym = raw.slice(1, -1).toUpperCase();
-        if (sym === 'W' || sym === 'U' || sym === 'B' || sym === 'R' || sym === 'G' || sym === 'C') {
-          return <MtgManaIcon key={`${sym}-${idx}`} color={sym as ManaColor} size="xs" />;
-        }
-        return (
-          <span
-            key={`${sym}-${idx}`}
-            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full border border-slate-500/70 bg-slate-800 px-1 font-mono text-[10px] font-black text-slate-100"
-          >
-            {sym}
-          </span>
-        );
-      })}
-    </span>
-  );
-}
 
 /**
  * Global 2-second Hover Card Inspector for ALL decks, Draft, Deckbuilder, Collection & Sideboard.
@@ -173,7 +150,7 @@ export function GlobalCardHoverZoom() {
               </h3>
               {inspectedCard.manaCost && (
                 <div className="shrink-0 pt-0.5">
-                  {renderManaCostPips(inspectedCard.manaCost)}
+                  <ManaText text={inspectedCard.manaCost} />
                 </div>
               )}
             </div>
@@ -203,7 +180,7 @@ export function GlobalCardHoverZoom() {
               Texto &amp; Efeito
             </p>
             <p className="whitespace-pre-line font-readable text-xs leading-relaxed text-slate-200">
-              {oracle || 'Carta sem habilidades adicionais.'}
+              <ManaText text={oracle || 'Carta sem habilidades adicionais.'} />
             </p>
           </div>
 

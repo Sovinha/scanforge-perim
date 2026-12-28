@@ -2,13 +2,17 @@
 
 import { useEffect, useState } from 'react';
 import { Crosshair, Sparkles, X, Zap } from 'lucide-react';
+import { getAbilityDisplay } from '@/engine/abilityText';
 import type { ParsedActivatedAbility } from '@/engine/activatedAbilities';
 import type { CardDef } from '@/engine/types';
+import { ManaText } from './ManaText';
 
 export interface AbilityActionMenuProps {
   card: CardDef;
   abilities: ParsedActivatedAbility[];
   isAffordable: (ability: ParsedActivatedAbility) => boolean;
+  /** Short reason shown when an ability cannot be used right now. */
+  blockReason?: (ability: ParsedActivatedAbility) => string;
   anchor: { x: number; y: number };
   onSelect: (ability: ParsedActivatedAbility) => void;
   onClose: () => void;
@@ -25,6 +29,7 @@ export function AbilityActionMenu({
   card,
   abilities,
   isAffordable,
+  blockReason,
   anchor,
   onSelect,
   onClose,
@@ -59,8 +64,8 @@ export function AbilityActionMenu({
       >
         <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-[#1a1408] to-[#0b101c] px-3 py-2">
           <div className="min-w-0">
-            <p className="font-mono text-[9px] font-bold uppercase tracking-widest text-[#f0cb7f]">
-              Habilidades Ativáveis
+            <p className="font-readable text-[11px] font-semibold text-[#f0cb7f]">
+              Escolha a habilidade
             </p>
             <h3 className="truncate font-display text-sm font-extrabold text-white">
               {card.name}
@@ -85,6 +90,7 @@ export function AbilityActionMenu({
             abilities.map((ab) => {
               const ready = isAffordable(ab);
               const needsTarget = ab.targetMode !== 'NONE';
+              const display = getAbilityDisplay(ab);
               return (
                 <button
                   key={ab.id}
@@ -112,25 +118,25 @@ export function AbilityActionMenu({
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded bg-black/55 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#f0cb7f]">
-                        {ab.costText || 'Grátis'}
+                      <span className="rounded bg-black/55 px-1.5 py-0.5 font-readable text-[13px] font-bold text-[#f0cb7f]">
+                        <ManaText text={display.cost} />
                       </span>
-                      <span className="font-display text-[11.5px] font-bold text-white">
-                        {ab.shortLabel.replace(/^.*?:\s*/, '')}
+                      <span className="font-display text-[13px] font-bold text-white">
+                        {display.title}
                       </span>
                       {needsTarget && (
-                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase text-sky-200">
-                          escolher alvo
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-readable text-[11px] font-semibold text-sky-200">
+                          escolhe alvo
                         </span>
                       )}
                       {!ready && (
-                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase text-rose-200">
-                          sem recursos
+                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-readable text-[11px] font-semibold text-rose-200">
+                          {blockReason?.(ab) ?? 'sem recursos'}
                         </span>
                       )}
                     </span>
-                    <span className="mt-1 block font-readable text-[11px] leading-snug text-slate-300">
-                      {ab.effectText}
+                    <span className="mt-1 block font-readable text-[12.5px] leading-snug text-slate-300">
+                      <ManaText text={display.detail} />
                     </span>
                   </span>
                   {ready && (
@@ -141,8 +147,8 @@ export function AbilityActionMenu({
             })
           )}
         </div>
-        <div className="border-t border-white/10 px-3 py-1.5 text-center font-mono text-[9px] uppercase tracking-wider text-slate-500">
-          Toque em uma habilidade para ativar
+        <div className="border-t border-white/10 px-3 py-1.5 text-center font-readable text-[11px] text-slate-400">
+          A mana é paga automaticamente
         </div>
       </div>
     </div>

@@ -1,5 +1,6 @@
 'use client';
 
+import { ManaText } from './ManaText';
 import { useState } from 'react';
 import {
   Check,
@@ -240,7 +241,7 @@ export function DuelHistoryModal({
                       <span className="mr-2 text-slate-500">
                         {String(idx + 1).padStart(3, '0')}.
                       </span>
-                      {line}
+                      <ManaText text={line} />
                     </div>
                   ))}
                 </div>

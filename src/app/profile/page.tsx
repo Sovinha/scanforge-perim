@@ -1,5 +1,6 @@
 'use client';
 
+import { PageHero } from '@/components/ui/PageHero';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -112,7 +113,7 @@ export default function ProfilePage() {
   return (
     <div className="space-y-4">
       {/* HERO PROFILE HEADER */}
-      <GamePanel tone="gold" className="p-5">
+      <PageHero art="Omniscience" title={equippedTitle ?? levelInfo.rankTitle} description={`Nível ${levelInfo.level}, ${totalDuelWins} vitórias em duelos.`}>
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
             <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-[#f2cf84] shadow-[0_0_24px_rgba(242,207,132,0.4)]">
@@ -125,19 +126,8 @@ export default function ProfilePage() {
                 className="h-full w-full object-cover"
               />
             </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-xl font-extrabold text-[#f6e4ba]">
-                  Perfil do Planeswalker
-                </h1>
-                <span className="rounded border border-[#e8be6c]/60 bg-[#2e2310] px-2 py-0.5 font-mono text-[10px] font-bold text-[#f6dc9c]">
-                  Nv.{levelInfo.level}
-                </span>
-              </div>
-              <p className="font-display text-sm font-semibold text-[#5ec2e6]">
-                {equippedTitle ? `★ ${equippedTitle}` : levelInfo.rankTitle}
-              </p>
-              <div className="flex flex-wrap items-center gap-3 font-mono text-xs text-slate-300">
+            <div>
+              <div className="flex flex-wrap items-center gap-3 text-sm font-semibold text-slate-300">
                 <span className="inline-flex items-center gap-1 text-[#f2cf84]">
                   <Coins className="h-3.5 w-3.5" />
                   {gold}G
@@ -150,7 +140,6 @@ export default function ProfilePage() {
                   <PackageOpen className="h-3.5 w-3.5" />
                   {boosterTokens} Ticket(s)
                 </span>
-                <span>{totalDuelWins} Vitórias totais</span>
               </div>
             </div>
           </div>
@@ -170,7 +159,7 @@ export default function ProfilePage() {
             </Link>
           </div>
         </div>
-      </GamePanel>
+      </PageHero>
 
       {/* MTG ARENA RANKED CARD */}
       <GamePanel tone="obsidian" className="p-5 space-y-4">

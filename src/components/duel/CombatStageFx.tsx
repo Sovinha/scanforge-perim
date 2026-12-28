@@ -12,6 +12,7 @@ import { CARDS_BY_ID } from '@/engine/catalog';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import type { ManaColor } from '@/engine/types';
+import { ManaText } from './ManaText';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 
@@ -448,7 +449,7 @@ export const CombatStageFx = memo(function CombatStageFx({
           >
             <span className="fx-ability-burst absolute left-0 top-0 h-24 w-24 rounded-full border-2 border-[#f0cb7f]/85 shadow-[0_0_24px_rgba(214,169,84,0.75),inset_0_0_18px_rgba(240,203,127,0.4)]" />
             <span className="fx-ability-rune absolute left-0 top-0 whitespace-nowrap rounded-full border border-[#f0cb7f]/80 bg-[#1a1206]/92 px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-[#fbe7b0] shadow-lg">
-              ⚡ {b.text}
+              <ManaText text={b.text} />
             </span>
           </div>
         ))}
@@ -473,7 +474,7 @@ export const CombatStageFx = memo(function CombatStageFx({
               </>
             ) : (
               <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]">
-                {p.text}
+                <ManaText text={p.text} />
               </span>
             )}
           </div>
@@ -559,12 +560,12 @@ export const CombatStageFx = memo(function CombatStageFx({
 
               {/* Clean Readable Rules Box */}
               <div className="px-2 sm:px-3 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
-                <p className="font-readable text-[9px] sm:text-[11px] leading-snug text-slate-100 line-clamp-3 sm:line-clamp-6">
+                <p className="font-readable text-[9px] sm:text-[11px] leading-snug text-slate-100 whitespace-pre-line line-clamp-3 sm:line-clamp-6">
                   {topItem.countered
                     ? 'Anulada na Pilha.'
                     : topCard && topItem.kind !== 'ABILITY'
-                      ? getCardRulesText(topCard)
-                      : topItem.description}
+                      ? <ManaText text={getCardRulesText(topCard)} />
+                      : <ManaText text={topItem.description} />}
                 </p>
 
                 {playerCanRespondToStack && (
@@ -599,7 +600,7 @@ export const CombatStageFx = memo(function CombatStageFx({
                     <li key={item.id} className="flex gap-1.5">
                       <span className="font-mono font-bold text-[#7dd3fc]">{i + 2}.</span>
                       <span className={`line-clamp-2 ${item.countered ? 'line-through opacity-60' : ''}`}>
-                        {item.kind === 'ABILITY' ? item.description : item.cardName}
+                        <ManaText text={item.kind === 'ABILITY' ? item.description : item.cardName} />
                       </span>
                     </li>
                   ))}
@@ -620,7 +621,7 @@ export const CombatStageFx = memo(function CombatStageFx({
             <RealMtgCard card={spotlightCard} size="small" />
           </div>
           <p className="font-display text-[10px] font-semibold leading-snug text-slate-100">
-            {aiSpotlight.label}
+            <ManaText text={aiSpotlight.label} />
           </p>
         </div>
       )}

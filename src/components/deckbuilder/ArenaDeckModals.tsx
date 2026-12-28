@@ -5,6 +5,7 @@ import { getCardRulesText } from '@/engine/cardRules';
 import { MTG_FORMATS, type MtgFormatId } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef, ManaColor } from '@/engine/types';
+import { ManaText } from '@/components/duel/ManaText';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 
@@ -134,7 +135,7 @@ export function ArenaCardPreviewModal({
               Texto de Regras
             </p>
             <p className="mt-1 font-readable text-xs leading-relaxed text-slate-200">
-              {rulesText}
+              <ManaText text={rulesText} />
             </p>
             <div className="mt-2.5 flex items-center justify-between border-t border-white/10 pt-2 font-mono text-[11px] text-slate-400">
               <span>No deck: {inDeckQty}x</span>

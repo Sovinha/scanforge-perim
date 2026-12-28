@@ -86,7 +86,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     keywords: ['Artifact'],
     requiresTap: true,
     requiresSacrifice: true,
-    activationLabel: '💰 {T}, Sac: +1 Mana',
+    activationLabel: '{T}, sacrificar: {ANY}',
     activationEffect: 'ADD_ANY_COLOR',
   },
   GOLD: {
@@ -97,7 +97,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     keywords: ['Artifact'],
     requiresTap: false,
     requiresSacrifice: true,
-    activationLabel: '🪙 Sac: +1 Mana',
+    activationLabel: 'Sacrificar: {ANY}',
     activationEffect: 'ADD_ANY_COLOR',
   },
   POWERSTONE: {
@@ -108,7 +108,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     keywords: ['Artifact'],
     requiresTap: true,
     requiresSacrifice: false,
-    activationLabel: '💎 {T}: +{C}',
+    activationLabel: '{T}: {C}',
     activationEffect: 'ADD_COLORLESS_ARTIFACT',
   },
   FOOD: {
@@ -120,7 +120,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     manaCost: '{2}',
     requiresTap: true,
     requiresSacrifice: true,
-    activationLabel: '🍞 {2},{T},Sac: +3 HP',
+    activationLabel: '{2}{T}, sacrificar: +3 de vida',
     activationEffect: 'GAIN_3_LIFE',
   },
   CLUE: {
@@ -132,7 +132,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     manaCost: '{2}',
     requiresTap: false,
     requiresSacrifice: true,
-    activationLabel: '🔍 {2},Sac: +1 Carta',
+    activationLabel: '{2}, sacrificar: comprar 1',
     activationEffect: 'DRAW_1',
   },
   BLOOD: {
@@ -145,7 +145,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     requiresTap: true,
     requiresSacrifice: true,
     requiresDiscard: true,
-    activationLabel: '🩸 {1},{T},Desc.: +1 Carta',
+    activationLabel: '{1}{T}, descartar e sacrificar: comprar 1',
     activationEffect: 'DRAW_1',
   },
   MAP: {
@@ -158,7 +158,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     requiresTap: true,
     requiresSacrifice: true,
     sorceryOnly: true,
-    activationLabel: '🗺️ {1},{T},Sac: Explorar',
+    activationLabel: '{1}{T}, sacrificar: explorar',
     activationEffect: 'EXPLORE',
   },
   JUNK: {
@@ -170,7 +170,7 @@ export const PREDEFINED_TOKEN_SPECS: Record<ArenaTokenKind, ArenaTokenSpec> = {
     requiresTap: true,
     requiresSacrifice: true,
     sorceryOnly: true,
-    activationLabel: '⚙️ {T},Sac: Topo',
+    activationLabel: '{T}, sacrificar: exilar o topo e jogar',
     activationEffect: 'EXILE_TOP_DRAW',
   },
   INCUBATOR: {

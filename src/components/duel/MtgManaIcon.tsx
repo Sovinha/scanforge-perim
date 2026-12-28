@@ -4,7 +4,8 @@ import type { ManaColor } from '@/engine/types';
 
 interface MtgManaIconProps {
   color: ManaColor;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  /** `text` follows the surrounding font size. */
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'text';
   className?: string;
 }
 
@@ -13,6 +14,7 @@ const SIZE_PX: Record<NonNullable<MtgManaIconProps['size']>, string> = {
   sm: 'h-4 w-4',
   md: 'h-5 w-5',
   lg: 'h-6 w-6',
+  text: 'h-[1.3em] w-[1.3em] align-[-0.28em]',
 };
 
 /**

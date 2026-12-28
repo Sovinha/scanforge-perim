@@ -48,8 +48,8 @@ const VARIANT_CLASSES: Record<GameButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<GameButtonSize, string> = {
-  sm: 'px-2.5 py-1.5 text-[11px] gap-1.5 rounded-[5px]',
-  md: 'px-4 py-2 text-xs gap-2 rounded-[6px]',
+  sm: 'px-2.5 py-1.5 text-xs gap-1.5 rounded-[5px]',
+  md: 'px-4 py-2 text-[13px] gap-2 rounded-[6px]',
   lg: 'px-5 py-2.5 text-sm gap-2.5 rounded-[7px]',
 };
 

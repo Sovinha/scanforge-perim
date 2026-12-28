@@ -83,13 +83,11 @@ import {
   loadDraftState,
   recordDraftMatchResult,
 } from '@/engine/boosterDraft';
-import {
-  loadCareerSave,
-  resolveCareerMatch,
-  saveCareerSave,
-  type CareerMatchResolveResult,
-} from '@/engine/career';
-import { buildCareerOpponentDeck } from '@/engine/career';
+import { resolveCareerMatch } from '@/engine/career/careerLogic';
+import { loadCareerSave, saveCareerSave } from '@/engine/career/careerStorage';
+import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
+import { buildCareerOpponentDeck } from '@/engine/career/careerOpponents';
+import { CareerResultPanel } from '@/components/career/CareerResultPanel';
 import type { AiProfile } from '@/engine/types';
 import {
   DIFFICULTY_CONFIGS,
@@ -201,6 +199,8 @@ import type { CardDef, ManaColor, NpcDef, ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
+import { ManaText } from '@/components/duel/ManaText';
+import { getAbilityDisplay, getManaAbilityLabel } from '@/engine/abilityText';
 import { PhaseTrack, TurnBanner } from './DuelHud';
 import { useBattlefieldMotion } from './useBattlefieldMotion';
 import { AbilityActionMenu } from '@/components/duel/AbilityActionMenu';
@@ -311,6 +311,9 @@ interface HoveredCardInfo {
   isToken?: boolean;
   equippedInfo?: string | null;
 }
+
+const ABILITY_PILL_TONE =
+  'bg-gradient-to-b from-[#2c3547] to-[#10151f] !border-[#f2cf84] text-[#fdf3d7]';
 
 export function DuelBoard() {
   const searchParams = useSearchParams();
@@ -2527,7 +2530,11 @@ export function DuelBoard() {
           setArena(arenaUnlockRoom(arena, 'PLAYER', perm.instanceId));
           return;
         }
-        if (usableAbilities.length > 1) {
+        // More than one option, or a cost worth a second thought: show the menu first.
+        const costsSomething = usableAbilities.some(
+          (ab) => ab.requiresSacrificeSelf || ab.lifeCost > 0
+        );
+        if (usableAbilities.length > 1 || costsSomething) {
           playSfx('CLICK');
           const rect = document
             .querySelector(`[data-perm-id="${perm.instanceId}"]`)
@@ -2748,7 +2755,7 @@ export function DuelBoard() {
               }
             : nextClassLevel?.canAfford
               ? {
-                  text: `⬆️ Nv. ${nextClassLevel.level} (${nextClassLevel.manaCost})`,
+                  text: `${nextClassLevel.manaCost}: Nível ${nextClassLevel.level}`,
                   tone: 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white',
                 }
               : activatableTokenEntry
@@ -2758,7 +2765,7 @@ export function DuelBoard() {
                   }
                 : canTransformNow
                   ? {
-                      text: `🔄 Transformar (${transformCostStr})`,
+                      text: `${transformCostStr}: Transformar`,
                       tone: 'bg-gradient-to-r from-emerald-500 to-lime-400 text-[#0a0d13]',
                     }
                   : canStationNow
@@ -2768,11 +2775,11 @@ export function DuelBoard() {
                       }
                     : canUnlockRoomNow
                       ? {
-                          text: `🚪 Destrancar (${roomUnlockCostStr})`,
+                          text: `${roomUnlockCostStr}: Destrancar`,
                           tone: 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white',
                         }
               : canFirebreathe
-            ? { text: '🔥 {R}: +1/+0', tone: 'bg-orange-600 text-white' }
+            ? { text: '{R}: +1/+0 no turno', tone: ABILITY_PILL_TONE }
             : canActivateLoyalty
               ? {
                   text: '◈ Usar Lealdade',
@@ -2780,23 +2787,22 @@ export function DuelBoard() {
                 }
               : usableAbilities.length > 1
                 ? {
-                    text: `⚡ ${usableAbilities.length} Habilidades · escolher`,
-                    tone: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white',
+                    text: `${usableAbilities.length} habilidades`,
+                    tone: ABILITY_PILL_TONE,
                   }
                 : usableAbilities.length === 1
                   ? {
-                      text: `⚡ ${usableAbilities[0].shortLabel}`,
-                      tone: 'bg-gradient-to-r from-amber-500 to-orange-500 text-white',
+                      text: `${getAbilityDisplay(usableAbilities[0]).cost}: ${getAbilityDisplay(usableAbilities[0]).title}`,
+                      tone: ABILITY_PILL_TONE,
                     }
               : canEquipNow
                 ? { text: `⚔️ Equipar {${equipCostNow}}`, tone: 'bg-sky-500 text-white' }
-                : canMana && card.rulesId === 'TAP_ADD_G'
-                  ? { text: '+G', tone: 'bg-emerald-600 text-white' }
-                  : canMana && card.rulesId === 'TAP_ADD_CC'
-                    ? { text: '+2C', tone: 'bg-sky-600 text-white' }
-                    : canMana && card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR'
-                      ? { text: '+3R', tone: 'bg-[#d6a954] text-[#0a0d13]' }
-                      : null;
+                : canMana && card.type !== 'LAND'
+                  ? {
+                      text: getManaAbilityLabel(card, getProducibleManaColors(card, perm)),
+                      tone: ABILITY_PILL_TONE,
+                    }
+                  : null;
 
       const loyaltyQuickActions = canActivateLoyalty
         ? getPlaneswalkerAbilities(card, arena.rulesMode).map((ab) => ({
@@ -5122,7 +5128,7 @@ export function DuelBoard() {
                   : pendingTarget.kind === 'LOYALTY'
                     ? `${pendingTarget.card.name} (${pendingTarget.ability.costLabel}) — escolha o alvo`
                   : pendingTarget.kind === 'ACTIVATED_ABILITY'
-                    ? `⚡ ${pendingTarget.card.name} (${pendingTarget.ability.shortLabel}) — escolha o alvo`
+                    ? `${pendingTarget.card.name}: ${getAbilityDisplay(pendingTarget.ability).title}. Escolha o alvo`
                     : pendingTarget.ability === 'PUMP'
                       ? 'Clique em uma criatura sua (+2/+2)'
                       : 'Clique em uma criatura ou HP inimigo (2 dano)'}
@@ -5863,7 +5869,7 @@ export function DuelBoard() {
                                 }}
                                 className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-amber-500"
                               >
-                                Escap. {escInfo.manaCost}
+                                Escapar <ManaText text={escInfo.manaCost} />
                               </button>
                             )}
                           </div>
@@ -6013,7 +6019,7 @@ export function DuelBoard() {
                     key={i}
                     className="border-b border-white/[0.04] py-0.5 last:border-b-0"
                   >
-                    {line}
+                    <ManaText text={line} />
                   </div>
                 ))}
               </div>
@@ -6043,51 +6049,7 @@ export function DuelBoard() {
               </div>
             )}
 
-            {isCareerMode && careerResult && (
-              <div
-                className={`space-y-2 rounded-[7px] border p-3 text-xs ${
-                  careerResult.won
-                    ? 'border-emerald-400/45 bg-emerald-950/30'
-                    : 'border-rose-500/45 bg-rose-950/30'
-                }`}
-              >
-                <p
-                  className={`inline-flex items-center gap-1.5 font-mono text-sm font-bold ${
-                    careerResult.won ? 'text-[#f2cf84]' : 'text-rose-300'
-                  }`}
-                >
-                  {careerResult.won ? (
-                    <>
-                      <Coins className="h-4 w-4" />+{careerResult.goldGained} Gold
-                      na carreira
-                    </>
-                  ) : (
-                    <>Derrota — prêmio 0 Gold · Taxa {careerResult.goldSpent}G não
-                    reembolsada</>
-                  )}
-                </p>
-                {careerResult.postMatchEvent && (
-                  <p className="text-slate-300">
-                    <strong>{careerResult.postMatchEvent.label}:</strong>{' '}
-                    {careerResult.postMatchEvent.description}
-                    {careerResult.postMatchEvent.goldDelta > 0
-                      ? ` (+${careerResult.postMatchEvent.goldDelta}G)`
-                      : ''}
-                  </p>
-                )}
-                {careerResult.trophy && (
-                  <p className="font-semibold text-[#f6dc9c]">
-                    🏆 Troféu conquistado: {careerResult.trophy.label}
-                  </p>
-                )}
-                {claimMsg && (
-                  <p className="inline-flex items-center gap-1 font-semibold text-emerald-400">
-                    <CheckCircle2 className="h-4 w-4" />
-                    {claimMsg}
-                  </p>
-                )}
-              </div>
-            )}
+            {isCareerMode && careerResult && <CareerResultPanel result={careerResult} />}
 
             {!isCareerMode && arena.winnerTeam === 'A' && (
               <div className="space-y-2 rounded-[7px] border border-[#c99a45]/40 bg-black/45 p-3 text-xs">
@@ -6146,7 +6108,7 @@ export function DuelBoard() {
                   onClick={() => playSfx('PORTAL')}
                   className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#166534] bg-gradient-to-b from-[#4ade80] via-[#16a34a] to-[#15803d] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#052e16] shadow-lg hover:brightness-110"
                 >
-                  🏆 Voltar ao Circuito
+                  Voltar ao circuito
                 </Link>
               )}
               {!isCareerMode && arena.winnerTeam === 'A' && !arena.bountyClaimed && (
@@ -6859,6 +6821,14 @@ export function DuelBoard() {
               Boolean(menuPerm) &&
               arenaCanAffordActivatedAbility(arena, 'PLAYER', menuPerm!, ab)
             }
+            blockReason={(ab) => {
+              if (!menuPerm) return 'indisponível';
+              if (ab.requiresTap && menuPerm.tapped) return 'já virada';
+              if (ab.ownTurnOnly && arena.activeSeatId !== 'PLAYER') return 'só no seu turno';
+              if (ab.lifeCost > 0 && arena.seats.PLAYER.life <= ab.lifeCost) return 'vida insuficiente';
+              if (ab.requiresTap && menuPerm.summoningSickness) return 'espere o próximo turno';
+              return 'mana insuficiente';
+            }}
             onClose={() => setAbilityMenu(null)}
             onSelect={(ab) => {
               setAbilityMenu(null);
@@ -6961,7 +6931,7 @@ export function DuelBoard() {
                         {ab.title}
                       </p>
                       <p className="mt-0.5 font-readable text-[11px] leading-snug text-slate-300">
-                        {ab.description}
+                        <ManaText text={ab.description} />
                       </p>
                       {!canPay && (
                         <p className="mt-0.5 font-mono text-[9.5px] font-bold text-rose-300">

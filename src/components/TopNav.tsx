@@ -66,7 +66,7 @@ export function TopNav() {
   }, []);
 
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-[#c99a45]/45 bg-gradient-to-b from-[#1a1f2b]/98 via-[#10141d]/98 to-[#0a0d13]/99 shadow-[0_6px_22px_rgba(0,0,0,0.75)] backdrop-blur-md">
+    <header className="sticky top-0 z-40 h-14 border-b border-[#c99a45]/45 bg-gradient-to-b from-[#1a1f2b]/98 via-[#10141d]/98 to-[#0a0d13]/99 shadow-[0_6px_22px_rgba(0,0,0,0.75)]">
       {/* Subtle top bronze specular line */}
       <div
         aria-hidden="true"
@@ -104,7 +104,7 @@ export function TopNav() {
                 key={href}
                 href={href}
                 onClick={() => playSfx('CLICK')}
-                className={`relative flex shrink-0 items-center gap-1.5 rounded-[5px] border px-2.5 py-1.5 font-display text-[11px] font-bold uppercase tracking-[0.06em] transition-all sm:px-3 ${
+                className={`relative flex shrink-0 items-center gap-1.5 rounded-[5px] border px-2.5 py-1.5 font-display text-[13px] font-bold tracking-[0.02em] transition-colors ${
                   active
                     ? 'border-[#e8be6c]/80 border-b-[#6f5322] bg-gradient-to-b from-[#2f2514] via-[#1f190e] to-[#14110b] text-[#f6dc9c] shadow-[inset_0_1px_0_rgba(242,207,132,0.4),0_2px_10px_rgba(201,154,69,0.28)]'
                     : 'border-transparent bg-transparent text-slate-400 hover:border-[#6f5322]/60 hover:bg-[#1a202c]/80 hover:text-[#ebd6a5]'
@@ -115,7 +115,7 @@ export function TopNav() {
                     active ? 'text-[#f2cf84]' : 'text-slate-400'
                   }`}
                 />
-                <span className="hidden md:inline">{label}</span>
+                <span className="hidden lg:inline">{label}</span>
                 {active && (
                   <span
                     aria-hidden="true"

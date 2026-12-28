@@ -47,9 +47,13 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="pt-BR" className={`${oxanium.variable} ${inter.variable}`}>
+      <head>
+        <link rel="preconnect" href="https://cards.scryfall.io" />
+        <link rel="dns-prefetch" href="https://svgs.scryfall.io" />
+      </head>
       <body className="min-h-dvh bg-[#0a0d13] text-[#eef2f6] antialiased selection:bg-[#d6a954]/30 selection:text-amber-50">
         <TopNav />
-        <main className="page-enter mx-auto w-full max-w-[1680px] px-2.5 py-3 sm:px-4 sm:py-4">
+        <main className="mx-auto w-full max-w-[1680px] px-2.5 py-3 sm:px-4 sm:py-4">
           {children}
         </main>
         <GlobalCardHoverZoom />

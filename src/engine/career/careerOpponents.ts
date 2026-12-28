@@ -3,7 +3,7 @@
 import { CARDS_BY_ID } from '../catalog';
 import { extractCardId } from '../duelTypes';
 import { getCareerCardPool } from './careerPool';
-import type { MtgFormatId } from '../formats';
+import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
 import type { CardDef, ManaColor } from '../types';
 
 export interface CareerOpponentDef {
@@ -33,9 +33,9 @@ const FIRST_NAMES = [
   'Ondrea', 'Vex',
 ];
 const EPITHETS = [
-  'o Impiedoso', 'da Veia Fria', 'Colecionador', 'da Tempestade',
-  'o Paciente', 'Rasga-Ceu', 'do Pacto Negro', 'a Inquebravel',
-  'Mao-de-Fogo', 'o Arquivista',
+  'da Lâmina Fria', 'da Veia Fria', 'de Ravnica', 'da Tempestade',
+  'Passo Leve', 'Rasga-Céu', 'do Pacto Negro', 'Escudo de Ferro',
+  'Mão de Fogo', 'do Arquivo',
 ];
 
 const STYLE_COLORS: Record<string, ManaColor[]> = {
@@ -58,11 +58,11 @@ export function getCareerOpponent(index: number): CareerOpponentDef {
   const styleIdx = ((index % 50) + 50) % 50;
   const style = OPPONENT_STYLES[styleIdx % 10];
   const difficulty = (Math.floor(styleIdx / 10) % 5) + 1;
-  const name = `${FIRST_NAMES[(styleIdx * 3 + 1) % 10]} ${EPITHETS[(styleIdx * 7 + 3) % 10]}`;
+  const name = `${FIRST_NAMES[(styleIdx * 3 + 1) % 10]} ${EPITHETS[(styleIdx * 7 + Math.floor(styleIdx / 10) * 3 + 3) % 10]}`;
   return {
     id: `career-npc-${styleIdx}`,
     name,
-    title: `${style} - Tier ${difficulty}`,
+    title: `${style} · nível ${difficulty}`,
     style,
     difficulty,
     seed: 1337 + styleIdx * 7919,
@@ -109,6 +109,7 @@ export function buildCareerOpponentDeck(
   });
   const rng = rngFrom(opponent.seed);
   const spells: CardDef[] = [];
+  const maxCopies = MTG_FORMATS_BY_ID.get(formatId)?.maxCopies ?? 4;
   const maxCmc = opponent.difficulty <= 2 ? 4 : opponent.difficulty <= 4 ? 6 : 8;
   const scored = pool.filter((c) => (c.cmc ?? 0) <= maxCmc);
   const bombs = pool
@@ -122,14 +123,15 @@ export function buildCareerOpponentDeck(
       spells.push(working.splice(idx, 1)[0]);
     }
   };
-  const budget = 36 - Math.min(bombs.length, 6);
-  pickN(scored, budget);
-  spells.push(...bombs);
+  // Finishers first: the 36 spell slots fill up in order, so they used to be cut.
+  spells.push(...bombs.slice(0, Math.min(6, opponent.difficulty)));
+  pickN(scored, 36);
 
   const deck: string[] = [];
   const counts = new Map<string, number>();
   for (const card of spells) {
-    const copies = card.tierCap === 'COMMON' ? 4 : card.tierCap === 'UNCOMMON' ? 3 : 2;
+    const wanted = card.tierCap === 'COMMON' ? 4 : card.tierCap === 'UNCOMMON' ? 3 : 2;
+    const copies = Math.min(maxCopies, wanted);
     for (let i = 0; i < copies && deck.length < 36; i += 1) {
       deck.push(card.id);
       counts.set(card.id, (counts.get(card.id) ?? 0) + 1);

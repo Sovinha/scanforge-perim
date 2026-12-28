@@ -33,6 +33,7 @@ import {
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { getTokenArtUrl } from '@/engine/tokenArt';
 import type { CardDef, ManaColor } from '@/engine/types';
+import { ManaText } from './ManaText';
 import { MtgManaIcon } from './MtgManaIcon';
 
 export function KeywordSvgIcon({
@@ -751,9 +752,11 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         !canBlockNow &&
         !isAttacking && (
         <span
-          className={`pointer-events-none absolute -bottom-5 left-1/2 z-30 flex min-h-[26px] max-w-[max(100%,96px)] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-2.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 animate-[pill-in_220ms_ease-out] ${abilityPill.tone}`}
+          className={`pointer-events-none absolute -bottom-5 left-1/2 z-30 flex min-h-[26px] w-max max-w-[max(118%,150px)] -translate-x-1/2 items-center justify-center rounded-[9px] border border-white/25 px-2 py-0.5 text-center font-readable text-[11.5px] font-bold leading-tight shadow-[0_4px_12px_rgba(0,0,0,0.7)] animate-[pill-in_220ms_ease-out] ${abilityPill.tone}`}
         >
-          <span className="truncate">{abilityPill.text}</span>
+          <span className="line-clamp-2">
+            <ManaText text={abilityPill.text} />
+          </span>
         </span>
       )}
     </div>

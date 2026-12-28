@@ -1,238 +1,317 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { Layers, ShoppingCart, Trophy } from 'lucide-react';
+import { BookOpen, Layers, Medal, PackageOpen, Swords } from 'lucide-react';
 import {
+  CAREER_MYTHIC_PITY,
+  claimCareerAchievement,
+  claimCareerAlbum,
+  claimCareerDailyBonus,
+  claimCareerEmailReward,
+  claimCareerLevels,
+  claimCareerMission,
   clearCareerSave,
+  CAREER_ACHIEVEMENTS,
   createCareerSave,
+  getCareerAlbum,
+  getCareerBoosterPayment,
+  getCareerBoosterPrice,
+  getCareerEdition,
+  getUnclaimedAlbumMilestones,
+  isAchievementReady,
   loadCareerSave,
+  markCareerInboxRead,
+  prepareEditionBooster,
   purchaseCareerBooster,
   refreshCareerWeek,
-  saveCareerSave,
+  resolveCareerMatch,
   resolvePreMatchStake,
-  claimCareerEmailReward,
+  saveCareerSave,
   startCareerEvent,
   type CareerBasicDeckId,
-  type CareerBoosterOutcome,
-  type CareerDeckState,
+  type CareerReward,
   type CareerSave,
 } from '@/engine/career';
+import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import type { MtgFormatId } from '@/engine/formats';
-import type { CardDef } from '@/engine/types';
 import { playSfx } from '@/engine/sfx';
 import { CareerSetup } from '@/components/career/CareerSetup';
+import { CareerHeader } from '@/components/career/CareerHeader';
 import { CareerHub } from '@/components/career/CareerHub';
-import { CareerDeckbuilder } from '@/components/career/CareerDeckbuilder';
-import { CareerMarket } from '@/components/career/CareerMarket';
-import { CareerBoosterModal } from '@/components/career/CareerBoosterModal';
-import { GamePanel } from '@/components/ui/GameControls';
+import { CareerDialog } from '@/components/career/CareerDialog';
+import { CareerInbox } from '@/components/career/CareerInbox';
+import { CareerMatchIntro } from '@/components/career/CareerMatchIntro';
+import { CareerRewardPopup } from '@/components/career/CareerRewardPopup';
+import { GameButton } from '@/components/ui/GameControls';
 
-type CareerTab = 'CIRCUIT' | 'DECK' | 'MARKET';
+const TabLoading = () => <div className="page-hero animate-pulse" aria-label="Carregando" />;
+const CareerBoosters = dynamic(() => import('@/components/career/CareerBoosters').then((m) => m.CareerBoosters), { loading: TabLoading });
+const CareerAlbum = dynamic(() => import('@/components/career/CareerAlbum').then((m) => m.CareerAlbum), { loading: TabLoading });
+const CareerAchievements = dynamic(() => import('@/components/career/CareerAchievements').then((m) => m.CareerAchievements), { loading: TabLoading });
+const CareerDeckbuilder = dynamic(() => import('@/components/career/CareerDeckbuilder').then((m) => m.CareerDeckbuilder), { loading: TabLoading });
+const CareerBoosterOpening = dynamic(() => import('@/components/career/CareerBoosterOpening').then((m) => m.CareerBoosterOpening));
 
-const CAREER_TABS: Array<{
-  id: CareerTab;
-  label: string;
-  icon: typeof Trophy;
-}> = [
-  { id: 'CIRCUIT', label: 'Circuito', icon: Trophy },
-  { id: 'DECK', label: 'Deck', icon: Layers },
-  { id: 'MARKET', label: 'Mercado', icon: ShoppingCart },
-];
+const TABS = [
+  { id: 'circuit', label: 'Circuito', icon: Swords },
+  { id: 'market', label: 'Boosters', icon: PackageOpen },
+  { id: 'album', label: 'Álbum', icon: BookOpen },
+  { id: 'deck', label: 'Deck', icon: Layers },
+  { id: 'achievements', label: 'Conquistas', icon: Medal },
+] as const;
+
+type CareerTab = (typeof TABS)[number]['id'];
 
 export default function CareerPage() {
   const router = useRouter();
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
-  const [showBooster, setShowBooster] = useState(false);
+  const [tab, setTabState] = useState<CareerTab>('circuit');
+  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | null>(null);
+  const [showIntro, setShowIntro] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [reward, setReward] = useState<{ title: string; reward: CareerReward } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [tab, setTab] = useState<CareerTab>('CIRCUIT');
-
-  useEffect(() => {
-    const loaded = loadCareerSave();
-    if (loaded) {
-      const refreshed = refreshCareerWeek(loaded);
-      saveCareerSave(refreshed);
-      setSave(refreshed);
-    }
-    try {
-      const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'market') setTab('MARKET');
-      else if (tabParam === 'deck') setTab('DECK');
-    } catch {
-      // ignore invalid URL
-    }
-    setHydrated(true);
-  }, []);
-
-  const notify = useCallback((message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast(null), 2800);
-  }, []);
+  const [testMode, setTestMode] = useState(false);
+  // Async booster opening must always pay from the newest save.
+  const saveRef = useRef<CareerSave | null>(null);
+  const toastTimer = useRef(0);
 
   const persist = useCallback((next: CareerSave) => {
+    saveRef.current = next;
     saveCareerSave(next);
     setSave(next);
   }, []);
 
-  const handleStart = useCallback(
-    (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId) => {
-      const created = createCareerSave({ formatId, basicDeckId });
-      persist(created);
-      notify('Carreira iniciada! Boa sorte no circuito.');
-    },
-    [notify, persist]
-  );
+  useEffect(() => {
+    // Downloaded cards must be back in the catalog before the collection is read.
+    hydrateDynamicCardsFromStorage();
+    const loaded = loadCareerSave();
+    if (loaded) persist(refreshCareerWeek(loaded));
+    const params = new URLSearchParams(window.location.search);
+    const wanted = TABS.find((t) => t.id === params.get('tab'));
+    if (wanted) setTabState(wanted.id);
+    setTestMode(process.env.NODE_ENV !== 'production' || params.get('dev') === '1');
+    setHydrated(true);
+    return () => window.clearTimeout(toastTimer.current);
+  }, [persist]);
 
-    const handleStakeDecision = useCallback(
-    (accept: boolean) => {
-      if (!save) return;
-      const next = resolvePreMatchStake(save, accept);
+  const setTab = useCallback((next: CareerTab) => {
+    playSfx('CLICK');
+    setTabState(next);
+    const url = new URL(window.location.href);
+    if (next === 'circuit') url.searchParams.delete('tab');
+    else url.searchParams.set('tab', next);
+    window.history.replaceState(null, '', url);
+  }, []);
+
+  const notify = useCallback((message: string) => {
+    window.clearTimeout(toastTimer.current);
+    setToast(message);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3200);
+  }, []);
+
+  /** Applies a claim and celebrates whatever it added to the save. */
+  const claim = useCallback(
+    (title: string, action: (current: CareerSave) => CareerSave) => {
+      const before = saveRef.current;
+      if (!before) return;
+      const next = action(before);
+      if (next === before) return;
       persist(next);
-      notify(
-        accept
-          ? 'Aposta aceita: vencer paga o dobro de volta!'
-          : 'Aposta recusada.',
-      );
+      playSfx('QUEST_CLAIM');
+      setReward({
+        title,
+        reward: {
+          gold: next.gold - before.gold,
+          boosters: (next.freeBoosterCredits ?? 0) - (before.freeBoosterCredits ?? 0),
+        },
+      });
     },
-    [save, persist, notify]
+    [persist]
   );
-const handleStartEvent = useCallback(
-    (eventId: string) => {
-      if (!save) return;
-      const res = startCareerEvent(save, eventId);
-      if (!res.ok || !res.save) {
-        playSfx('SCAN_ALERT');
-        notify(res.error ?? 'Não foi possível entrar no evento.');
-        return;
-      }
-      persist(res.save);
-      router.push('/duel?careerMode=1&autostart=1');
-    },
-    [notify, persist, router, save]
-  );
+  const closeReward = useCallback(() => setReward(null), []);
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const closeIntro = useCallback(() => setShowIntro(false), []);
+  const closeOpening = useCallback(() => setOpening(null), []);
 
-  const handleOpenBooster = useCallback(() => {
+  const handleStart = (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId) => {
+    persist(createCareerSave({ formatId, basicDeckId }));
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleStartEvent = (eventId: string) => {
     if (!save) return;
-    setShowBooster(true);
-  }, [save]);
+    const res = startCareerEvent(save, eventId);
+    if (!res.ok || !res.save) {
+      playSfx('SCAN_ALERT');
+      notify(res.error ?? 'Não foi possível entrar no evento.');
+      return;
+    }
+    playSfx('ATTACK');
+    persist(res.save);
+    setShowIntro(true);
+  };
 
-  const handlePurchaseBooster = useCallback(
-    (
-      setCode: string,
-      setName: string,
-      remotePool?: CardDef[]
-    ): {
-      ok: boolean;
-      error?: string;
-      outcome?: CareerBoosterOutcome;
-    } => {
-      if (!save) return { ok: false, error: 'Carreira não carregada.' };
-      const res = purchaseCareerBooster(save, { setCode, setName, remotePool });
-      if (!res.ok || !res.save || !res.outcome) {
-        return { ok: false, error: res.error ?? 'Falha ao abrir booster.' };
+  const handlePlay = () => {
+    if (!save) return;
+    // Sitting down without answering the bet is a "no".
+    if (save.pendingMatch?.preEvent?.kind === 'STAKE_CHOICE' && !save.pendingMatch.stakeSettled) {
+      persist(resolvePreMatchStake(save, false));
+    }
+    playSfx('PORTAL');
+    router.push('/duel?careerMode=1&autostart=1');
+  };
+
+  const handleOpenPack = useCallback(
+    async (setCode: string) => {
+      const current = saveRef.current;
+      if (!current) return { ok: false, error: 'Carreira não carregada.' };
+      if (!getCareerBoosterPayment(current, setCode)) {
+        return { ok: false, error: `Faltam ${getCareerBoosterPrice(setCode) - current.gold} Gold para este booster.` };
       }
+      const prep = await prepareEditionBooster(setCode, {
+        formatId: current.formatId,
+        rngSeed: current.rngSeed,
+        rngCursor: current.rngCursor,
+        guaranteeMythic: (current.mythicPity ?? 0) >= CAREER_MYTHIC_PITY,
+      });
+      if (!prep.ok) return { ok: false, error: prep.error };
+      const res = purchaseCareerBooster(saveRef.current ?? current, {
+        setCode,
+        setName: getCareerEdition(setCode)?.name,
+        pack: prep.pack,
+      });
+      if (!res.ok || !res.save || !res.outcome) return { ok: false, error: res.error };
       persist(res.save);
       return { ok: true, outcome: res.outcome };
     },
-    [persist, save]
+    [persist]
   );
 
-  const handleUpdateDeck = useCallback(
-    (deck: CareerDeckState) => {
-      if (!save) return;
-      persist({ ...save, deck });
-    },
-    [persist, save]
-  );
+  if (!hydrated) return <TabLoading />;
+  if (!save) return <CareerSetup onStart={handleStart} />;
 
-  const handleReset = useCallback(() => {
-    clearCareerSave();
-    setSave(null);
-    setShowBooster(false);
-    notify('Carreira reiniciada.');
-  }, [notify]);
-
-  if (!hydrated) {
-    return (
-      <GamePanel
-        tone="obsidian"
-        className="mx-auto max-w-xl py-16 text-center text-sm text-slate-300"
-      >
-        Carregando circuito...
-      </GamePanel>
-    );
-  }
+  const badges: Partial<Record<CareerTab, number>> = {
+    achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
+    album: [...getCareerAlbum(save)].filter(([code, ids]) => getUnclaimedAlbumMilestones(save, code, ids.length).length > 0).length,
+  };
 
   return (
-    <div className="space-y-4">
-      {!save ? (
-        <CareerSetup onStart={handleStart} />
-      ) : (
-        <>
-          <div className="flex items-center gap-1 rounded-[7px] border border-[#6f5322]/60 bg-black/45 p-1">
-            {CAREER_TABS.map(({ id, label, icon: Icon }) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    playSfx('CLICK');
-                    setTab(id);
-                  }}
-                  className={`inline-flex items-center gap-1.5 rounded-[5px] border px-3 py-1.5 font-display text-xs font-bold transition ${
-                    active
-                      ? 'border-[#e8be6c] bg-[#2e2310] text-[#f6dc9c]'
-                      : 'border-transparent text-slate-400 hover:bg-white/[0.04] hover:text-slate-100'
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+    <div className="mx-auto max-w-[1500px] space-y-6 pb-10">
+      <nav aria-label="Seções da carreira" className="no-scrollbar relative -mx-1 flex gap-1 overflow-x-auto px-1">
+        {TABS.map(({ id, label, icon: Icon }) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              aria-current={active ? 'page' : undefined}
+              onClick={() => setTab(id)}
+              className={`inline-flex h-11 shrink-0 items-center gap-2 rounded-lg px-4 font-display text-[15px] font-bold transition ${
+                active ? 'bg-[#f2cf84] text-[#140e04]' : 'text-slate-300 hover:bg-white/[0.07] hover:text-white'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+              {Boolean(badges[id]) && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-xs text-white">
+                  {badges[id]}
+                  <span className="sr-only"> para coletar</span>
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
 
-          {tab === 'CIRCUIT' && (
+      <div key={tab} className="page-enter space-y-7">
+        {tab === 'circuit' && (
+          <>
+            <CareerHeader
+              save={save}
+              onClaimLevels={() => claim('Subiu de nível!', claimCareerLevels)}
+              onOpenInbox={() => setDialog('INBOX')}
+              onOpenBoosters={() => setTab('market')}
+              onOpenSettings={() => setDialog('SETTINGS')}
+            />
             <CareerHub
               save={save}
               onStartEvent={handleStartEvent}
-              onStakeDecision={handleStakeDecision}
-              onClaimEmail={(emailId) => {
-                if (!save) return;
-                persist(claimCareerEmailReward(save, emailId));
-                notify('Recompensa coletada!');
-              }}
-              onOpenBooster={handleOpenBooster}
-              onReset={handleReset}
-              onNavigate={setTab}
+              onResumeMatch={() => setShowIntro(true)}
+              onClaimMission={(i) => claim('Missão cumprida!', (s) => claimCareerMission(s, i))}
+              onClaimDailyBonus={() => claim('Três de três!', claimCareerDailyBonus)}
             />
-          )}
-          {tab === 'DECK' && (
-            <CareerDeckbuilder save={save} onUpdateDeck={handleUpdateDeck} />
-          )}
-          {tab === 'MARKET' && (
-            <CareerMarket
-              save={save}
-              onSave={persist}
-              onOpenBooster={handleOpenBooster}
-              notify={notify}
-            />
-          )}
-        </>
-      )}
+          </>
+        )}
+        {tab === 'market' && <CareerBoosters save={save} onSave={persist} onOpen={setOpening} notify={notify} />}
+        {tab === 'album' && (
+          <CareerAlbum save={save} onClaim={(code) => claim('Página do álbum premiada!', (s) => claimCareerAlbum(s, code))} onBrowseBoosters={() => setTab('market')} />
+        )}
+        {tab === 'deck' && <CareerDeckbuilder save={save} onUpdateDeck={(deck) => persist({ ...save, deck })} />}
+        {tab === 'achievements' && <CareerAchievements save={save} onClaim={(id) => claim('Conquista!', (s) => claimCareerAchievement(s, id))} />}
+      </div>
 
-      {showBooster && save && (
-        <CareerBoosterModal
+      {dialog === 'INBOX' && (
+        <CareerInbox
           save={save}
-          onPurchase={handlePurchaseBooster}
-          onClose={() => setShowBooster(false)}
+          onClaim={(id) => claim('Prêmio recebido!', (s) => claimCareerEmailReward(s, id))}
+          onClose={() => {
+            persist(markCareerInboxRead(saveRef.current ?? save));
+            closeDialog();
+          }}
         />
       )}
-
+      {dialog === 'SETTINGS' && (
+        <CareerDialog title="Opções da carreira" onClose={closeDialog}>
+          <p className="text-sm leading-relaxed text-slate-200">
+            Recomeçar apaga Gold, coleção, deck, ligas e troféus desta carreira. Não dá para desfazer.
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <GameButton
+              variant="danger"
+              onClick={() => {
+                clearCareerSave();
+                saveRef.current = null;
+                setSave(null);
+                closeDialog();
+              }}
+            >
+              Apagar e recomeçar
+            </GameButton>
+            <GameButton variant="ghost" onClick={closeDialog}>
+              Manter carreira
+            </GameButton>
+          </div>
+          {testMode && (
+            <GameButton variant="arcane" className="mt-6" onClick={() => persist({ ...save, gold: save.gold + 1000 })}>
+              Teste: +1000 Gold
+            </GameButton>
+          )}
+        </CareerDialog>
+      )}
+      {showIntro && save.pendingMatch && (
+        <CareerMatchIntro
+          save={save}
+          onStake={(accept) => {
+            playSfx(accept ? 'QUEST_CLAIM' : 'CLICK');
+            persist(resolvePreMatchStake(save, accept));
+          }}
+          onPlay={handlePlay}
+          onForfeit={() => {
+            playSfx('DEFEAT');
+            persist(resolveCareerMatch(save, { won: false, turns: 0 }).save);
+            closeIntro();
+            notify('Você desistiu do duelo.');
+          }}
+          onClose={closeIntro}
+        />
+      )}
+      {opening && <CareerBoosterOpening save={save} setCode={opening} onOpenPack={handleOpenPack} onClose={closeOpening} />}
+      {reward && <CareerRewardPopup title={reward.title} reward={reward.reward} onDone={closeReward} />}
       {toast && (
-        <div className="game-hud-glass fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-[6px] px-4 py-2 font-display text-xs font-bold text-[#f6e4ba]">
+        <div role="status" className="rise-in fixed inset-x-0 bottom-6 z-[75] mx-auto w-fit max-w-[90vw] rounded-lg bg-[#1d2431] px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#f2cf84]/50">
           {toast}
         </div>
       )}

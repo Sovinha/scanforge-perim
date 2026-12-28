@@ -1,28 +1,10 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { CheckCircle2, Download, Lock, Play, RotateCcw, Trophy, Upload } from 'lucide-react';
 import {
-  ArrowRight,
-  Award,
-  BookOpen,
-  CheckCircle2,
-  Coins,
-  Compass,
-  Download,
-  Layers,
-  Lock,
-  Play,
-  RotateCcw,
-  ScanLine,
-  Sparkles,
-  Swords,
-  Trophy,
-  Upload,
-} from 'lucide-react';
-import {
-  ALL_CARDS,
   ALL_REGIONS,
   CARDS_BY_ID,
   TOP200_ARCHETYPES,
@@ -35,50 +17,28 @@ import {
 import { playSfx } from '@/engine/sfx';
 import { CUPS_BY_ID, PERIM_CUPS } from '@/engine/tournament';
 import { useGameStore } from '@/store/useGameStore';
+import { getRegionMapArtUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
+import { PageHero } from '@/components/ui/PageHero';
+import { LeagueEmblem, ProgressBar } from '@/components/career/careerUi';
 
-const MODULES = [
-  {
-    href: '/story',
-    title: 'Modo História: Guerra da Centelha',
-    meta: 'Ravnica · 7 Capítulos · 1★–6★',
-    description:
-      'Mapa interativo da Guerra da Centelha com Tezzeret, Chandra, Liliana, Gideon e Nicol Bolas em 1v1, 2v2 e 4P.',
-    icon: BookOpen,
-    accent: 'text-[#d6a954]',
-  },
-  {
-    href: '/duel',
-    title: 'Duelo Livre (NPCs)',
-    meta: '1v1 · 2v2 · 4P · Cara ou Coroa',
-    description:
-      'Mesa estilo EDHPlay com cartas ampliadas, marcadores automáticos, triggers, Zona COM e níveis 1★–6★.',
-    icon: Swords,
-    accent: 'text-rose-400',
-  },
-  {
-    href: '/play',
-    title: 'Mapa de Exploração & Scan',
-    meta: '14 Regiões · Radar Aleatório',
-    description:
-      'Explore as regiões de Cores, Guildas e Fendas, capture anomalias de Scan e desafie em 1v1, 2v2 ou 4P.',
-    icon: Compass,
-    accent: 'text-emerald-400',
-  },
-  {
-    href: '/deckbuilder',
-    title: 'Deckbuilder & Top 200',
-    meta: `${TOP200_ARCHETYPES.length} Arquétipos · ${ALL_CARDS.length} Cartas`,
-    description:
-      'Monte decks com curva de mana, escolha seu Comandante, clone listas ou inspecione o Codex de cartas reais.',
-    icon: Layers,
-    accent: 'text-[#5ec2e6]',
-  },
-] as const;
+const MODES = [
+  { href: '/duel', title: 'Mesa de duelo', description: 'Jogue contra a IA em 1v1, 2v2 ou mesa de quatro.', art: "Duelist's Heritage" },
+  { href: '/pvp', title: 'PvP online', description: 'Crie uma sala e desafie um amigo.', art: 'Lightning Bolt' },
+  { href: '/draft', title: 'Draft e Selado', description: 'Abra boosters e monte o deck na hora.', art: 'Ponder' },
+  { href: '/tower', title: 'Torre', description: '100 andares, cada vez mais difíceis.', art: 'Reliquary Tower' },
+  { href: '/story', title: 'Modo História', description: 'Reviva as grandes guerras do Magic, da Guerra dos Irmãos à Guerra da Centelha.', art: 'Nicol Bolas, Dragon-God', wide: true },
+  { href: '/play', title: 'Mapa de Perim', description: 'Explore regiões e capture cartas.', art: 'Expedition Map' },
+  { href: '/deckbuilder', title: 'Decks', description: `${TOP200_ARCHETYPES.length} arquétipos prontos para copiar.`, art: 'Open the Armory' },
+];
+
+const SAVE_BUTTON =
+  'inline-flex h-10 items-center gap-2 rounded-lg px-3.5 font-semibold text-slate-200 ring-1 ring-white/15 transition hover:text-white hover:ring-white/40';
+const CTA_CLASS =
+  'arena-cta-shimmer inline-flex h-12 items-center rounded-lg bg-gradient-to-b from-[#f2cf84] to-[#b8862f] px-7 font-display text-lg font-bold text-[#140e04] shadow-[0_4px_0_#4a3512] transition hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_#4a3512]';
+const PANEL = 'rounded-xl bg-[#10141d] p-4 ring-1 ring-white/[0.07] sm:p-5';
 
 export default function DashboardPage() {
   const router = useRouter();
-  const gold = useGameStore((state) => state.gold);
-  const scanShards = useGameStore((state) => state.scanShards);
   const scans = useGameStore((state) => state.scans);
   const decks = useGameStore((state) => state.decks);
   const activeDeckId = useGameStore((state) => state.activeDeckId);
@@ -103,6 +63,21 @@ export default function DashboardPage() {
   const resetSave = useGameStore((state) => state.resetSave);
 
   const [toast, setToast] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [career, setCareer] = useState<{ place: number; gold: number; league: number; leagueName: string } | null>(null);
+  // Loaded after the page is up: only the career tile needs this code.
+  useEffect(() => {
+    void Promise.all([
+      import('@/engine/career/careerStorage'),
+      import('@/engine/career/careerLogic'),
+      import('@/engine/career/careerProgress'),
+    ]).then(([storage, logic, progress]) => {
+      const save = storage.loadCareerSave();
+      if (!save) return;
+      const league = progress.getCareerLeague(save);
+      setCareer({ place: logic.getCareerSeasonView(save).place, gold: save.gold, league: league.index, leagueName: league.name });
+    });
+  }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeCup = activeTournament
@@ -154,10 +129,6 @@ export default function DashboardPage() {
     ownedGearCount: ownedGearIds.length,
   };
 
-  const colorRegions = ALL_REGIONS.filter((r) => r.category === 'COLOR');
-  const guildRegions = ALL_REGIONS.filter((r) => r.category === 'GUILD');
-  const riftRegions = ALL_REGIONS.filter((r) => r.category === 'RIFT');
-
   const jumpToRegion = (regionId: string, unlockReq: number) => {
     const unlocked =
       unlockReq <= totalDuelWins || unlockedRegionIds.includes(regionId);
@@ -168,219 +139,114 @@ export default function DashboardPage() {
   };
 
   return (
-    <div className="space-y-5">
-      {/* RPG Hero Hub Header + Profile Summary Strip */}
-      <section className="game-surface-gold rounded-[9px] p-4 sm:p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-[#d6a954]/30 bg-[#d6a954]/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-[#f0cb7f]">
-                <Award className="h-3.5 w-3.5" />
-                Nv.{levelInfo.level} · {levelInfo.rankTitle}
+    <div className="mx-auto max-w-[1500px] space-y-6 pb-8">
+      <PageHero
+        art="Interplanar Beacon"
+        title="Bem-vindo a Perim"
+        artPosition="50% 45%"
+        className="!min-h-[270px]"
+        description={`${levelInfo.rankTitle}, nível ${levelInfo.level}. Seu deck ativo é ${activeDeck?.name ?? 'o inicial'}.`}
+      >
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+          <Link href="/duel" onClick={() => playSfx('PORTAL')} className={CTA_CLASS}>
+            Jogar agora
+          </Link>
+          <div className="w-56">
+            <p className="mb-1.5 flex justify-between text-sm text-slate-200">
+              <span>Próximo nível</span>
+              <span className="tabular-nums">
+                {levelInfo.currentLevelXp} / {levelInfo.nextLevelXp} XP
               </span>
-              <span className="font-mono text-[11px] text-slate-400">
-                {levelInfo.currentLevelXp}/{levelInfo.nextLevelXp} XP
-              </span>
-            </div>
-            <h1 className="font-display text-3xl font-extrabold uppercase tracking-tight text-[#f2eee7] drop-shadow-[0_2px_10px_rgba(214,169,84,0.35)] sm:text-4xl lg:text-5xl">
-              ScanForge: Planeswalker&apos;s Perim
-            </h1>
-            <p className="font-display text-sm font-semibold tracking-wide text-[#d6a954] drop-shadow-[0_1px_6px_rgba(214,169,84,0.3)] sm:text-base">
-              Domine o Multiverso · Regras Oficiais MTG 2026
             </p>
-            <div className="h-1.5 w-full max-w-sm overflow-hidden rounded-full bg-white/[0.07]">
-              <div
-                className="h-full rounded-full bg-[#d6a954] transition-all"
-                style={{ width: `${levelInfo.pct}%` }}
-              />
-            </div>
-          </div>
-
-          {/* Compact Inline Metrics & Save Controls */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center divide-x divide-white/[0.08] rounded-lg border border-white/[0.08] bg-[#0a0d13] text-xs">
-              <div className="flex items-center gap-1.5 px-3 py-2">
-                <Coins className="h-3.5 w-3.5 text-[#d6a954]" />
-                <span className="font-mono font-bold text-white">{gold}</span>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-2">
-                <Sparkles className="h-3.5 w-3.5 text-[#5ec2e6]" />
-                <span className="font-mono font-bold text-white">
-                  {scanShards}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-2">
-                <ScanLine className="h-3.5 w-3.5 text-slate-400" />
-                <span className="font-mono font-bold text-white">
-                  {scans.length}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 px-3 py-2">
-                <Trophy className="h-3.5 w-3.5 text-emerald-400" />
-                <span className="font-mono font-bold text-white">
-                  {totalDuelWins}V
-                </span>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleExportSave}
-                title="Exportar Save"
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0a0d13] px-2.5 py-2 font-display text-xs font-medium text-slate-300 hover:border-white/25 hover:text-white"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Backup</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Importar Save"
-                className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0a0d13] px-2.5 py-2 font-display text-xs font-medium text-slate-300 hover:border-white/25 hover:text-white"
-              >
-                <Upload className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Importar</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="application/json"
-                onChange={handleImportFile}
-                className="hidden"
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  playSfx('CLICK');
-                  resetSave();
-                }}
-                title="Resetar Save"
-                className="inline-flex items-center gap-1 rounded-lg border border-rose-500/25 bg-[#0a0d13] px-2.5 py-2 font-display text-xs font-medium text-rose-300 hover:border-rose-400/50"
-              >
-                <RotateCcw className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <ProgressBar value={levelInfo.pct} max={100} label="Experiência" />
           </div>
         </div>
+      </PageHero>
 
-        {toast && (
-          <p className="mt-3 border-t border-white/[0.06] pt-2.5 text-xs text-emerald-400">
-            {toast}
-          </p>
-        )}
-      </section>
+      {toast && (
+        <p role="status" className="rise-in rounded-lg bg-emerald-950/60 px-4 py-3 text-sm text-emerald-200 ring-1 ring-emerald-400/30">
+          {toast}
+        </p>
+      )}
 
-      {/* Primary 4 Navigation Cards */}
-      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {MODULES.map((mod) => {
-          const Icon = mod.icon;
-          return (
-            <Link
-              key={mod.href}
-              href={mod.href}
-              onClick={() => playSfx('CLICK')}
-              className="game-surface card-hover-lift group flex flex-col justify-between gap-4 p-4"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <Icon className={`h-5 w-5 ${mod.accent}`} />
-                  <span className="font-mono text-[10px] text-slate-500">
-                    {mod.meta}
-                  </span>
-                </div>
-                <div>
-                  <h2 className="font-display text-base font-bold text-white group-hover:text-[#f0cb7f] transition-colors">
-                    {mod.title}
-                  </h2>
-                  <p className="mt-1 font-readable text-xs leading-relaxed text-slate-400">
-                    {mod.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5 font-display text-xs font-semibold text-slate-300 group-hover:text-white">
-                <span>
-                  {mod.href === '/deckbuilder'
-                    ? `Deck: ${activeDeck?.name ?? 'Inicial'}`
-                    : 'Entrar'}
-                </span>
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-1" />
-              </div>
-            </Link>
-          );
-        })}
+      <section aria-label="Modos de jogo" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 lg:grid-rows-[repeat(3,190px)]">
+        <Link href="/career" onClick={() => playSfx('CLICK')} className="art-tile col-span-2 row-span-2 flex min-h-[260px] flex-col justify-end p-5 sm:p-6">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={getScryfallArtCropByExactName('Arena of Glory')} alt="" className="art-tile-img" />
+          <span className="font-display text-3xl font-extrabold text-[#fbeecb]">Carreira</span>
+          <span className="mt-1 max-w-md text-sm leading-relaxed text-slate-200">
+            {career
+              ? `Você está em ${career.place}º lugar na temporada, com ${career.gold} Gold na banca.`
+              : 'Comece com um deck simples, abra boosters de todas as edições e suba da Liga Bronze à Mítica.'}
+          </span>
+          {career && (
+            <span className="mt-4 flex items-center gap-3">
+              <LeagueEmblem league={career.league} size={48} />
+              <span className="font-display text-lg font-bold text-white">Liga {career.leagueName}</span>
+            </span>
+          )}
+        </Link>
+        {MODES.map((mode) => (
+          <Link
+            key={mode.href}
+            href={mode.href}
+            onClick={() => playSfx('CLICK')}
+            className={`art-tile flex min-h-[170px] flex-col justify-end p-4 ${mode.wide ? 'col-span-2' : ''}`}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={getScryfallArtCropByExactName(mode.art)} alt="" loading="lazy" decoding="async" className="art-tile-img" />
+            <span className="font-display text-lg font-bold text-[#fbeecb]">{mode.title}</span>
+            <span className="mt-0.5 text-[13px] leading-snug text-slate-200">{mode.description}</span>
+          </Link>
+        ))}
       </section>
 
       {/* Split Lower Deck: Regions + Tournaments */}
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
         {/* Fast-Travel Regions */}
-        <section className="game-surface p-4 xl:col-span-7">
+        <section className={`${PANEL} xl:col-span-7`}>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-white">
-              Portais do Nexus
+            <h2 className="font-display text-lg font-bold text-[#f6e4ba]">
+              Portais
             </h2>
-            <span className="font-mono text-[11px] text-slate-500">
+            <span className="text-[13px] text-slate-400">
               {unlockedRegionIds.length}/{ALL_REGIONS.length} liberadas
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {(
-              [
-                { title: 'Cores', items: colorRegions },
-                { title: 'Guildas', items: guildRegions },
-                { title: 'Fendas', items: riftRegions },
-              ] as const
-            ).map((group) => (
-              <div key={group.title} className="space-y-1.5">
-                <h3 className="font-display text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  {group.title}
-                </h3>
-                {group.items.map((reg) => {
-                  const unlocked =
-                    reg.unlockWinsRequired <= totalDuelWins ||
-                    unlockedRegionIds.includes(reg.id);
-                  return (
-                    <button
-                      key={reg.id}
-                      type="button"
-                      disabled={!unlocked}
-                      onClick={() =>
-                        jumpToRegion(reg.id, reg.unlockWinsRequired)
-                      }
-                      className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#0c1018] px-2.5 py-2 text-left transition hover:border-white/20 disabled:opacity-45"
-                    >
-                      <span className="inline-flex min-w-0 items-center gap-2 text-xs font-medium text-slate-200">
-                        <span
-                          className="h-2 w-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: reg.accentColor }}
-                        />
-                        <span className="truncate">{reg.name}</span>
-                      </span>
-                      {unlocked ? (
-                        <ArrowRight className="h-3 w-3 shrink-0 text-slate-500" />
-                      ) : (
-                        <span className="inline-flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-rose-400">
-                          <Lock className="h-2.5 w-2.5" />
-                          {reg.unlockWinsRequired}V
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+            {ALL_REGIONS.map((reg) => {
+              const unlocked = reg.unlockWinsRequired <= totalDuelWins || unlockedRegionIds.includes(reg.id);
+              return (
+                <button
+                  key={reg.id}
+                  type="button"
+                  disabled={!unlocked}
+                  onClick={() => jumpToRegion(reg.id, reg.unlockWinsRequired)}
+                  className={`art-tile flex min-h-[92px] flex-col justify-end p-3 text-left ${unlocked ? '' : 'is-locked cursor-not-allowed'}`}
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={getRegionMapArtUrl(reg.id)} alt="" loading="lazy" decoding="async" className="art-tile-img" />
+                  <span className="text-sm font-semibold leading-tight text-white">{reg.name}</span>
+                  {!unlocked && (
+                    <span className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-300">
+                      <Lock className="h-3 w-3" aria-hidden="true" />
+                      Abre com {reg.unlockWinsRequired} {reg.unlockWinsRequired === 1 ? 'vitória' : 'vitórias'}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </section>
 
         {/* Perim Cups */}
-        <section className="game-surface p-4 xl:col-span-5">
+        <section className={`${PANEL} xl:col-span-5`}>
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-sm font-bold text-white">
-              Copas de Perim (3 Rodadas)
+            <h2 className="font-display text-lg font-bold text-[#f6e4ba]">
+              Copas de Perim
             </h2>
-            <span className="font-mono text-[11px] text-[#d6a954]">
+            <span className="text-[13px] text-[#d6a954]">
               Troféus:{' '}
               {(tournamentsWon.CUP_COLORS ?? 0) +
                 (tournamentsWon.CUP_GUILDS ?? 0) +
@@ -400,7 +266,7 @@ export default function DashboardPage() {
                 <button
                   type="button"
                   onClick={() => abandonTournament()}
-                  className="rounded-md border border-white/10 px-2 py-1 text-[11px] text-slate-400 hover:text-white"
+                  className="rounded-md border border-white/10 px-2 py-1 text-[13px] text-slate-300 hover:text-white"
                 >
                   Encerrar
                 </button>
@@ -426,14 +292,14 @@ export default function DashboardPage() {
                       }`}
                     >
                       <div>
-                        <span className="font-mono text-[10px] text-slate-400">
+                        <span className="text-xs text-slate-400">
                           {r.stageLabel}
                         </span>
                         <p className="font-display font-semibold text-white">
                           {r.npc.name}
                         </p>
                       </div>
-                      <span className="font-mono text-[10px] text-slate-300">
+                      <span className="text-xs text-slate-300">
                         {done ? '✓ Vencida' : current ? 'Atual' : 'Bloqueada'}
                       </span>
                     </div>
@@ -468,7 +334,7 @@ export default function DashboardPage() {
                       );
                     }
                   }}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-display text-xs font-bold text-white hover:bg-emerald-500"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-display text-sm font-bold text-white hover:bg-emerald-500"
                 >
                   <Trophy className="h-3.5 w-3.5" />
                   Resgatar Troféu + PRISMATIC
@@ -487,16 +353,16 @@ export default function DashboardPage() {
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
-                        <h3 className="truncate font-display text-xs font-bold text-white">
+                        <h3 className="truncate font-display text-sm font-bold text-white">
                           {cup.name}
                         </h3>
                         {wins > 0 && (
-                          <span className="font-mono text-[10px] text-[#d6a954]">
+                          <span className="text-xs text-[#d6a954]">
                             ×{wins}
                           </span>
                         )}
                       </div>
-                      <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+                      <p className="mt-0.5 text-xs text-slate-400">
                         +{cup.rewardGold}G · +{cup.rewardShards}SH · PRISMATIC
                       </p>
                     </div>
@@ -512,7 +378,7 @@ export default function DashboardPage() {
                       }}
                       className="shrink-0 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-1.5 font-display text-xs font-semibold text-white hover:border-[#d6a954]/60 hover:text-[#f0cb7f] disabled:opacity-40"
                     >
-                      {unlocked ? 'Jogar' : `${cup.minWinsRequired}V`}
+                      {unlocked ? 'Jogar' : `${cup.minWinsRequired} ${cup.minWinsRequired === 1 ? 'vitória' : 'vitórias'}`}
                     </button>
                   </div>
                 );
@@ -523,12 +389,12 @@ export default function DashboardPage() {
       </div>
 
       {/* Compact Quests Grid */}
-      <section className="rounded-xl border border-white/[0.08] bg-[#111620] p-4">
+      <section className={PANEL}>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-sm font-bold text-white">
+          <h2 className="font-display text-lg font-bold text-[#f6e4ba]">
             Missões de Perim
           </h2>
-          <span className="font-mono text-[11px] text-slate-400">
+          <span className="text-[13px] text-slate-400">
             {claimedQuestIds.length}/{PERIM_QUESTS.length} concluídas
           </span>
         </div>
@@ -554,17 +420,17 @@ export default function DashboardPage() {
               >
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-xs font-bold text-white">
+                    <h3 className="font-display text-sm font-bold text-white">
                       {quest.title}
                     </h3>
                     {claimed && (
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
                     )}
                   </div>
-                  <p className="text-[11px] text-slate-400">
+                  <p className="text-[13px] text-slate-300">
                     {quest.description}
                   </p>
-                  <div className="flex items-center justify-between font-mono text-[10px]">
+                  <div className="flex items-center justify-between text-xs">
                     <span className="text-slate-400">
                       {clamped}/{quest.target}
                     </span>
@@ -604,6 +470,40 @@ export default function DashboardPage() {
           })}
         </div>
       </section>
+
+      <footer className="flex flex-wrap items-center gap-3 border-t border-white/[0.08] pt-5 text-sm text-slate-300">
+        <span className="mr-auto">Seu progresso fica salvo neste navegador.</span>
+        <button type="button" onClick={handleExportSave} className={SAVE_BUTTON}>
+          <Download className="h-4 w-4" /> Fazer backup
+        </button>
+        <button type="button" onClick={() => fileInputRef.current?.click()} className={SAVE_BUTTON}>
+          <Upload className="h-4 w-4" /> Restaurar backup
+        </button>
+        <input ref={fileInputRef} type="file" accept="application/json" onChange={handleImportFile} className="hidden" />
+        {confirmReset ? (
+          <span className="inline-flex flex-wrap items-center gap-3">
+            Apagar decks, coleção e progresso?
+            <button
+              type="button"
+              onClick={() => {
+                resetSave();
+                setConfirmReset(false);
+                setToast('Progresso apagado.');
+              }}
+              className={`${SAVE_BUTTON} !text-rose-200 !ring-rose-400/60`}
+            >
+              Apagar tudo
+            </button>
+            <button type="button" onClick={() => setConfirmReset(false)} className={SAVE_BUTTON}>
+              Manter
+            </button>
+          </span>
+        ) : (
+          <button type="button" onClick={() => setConfirmReset(true)} className={SAVE_BUTTON}>
+            <RotateCcw className="h-4 w-4" /> Recomeçar do zero
+          </button>
+        )}
+      </footer>
     </div>
   );
 }

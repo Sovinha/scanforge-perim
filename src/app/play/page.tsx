@@ -2,10 +2,13 @@
 
 import { useState } from 'react';
 import { Compass, Footprints, Map as MapIcon, Swords } from 'lucide-react';
-import { AtlasOfPerim } from '@/components/overworld/AtlasOfPerim';
-import MmoPerimWorld from '@/components/overworld/MmoPerimWorld';
-import { OverworldCanvas } from '@/components/overworld/OverworldCanvas';
+import dynamic from 'next/dynamic';
 import { TibiaPerimMap } from '@/components/overworld/TibiaPerimMap';
+
+// Only the map being used is downloaded.
+const AtlasOfPerim = dynamic(() => import('@/components/overworld/AtlasOfPerim').then((m) => m.AtlasOfPerim), { ssr: false });
+const OverworldCanvas = dynamic(() => import('@/components/overworld/OverworldCanvas').then((m) => m.OverworldCanvas), { ssr: false });
+const MmoPerimWorld = dynamic(() => import('@/components/overworld/MmoPerimWorld'), { ssr: false });
 
 export default function PlayPage() {
   const [view, setView] = useState<'TIBIA' | 'ATLAS' | 'CANVAS' | 'MMO'>('TIBIA');

@@ -4,7 +4,41 @@ import type { CardTierCap, DeckEntry, SideboardEntry } from '../types';
 
 export type CareerBasicDeckId = 'AGGRO' | 'MIDRANGE' | 'CONTROL';
 
-export type CareerEventType = 'SHOP_TABLE' | 'DUEL_1V1' | 'DUEL_2V2' | 'DUEL_FFA4';
+export type CareerEventType = 'SHOP_TABLE' | 'DUEL_1V1' | 'DUEL_2V2' | 'DUEL_FFA4' | 'RIVAL_BOSS';
+
+export interface CareerStats {
+  boostersOpened: number;
+  mythicsPulled: number;
+  bossesBeaten: number;
+  championships: number;
+  fastWins: number;
+  stakesWon: number;
+  multiWins: number;
+  missionsDone: number;
+}
+
+export type CareerMissionKind =
+  | 'PLAY'
+  | 'WIN'
+  | 'WIN_PAID'
+  | 'WIN_FAST'
+  | 'WIN_MULTI'
+  | 'OPEN_BOOSTER';
+
+export interface CareerDailyMission {
+  kind: CareerMissionKind;
+  label: string;
+  target: number;
+  progress: number;
+  reward: number;
+  claimed: boolean;
+}
+
+export interface CareerDaily {
+  dayKey: string;
+  missions: CareerDailyMission[];
+  bonusClaimed: boolean;
+}
 
 export interface CareerEventDef {
   id: string;
@@ -115,9 +149,12 @@ export interface CareerSave {
   freeBoosterCredits?: number;
   /** Bonus gold applied to the NEXT win (from pre-match events). */
   bonusNextWinGold?: number;
-  /** 8-week season (24 rounds) with simulated rival standings. */
+  /** Season of CAREER_SEASON_ROUNDS duels against simulated rivals. */
   season?: {
     index: number;
+    /** Duels already played this season. */
+    round?: number;
+    points?: number;
     rivals: Array<{ name: string; points: number }>;
     rivalWins: number;
   };
@@ -131,6 +168,22 @@ export interface CareerSave {
     reward: number;
     completed: boolean;
   };
+  /** League index (0 Bronze .. 5 Mítica); moves at the end of a season. */
+  league?: number;
+  xp?: number;
+  /** Highest level whose reward was already collected. */
+  claimedLevel?: number;
+  daily?: CareerDaily;
+  stats?: CareerStats;
+  claimedAchievements?: string[];
+  /** Distinct card ids pulled from each edition's boosters. */
+  album?: Record<string, string[]>;
+  /** "set:cards" milestones already collected. */
+  claimedAlbum?: string[];
+  /** Boosters opened since the last mythic. */
+  mythicPity?: number;
+  /** Week in which the rival challenge was last beaten. */
+  bossClearedWeek?: string;
   /** Fan reputation 0-100 (50+ activates the sponsor bonus). */
   fans?: number;
   /** Free booster openings per edition (from the booster counter). */
@@ -146,6 +199,7 @@ export interface CareerSave {
     claimed?: boolean;
     rewardGold?: number;
     rewardBooster?: boolean;
+    rewardBoosters?: number;
   }>;
 }
 
@@ -156,6 +210,10 @@ export interface CareerBoosterPull {
   foil: boolean;
   recycled: boolean;
   recycledGold: number;
+  /** Art of the printing from the opened edition. */
+  imageUrl?: string;
+  /** First copy the player ever owned. */
+  isNew?: boolean;
   /** False when the card came from the circuit filler pool (small editions). */
   fromEdition?: boolean;
 }
@@ -203,6 +261,18 @@ export interface CareerMatchResolveResult {
   dailyBonus: number;
   trophy?: CareerTrophy;
   postMatchEvent?: CareerPostMatchEvent;
+  xpGained?: number;
+  xpBefore?: number;
+  /** Set when this duel closed the season. */
+  seasonResult?: {
+    index: number;
+    place: number;
+    leagueBefore: number;
+    leagueAfter: number;
+    gold: number;
+    boosters: number;
+  };
+  contractCompleted?: boolean;
 }
 
 export interface CareerSetupParams {
