@@ -1,0 +1,114 @@
+{
+  "id": "wots-domri-etb-controller-filter",
+  "description": "Domri, Anarca de Bolas: entra com 3 de Lealdade e coloca +1/+1 APENAS em criaturas do controlador (filtro de controlador) — criaturas inimigas não recebem marcador.",
+  "tags": [
+    "planeswalker",
+    "triggers"
+  ],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": [
+      "forest",
+      "domri-anarch-of-bolas"
+    ],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 7
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": [
+          "domri-anarch-of-bolas#h1"
+        ],
+        "manaPool": {
+          "W": 0,
+          "U": 0,
+          "B": 0,
+          "R": 1,
+          "G": 1,
+          "C": 1
+        },
+        "battlefield": [
+          {
+            "instanceId": "p_lions",
+            "cardId": "savannah-lions",
+            "controller": "PLAYER"
+          }
+        ]
+      },
+      "AI_1": {
+        "battlefield": [
+          {
+            "instanceId": "ai_delver",
+            "cardId": "delver-of-secrets",
+            "controller": "AI_1"
+          }
+        ]
+      }
+    }
+  },
+  "actions": [
+    {
+      "op": "pushSpellToStackSmart",
+      "seatId": "PLAYER",
+      "cardInstanceId": "domri-anarch-of-bolas#h1"
+    },
+    {
+      "op": "resolveTopOfStack"
+    }
+  ],
+  "assertions": [
+    {
+      "path": "stack.length",
+      "op": "eq",
+      "value": 0,
+      "message": "Pilha vazia após resolver Domri"
+    },
+    {
+      "path": "seats.PLAYER.battlefield.length",
+      "op": "eq",
+      "value": 2,
+      "message": "Domri entra junto com a criatura pré-existente"
+    },
+    {
+      "path": "seats.PLAYER.battlefield[1].counters.loyalty",
+      "op": "eq",
+      "value": 3,
+      "message": "Domri entra com 3 de Lealdade"
+    },
+    {
+      "path": "seats.PLAYER.battlefield[1].counters.plusOne",
+      "op": "eq",
+      "value": 1,
+      "message": "Domri (criatura) também recebe o +1/+1 do próprio ETB"
+    },
+    {
+      "path": "seats.PLAYER.battlefield[0].counters.plusOne",
+      "op": "eq",
+      "value": 1,
+      "message": "Criatura aliada recebe +1/+1 do ETB de Domri"
+    },
+    {
+      "path": "seats.AI_1.battlefield[0].counters.plusOne",
+      "op": "eq",
+      "value": 0,
+      "message": "Criatura inimiga NÃO recebe marcador (filtro de controlador)"
+    },
+    {
+      "path": "triggerHistory.length",
+      "op": "eq",
+      "value": 1,
+      "message": "Exatamente 1 trigger ETB registrado para Domri"
+    }
+  ],
+  "oracleNotes": [
+    "Oracle oficial: creatures you control get +1/+0 (static); custom hybrid converte em ETB +1/+1 em todas as criaturas do controlador.",
+    "Design custom intencional (SCANFORGE_HYBRID); a fidelidade exigida é o filtro de controlador e a Lealdade inicial 3."
+  ]
+}

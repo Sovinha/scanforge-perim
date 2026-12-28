@@ -1,0 +1,99 @@
+{
+  "id": "wots-dreadhorde-butcher-combat-death",
+  "description": "Açougueiro da Horda Medonha: ao morrer causa dano igual ao seu poder (2, com marcador +1/+1) ao oponente; dano de combate a jogador gera +1/+1.",
+  "tags": [
+    "combat",
+    "triggers"
+  ],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": [
+      "swamp",
+      "dreadhorde-butcher"
+    ],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 13
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "battlefield": [
+          {
+            "instanceId": "p_butcher",
+            "cardId": "dreadhorde-butcher",
+            "controller": "PLAYER",
+            "counters": {
+              "plusOne": 1
+            }
+          }
+        ]
+      },
+      "AI_1": {
+        "battlefield": [
+          {
+            "instanceId": "ai_titan",
+            "cardId": "sun-titan-warden",
+            "controller": "AI_1"
+          }
+        ]
+      }
+    }
+  },
+  "actions": [
+    {
+      "op": "declareAttackers",
+      "attackerIds": [
+        "p_butcher"
+      ],
+      "defenderSeatId": "AI_1"
+    },
+    {
+      "op": "assignBlockers",
+      "blockerPairs": [
+        {
+          "attackerId": "p_butcher",
+          "blockerId": "ai_titan"
+        }
+      ]
+    },
+    {
+      "op": "resolveCombat"
+    }
+  ],
+  "assertions": [
+    {
+      "path": "seats.AI_1.life",
+      "op": "eq",
+      "value": 18,
+      "message": "20 - 2 (trigger de morte, poder 2 com o marcador +1/+1 pré-aplicado)"
+    },
+    {
+      "path": "seats.PLAYER.battlefield.length",
+      "op": "eq",
+      "value": 0,
+      "message": "Açougueiro 2/2 morre ao bloquear contra o Titã 6/6"
+    },
+    {
+      "path": "seats.AI_1.battlefield.length",
+      "op": "eq",
+      "value": 1,
+      "message": "Titã 6/6 sobrevive ao dano de 2"
+    },
+    {
+      "path": "triggerHistory.length",
+      "op": "gte",
+      "value": 1,
+      "message": "Trigger de morte registrado"
+    }
+  ],
+  "oracleNotes": [
+    "Oracle oficial: whenever Butcher deals combat damage to a player or planeswalker, put a +1/+1 counter on it; when it dies, it deals damage equal to its power to target opponent.",
+    "Implementação segue o Oracle: dano de combate a jogador gera marcador; morte dispara dano = poder atual."
+  ]
+}

@@ -1,0 +1,98 @@
+{
+  "id": "wots-tezzeret-etb-artifact-drain",
+  "description": "Tezzeret, Mestre da Ponte: entra com 5 de Lealdade; ETB drena vida de cada inimigo igual ao número de artefatos que você controla (mín. 2) e o controlador ganha essa quantidade.",
+  "tags": [
+    "planeswalker",
+    "triggers"
+  ],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": [
+      "island",
+      "tezzeret-master-of-the-bridge"
+    ],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 11
+  },
+  "setup": {
+    "activeSeatId": "PLAYER",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "hand": [
+          "tezzeret-master-of-the-bridge#h1"
+        ],
+        "manaPool": {
+          "W": 0,
+          "U": 1,
+          "B": 1,
+          "R": 0,
+          "G": 0,
+          "C": 4
+        },
+        "battlefield": [
+          {
+            "instanceId": "p_art1",
+            "cardId": "mana-crypt-relic",
+            "controller": "PLAYER"
+          },
+          {
+            "instanceId": "p_art2",
+            "cardId": "springleaf-drum",
+            "controller": "PLAYER"
+          }
+        ]
+      }
+    }
+  },
+  "actions": [
+    {
+      "op": "pushSpellToStackSmart",
+      "seatId": "PLAYER",
+      "cardInstanceId": "tezzeret-master-of-the-bridge#h1"
+    },
+    {
+      "op": "resolveTopOfStack"
+    }
+  ],
+  "assertions": [
+    {
+      "path": "seats.PLAYER.battlefield.length",
+      "op": "eq",
+      "value": 3,
+      "message": "Tezzeret entra em campo junto dos 2 artefatos"
+    },
+    {
+      "path": "seats.PLAYER.battlefield[2].counters.loyalty",
+      "op": "eq",
+      "value": 5,
+      "message": "Tezzeret entra com 5 de Lealdade"
+    },
+    {
+      "path": "seats.AI_1.life",
+      "op": "eq",
+      "value": 17,
+      "message": "Inimigo perde max(2, 2 artefatos + o proprio Tezzeret criatura-artefato) = 3 HP"
+    },
+    {
+      "path": "seats.PLAYER.life",
+      "op": "eq",
+      "value": 23,
+      "message": "Controlador ganha os mesmos 3 HP"
+    },
+    {
+      "path": "triggerHistory.length",
+      "op": "eq",
+      "value": 1,
+      "message": "Exatamente 1 trigger ETB registrado para Tezzeret"
+    }
+  ],
+  "oracleNotes": [
+    "Oracle oficial: +2 deals X damage to each opponent where X = artifacts you control, and you gain X life.",
+    "Custom hybrid converte a habilidade +2 em trigger ETB automático (design intencional); dreno/ganho simétrico por contagem de artefatos é o comportamento de fidelidade testado."
+  ]
+}
