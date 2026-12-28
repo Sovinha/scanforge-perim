@@ -114,9 +114,11 @@ export function openCareerBooster(
     const setPool = basePool.filter(
       (card) => getCanonicalSetCode(card.id)?.toLowerCase() === requestedSet
     );
-    // An edition needs at least one full pack of DISTINCT legal cards; otherwise
-    // opening it would roll the same 1–2 cards over and over ("all identical").
-    if (setPool.length >= cardCount) {
+    // The booster must come from the chosen edition whenever it has ANY legal
+    // local card. Repeat-protection in `pick()` degrades gracefully when the
+    // set is smaller than the pack (reuses `list` only as last resort). The
+    // global pool is used exclusively for editions with zero local cards.
+    if (setPool.length > 0) {
       pool = setPool;
       setName = setName ?? getCanonicalSetName(setPool[0].id);
     }

@@ -110,6 +110,47 @@ for (const [formatId, bannedId] of [
   check(`${formatId}: carta banida "${bannedId}" nunca aparece`, !found);
 }
 
+// 1b. Booster sai 100% da edição escolhida (setCode), mesmo em sets pequenos
+console.log('\n[1b] Booster respeita a edição escolhida (setCode)');
+{
+  const formatId: MtgFormatId = 'STANDARD';
+  const availability = getCareerEditionAvailability(formatId);
+  const small = [...availability.entries()]
+    .filter(([, n]) => n > 0 && n < 15)
+    .sort((a, b) => a[1] - b[1])[0];
+  check('existe uma edição pequena (1–14 cartas) no formato STANDARD', Boolean(small));
+  if (small) {
+    const [setCode, expectedCount] = small;
+    let cursor = 0;
+    let collection: Record<string, number> = {};
+    let totalPulls = 0;
+    let outside = 0;
+    for (let pack = 0; pack < 40; pack += 1) {
+      const outcome = openCareerBooster({
+        formatId,
+        collection,
+        rngSeed: 9182,
+        rngCursor: cursor,
+        cardCount: 15,
+        setCode,
+      });
+      cursor = outcome.rngCursor;
+      collection = outcome.collection;
+      totalPulls += outcome.pulls.length;
+      for (const pull of outcome.pulls) {
+        if (getCanonicalSetCode(pull.cardId)?.toLowerCase() !== setCode) {
+          outside += 1;
+        }
+      }
+    }
+    check(
+      `edição "${setCode}" (${expectedCount} cartas): ${totalPulls} pulls, todos da edição`,
+      totalPulls > 0 && outside === 0,
+      `fora da edição=${outside}`
+    );
+  }
+}
+
 // 2. Reciclagem de duplicatas
 console.log('\n[2] Reciclagem de duplicatas acima do limite de cópias');
 {
@@ -591,11 +632,14 @@ console.log('\n[9] Boosters por Edição');
   const tinyEdition = [...availability.entries()].sort((a, b) => a[1] - b[1])[0];
   if (tinyEdition && tinyEdition[1] < 15) {
     const tiny = purchaseCareerBooster(base, { setCode: tinyEdition[0] });
+    const tinyAllFromSet = (tiny.outcome?.pulls ?? []).every(
+      (p) => getCanonicalSetCode(p.cardId)?.toLowerCase() === tinyEdition[0]
+    );
     check(
-      'Edição com poucas cartas usa o pool do circuito (nunca 15 cartas iguais)',
+      'Edição com poucas cartas sai 100% da edição (repetindo dentro do pack se necessário)',
       Boolean(tiny.ok) &&
         tiny.outcome?.pulls.length === 15 &&
-        new Set(tiny.outcome.pulls.map((p) => p.cardId)).size === 15,
+        tinyAllFromSet,
       `set=${tinyEdition[0]}/${tinyEdition[1]} pulls=${tiny.outcome?.pulls
         .map((p) => p.cardId)
         .join(', ')}`

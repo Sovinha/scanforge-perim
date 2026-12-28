@@ -116,7 +116,6 @@ export function CareerBoosterModal({
   }, [availability, mainOnly, search, selectedYear]);
 
   const selectedAvailable = availability.get(selectedSet.code.toLowerCase()) ?? 0;
-  const selectedCanFillPack = selectedAvailable >= 5;
   const canAfford = save.gold >= CAREER_BOOSTER_COST;
 
   const handleOpenPack = () => {
@@ -434,11 +433,9 @@ export function CareerBoosterModal({
                       {selectedSet.name} ({selectedSet.year})
                     </h3>
                     <p className="text-xs text-slate-300">
-                      {selectedCanFillPack
-                        ? `${selectedAvailable} carta(s) desta edição disponíveis no formato.`
-                        : selectedAvailable > 0
-                          ? `Esta edição tem só ${selectedAvailable} carta(s) no formato — o booster usará o pool do circuito para não repetir a mesma carta.`
-                          : 'Esta edição não tem cartas locais no seu formato; o booster usará o pool do circuito.'}
+                      {selectedAvailable > 0
+                        ? `${selectedAvailable} carta(s) desta edição disponíveis no formato — o booster sai 100% desta edição${selectedAvailable < 15 ? ' (sets menores podem repetir cartas dentro do pacote)' : ''}.`
+                        : 'Esta edição não tem cartas locais no seu formato; o booster usará o pool do circuito.'}
                     </p>
                     <p className="font-mono text-[11px] text-slate-400">
                       15 cartas por pacote (10 comuns, 3 incomuns, 1 rara/mítica e 1 foil) · banlist e quarentena aplicadas · duplicatas reciclam em Gold
