@@ -158,14 +158,15 @@ console.log('\n[3] Economia Só Ganha Se Vencer');
   check('Evento 1v1 disponível no circuito semanal', Boolean(event1v1));
 
   if (event1v1) {
-    const start = startCareerEvent(base, event1v1.id);
+    const now = new Date('2026-12-27T12:00:00Z');
+    const start = startCareerEvent(base, event1v1.id, now);
     check(
       'Taxa de entrada é cobrada antes da partida',
       start.ok && start.save?.gold === base.gold - event1v1.entryCost,
       `gold=${start.save?.gold}`
     );
 
-    const loss = resolveCareerMatch(start.save!, { won: false, turns: 7 });
+    const loss = resolveCareerMatch(start.save!, { won: false, turns: 7 }, now);
     check(
       'Derrota não concede prêmio (Gold permanece o pós-taxa)',
       loss.goldGained === 0 &&
@@ -181,8 +182,8 @@ console.log('\n[3] Economia Só Ganha Se Vencer');
       `goldDelta=${loss.postMatchEvent?.goldDelta}`
     );
 
-    const start2 = startCareerEvent(loss.save, event1v1.id);
-    const win = resolveCareerMatch(start2.save!, { won: true, turns: 6 });
+    const start2 = startCareerEvent(loss.save, event1v1.id, now);
+    const win = resolveCareerMatch(start2.save!, { won: true, turns: 6 }, now);
     check(
       'Vitória concede prêmio + evento pós-jogo e cria troféu',
       win.goldGained >= event1v1.rewardGold &&
@@ -197,7 +198,9 @@ console.log('\n[3] Economia Só Ganha Se Vencer');
   // Mesa de Loja grátis funciona mesmo com 0 Gold (anti-softlock)
   const broke = { ...base, gold: 0 };
   const shopTable = broke.events.find((e) => e.type === 'SHOP_TABLE');
-  const freeStart = shopTable ? startCareerEvent(broke, shopTable.id) : null;
+  const freeStart = shopTable
+    ? startCareerEvent(broke, shopTable.id, new Date('2026-12-27T12:00:00Z'))
+    : null;
   check(
     'Mesa de Loja (0 Gold) desbloqueia com banca zerada',
     Boolean(freeStart?.ok) && freeStart?.save?.gold === 0
@@ -301,6 +304,7 @@ console.log('\n[6] QA de campo — fluxo de carreira e telemetria');
     seed: 2026,
     now: new Date('2026-12-27T12:00:00Z'),
   });
+  const now = new Date('2026-12-27T12:00:00Z');
 
   const goldBeforeBooster = seedSave.gold;
   const booster = purchaseCareerBooster(seedSave);
@@ -314,13 +318,13 @@ console.log('\n[6] QA de campo — fluxo de carreira e telemetria');
 
   // 1v1 — vitória
   const ev1v1 = save.events.find((e) => e.type === 'DUEL_1V1')!;
-  const started1 = startCareerEvent(save, ev1v1.id);
+  const started1 = startCareerEvent(save, ev1v1.id, now);
   check(
     'Autostart safety: partida pendente bloqueia novo evento',
     Boolean(started1.save) &&
-      startCareerEvent(started1.save!, save.events[0].id).ok === false
+      startCareerEvent(started1.save!, save.events[0].id, now).ok === false
   );
-  const win1 = resolveCareerMatch(started1.save!, { won: true, turns: 5 });
+  const win1 = resolveCareerMatch(started1.save!, { won: true, turns: 5 }, now);
   check(
     '1v1 vitória: prêmio, troféu, formato e evento pós-partida no histórico',
     win1.goldGained >= ev1v1.rewardGold &&
@@ -332,9 +336,9 @@ console.log('\n[6] QA de campo — fluxo de carreira e telemetria');
 
   // 2v2 — derrota
   const ev2v2 = save.events.find((e) => e.type === 'DUEL_2V2')!;
-  const started2 = startCareerEvent(save, ev2v2.id);
+  const started2 = startCareerEvent(save, ev2v2.id, now);
   const goldAfterFee2 = started2.save!.gold;
-  const loss2 = resolveCareerMatch(started2.save!, { won: false, turns: 8 });
+  const loss2 = resolveCareerMatch(started2.save!, { won: false, turns: 8 }, now);
   check(
     '2v2 derrota: zero prêmio, taxa não volta, pending limpo e formato logado',
     loss2.goldGained === 0 &&
@@ -347,9 +351,9 @@ console.log('\n[6] QA de campo — fluxo de carreira e telemetria');
 
   // FFA4 — derrota
   const evFfa = save.events.find((e) => e.type === 'DUEL_FFA4')!;
-  const startedFfa = startCareerEvent(save, evFfa.id);
+  const startedFfa = startCareerEvent(save, evFfa.id, now);
   const goldAfterFeeFfa = startedFfa.save!.gold;
-  const lossFfa = resolveCareerMatch(startedFfa.save!, { won: false, turns: 9 });
+  const lossFfa = resolveCareerMatch(startedFfa.save!, { won: false, turns: 9 }, now);
   check(
     'FFA4 derrota: zero prêmio e pending limpo',
     lossFfa.goldGained === 0 &&
@@ -368,8 +372,8 @@ console.log('\n[6] QA de campo — fluxo de carreira e telemetria');
   const postLabels = new Set<string>();
   for (let i = 0; i < 12; i += 1) {
     const ev = rngSave.events.find((e) => e.type === 'SHOP_TABLE')!;
-    const st = startCareerEvent(rngSave, ev.id);
-    const rr = resolveCareerMatch(st.save!, { won: true, turns: 3 });
+    const st = startCareerEvent(rngSave, ev.id, now);
+    const rr = resolveCareerMatch(st.save!, { won: true, turns: 3 }, now);
     if (rr.postMatchEvent) postLabels.add(rr.postMatchEvent.label);
     rngSave = rr.save;
   }
@@ -582,6 +586,39 @@ console.log('\n[9] Boosters por Edição');
     Boolean(noEdition.ok) &&
       noEdition.outcome?.pulls.length === 5 &&
       noEdition.outcome?.setCode === undefined
+  );
+
+  const tinyEdition = [...availability.entries()].sort((a, b) => a[1] - b[1])[0];
+  if (tinyEdition && tinyEdition[1] < 5) {
+    const tiny = purchaseCareerBooster(base, { setCode: tinyEdition[0] });
+    check(
+      'Edição com poucas cartas usa o pool do circuito (nunca 5 cartas iguais)',
+      Boolean(tiny.ok) &&
+        tiny.outcome?.pulls.length === 5 &&
+        new Set(tiny.outcome.pulls.map((p) => p.cardId)).size === 5,
+      `set=${tinyEdition[0]}/${tinyEdition[1]} pulls=${tiny.outcome?.pulls
+        .map((p) => p.cardId)
+        .join(', ')}`
+    );
+  }
+
+  let allUnique = true;
+  for (let seed = 1000; seed < 1030; seed += 1) {
+    const s = createCareerSave({
+      formatId: 'STANDARD',
+      basicDeckId: 'AGGRO',
+      seed,
+      now: new Date('2026-12-27T12:00:00Z'),
+    });
+    const r = purchaseCareerBooster(s);
+    if (!r.ok || new Set(r.outcome!.pulls.map((p) => p.cardId)).size !== 5) {
+      allUnique = false;
+      break;
+    }
+  }
+  check(
+    'Nenhum booster repete a mesma carta dentro do mesmo pacote',
+    allUnique
   );
 }
 

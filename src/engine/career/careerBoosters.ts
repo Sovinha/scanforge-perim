@@ -92,6 +92,10 @@ export function openCareerBooster(
   params: OpenCareerBoosterParams
 ): CareerBoosterOutcome {
   const basePool = getCareerBoosterPool(params.formatId);
+  const cardCount = Math.max(
+    1,
+    Math.floor(params.cardCount ?? CAREER_BOOSTER_DEFAULT_CARDS)
+  );
   const requestedSet = params.setCode?.trim().toLowerCase() || undefined;
   let pool = basePool;
   let setName = params.setName;
@@ -100,7 +104,9 @@ export function openCareerBooster(
     const setPool = basePool.filter(
       (card) => getCanonicalSetCode(card.id)?.toLowerCase() === requestedSet
     );
-    if (setPool.length > 0) {
+    // An edition needs at least one full pack of DISTINCT legal cards; otherwise
+    // opening it would roll the same 1–2 cards over and over ("all identical").
+    if (setPool.length >= cardCount) {
       pool = setPool;
       setName = setName ?? getCanonicalSetName(setPool[0].id);
     }
@@ -112,10 +118,6 @@ export function openCareerBooster(
         setName: setName ?? requestedSet.toUpperCase(),
       }
     : {};
-  const cardCount = Math.max(
-    1,
-    Math.floor(params.cardCount ?? CAREER_BOOSTER_DEFAULT_CARDS)
-  );
 
   if (pool.length === 0) {
     return {
@@ -138,9 +140,15 @@ export function openCareerBooster(
 
   let cursor = params.rngCursor;
   const rng = () => careerRandom(params.rngSeed, cursor++);
+  const usedIds = new Set<string>();
   const pick = (list: CardDef[]): CardDef => {
-    const idx = Math.floor(rng() * list.length) % list.length;
-    return list[idx];
+    // Never repeat a card within the same pack when the pool allows it.
+    const unused = list.filter((c) => !usedIds.has(c.id));
+    const source = unused.length > 0 ? unused : list;
+    const idx = Math.floor(rng() * source.length) % source.length;
+    const card = source[idx];
+    usedIds.add(card.id);
+    return card;
   };
 
   let collection: Record<string, number> = { ...params.collection };

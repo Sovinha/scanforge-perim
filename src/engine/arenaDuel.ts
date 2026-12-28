@@ -1804,17 +1804,32 @@ export function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
     }
   }
 
-  // Two-Headed Giant (Official MTG Rule 810.8a): if a teammate loses, the entire team loses immediately
+  // Team modes: a fallen teammate takes the whole team down.
+  // - Two-Headed Giant (Official MTG Rule 810.8a): any teammate falling wipes the team.
+  // - 2v2 (individual life totals): the human Planeswalker falling ends the duel for
+  //   their team, so a dead player is never credited a team victory.
+  const teamWipeTeams = new Set<TeamId>();
   if (state.twoHeadedGiant && newlyEliminated.length > 0) {
-    const fallenTeams = new Set(
-      newlyEliminated.map((e) => updatedSeats[e.seatId].teamId)
-    );
+    for (const e of newlyEliminated) {
+      teamWipeTeams.add(updatedSeats[e.seatId].teamId);
+    }
+  } else if (
+    state.format === '2V2' &&
+    newlyEliminated.some((e) => e.seatId === 'PLAYER')
+  ) {
+    const playerTeam = state.seats.PLAYER?.teamId;
+    if (playerTeam) teamWipeTeams.add(playerTeam);
+  }
+  if (teamWipeTeams.size > 0) {
+    const wipeReason = state.twoHeadedGiant
+      ? '[2HG 810.8a]'
+      : '[2v2]';
     for (const sid of state.seatOrder) {
       const s = updatedSeats[sid];
-      if (!s.eliminated && fallenTeams.has(s.teamId)) {
+      if (!s.eliminated && teamWipeTeams.has(s.teamId)) {
         updatedSeats[sid] = { ...s, eliminated: true, life: 0 };
         logs.push(
-          `💀 [2HG 810.8a] ${s.name} caiu junto com sua dupla (derrota compartilhada)!`
+          `💀 ${wipeReason} ${s.name} caiu junto com sua dupla (derrota compartilhada)!`
         );
       }
     }
@@ -1829,7 +1844,7 @@ export function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
     reason: e.reason,
     viaCommanderDamage: e.viaCommanderDamage,
   }));
-  if (state.twoHeadedGiant) {
+  if (teamWipeTeams.size > 0) {
     for (const sid of state.seatOrder) {
       if (
         updatedSeats[sid].eliminated &&
@@ -1841,7 +1856,7 @@ export function checkArenaWinner(state: ArenaDuelState): ArenaDuelState {
           victimSeatId: sid,
           victimName: updatedSeats[sid].name,
           killerSeatId: undefined,
-          reason: '2HG 810.8a (derrota compartilhada)',
+          reason: `${state.twoHeadedGiant ? '2HG 810.8a' : '2v2'} (derrota compartilhada)`,
           viaCommanderDamage: false,
         });
       }
@@ -2954,7 +2969,7 @@ function applyEtbTriggers(
       if (oracleEtbs.length > 0) {
         next = executeOracleActions(next, seatId, card, oracleEtbs, {
           sourcePermId: perm.instanceId,
-          labelPrefix: `✨ [ETB ${card.name}]`,
+          labelPrefix: `[ETB ${card.name}]`,
         });
       }
       break;
@@ -5415,7 +5430,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
       return checkArenaWinner(
         executeOracleActions(next, seatId, card, wipeMode.actions, {
           target: item.target,
-          labelPrefix: `✨ [${card.name}]`,
+          labelPrefix: `[${card.name}]`,
         })
       );
     }
@@ -5761,7 +5776,7 @@ export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
         executeOracleActions(next, seatId, card, chosenMode.actions, {
           target: item.target,
           xValue: item.xValue,
-          labelPrefix: `✨ [${card.name}${modes.length >= 2 ? ` · ${chosenMode.label}` : ''}]`,
+          labelPrefix: `[${card.name}${modes.length >= 2 ? ` · ${chosenMode.label}` : ''}]`,
         })
       );
     }
@@ -9058,7 +9073,7 @@ function executeOracleActions(
   }
 ): ArenaDuelState {
   let next = state;
-  const prefix = opts?.labelPrefix ?? `✨ [${card.name}]`;
+  const prefix = opts?.labelPrefix ?? `[${card.name}]`;
 
   for (const act of actions) {
     if (next.winnerTeam) break;
@@ -9158,7 +9173,7 @@ function executeOracleActions(
             },
             log: [
               ...next.log,
-              `${prefix} virou ${tName}${stunAdd > 0 ? ` e colocou ${stunAdd} marcador(es) de atordoamento` : ''}!`,
+              `⏳ ${prefix} virou ${tName}${stunAdd > 0 ? ` e colocou ${stunAdd} marcador(es) de atordoamento` : ''}!`,
             ],
           };
         }

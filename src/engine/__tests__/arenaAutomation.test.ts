@@ -27,6 +27,7 @@ import {
   arenaPushSpellToStack,
   arenaResolveCombat,
   arenaResolveTopOfStack,
+  checkArenaWinner,
   createArenaDuel,
   emptyCounters,
   getCardsToBottomForMulligan,
@@ -1221,6 +1222,41 @@ function runArenaAutomationTests(): void {
       'Deve registrar o aviso de deduplicação do bloqueio ilegal'
     );
     console.log('✔ Invariante de combate: bloqueador reutilizado é deduplicado (Rule 509.1f) OK');
+  }
+
+  // ---------------------------------------------------------------------------
+  // 11. 2v2 (individual life): the human Planeswalker's elimination ends the
+  //     duel for their team — a dead player is never credited a team victory.
+  // ---------------------------------------------------------------------------
+  {
+    const duel = createArenaDuel({
+      format: '2V2',
+      difficulty: 2,
+      startingLifeMode: 'STANDARD',
+      playerDeckCardIds: ['mountain', 'goblin-guide'],
+      primaryOpponent: baseNpc,
+      activeLocation: loc,
+      rng: () => 0.5,
+    });
+    let state: ArenaDuelState = {
+      ...duel,
+      seats: {
+        ...duel.seats,
+        PLAYER: { ...duel.seats.PLAYER, life: 0, lastDamageSourceSeatId: 'AI_1', lastDamageSourceTurn: 1 },
+        ALLY: { ...duel.seats.ALLY, life: 20 },
+      },
+    };
+    state = checkArenaWinner(state);
+    assert.ok(state.winnerTeam === 'B', 'Queda do Planeswalker deve derrotar o Time A no 2v2');
+    assert.ok(
+      state.seats.PLAYER.eliminated && state.seats.ALLY.eliminated,
+      'Toda a dupla do Planeswalker deve cair junto (derrota compartilhada)'
+    );
+    assert.ok(
+      state.log.some((l) => l.includes('[2v2]')),
+      'Deve registrar o wipe de equipe [2v2]'
+    );
+    console.log('✔ 2v2: eliminação do Planeswalker derruba a dupla (sem vitória póstuma) OK');
   }
 
   console.log('✔ Auto-Habilidades (opt-in), Evento de FX ABILITY_ACTIVATED & Proteção de Mana OK');
