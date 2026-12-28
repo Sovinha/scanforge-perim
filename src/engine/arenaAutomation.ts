@@ -2201,6 +2201,7 @@ export function arenaSmartAutoStep(
     state.winnerTeam ||
     state.pendingHandReveal ||
     state.pendingScry ||
+    state.stack.length > 0 ||
     state.coinFlip.status !== 'DONE' ||
     state.mulligan.status !== 'DONE'
   ) {

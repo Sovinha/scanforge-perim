@@ -16,6 +16,7 @@ import {
   isPermanentCurrentlyCreature,
   arenaResolveCombat,
   arenaResolveTopOfStack,
+  arenaSettleNewTriggers,
   createArenaDuel,
   type ArenaDuelState,
   type ArenaTarget,
@@ -456,6 +457,8 @@ export async function POST(req: Request) {
     }
   }
 
+  // Online rooms have no response window for triggers: they resolve with the action that caused them.
+  next = arenaSettleNewTriggers(room.state, next);
   room.state = next;
   if (next.winnerTeam) {
     if (next.winnerTeam === 'A') room.hostWins += 1;

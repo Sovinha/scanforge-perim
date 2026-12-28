@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import {
-  arenaPassTurn,
   arenaPushSpellToStack,
-  arenaResolveCombat,
-  arenaResolveTopOfStack,
   canCastSpellAtTarget,
   createArenaDuel,
   getArenaSpellTargetKind,
@@ -19,6 +16,9 @@ import {
 } from '../dynamicCards';
 import {
   arenaActivateCardAbilitySmart,
+  arenaResolveTopOfStack,
+  arenaResolveCombat,
+  arenaPassTurn,
 } from './helpers/settled';
 
 function makePerm(

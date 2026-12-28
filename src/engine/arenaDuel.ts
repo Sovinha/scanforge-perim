@@ -802,6 +802,30 @@ export interface ArenaCombatState {
   planeswalkerTargets?: Record<string, string>;
 }
 
+/** A triggered ability waiting on the stack (CR 603.3). Plain data, so a saved duel can resume. */
+export interface StackTrigger {
+  effect:
+    | 'ETB'
+    | 'ATTACK'
+    | 'HELLRIDER'
+    | 'DEATH'
+    | 'LEAVE'
+    | 'ALLY_DEATH_DRAW'
+    | 'RETURN_FLYING'
+    | 'EQUIPMENT_DRAW'
+    | 'EQUIPMENT_ATTACH'
+    | 'TEXT';
+  /** The source as it last existed: it may be gone when the ability resolves (CR 603.10). */
+  source: ArenaPermanent;
+  /** The other permanent the event was about (the creature that died, the Equipment that entered). */
+  subject?: ArenaPermanent;
+  /** Printed line, for effect TEXT. */
+  line?: string;
+  kind?: TriggerKind;
+  defenderSeatId?: SeatId;
+  amount?: number;
+}
+
 /** What a non-mana ability needs to resolve after its cost was paid (CR 602.2, 606). */
 export interface StackAbility {
   type:
@@ -814,7 +838,10 @@ export interface StackAbility {
     | 'CYCLING'
     | 'CLASS_LEVEL'
     | 'STATION'
-    | 'TRANSFORM';
+    | 'TRANSFORM'
+    | 'TRIGGER';
+  /** Only for type TRIGGER. */
+  trigger?: StackTrigger;
   sourcePermId?: string;
   abilityId?: string;
   loyalty?: { mode: string; delta: number; label: string; text?: string; official: boolean };
@@ -882,6 +909,10 @@ export interface ArenaDuelState {
   seats: Record<SeatId, ArenaSeatState>;
   combat: ArenaCombatState;
   stack: StackItem[];
+  /** Target fixed when the trigger was put on the stack; set only while that trigger resolves. */
+  resolvingTarget?: ArenaTarget;
+  /** Set only on the throwaway copy used to see what a trigger would do. */
+  probingTrigger?: boolean;
   turnFlags: {
     firstInstantCast: boolean;
     creaturesDiedThisTurn: boolean;
@@ -2816,6 +2847,70 @@ function arenaAmass(
  * - Banisher Priest returns its temporarily exiled card to the battlefield
  * - Skyclave Apparition gives the exiled card's owner an X/X Illusion token
  */
+/** "When this leaves the battlefield": Thragtusk, Skyclave Apparition, Keldon Marauders. */
+function resolveLeaveTrigger(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent
+): ArenaDuelState {
+  let next = state;
+  const permCard = CARDS_BY_ID.get(extractCardId(perm.cardId));
+
+  if (!perm.isToken && extractCardId(perm.cardId) === 'thragtusk') {
+    next = arenaCreateToken(next, seatId, 'BEAST');
+  }
+
+  if (
+    perm.exiledMv !== undefined &&
+    perm.exiledOwnerSeatId &&
+    next.seats[perm.exiledOwnerSeatId] &&
+    !next.seats[perm.exiledOwnerSeatId].eliminated
+  ) {
+    const ownerId = perm.exiledOwnerSeatId;
+    const xVal = Math.max(1, perm.exiledMv);
+    const ownerSeat = next.seats[ownerId];
+    const illusionPerm: ArenaPermanent = {
+      instanceId: `tok_ill_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
+      cardId: 'token-illusion',
+      controller: ownerId,
+      tapped: false,
+      summoningSickness: true,
+      tempPowerMod: 0,
+      tempToughnessMod: 0,
+      isToken: true,
+      tokenName: `Ficha Ilusão ${xVal}/${xVal}`,
+      tokenPower: xVal,
+      tokenToughness: xVal,
+      tokenKeywords: [],
+      counters: emptyCounters(),
+    };
+    const srcName =
+      CARDS_BY_ID.get(extractCardId(perm.cardId))?.name ?? perm.cardId;
+    next = {
+      ...next,
+      nextInstanceSeq: next.nextInstanceSeq + 1,
+      seats: {
+        ...next.seats,
+        [ownerId]: {
+          ...ownerSeat,
+          battlefield: [...ownerSeat.battlefield, illusionPerm],
+        },
+      },
+      log: [
+        ...next.log,
+        `👻 [LTB ${srcName}] ${ownerSeat.name} criou Ficha Ilusão ${xVal}/${xVal}!`,
+      ],
+    };
+  }
+
+  if (!perm.isToken && extractCardId(perm.cardId) === 'keldon-marauders') {
+    const eid = getEnemySeatIds(next, seatId)[0];
+    if (eid) next = applyHpDelta(next, eid, -1, permCard?.name ?? 'Keldon Marauders');
+  }
+
+  return next;
+}
+
 function applyLeaveBattlefieldTriggers(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -2844,10 +2939,6 @@ function applyLeaveBattlefieldTriggers(
         };
       }
     }
-  }
-
-  if (!perm.isToken && extractCardId(perm.cardId) === 'thragtusk') {
-    next = arenaCreateToken(next, seatId, 'BEAST');
   }
 
   // The card must still be in exile (a commander may have gone back to the command zone).
@@ -2897,52 +2988,12 @@ function applyLeaveBattlefieldTriggers(
     if (returnedDef) next = applyEtbTriggers(next, ownerId, returnPerm, returnedDef);
   }
 
+  const leaveId = perm.isToken ? '' : extractCardId(perm.cardId);
   if (
-    perm.exiledMv !== undefined &&
-    perm.exiledOwnerSeatId &&
-    next.seats[perm.exiledOwnerSeatId] &&
-    !next.seats[perm.exiledOwnerSeatId].eliminated
+    permCard &&
+    (perm.exiledMv !== undefined || leaveId === 'thragtusk' || leaveId === 'keldon-marauders')
   ) {
-    const ownerId = perm.exiledOwnerSeatId;
-    const xVal = Math.max(1, perm.exiledMv);
-    const ownerSeat = next.seats[ownerId];
-    const illusionPerm: ArenaPermanent = {
-      instanceId: `tok_ill_${ownerId.toLowerCase()}_${next.nextInstanceSeq}`,
-      cardId: 'token-illusion',
-      controller: ownerId,
-      tapped: false,
-      summoningSickness: true,
-      tempPowerMod: 0,
-      tempToughnessMod: 0,
-      isToken: true,
-      tokenName: `Ficha Ilusão ${xVal}/${xVal}`,
-      tokenPower: xVal,
-      tokenToughness: xVal,
-      tokenKeywords: [],
-      counters: emptyCounters(),
-    };
-    const srcName =
-      CARDS_BY_ID.get(extractCardId(perm.cardId))?.name ?? perm.cardId;
-    next = {
-      ...next,
-      nextInstanceSeq: next.nextInstanceSeq + 1,
-      seats: {
-        ...next.seats,
-        [ownerId]: {
-          ...ownerSeat,
-          battlefield: [...ownerSeat.battlefield, illusionPerm],
-        },
-      },
-      log: [
-        ...next.log,
-        `👻 [LTB ${srcName}] ${ownerSeat.name} criou Ficha Ilusão ${xVal}/${xVal}!`,
-      ],
-    };
-  }
-
-  if (!perm.isToken && extractCardId(perm.cardId) === 'keldon-marauders') {
-    const eid = getEnemySeatIds(next, seatId)[0];
-    if (eid) next = applyHpDelta(next, eid, -1, permCard?.name ?? 'Keldon Marauders');
+    next = queueTrigger(next, seatId, permCard, { effect: 'LEAVE', source: perm });
   }
 
   // God-Eternals: "you may put it into its owner's library third from the top".
@@ -3161,48 +3212,59 @@ function killArenaCreature(
   // Auras attached to the departing creature fall off (Rule 704.5m).
   next = detachAurasFromTarget(next, instanceId);
 
-  // Wurmcoil Engine death trigger: 3/3 Wurm Deathtouch + 3/3 Wurm Lifelink
-  if (!exileInstead && !perm.isToken && extractCardId(perm.cardId) === 'wurmcoil-engine-perim') {
-    next = arenaCreateToken(next, seatId, 'WURM_DEATHTOUCH');
-    next = arenaCreateToken(next, seatId, 'WURM_LIFELINK');
+  if (!exileInstead && card && !perm.isToken && extractCardId(perm.cardId) === 'wurmcoil-engine-perim') {
+    next = queueTrigger(next, seatId, card, { effect: 'DEATH', source: perm });
   }
 
   // AUTOMATIC DEATH TRIGGERS (when not exiled)
   if (!exileInstead && wasCreature) {
     // 1. Dreadhorde Butcher deals damage equal to its power on death!
     if (card?.rulesId === 'WOTS_DREADHORDE_BUTCHER' && statsBeforeDeath.power > 0) {
-      const enemies = getEnemySeatIds(next, seatId);
-      if (enemies.length > 0) {
-        const targetId = enemies[0];
-        next = applyHpDelta(next, targetId, -statsBeforeDeath.power, 'Dreadhorde Butcher (morte)');
-        next = pushTrigger(
-          next,
-          'DEATH',
-          card.name,
-          seat.name,
-          `Explosão ao morrer: ${statsBeforeDeath.power} de dano em ${next.seats[targetId].name}!`
-        );
-      }
+      next = queueTrigger(next, seatId, card, {
+        effect: 'DEATH',
+        source: perm,
+        amount: statsBeforeDeath.power,
+      });
     }
 
     // 2. Liliana, Dreadhorde General draws 1 card whenever a friendly creature (including tokens!) dies!
-    const hasLiliana = next.seats[seatId].battlefield.some(
+    const liliana = next.seats[seatId].battlefield.find(
       (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.rulesId === 'WOTS_LILIANA_DREADHORDE'
     );
-    if (hasLiliana) {
-      next = drawCards(next, seatId, 1);
-      next = pushTrigger(
-        next,
-        'DEATH',
-        'Liliana, General da Horda Medonha',
-        seat.name,
-        'Comprou 1 carta pela morte de uma criatura aliada!'
-      );
+    const lilianaCard = liliana && getArenaPermanentCardDef(liliana);
+    if (liliana && lilianaCard) {
+      next = queueTrigger(next, seatId, lilianaCard, {
+        effect: 'ALLY_DEATH_DRAW',
+        source: liliana,
+        subject: perm,
+      });
     }
     next = applyPrintedDeathTriggers(next, seatId, perm);
   }
 
   return deferWinnerCheck ? next : checkArenaWinner(next);
+}
+
+/** Effect of a "dies" trigger with its own script: Wurmcoil Engine and Dreadhorde Butcher. */
+function resolveDeathTrigger(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent,
+  card: CardDef,
+  amount = 0
+): ArenaDuelState {
+  if (extractCardId(perm.cardId) === 'wurmcoil-engine-perim') {
+    return arenaCreateToken(arenaCreateToken(state, seatId, 'WURM_DEATHTOUCH'), seatId, 'WURM_LIFELINK');
+  }
+  const targetId = getEnemySeatIds(state, seatId)[0];
+  if (!targetId || amount <= 0) return state;
+  return pushTrigger(
+    applyHpDelta(state, targetId, -amount, `${card.name} (morte)`),
+    'DEATH',
+    card.name,
+    state.seats[seatId].name,
+    `Explosão ao morrer: ${amount} de dano em ${state.seats[targetId].name}!`
+  );
 }
 
 /** Hexproof, shroud and protection against an opposing source (702.11, 702.16, 702.18). */
@@ -3226,6 +3288,8 @@ function pickEnemyPermanent(
     for (const perm of state.seats[eid].battlefield) {
       const def = getArenaPermanentCardDef(perm);
       if (!def || !isTargetableByEnemy(perm, sourceCard) || !accepts(perm, def)) continue;
+      const fixed = state.resolvingTarget?.permanentId;
+      if (fixed && fixed !== perm.instanceId) continue;
       const score =
         def.cmc +
         (def.type === 'LAND' ? -5 : 0) +
@@ -3247,12 +3311,29 @@ function applySigardaAidAttach(
 ): ArenaDuelState {
   const enteredCard = getArenaPermanentCardDef(enteredPerm);
   if (!enteredCard || !isEquipmentCard(enteredCard)) return state;
-  const enablers = state.seats[seatId].battlefield.filter(
-    (p) => p.instanceId !== enteredPerm.instanceId && isSigardaAidPermanent(p)
-  );
-  if (enablers.length === 0) return state;
   let next = state;
-  for (const enabler of enablers) {
+  for (const enabler of state.seats[seatId].battlefield) {
+    const enablerCard = getArenaPermanentCardDef(enabler);
+    if (!enablerCard || enabler.instanceId === enteredPerm.instanceId || !isSigardaAidPermanent(enabler)) continue;
+    next = queueTrigger(next, seatId, enablerCard, {
+      effect: 'EQUIPMENT_ATTACH',
+      source: enabler,
+      subject: enteredPerm,
+    });
+  }
+  return next;
+}
+
+function resolveSigardaAidAttach(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  source: ArenaPermanent,
+  enteredPerm: ArenaPermanent
+): ArenaDuelState {
+  const enteredCard = getArenaPermanentCardDef(enteredPerm);
+  if (!enteredCard) return state;
+  let next = state;
+  for (const enabler of [source]) {
     const enablerCard = getArenaPermanentCardDef(enabler);
     if (!enablerCard) continue;
     const candidates = next.seats[seatId].battlefield.filter(
@@ -3320,20 +3401,45 @@ function applyEquipmentEntryTriggers(
       /whenever an equipment you control enters/.test(oracle) &&
       /draw a card/.test(oracle)
     ) {
-      next = drawCards(next, seatId, 1);
-      next = pushTrigger(
-        next,
-        'ETB',
-        c.name,
-        next.seats[seatId].name,
-        `Equipamento ${enteredCard.name} entrou — comprou 1 carta!`
-      );
+      next = queueTrigger(next, seatId, c, { effect: 'EQUIPMENT_DRAW', source: p, subject: enteredPerm });
     }
   }
   return next;
 }
 
+/** "Enters with N counters" is a replacement effect, not a trigger: it never uses the stack. */
+const ENTERS_WITH_RULES = new Set([
+  'WOTS_SPARK_DOUBLE',
+  'WOTS_GIDEON_BLACKBLADE',
+  'WOTS_DOVIN_CONTROL',
+  'WOTS_CHANDRA_FIRE_ARTISAN',
+  'WOTS_JACE_MYSTERIES',
+  'WOTS_DOMRI_ANARCH',
+  'WOTS_LILIANA_DREADHORDE',
+  'WOTS_BOLAS_DRAGON_GOD',
+]);
+
+/** A permanent entered: applies what it enters with, then puts its enter trigger on the stack. */
 function applyEtbTriggers(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent,
+  card: CardDef
+): ArenaDuelState {
+  const cardId = perm.isToken ? '' : extractCardId(card.id);
+  if (ENTERS_WITH_RULES.has(card.rulesId) || cardId === 'rakdos-cackler-blade') {
+    return resolveEtbTrigger(state, seatId, perm, card);
+  }
+  let next = state;
+  if (card.rulesId === 'WOTS_TEZZERET_BRIDGE') {
+    next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 5 });
+  } else if (cardId === 'keldon-marauders') {
+    next = addCounterToPermanent(next, seatId, perm.instanceId, { charge: 2 });
+  }
+  return queueTrigger(next, seatId, card, { effect: 'ETB', source: perm });
+}
+
+function resolveEtbTrigger(
   state: ArenaDuelState,
   seatId: SeatId,
   perm: ArenaPermanent,
@@ -3389,6 +3495,13 @@ function applyEtbTriggers(
     case 'EXILE_CREATURE_GAIN_POWER_LIFE': {
       // Banisher Priest / Skyclave Apparition ETB exile enemy creature
       let exiledTarget: { enemyId: SeatId; perm: ArenaPermanent } | null = null;
+      // "Until this leaves the battlefield" never starts if it already left (CR 610.3b).
+      if (
+        /until .*?leaves the battlefield/i.test(getFullOracleText(card)) &&
+        !seat.battlefield.some((p) => p.instanceId === perm.instanceId)
+      ) {
+        break;
+      }
       // Which permanents the printed text allows (Skyclave: nonland, nontoken, MV ≤ 4...).
       const exileText = getFullOracleText(card).toLowerCase();
       const maxMv = Number.parseInt(exileText.match(/mana value (\d+) or less/)?.[1] ?? '99', 10);
@@ -3464,6 +3577,7 @@ function applyEtbTriggers(
           if (!d) continue;
           if (!isPermanentCurrentlyCreature(next, p)) continue;
           if (!isTargetableByEnemy(p, card) || arenaHasKeyword(p, 'indestructible')) continue;
+          if (next.resolvingTarget?.permanentId && next.resolvingTarget.permanentId !== p.instanceId) continue;
           if (
             !isLegalRemovalTarget(card, d, {
               targetIsCurrentlyCreature: true,
@@ -3651,7 +3765,6 @@ function applyEtbTriggers(
       break;
     }
     case 'WOTS_TEZZERET_BRIDGE': {
-      next = addCounterToPermanent(next, seatId, perm.instanceId, { loyalty: 5 });
       const drain = Math.max(2, arenaCountArtifacts(next, seatId));
       for (const eid of enemies) {
         const enemyName = next.seats[eid].name;
@@ -3810,6 +3923,7 @@ function applyEtbTriggers(
   }
 
   // Bind any ETB triggers fired during this call to the permanent that entered.
+  if (next === state) return state;
   if (next.triggerHistory && next.triggerHistory.length > 0) {
     next = {
       ...next,
@@ -3960,10 +4074,7 @@ function runCardScript(
     case 'keldon-marauders': {
       if (event !== 'ETB') return null;
       const eid = getEnemySeatIds(state, seatId)[0];
-      const next = addCounterToPermanent(state, seatId, perm.instanceId, { charge: 2 });
-      return eid
-        ? checkArenaWinner(applyHpDelta(say(next, 'Entrou com 2 marcadores de tempo e causou 1 de dano!'), eid, -1, card.name))
-        : next;
+      return eid ? checkArenaWinner(applyHpDelta(say(state, 'Causou 1 de dano ao entrar!'), eid, -1, card.name)) : state;
     }
     case 'craterhoof-behemoth': {
       if (event !== 'ETB') return null;
@@ -4105,7 +4216,7 @@ function applyPrintedDeathTriggers(
     const line = getFullOracleText(deadCard)
       .split('\n')
       .find((l) => /^when(?:ever)? (?:this creature|[^,]{2,40}) dies,/i.test(l) && !/^whenever an?(?:other)? /i.test(l));
-    if (line) next = runTriggeredText(next, seatId, dead, deadCard, line, 'DEATH');
+    if (line) next = queueTrigger(next, seatId, deadCard, { effect: 'TEXT', source: dead, line, kind: 'DEATH' });
   }
   for (const sid of next.seatOrder) {
     const holder = next.seats[sid];
@@ -4116,15 +4227,7 @@ function applyPrintedDeathTriggers(
       if (!c) continue;
       if (c.id === 'luminous-broodmoth') {
         if (sid !== seatId || dead.isToken || dead.isCommander || arenaHasKeyword(dead, 'flying')) continue;
-        const gy = next.seats[sid].graveyard;
-        const at = gy.lastIndexOf(dead.cardId);
-        if (at < 0) continue;
-        next = {
-          ...next,
-          seats: { ...next.seats, [sid]: { ...next.seats[sid], graveyard: gy.filter((_, i) => i !== at) } },
-        };
-        next = pushTrigger(next, 'DEATH', c.name, holder.name, `${deadCard?.name ?? 'Criatura'} voltou ao campo com Voar!`);
-        next = putCardOntoBattlefield(next, sid, deadId, { permanentKeywords: ['Flying'] });
+        next = queueTrigger(next, sid, c, { effect: 'RETURN_FLYING', source: p, subject: dead });
         continue;
       }
       const line = getFullOracleText(c)
@@ -4135,7 +4238,7 @@ function applyPrintedDeathTriggers(
       if (m[2] && sid !== seatId) continue;
       const word = m[1]?.trim().toLowerCase();
       if (word === 'nontoken' ? dead.isToken : word && !deadCard?.colors.includes(COLOR_WORDS[word])) continue;
-      next = runTriggeredText(next, sid, p, c, line, 'DEATH');
+      next = queueTrigger(next, sid, c, { effect: 'TEXT', source: p, subject: dead, line, kind: 'DEATH' });
     }
   }
   return next;
@@ -5365,13 +5468,7 @@ export function arenaPlayLand(
     nextState = applyHpDelta(nextState, seatId, -landText.life, card.name);
   }
   if (state.rulesMode === 'OFFICIAL_MTG' && !card.rulesId.startsWith('LAND_ADD_')) {
-    const etb = parseOracleEtbEffects(card);
-    if (etb.length > 0) {
-      nextState = executeOracleActions(nextState, seatId, card, etb, {
-        sourcePermId: perm.instanceId,
-        labelPrefix: `[ETB ${card.name}]`,
-      });
-    }
+    nextState = queueTrigger(nextState, seatId, card, { effect: 'ETB', source: perm });
   }
   return checkArenaWinner(applyLandfallTriggers(nextState, seatId));
 }
@@ -5427,7 +5524,7 @@ function applyLandfallTriggers(state: ArenaDuelState, seatId: SeatId): ArenaDuel
       .split('\n')
       .find((l) => /whenever a land (?:you control enters|enters(?: the battlefield)? under your control)/i.test(l));
     if (!line) continue;
-    next = runTriggeredText(next, seatId, perm, card, line, 'ETB');
+    next = queueTrigger(next, seatId, card, { effect: 'TEXT', source: perm, line, kind: 'ETB' });
   }
   return next;
 }
@@ -6297,7 +6394,256 @@ export function arenaPushSpellToStack(
 export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   const resolved = resolveTopOfStack(state);
   // Rule 704.3: state-based actions are checked before anyone gets priority again.
-  return resolved === state ? state : checkArenaWinner(resolved);
+  return resolved === state ? state : orderNewTriggers(state, checkArenaWinner(resolved));
+}
+
+/** Resolves everything on the stack, including triggers that appear along the way. */
+export function arenaResolveWholeStack(state: ArenaDuelState): ArenaDuelState {
+  let next = state;
+  for (let guard = 0; guard < 500 && next.stack.length > 0 && !next.winnerTeam; guard += 1) {
+    next = arenaResolveTopOfStack(next);
+  }
+  return next;
+}
+
+/** Resolves only the triggers an action put on the stack, leaving any spell below them waiting. */
+export function arenaSettleNewTriggers(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelState {
+  const known = new Set(before.stack.map((s) => s.id));
+  let next = after;
+  for (let guard = 0; guard < 500 && !next.winnerTeam; guard += 1) {
+    const top = next.stack[next.stack.length - 1];
+    if (!top || known.has(top.id) || top.ability?.type !== 'TRIGGER') break;
+    next = arenaResolveTopOfStack(next);
+  }
+  return next;
+}
+
+/**
+ * Triggers from one event go on the stack together, above anything put there with them: the active
+ * player's first, then each other player in turn order, so theirs resolve first (CR 603.3b).
+ */
+function orderNewTriggers(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelState {
+  if (after === before || after.stack.length < 2) return after;
+  const known = new Set(before.stack.map((s) => s.id));
+  const fresh = after.stack.filter((s) => !known.has(s.id));
+  if (fresh.length < 2) return after;
+  const start = after.seatOrder.indexOf(after.activeSeatId);
+  const rank = (s: StackItem) =>
+    s.ability?.type === 'TRIGGER'
+      ? 1 + ((after.seatOrder.indexOf(s.controller) - start + after.seatOrder.length) % after.seatOrder.length)
+      : 0;
+  return {
+    ...after,
+    stack: [
+      ...after.stack.filter((s) => known.has(s.id)),
+      ...fresh.sort((a, b) => rank(a) - rank(b)),
+    ],
+  };
+}
+
+/** The one permanent or player a targeted trigger would affect, read from a trial run of it. */
+function findTriggerTarget(
+  before: ArenaDuelState,
+  after: ArenaDuelState,
+  seatId: SeatId,
+  sourcePermId: string
+): ArenaTarget | undefined {
+  const changed: Array<{ sid: SeatId; perm: ArenaPermanent }> = [];
+  for (const sid of before.seatOrder) {
+    const now = new Map(after.seats[sid].battlefield.map((p) => [p.instanceId, p]));
+    for (const perm of before.seats[sid].battlefield) {
+      const cur = now.get(perm.instanceId);
+      if (perm.instanceId === sourcePermId || cur === perm) continue;
+      if (!cur || JSON.stringify(cur) !== JSON.stringify(perm)) changed.push({ sid, perm });
+    }
+  }
+  const ids = new Set(changed.map((c) => c.perm.instanceId));
+  // What fell off together with the target is not the target.
+  const hosts = changed.filter(({ perm }) => !ids.has(perm.attachedToPermId ?? perm.equippedToPermId ?? ''));
+  const enemies = hosts.filter((c) => before.seats[c.sid].teamId !== before.seats[seatId].teamId);
+  const picks = enemies.length > 0 ? enemies : hosts;
+  if (picks.length === 1) return { seatId: picks[0].sid, permanentId: picks[0].perm.instanceId };
+  if (picks.length > 1) return undefined;
+  const hit = getEnemySeatIds(before, seatId).filter((s) => after.seats[s].life !== before.seats[s].life);
+  return hit.length === 1 ? { seatId: hit[0], face: true } : undefined;
+}
+
+const TRIGGER_LABEL: Record<StackTrigger['effect'], string> = {
+  ETB: 'entrou em campo',
+  ATTACK: 'atacou',
+  HELLRIDER: 'suas criaturas atacaram',
+  DEATH: 'morreu',
+  LEAVE: 'saiu do campo',
+  ALLY_DEATH_DRAW: 'uma criatura sua morreu',
+  RETURN_FLYING: 'uma criatura sua morreu',
+  EQUIPMENT_DRAW: 'um Equipamento entrou',
+  EQUIPMENT_ATTACH: 'um Equipamento entrou',
+  TEXT: 'gatilho',
+};
+
+/** Fields a trigger only writes to report what happened: changing just these is "no effect". */
+const TRIGGER_TRACE_FIELDS = new Set<keyof ArenaDuelState>([
+  'log',
+  'recentTriggers',
+  'triggerHistory',
+  'eventQueue',
+  'nextEventSeq',
+  'nextInstanceSeq',
+  'highlights',
+]);
+
+/**
+ * Puts a triggered ability on the stack (CR 603.3). A trial run on a copy tells whether it does
+ * anything and, for "target ...", which target it locks in now; without a legal target or without
+ * any effect nothing goes on the stack (CR 603.3d).
+ */
+function queueTrigger(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  trigger: StackTrigger
+): ArenaDuelState {
+  if (state.winnerTeam || state.probingTrigger || state.seats[seatId].eliminated) return state;
+  const trial: ArenaDuelState = { ...state, resolvingTarget: undefined, probingTrigger: true };
+  const after = runTriggerEffect(trial, seatId, card, trigger);
+  const acted = (Object.keys(after) as Array<keyof ArenaDuelState>).some(
+    (k) => !TRIGGER_TRACE_FIELDS.has(k) && after[k] !== trial[k]
+  );
+  if (!acted) {
+    return after.log === state.log ? state : { ...state, log: after.log };
+  }
+  const word = { ETB: /enters/i, ATTACK: /attack/i, DEATH: /dies/i, LEAVE: /leaves/i }[trigger.effect as string];
+  const lines = getFullOracleText(card).split('\n');
+  const text = trigger.line ?? (word ? lines.filter((l) => word.test(l)) : lines).join('\n');
+  return pushAbility(
+    state,
+    {
+      controller: seatId,
+      card,
+      target: /\btarget\b/i.test(text)
+        ? findTriggerTarget(trial, after, seatId, trigger.source.instanceId)
+        : undefined,
+      label:
+        trigger.effect === 'TEXT'
+          ? trigger.kind === 'DEATH'
+            ? trigger.subject
+              ? 'uma criatura morreu'
+              : 'morreu'
+            : 'um terreno entrou'
+          : TRIGGER_LABEL[trigger.effect],
+    },
+    { type: 'TRIGGER', sourcePermId: trigger.source.instanceId, trigger }
+  );
+}
+
+function runTriggerEffect(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  trigger: StackTrigger
+): ArenaDuelState {
+  const seat = state.seats[seatId];
+  const source =
+    seat.battlefield.find((p) => p.instanceId === trigger.source.instanceId) ?? trigger.source;
+  const subject = trigger.subject;
+  switch (trigger.effect) {
+    case 'ETB':
+      return resolveEtbTrigger(state, seatId, source, card);
+    case 'ATTACK':
+      return resolveAttackTrigger(
+        state,
+        seatId,
+        source,
+        card,
+        trigger.defenderSeatId ?? getEnemySeatIds(state, seatId)[0]
+      );
+    case 'HELLRIDER': {
+      const def = trigger.defenderSeatId;
+      const dmg = trigger.amount ?? 0;
+      if (!def || dmg <= 0) return state;
+      return pushTrigger(
+        applyHpDelta(state, def, -dmg, card.name),
+        'ATTACK',
+        card.name,
+        seat.name,
+        `${dmg} de dano em ${state.seats[def].name} pelas criaturas atacantes!`
+      );
+    }
+    case 'DEATH':
+      return resolveDeathTrigger(state, seatId, trigger.source, card, trigger.amount);
+    case 'LEAVE':
+      return resolveLeaveTrigger(state, seatId, trigger.source);
+    case 'ALLY_DEATH_DRAW':
+      return pushTrigger(
+        drawCards(state, seatId, 1),
+        'DEATH',
+        card.name,
+        seat.name,
+        'Comprou 1 carta pela morte de uma criatura aliada!'
+      );
+    case 'RETURN_FLYING': {
+      const at = subject ? seat.graveyard.lastIndexOf(subject.cardId) : -1;
+      if (!subject || at < 0) return state;
+      const next: ArenaDuelState = {
+        ...state,
+        seats: {
+          ...state.seats,
+          [seatId]: { ...seat, graveyard: seat.graveyard.filter((_, i) => i !== at) },
+        },
+      };
+      return putCardOntoBattlefield(
+        pushTrigger(
+          next,
+          'DEATH',
+          card.name,
+          seat.name,
+          `${getArenaPermanentCardDef(subject)?.name ?? 'Criatura'} voltou ao campo com Voar!`
+        ),
+        seatId,
+        extractCardId(subject.cardId),
+        { permanentKeywords: ['Flying'] }
+      );
+    }
+    case 'EQUIPMENT_DRAW':
+      return pushTrigger(
+        drawCards(state, seatId, 1),
+        'ETB',
+        card.name,
+        seat.name,
+        `Equipamento ${(subject && getArenaPermanentCardDef(subject)?.name) ?? ''} entrou — comprou 1 carta!`
+      );
+    case 'EQUIPMENT_ATTACH':
+      return subject ? resolveSigardaAidAttach(state, seatId, source, subject) : state;
+    case 'TEXT':
+      return runTriggeredText(state, seatId, source, card, trigger.line ?? '', trigger.kind ?? 'ETB');
+  }
+}
+
+function resolveTriggeredAbility(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const trigger = item.ability?.trigger;
+  const card = CARDS_BY_ID.get(item.cardId);
+  if (!trigger || !card) return state;
+  const { target } = item;
+  if (target) {
+    const holder = state.seats[target.seatId];
+    const perm = holder?.battlefield.find((p) => p.instanceId === target.permanentId);
+    const hostile = holder && holder.teamId !== state.seats[item.controller].teamId;
+    // A trigger does nothing when its only target became illegal (CR 608.2b).
+    if (
+      !holder ||
+      holder.eliminated ||
+      (target.permanentId && (!perm || (hostile && !isTargetableByEnemy(perm, card))))
+    ) {
+      return fizzleAbility(state, item);
+    }
+  }
+  const { resolvingTarget: _done, ...rest } = runTriggerEffect(
+    { ...state, resolvingTarget: target },
+    item.controller,
+    card,
+    trigger
+  );
+  return checkArenaWinner(rest);
 }
 
 function resolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
@@ -7805,214 +8151,221 @@ export function arenaDeclareAttackers(
     }
   }
 
-  // Hellrider: 1 damage for each attacking creature.
-  const hellriders = active.battlefield.filter(
-    (p) => !p.isToken && extractCardId(p.cardId) === 'hellrider'
-  ).length;
-  if (hellriders > 0) {
-    const dmg = hellriders * valid.length;
-    next = pushTrigger(
-      applyHpDelta(next, defenderSeatId, -dmg, 'Hellrider'),
-      'ATTACK',
-      'Hellrider',
-      active.name,
-      `${dmg} de dano em ${next.seats[defenderSeatId].name} pelas criaturas atacantes!`
-    );
+  for (const rider of active.battlefield) {
+    const riderCard = getArenaPermanentCardDef(rider);
+    if (rider.isToken || !riderCard || extractCardId(rider.cardId) !== 'hellrider') continue;
+    next = queueTrigger(next, state.activeSeatId, riderCard, {
+      effect: 'HELLRIDER',
+      source: rider,
+      defenderSeatId,
+      amount: valid.length,
+    });
   }
 
-  // AUTOMATIC ATTACK TRIGGERS
   for (const aid of valid) {
-    const perm = next.seats[state.activeSeatId].battlefield.find(
-      (p) => p.instanceId === aid
-    );
-    if (!perm) continue;
-    const def = CARDS_BY_ID.get(extractCardId(perm.cardId));
-    if (def) {
-      const mobCount = getMobilizeCount(def);
-      for (let m = 0; m < mobCount; m += 1) {
-        const beforeIds = new Set(
-          next.seats[state.activeSeatId].battlefield.map((p) => p.instanceId)
-        );
-        next = arenaCreateToken(next, state.activeSeatId, 'SOLDIER');
-        const createdIds = next.seats[state.activeSeatId].battlefield
-          .filter((p) => !beforeIds.has(p.instanceId))
-          .map((p) => p.instanceId);
-        if (createdIds.length > 0) {
-          next = {
-            ...next,
-            seats: {
-              ...next.seats,
-              [state.activeSeatId]: {
-                ...next.seats[state.activeSeatId],
-                battlefield: next.seats[state.activeSeatId].battlefield.map((p) =>
-                  createdIds.includes(p.instanceId)
-                    ? { ...p, tapped: true, summoningSickness: false }
-                    : p
-                ),
-              },
-            },
-            combat: {
-              ...next.combat,
-              attackers: [...next.combat.attackers, ...createdIds],
-            },
-            log: [
-              ...next.log,
-              `⚔️ [Mobilize] ${def.name} criou ${createdIds.length} ficha(s) Guerreiro 1/1 atacando!`,
-            ],
-          };
-        }
-      }
-    }
-    const card = perm ? CARDS_BY_ID.get(extractCardId(perm.cardId)) : undefined;
+    const perm = next.seats[state.activeSeatId].battlefield.find((p) => p.instanceId === aid);
+    const card = perm && CARDS_BY_ID.get(extractCardId(perm.cardId));
     if (!perm || !card) continue;
+    next = queueTrigger(next, state.activeSeatId, card, { effect: 'ATTACK', source: perm, defenderSeatId });
+  }
 
-    const scripted = runCardScript(next, state.activeSeatId, perm, card, 'ATTACK', defenderSeatId);
-    if (scripted) {
-      next = scripted;
-      if (next.winnerTeam) return next;
-      continue;
-    }
+  return checkArenaWinner(next);
+}
 
-    if (card.rulesId === 'ATTACK_REVEAL_OPPONENT_TOP_LAND') {
-      const defender = next.seats[defenderSeatId];
-      if (defender && defender.deck.length > 0) {
-        const topId = defender.deck[0];
-        const topCard = CARDS_BY_ID.get(extractCardId(topId));
-        if (topCard?.type === 'LAND') {
-          next = {
-            ...next,
-            seats: {
-              ...next.seats,
-              [defenderSeatId]: {
-                ...defender,
-                deck: defender.deck.slice(1),
-                hand: [...defender.hand, topId],
-              },
-            },
-          };
-          next = pushTrigger(
-            next,
-            'ATTACK',
-            card.name,
-            active.name,
-            `${defender.name} revelou ${topCard.name} (Terreno) e colocou na mão.`
-          );
-        } else {
-          next = pushTrigger(
-            next,
-            'ATTACK',
-            card.name,
-            active.name,
-            `${defender.name} revelou ${topCard?.name ?? 'carta'} (não é terreno).`
-          );
-        }
-      }
-    } else if (card.rulesId === 'ETB_OR_ATTACK_TUTOR_2_LANDS') {
-      next = arenaTutorBasicLands(next, state.activeSeatId, 1, false);
-      next = pushTrigger(
-        next,
-        'ATTACK',
-        card.name,
-        active.name,
-        'Buscou 1 terreno ao atacar!'
+/** "Whenever this attacks": card scripts first, then the generic Oracle text. */
+function resolveAttackTrigger(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  perm: ArenaPermanent,
+  card: CardDef,
+  defenderSeatId: SeatId
+): ArenaDuelState {
+  let next = state;
+  // Tokens created "attacking" only join a combat that is still waiting for blocks.
+  const joinsCombat = state.combat.defenderSeatId !== null;
+  const def = card;
+  if (def) {
+    const mobCount = getMobilizeCount(def);
+    for (let m = 0; m < mobCount; m += 1) {
+      const beforeIds = new Set(
+        next.seats[seatId].battlefield.map((p) => p.instanceId)
       );
-    } else if (card.rulesId === 'ETB_CREATE_TWO_ZOMBIES') {
-      next = arenaCreateToken(next, state.activeSeatId, 'ZOMBIE');
-      next = arenaCreateToken(next, state.activeSeatId, 'ZOMBIE');
-      next = pushTrigger(
-        next,
-        'ATTACK',
-        card.name,
-        active.name,
-        'Criou 2 fichas de Zumbi 2/2 ao atacar!'
-      );
-    } else if (
-      /whenever you attack, for each opponent, create a 1\/1 white human soldier creature token/i.test(
-        getFullOracleText(card)
-      )
-    ) {
-      // Adeline, Resplendent Cathar: create a tapped attacking human soldier per opponent
-      const enemyIds = getEnemySeatIds(next, state.activeSeatId);
-      const mult = arenaTokenMultiplier(next, state.activeSeatId);
-      const newTokens: ArenaPermanent[] = [];
-      for (const _enemyId of enemyIds) {
-        for (let i = 0; i < mult; i += 1) {
-          newTokens.push({
-            instanceId: `tok_adeline_${next.nextInstanceSeq + newTokens.length}_${Math.random().toString(36).slice(2, 6)}`,
-            cardId: 'token-human-soldier',
-            controller: state.activeSeatId,
-            tapped: true,
-            summoningSickness: false,
-            tempPowerMod: 0,
-            tempToughnessMod: 0,
-            isToken: true,
-            tokenName: 'Ficha Soldado Humano 1/1',
-            tokenSubtype: 'Human Soldier',
-            tokenPower: 1,
-            tokenToughness: 1,
-            tokenKeywords: [],
-            counters: emptyCounters(),
-          });
-        }
-      }
-      if (newTokens.length > 0) {
-        const attackingIds = newTokens
-          .filter((_, idx) => enemyIds[Math.floor(idx / mult)] === defenderSeatId)
-          .map((t) => t.instanceId);
+      next = arenaCreateToken(next, seatId, 'SOLDIER');
+      const createdIds = next.seats[seatId].battlefield
+        .filter((p) => !beforeIds.has(p.instanceId))
+        .map((p) => p.instanceId);
+      if (createdIds.length > 0) {
         next = {
           ...next,
-          nextInstanceSeq: next.nextInstanceSeq + newTokens.length,
           seats: {
             ...next.seats,
-            [state.activeSeatId]: {
-              ...next.seats[state.activeSeatId],
-              battlefield: [
-                ...next.seats[state.activeSeatId].battlefield,
-                ...newTokens,
-              ],
+            [seatId]: {
+              ...next.seats[seatId],
+              battlefield: next.seats[seatId].battlefield.map((p) =>
+                createdIds.includes(p.instanceId)
+                  ? { ...p, tapped: true, summoningSickness: false }
+                  : p
+              ),
             },
           },
           combat: {
             ...next.combat,
-            attackers: [...next.combat.attackers, ...attackingIds],
+            attackers: joinsCombat ? [...next.combat.attackers, ...createdIds] : next.combat.attackers,
           },
           log: [
             ...next.log,
-            `⚔️ [Adeline] ${active.name} criou ${newTokens.length} ficha(s) Soldado Humano 1/1 atacando!`,
+            `⚔️ [Mobilize] ${def.name} criou ${createdIds.length} ficha(s) Guerreiro 1/1 atacando!`,
           ],
         };
       }
-    } else if (state.rulesMode !== 'OFFICIAL_MTG' && card.rulesId === 'WOTS_GIDEON_BLACKBLADE') {
-      const targetId = valid.find((x) => x !== aid) ?? aid;
-      next = addCounterToPermanent(next, state.activeSeatId, targetId, {
-        plusOne: 1,
-      });
-      next = pushTrigger(
-        next,
-        'ATTACK',
-        card.name,
-        active.name,
-        'Colocou marcador +1/+1 em uma criatura atacante!'
-      );
-    } else if (!perm.isToken && getMobilizeCount(card) === 0) {
-      const shortName = card.name.split(/,| \/\//)[0].toLowerCase();
-      const line = getFullOracleText(card)
-        .split('\n')
-        .find((l) => {
-          const subject = l.match(/^whenever (.+?)(?: enters or)? attacks,/i)?.[1]?.toLowerCase();
-          return subject === 'this creature' || subject === shortName;
-        });
-      if (line) next = runTriggeredText(next, state.activeSeatId, perm, card, line, 'ATTACK');
     }
   }
+  const scripted = runCardScript(next, seatId, perm, card, 'ATTACK', defenderSeatId);
+  if (scripted) return scripted;
 
-  return checkArenaWinner(next);
+  if (card.rulesId === 'ATTACK_REVEAL_OPPONENT_TOP_LAND') {
+    const defender = next.seats[defenderSeatId];
+    if (defender && defender.deck.length > 0) {
+      const topId = defender.deck[0];
+      const topCard = CARDS_BY_ID.get(extractCardId(topId));
+      if (topCard?.type === 'LAND') {
+        next = {
+          ...next,
+          seats: {
+            ...next.seats,
+            [defenderSeatId]: {
+              ...defender,
+              deck: defender.deck.slice(1),
+              hand: [...defender.hand, topId],
+            },
+          },
+        };
+        next = pushTrigger(
+          next,
+          'ATTACK',
+          card.name,
+          state.seats[seatId].name,
+          `${defender.name} revelou ${topCard.name} (Terreno) e colocou na mão.`
+        );
+      } else {
+        next = pushTrigger(
+          next,
+          'ATTACK',
+          card.name,
+          state.seats[seatId].name,
+          `${defender.name} revelou ${topCard?.name ?? 'carta'} (não é terreno).`
+        );
+      }
+    }
+  } else if (card.rulesId === 'ETB_OR_ATTACK_TUTOR_2_LANDS') {
+    next = arenaTutorBasicLands(next, seatId, 1, false);
+    next = pushTrigger(
+      next,
+      'ATTACK',
+      card.name,
+      state.seats[seatId].name,
+      'Buscou 1 terreno ao atacar!'
+    );
+  } else if (card.rulesId === 'ETB_CREATE_TWO_ZOMBIES') {
+    next = arenaCreateToken(next, seatId, 'ZOMBIE');
+    next = arenaCreateToken(next, seatId, 'ZOMBIE');
+    next = pushTrigger(
+      next,
+      'ATTACK',
+      card.name,
+      state.seats[seatId].name,
+      'Criou 2 fichas de Zumbi 2/2 ao atacar!'
+    );
+  } else if (
+    /whenever you attack, for each opponent, create a 1\/1 white human soldier creature token/i.test(
+      getFullOracleText(card)
+    )
+  ) {
+    // Adeline, Resplendent Cathar: create a tapped attacking human soldier per opponent
+    const enemyIds = getEnemySeatIds(next, seatId);
+    const mult = arenaTokenMultiplier(next, seatId);
+    const newTokens: ArenaPermanent[] = [];
+    for (const _enemyId of enemyIds) {
+      for (let i = 0; i < mult; i += 1) {
+        newTokens.push({
+          instanceId: `tok_adeline_${next.nextInstanceSeq + newTokens.length}_${Math.random().toString(36).slice(2, 6)}`,
+          cardId: 'token-human-soldier',
+          controller: seatId,
+          tapped: true,
+          summoningSickness: false,
+          tempPowerMod: 0,
+          tempToughnessMod: 0,
+          isToken: true,
+          tokenName: 'Ficha Soldado Humano 1/1',
+          tokenSubtype: 'Human Soldier',
+          tokenPower: 1,
+          tokenToughness: 1,
+          tokenKeywords: [],
+          counters: emptyCounters(),
+        });
+      }
+    }
+    if (newTokens.length > 0) {
+      const attackingIds = newTokens
+        .filter((_, idx) => enemyIds[Math.floor(idx / mult)] === defenderSeatId)
+        .map((t) => t.instanceId);
+      next = {
+        ...next,
+        nextInstanceSeq: next.nextInstanceSeq + newTokens.length,
+        seats: {
+          ...next.seats,
+          [seatId]: {
+            ...next.seats[seatId],
+            battlefield: [
+              ...next.seats[seatId].battlefield,
+              ...newTokens,
+            ],
+          },
+        },
+        combat: {
+          ...next.combat,
+          attackers: joinsCombat
+            ? [...next.combat.attackers, ...attackingIds]
+            : next.combat.attackers,
+        },
+        log: [
+          ...next.log,
+          `⚔️ [Adeline] ${state.seats[seatId].name} criou ${newTokens.length} ficha(s) Soldado Humano 1/1 atacando!`,
+        ],
+      };
+    }
+  } else if (state.rulesMode !== 'OFFICIAL_MTG' && card.rulesId === 'WOTS_GIDEON_BLACKBLADE') {
+    const targetId = state.combat.attackers.find((x) => x !== perm.instanceId) ?? perm.instanceId;
+    next = addCounterToPermanent(next, seatId, targetId, {
+      plusOne: 1,
+    });
+    next = pushTrigger(
+      next,
+      'ATTACK',
+      card.name,
+      state.seats[seatId].name,
+      'Colocou marcador +1/+1 em uma criatura atacante!'
+    );
+  } else if (!perm.isToken && getMobilizeCount(card) === 0) {
+    const shortName = card.name.split(/,| \/\//)[0].toLowerCase();
+    const line = getFullOracleText(card)
+      .split('\n')
+      .find((l) => {
+        const subject = l.match(/^whenever (.+?)(?: enters or)? attacks,/i)?.[1]?.toLowerCase();
+        return subject === 'this creature' || subject === shortName;
+      });
+    if (line) next = runTriggeredText(next, seatId, perm, card, line, 'ATTACK');
+  }
+
+  return next;
 }
 
 export function arenaAssignBlockers(
   state: ArenaDuelState,
   pairs: BlockerAssignment[]
 ): ArenaDuelState {
+  // Attack triggers resolve before blocks are declared (CR 508.2, 509.1).
+  state = arenaResolveWholeStack(state);
   if (state.winnerTeam || !state.combat.defenderSeatId) return state;
   const atkSeat = state.seats[state.activeSeatId];
   const defSeat = state.seats[state.combat.defenderSeatId];
@@ -8320,6 +8673,11 @@ function applyCombatDamageToPlayerTriggers(
 }
 
 export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
+  state = arenaResolveWholeStack(state);
+  return orderNewTriggers(state, resolveCombatDamage(state));
+}
+
+function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
   // Aurelia-style "additional combat phase": go back to Main 1 so the seat can attack again.
   const phaseAfterCombat: DuelPhase = state.turnFlags.extraCombatPending ? 'MAIN_1' : 'MAIN_2';
   const afterFlags = state.turnFlags.extraCombatPending
@@ -8570,6 +8928,9 @@ export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
     if (steps.length > 1 && first) {
       next = runStateBasedActions(next);
       if (next.seats[defSeatId].life <= 0) break;
+      // Triggers of the first-strike step resolve before regular damage (CR 510.4).
+      next = arenaResolveWholeStack(orderNewTriggers(state, next));
+      if (next.winnerTeam) return next;
     }
   }
 
@@ -8641,12 +9002,12 @@ function applyEndStepTriggers(
 
 export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   // A step only ends with an empty stack (CR 500.2).
-  while (state.stack.length > 0 && !state.winnerTeam) state = arenaResolveTopOfStack(state);
+  state = arenaResolveWholeStack(state);
   if (state.winnerTeam) return state;
   const withEndStep = applyEndStepTriggers(state, state.activeSeatId);
   if (withEndStep !== state) {
     // Lethal end-step life loss is checked before the next seat draws/upkeeps (704.3).
-    state = checkArenaWinner(withEndStep);
+    state = arenaResolveWholeStack(checkArenaWinner(withEndStep));
     if (state.winnerTeam) return state;
   }
 
@@ -9243,7 +9604,7 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
   if (!finalAfterUpkeep.winnerTeam && finalAfterUpkeep.seats[nextSeatId]?.eliminated) {
     return arenaPassTurn(finalAfterUpkeep);
   }
-  return finalAfterUpkeep;
+  return orderNewTriggers(state, finalAfterUpkeep);
 }
 
 /**
@@ -10330,6 +10691,8 @@ function resolveStackAbility(state: ArenaDuelState, item: StackItem): ArenaDuelS
       return resolveStation(state, item);
     case 'TRANSFORM':
       return resolveTransform(state, item);
+    case 'TRIGGER':
+      return resolveTriggeredAbility(state, item);
   }
 }
 
@@ -10443,7 +10806,7 @@ export function arenaActivateCardAbility(
     popupText: ab.shortLabel,
   });
 
-  return checkArenaWinner(next);
+  return orderNewTriggers(state, checkArenaWinner(next));
 }
 
 function resolveActivatedAbility(state: ArenaDuelState, item: StackItem): ArenaDuelState {
@@ -10785,6 +11148,7 @@ function executeOracleActions(
 ): ArenaDuelState {
   let next = state;
   const prefix = opts?.labelPrefix ?? `[${card.name}]`;
+  if (!opts?.target && state.resolvingTarget) opts = { ...opts, target: state.resolvingTarget };
 
   for (const act of actions) {
     if (next.winnerTeam) break;

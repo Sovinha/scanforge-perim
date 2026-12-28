@@ -5,16 +5,9 @@ import {
   arenaCanAttack,
   arenaCanBlock,
   arenaCanPayMana,
-  arenaCastCommander,
-  arenaCastFromGraveyard,
-  arenaDeclareAttackers,
   arenaGetEffectiveStats,
   arenaHasKeyword,
-  arenaPassTurn,
-  arenaPlayLand,
   arenaPushSpellToStack,
-  arenaResolveCombat,
-  arenaResolveTopOfStack,
   canCastSpellAtTarget,
   createArenaDuel,
   emptyCounters,
@@ -42,6 +35,13 @@ import { CARDS_BY_ID, LOCATIONS_BY_ID, SEED_NPCS } from '../catalog';
 import {
   arenaActivateCardAbility,
   arenaActivateLoyalty,
+  arenaResolveTopOfStack,
+  arenaDeclareAttackers,
+  arenaResolveCombat,
+  arenaPlayLand,
+  arenaPassTurn,
+  arenaCastCommander,
+  arenaCastFromGraveyard,
 } from './helpers/settled';
 
 /** Battlefield behaviour of printed cards: mana, lands, stack, combat, loyalty and commander. */
@@ -489,6 +489,66 @@ test('Pilha: abre janela de resposta para habilidade da IA e trava o ataque até
   assert.equal(playerHasInstantResponse(s), true);
   assert.equal(arenaDeclareAttackers(s, ['dr'], 'PLAYER'), s);
   assert.equal(arenaPassTurn(s).stack.length, 0);
+});
+
+// ---------------------------------------------------------------- triggers on the stack
+const step = duel.arenaResolveTopOfStack;
+test('Gatilho de entrada: trava o alvo, aceita resposta e falha se o alvo some', () => {
+  let s = board({ hand: ['ravenous-chupacabra#1', 'lightning-bolt#2'] }, { battlefield: [mk('g', 'goblin-guide', 'AI_1'), mk('a', 'serra-angel', 'AI_1')] });
+  s = step(cast(s, 'PLAYER', 'ravenous-chupacabra#1'));
+  assert.ok(find(s, 'PLAYER', 'ravenous-chupacabra'));
+  assert.equal(s.stack.length, 1);
+  assert.deepEqual(s.stack[0].target, { seatId: 'AI_1', permanentId: 'a' });
+  assert.ok(has(s, 'AI_1', 'a'));
+  // The locked target is the only one: with the Angel gone the trigger does not jump to the Guide.
+  const gone = { ...s, seats: { ...s.seats, AI_1: { ...s.seats.AI_1, battlefield: s.seats.AI_1.battlefield.filter((p) => p.instanceId !== 'a') } } };
+  assert.ok(has(step(gone), 'AI_1', 'g'));
+  const done = step(s);
+  assert.ok(!has(done, 'AI_1', 'a') && has(done, 'AI_1', 'g'));
+  assert.equal(done.resolvingTarget, undefined);
+});
+test('Gatilho de entrada resolve mesmo se a criatura morrer antes; sem alvo legal nem vai à pilha', () => {
+  let s = step(cast(board({ hand: ['mulldrifter#1'] }), 'PLAYER', 'mulldrifter#1'));
+  assert.equal(s.stack.length, 1);
+  s = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: [] } } };
+  assert.equal(step(s).seats.PLAYER.hand.length, 2);
+  const empty = step(cast(board({ hand: ['ravenous-chupacabra#1'] }), 'PLAYER', 'ravenous-chupacabra#1'));
+  assert.equal(empty.stack.length, 0);
+});
+test('Banisher Priest que saiu antes do gatilho resolver não exila nada', () => {
+  let s = step(cast(board({ hand: ['banisher-priest#1'] }, { battlefield: [mk('a', 'serra-angel', 'AI_1')] }), 'PLAYER', 'banisher-priest#1'));
+  s = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: [] } } };
+  assert.ok(has(step(s), 'AI_1', 'a'));
+});
+test('Marcadores de lealdade entram na hora, sem usar a pilha', () => {
+  const s = step(cast(board({ hand: ['chandra-fire-artisan#1'] }), 'PLAYER', 'chandra-fire-artisan#1'));
+  assert.equal(s.stack.length, 0);
+  assert.equal(find(s, 'PLAYER', 'chandra-fire-artisan')?.counters.loyalty, 4);
+});
+test('Mortes simultâneas: gatilhos do jogador ativo embaixo, os do oponente resolvem antes', () => {
+  // Attacker and blocker trade, and both have a "dies" trigger.
+  let s = board({ battlefield: [mk('w1', 'wurmcoil-engine-perim', 'PLAYER')] }, { battlefield: [mk('w2', 'wurmcoil-engine-perim', 'AI_1')] });
+  s = duel.arenaDeclareAttackers(s, ['w1'], 'AI_1');
+  s = duel.arenaResolveCombat(arenaAssignBlockers(s, [{ attackerId: 'w1', blockerId: 'w2' }]));
+  assert.deepEqual(s.stack.map((i) => i.controller), ['PLAYER', 'AI_1']);
+  s = step(s);
+  assert.equal(s.seats.AI_1.battlefield.length, 2);
+  assert.equal(s.seats.PLAYER.battlefield.length, 0);
+  assert.equal(step(s).seats.PLAYER.battlefield.length, 2);
+});
+test('Gatilho de ataque espera na pilha e resolve antes dos bloqueios', () => {
+  const s = duel.arenaDeclareAttackers(board({ battlefield: [mk('t', 'grave-titan', 'PLAYER')] }), ['t'], 'AI_1');
+  assert.equal(s.stack.length, 1);
+  assert.equal(s.seats.PLAYER.battlefield.length, 1);
+  const blocked = arenaAssignBlockers(s, []);
+  assert.equal(blocked.stack.length, 0);
+  assert.equal(blocked.seats.PLAYER.battlefield.length, 3);
+});
+test('Gatilhos em cadeia terminam e não deixam nada na pilha', () => {
+  let s = board({ hand: ['kroxa-flame-titan#1'], battlefield: [mk('b', 'luminous-broodmoth', 'PLAYER')] }, { hand: ['serra-angel#9', 'mountain#8'] });
+  s = duel.arenaResolveWholeStack(cast(s, 'PLAYER', 'kroxa-flame-titan#1'));
+  assert.equal(s.stack.length, 0);
+  assert.ok(s.seats.PLAYER.graveyard.includes('kroxa-flame-titan'));
 });
 
 // ---------------------------------------------------------------- choices offered by the board

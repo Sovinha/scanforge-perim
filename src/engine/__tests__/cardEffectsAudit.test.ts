@@ -19,13 +19,9 @@ import { getTokenArtUrl } from '../tokenArt';
 import { getCardRulesText } from '../cardRules';
 import {
   arenaAssignBlockers,
-  arenaDeclareAttackers,
   arenaGetEffectiveStats,
   arenaHasKeyword,
-  arenaPassTurn,
   arenaPushSpellToStack,
-  arenaResolveCombat,
-  arenaResolveTopOfStack,
   canCastSpellAtTarget,
   createArenaDuel,
   getAttackTaxPerCreature,
@@ -42,6 +38,10 @@ import {
   arenaActivateLoyalty,
   arenaEquipArtifact,
   arenaAiAutoEquip,
+  arenaResolveTopOfStack,
+  arenaDeclareAttackers,
+  arenaResolveCombat,
+  arenaPassTurn,
 } from './helpers/settled';
 
 function makePerm(

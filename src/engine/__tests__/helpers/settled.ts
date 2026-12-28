@@ -10,10 +10,25 @@ function settled<A extends unknown[]>(
   activate: (state: ArenaDuelState, ...args: A) => ArenaDuelState
 ): (state: ArenaDuelState, ...args: A) => ArenaDuelState {
   return (state, ...args) => {
-    const next = activate(state, ...args);
-    return next.stack.length > state.stack.length ? duel.arenaResolveTopOfStack(next) : next;
+    const next = duel.arenaSettleNewTriggers(state, activate(state, ...args));
+    return next.stack.length > state.stack.length ? arenaResolveTopOfStack(next) : next;
   };
 }
+
+/** Runs the action and then every trigger it caused, but nothing else that was on the stack. */
+function withTriggers<A extends unknown[]>(
+  act: (state: ArenaDuelState, ...args: A) => ArenaDuelState
+): (state: ArenaDuelState, ...args: A) => ArenaDuelState {
+  return (state, ...args) => duel.arenaSettleNewTriggers(state, act(state, ...args));
+}
+
+export const arenaResolveTopOfStack = withTriggers(duel.arenaResolveTopOfStack);
+export const arenaDeclareAttackers = withTriggers(duel.arenaDeclareAttackers);
+export const arenaResolveCombat = withTriggers(duel.arenaResolveCombat);
+export const arenaPlayLand = withTriggers(duel.arenaPlayLand);
+export const arenaPassTurn = withTriggers(duel.arenaPassTurn);
+export const arenaCastCommander = withTriggers(duel.arenaCastCommander);
+export const arenaCastFromGraveyard = withTriggers(duel.arenaCastFromGraveyard);
 
 export const arenaActivateCardAbility = settled(duel.arenaActivateCardAbility);
 export const arenaActivateLoyalty = settled(duel.arenaActivateLoyalty);

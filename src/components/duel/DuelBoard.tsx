@@ -1633,6 +1633,33 @@ export function DuelBoard() {
     setArena(resolved);
   };
 
+  const withRivalBlocks = (state: ArenaDuelState): ArenaDuelState => {
+    if (!state.combat.defenderSeatId) return state;
+    const blocked = arenaAssignBlockers(
+      state,
+      arenaChooseSmartBlockers(state, state.combat.defenderSeatId)
+    );
+    return autoPrefs.resolveAll && !autoPrefs.holdPriority
+      ? arenaSmartAutoStep(arenaResolveCombat(blocked), autoPrefs)
+      : blocked;
+  };
+
+  // The player's attack was waiting for its triggers: once the stack is empty the rival blocks.
+  useEffect(() => {
+    if (
+      !arena ||
+      arena.winnerTeam ||
+      arena.activeSeatId !== 'PLAYER' ||
+      arena.phase !== 'COMBAT_DECLARE_BLOCKERS' ||
+      arena.stack.length > 0
+    ) {
+      return;
+    }
+    const t = window.setTimeout(() => setArena(withRivalBlocks(arena)), 300);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arena, autoPrefs]);
+
   const fastForwardAiTurns = (from: ArenaDuelState) => {
     const skipped = arenaFastForwardAiTurns(from, { stage: aiStage, castsDone: aiCasts });
     setAiStage(skipped.stage);
@@ -1783,23 +1810,10 @@ export function DuelBoard() {
       );
       setSelectedAttackers([]);
       setPlaneswalkerAttacks({});
-      if (
-        declared.phase === 'COMBAT_DECLARE_BLOCKERS' &&
-        declared.combat.defenderSeatId
-      ) {
-        const aiBlocks = arenaChooseSmartBlockers(
-          declared,
-          declared.combat.defenderSeatId
-        );
-        const blocked = arenaAssignBlockers(declared, aiBlocks);
-        if (autoPrefs.resolveAll && !autoPrefs.holdPriority) {
-          applyArenaUpdate(arenaResolveCombat(blocked));
-        } else {
-          setArena(blocked);
-        }
-      } else {
-        applyArenaUpdate(declared);
-      }
+      if (declared.phase !== 'COMBAT_DECLARE_BLOCKERS') applyArenaUpdate(declared);
+      // Attack triggers resolve on the stack first; the rival declares blocks right after them.
+      else if (declared.stack.length > 0) setArena(declared);
+      else setArena(withRivalBlocks(declared));
       return;
     }
 

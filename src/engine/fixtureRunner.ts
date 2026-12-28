@@ -16,6 +16,7 @@ import {
   arenaPlayLand,
   arenaResolveCombat,
   arenaResolveTopOfStack,
+  arenaSettleNewTriggers,
   arenaTapMana,
   checkArenaWinner,
   createArenaDuel,
@@ -526,7 +527,7 @@ export function runArenaFixture(
 
     let actionsExecuted = 0;
     for (const action of fixture.actions) {
-      state = applyFixtureAction(state, action);
+      state = arenaSettleNewTriggers(state, applyFixtureAction(state, action));
       actionsExecuted += 1;
     }
 
