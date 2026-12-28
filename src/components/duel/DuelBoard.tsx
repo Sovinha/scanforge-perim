@@ -55,7 +55,7 @@ import {
   arenaLevelUpClassSmart,
   arenaCastFromGraveyardSmart,
   arenaPushSpellToStackSmart,
-  arenaResolveTopOfStack,
+  arenaStepStack,
   arenaSmartAutoStep,
   isIncomingAttackLethal,
   playerHasInstantResponse,
@@ -644,7 +644,7 @@ export function DuelBoard() {
     }
   }, [arena]);
 
-  // Automatic LIFO Stack ("A Pilha") resolution (MTG Arena style: pauses if player holds a castable Instant against an enemy spell!)
+  // Automatic LIFO Stack ("A Pilha") resolution (MTG Arena style: pauses only when the player has a possible response!)
   useEffect(() => {
     if (!arena || arena.winnerTeam || arena.stack.length === 0) return;
     if (autoPrefs.holdPriority) return;
@@ -670,7 +670,7 @@ export function DuelBoard() {
             : 600;
 
     const timer = window.setTimeout(() => {
-      setArena((cur) => (cur ? arenaResolveTopOfStack(cur) : cur));
+      setArena((cur) => (cur ? arenaStepStack(cur) : cur));
     }, delay);
 
     return () => window.clearTimeout(timer);
@@ -1892,7 +1892,7 @@ export function DuelBoard() {
         if (!arena.winnerTeam) {
           e.preventDefault();
           if (arena.stack.length > 0) {
-            setArena((cur) => (cur ? arenaResolveTopOfStack(cur) : cur));
+            setArena((cur) => (cur ? arenaStepStack(cur) : cur));
           } else if (isPlayerBlocking) {
             handleConfirmPlayerBlocks();
           } else {
@@ -5142,7 +5142,7 @@ export function DuelBoard() {
               onHighlightChange={setActiveFxHighlight}
               onTickerUpdate={setTickerInfo}
               onResolveStackTop={() =>
-                setArena((cur) => (cur ? arenaResolveTopOfStack(cur) : cur))
+                setArena((cur) => (cur ? arenaStepStack(cur) : cur))
               }
               skipNonce={skipNonce}
             />
@@ -5517,7 +5517,7 @@ export function DuelBoard() {
                 <div className="flex items-center gap-2 rounded-lg border border-[#d6a954]/40 bg-[#d6a954]/10 px-3 py-1.5">
                   <span className="font-display text-xs font-bold text-[#f0cb7f]">
                     {canRespondToEnemyStack
-                      ? 'Você pode responder à Pilha com Instantânea!'
+                      ? 'Responda com instantânea ou habilidade, ou deixe resolver.'
                       : `Turno de ${arena.seats[arena.activeSeatId]?.name}`}
                   </span>
                   {!canRespondToEnemyStack && (
@@ -5603,7 +5603,7 @@ export function DuelBoard() {
                       type="button"
                       onClick={() =>
                         setArena((cur) =>
-                          cur ? arenaResolveTopOfStack(cur) : cur
+                          cur ? arenaStepStack(cur) : cur
                         )
                       }
                       className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#5ec2e6] bg-[#5ec2e6] px-3.5 font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg"

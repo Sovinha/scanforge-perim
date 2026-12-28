@@ -618,17 +618,6 @@ export const CombatStageFx = memo(function CombatStageFx({
           : null;
         return (
           <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 z-40 flex w-[148px] sm:w-[225px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
-            {/* Stacked-behind indicator if >1 spell on stack */}
-            {stack.length > 1 && (
-              <div className="flex items-center justify-between rounded-lg border border-[#38bdf8]/50 bg-[#0a1220]/92 px-2 py-1 text-[9px] sm:text-[10px] shadow-[0_0_14px_rgba(56,189,248,0.35)] backdrop-blur-md">
-                <span className="font-mono font-bold text-[#7dd3fc]">
-                  A Pilha · {stack.length}
-                </span>
-                <span className="truncate max-w-[70px] sm:max-w-[95px] text-slate-400">
-                  +{stack.length - 1} abaixo
-                </span>
-              </div>
-            )}
 
             <div
               className={`pointer-events-auto overflow-hidden rounded-xl sm:rounded-2xl border-2 bg-gradient-to-b from-[#0f1828]/96 to-[#0a111d]/96 backdrop-blur-md transition-shadow ${
@@ -680,8 +669,11 @@ export const CombatStageFx = memo(function CombatStageFx({
 
               {/* Type Line */}
               <div className="border-y border-white/10 bg-[#121c2e] px-2 sm:px-3 py-0.5 sm:py-1 font-mono text-[8px] sm:text-[10px] font-bold uppercase tracking-wider text-[#7dd3fc]">
+                {topItem.controller === 'PLAYER' ? 'Sua · ' : 'Rival · '}
                 {topItem.kind === 'ABILITY'
-                  ? 'Habilidade'
+                  ? topItem.ability?.type === 'TRIGGER'
+                    ? 'Gatilho'
+                    : 'Habilidade'
                   : topItem.kind === 'COMMANDER'
                   ? 'Comandante'
                   : topCard?.type === 'INSTANT'
@@ -705,7 +697,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
                 {playerCanRespondToStack && (
                   <p className="rounded-md border border-[#38bdf8]/45 bg-[#38bdf8]/12 px-2 py-0.5 sm:py-1 text-center font-display text-[9px] sm:text-[10px] font-semibold text-[#bae6fd]">
-                    Responda com Instantânea ou resolva
+                    Responda com instantânea ou habilidade
                   </p>
                 )}
 
@@ -720,6 +712,28 @@ export const CombatStageFx = memo(function CombatStageFx({
                 )}
               </div>
             </div>
+
+            {/* Everything waiting below, in the order it will resolve */}
+            {stack.length > 1 && (
+              <ol
+                data-stack-queue
+                className="space-y-1 rounded-lg border border-[#38bdf8]/50 bg-[#0a1220]/95 px-2 py-1.5 text-[9px] sm:text-[11px] leading-snug text-slate-200 shadow-[0_0_14px_rgba(56,189,248,0.35)]"
+              >
+                {stack
+                  .slice(0, -1)
+                  .reverse()
+                  .slice(0, 4)
+                  .map((item, i) => (
+                    <li key={item.id} className="flex gap-1.5">
+                      <span className="font-mono font-bold text-[#7dd3fc]">{i + 2}.</span>
+                      <span className={`line-clamp-2 ${item.countered ? 'line-through opacity-60' : ''}`}>
+                        {item.kind === 'ABILITY' ? item.description : item.cardName}
+                      </span>
+                    </li>
+                  ))}
+                {stack.length > 5 && <li className="text-slate-400">e mais {stack.length - 5}</li>}
+              </ol>
+            )}
           </div>
         );
       })()}

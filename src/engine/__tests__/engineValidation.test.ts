@@ -27,6 +27,8 @@ import {
   arenaFastForwardAiTurns,
   arenaPushSpellToStackSmart,
   playerHasInstantResponse,
+  arenaAiRespondToStack,
+  arenaStepStack,
   planSmartAutoTap,
   previewCombatMatchups,
 } from '../arenaAutomation';
@@ -549,6 +551,75 @@ test('Gatilhos em cadeia terminam e não deixam nada na pilha', () => {
   s = duel.arenaResolveWholeStack(cast(s, 'PLAYER', 'kroxa-flame-titan#1'));
   assert.equal(s.stack.length, 0);
   assert.ok(s.seats.PLAYER.graveyard.includes('kroxa-flame-titan'));
+});
+
+// ---------------------------------------------------------------- answering the stack
+const banisherOnAngel = (ai: Partial<ArenaSeatState>) =>
+  step(
+    cast(
+      board({ hand: ['banisher-priest#1'] }, { battlefield: [mk('a', 'serra-angel', 'AI_1')], manaPool: LOTS, ...ai }),
+      'PLAYER',
+      'banisher-priest#1'
+    )
+  );
+test('IA salva a criatura com a habilidade dela em resposta à remoção', () => {
+  const kill = (difficulty: 1 | 2) =>
+    cast(
+      board({ hand: ['doom-blade#1'] }, { battlefield: [mk('v', 'adanto-vanguard', 'AI_1')] }, { difficulty }),
+      'PLAYER', 'doom-blade#1', { seatId: 'AI_1', permanentId: 'v' }
+    );
+  const answered = arenaStepStack(kill(2));
+  assert.equal(answered.stack[1]?.ability?.type, 'ACTIVATED');
+  const done = arenaStepStack(arenaStepStack(answered));
+  assert.ok(has(done, 'AI_1', 'v'));
+  assert.equal(done.seats.AI_1.life, 16);
+  assert.ok(!has(arenaStepStack(kill(1)), 'AI_1', 'v'));
+});
+test('IA não gasta remoção quando esperar dá no mesmo', () => {
+  // Killing the Banisher after its trigger returns the Angel just the same.
+  const later = banisherOnAngel({ hand: ['murder#1'] });
+  assert.equal(arenaAiRespondToStack(later), later);
+  const draw = step(cast(board({ hand: ['elvish-visionary#1'] }, { hand: ['murder#1', 'lightning-bolt#2'], manaPool: LOTS }), 'PLAYER', 'elvish-visionary#1'));
+  assert.equal(draw.stack.length, 1);
+  assert.equal(arenaAiRespondToStack(draw), draw);
+});
+test('IA queima a criatura antes de ela crescer', () => {
+  const s = duel.arenaActivateCardAbility(
+    board({ battlefield: [mk('ov', 'steel-overseer-bot', 'PLAYER', { counters: { ...emptyCounters(), plusOne: 1 } })] }, { hand: ['shock#1'], manaPool: LOTS }),
+    'PLAYER', 'ov', abilityOf('steel-overseer-bot')
+  );
+  const answered = arenaStepStack(s);
+  assert.equal(answered.stack.length, 2);
+  assert.equal(answered.stack[1].cardId, 'shock');
+});
+test('IA anula mágica do jogador, mas nunca uma habilidade', () => {
+  const spell = arenaStepStack(cast(board({ hand: ['serra-angel#1'] }, { hand: ['counterspell#1'], manaPool: LOTS }), 'PLAYER', 'serra-angel#1'));
+  assert.equal(spell.stack[1].cardId, 'counterspell');
+  assert.equal(find(arenaStepStack(arenaStepStack(spell)), 'PLAYER', 'serra-angel'), undefined);
+  const trigger = banisherOnAngel({ hand: ['counterspell#1'] });
+  assert.equal(arenaAiRespondToStack(trigger), trigger);
+});
+test('Janela do jogador: habilidade própria conta, carta inútil não pausa', () => {
+  const doomed = (extra: Partial<ArenaSeatState>, spell = 'doom-blade') =>
+    cast(
+      { ...board({ manaPool: LOTS, ...extra }, { hand: [`${spell}#1`], manaPool: LOTS }), activeSeatId: 'AI_1' as SeatId },
+      'AI_1', `${spell}#1`,
+      extra.battlefield ? { seatId: 'PLAYER', permanentId: extra.battlefield[0].instanceId } : undefined
+    );
+  assert.equal(playerHasInstantResponse(doomed({ battlefield: [mk('v', 'adanto-vanguard', 'PLAYER')] })), true);
+  assert.equal(playerHasInstantResponse(doomed({ battlefield: [mk('e', 'serra-angel', 'PLAYER')] })), false);
+  const visionary = (hand: string[], battlefield: ArenaPermanent[] = []) => {
+    const s = step(doomed({ hand }, 'elvish-visionary'));
+    assert.equal(s.stack.length, 1);
+    return playerHasInstantResponse({ ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield } } });
+  };
+  assert.equal(visionary(['counterspell#1', 'opt#2']), false);
+  assert.equal(visionary([], [mk('v', 'adanto-vanguard', 'PLAYER')]), false);
+  assert.equal(visionary(['lightning-bolt#1']), true);
+});
+test('Hydroid Krasis posto em campo sem ser conjurado é 0/0 e morre', () => {
+  const s = duel.runStateBasedActions(board({ battlefield: [mk('k', 'simic-hydroid-krasis', 'PLAYER')] }));
+  assert.ok(!has(s, 'PLAYER', 'k'));
 });
 
 // ---------------------------------------------------------------- choices offered by the board

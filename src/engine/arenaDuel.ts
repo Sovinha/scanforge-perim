@@ -1736,12 +1736,17 @@ export function runStateBasedActions(state: ArenaDuelState): ArenaDuelState {
           continue;
         }
         const marked = p.damageMarked ?? 0;
+        // Put onto the battlefield without being cast, X is 0 and the printed 0/0 dies (CR 107.3m).
+        const printed = getArenaPermanentCardDef(p);
+        const entersWithX =
+          printed && !p.isToken && /enters(?: the battlefield)? with x \+1\/\+1 counters/i.test(getFullOracleText(printed));
         const grantDebuff = Object.values(p.attachedGrants ?? {}).some((g) => g.toughness < 0);
         if (
           !(
             marked > 0 ||
             staticDebuff ||
             grantDebuff ||
+            entersWithX ||
             p.tempToughnessMod < 0 ||
             (p.counters?.minusOne ?? 0) > 0
           ) ||
@@ -10634,7 +10639,7 @@ function pushAbility(
         cardId: info.card.id,
         cardName: name,
         target: info.target,
-        description: `Habilidade de ${name}: ${info.label}${targetName ? ` → ${targetName}` : ''}`,
+        description: `${ability.type === 'TRIGGER' ? 'Gatilho' : 'Habilidade'} de ${name}: ${info.label}${targetName ? ` → ${targetName}` : ''}`,
       },
     ],
   };
@@ -11516,6 +11521,7 @@ function executeOracleActions(
           const tName = tPerm.tokenName ?? getArenaPermanentCardDef(tPerm)?.name ?? 'criatura';
           const dies =
             isPermanentCurrentlyCreature(next, tPerm) &&
+            !arenaHasKeyword(tPerm, 'indestructible') &&
             dmg >= arenaGetEffectiveStats(next, tPerm).toughness;
           next = {
             ...next,

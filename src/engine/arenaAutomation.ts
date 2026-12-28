@@ -51,6 +51,7 @@ import {
   arenaPushSpellToStack,
   arenaResolveCombat,
   arenaResolveTopOfStack,
+  arenaResolveWholeStack,
   arenaSpendMugic,
   arenaTapMana,
   getProducibleManaColors,
@@ -630,9 +631,8 @@ export function arenaExecuteSingleAiStep(
               { seatId: primaryTargetSeat };
           const updated = arenaPushSpellToStackSmart(working, seatId, castable, chosenTarget);
           if (updated !== working) {
-            const withResponses = arenaCheckAiStackResponses(updated);
             return {
-              nextState: withResponses,
+              nextState: updated,
               nextStage: 'CAST',
               castsDone: castsDone + 1,
               acted: true,
@@ -1721,15 +1721,22 @@ export function playerHasCastableInstant(state: ArenaDuelState): boolean {
   const p = state.seats.PLAYER;
   if (!p || p.eliminated) return false;
 
-  const hasEnemySpellOnStack = state.stack.some(
-    (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
-  );
+  const top = state.stack[state.stack.length - 1];
 
   for (const hid of p.hand) {
     const c = CARDS_BY_ID.get(extractCardId(hid));
     if (!c || !hasFlashSpeed(c)) continue;
-    if (isPureCounterspell(c) && !hasEnemySpellOnStack) {
-      continue;
+    if (isPureCounterspell(c)) {
+      if (!findCounterTarget(state, 'PLAYER', c)) continue;
+    } else {
+      if (!canCastSpellAtTarget(state, 'PLAYER', c)) continue;
+      // Abilities are frequent: a card that touches nothing on the board does not hold them up.
+      if (
+        top?.kind === 'ABILITY' &&
+        getArenaSpellTargetKind(c, { rulesMode: state.rulesMode }) === 'NONE'
+      ) {
+        continue;
+      }
     }
     if (
       arenaCanAffordWithAutoTap(state, 'PLAYER', c, {
@@ -1840,14 +1847,177 @@ export function playerNeedsCombatResponse(
 }
 
 /**
- * Checks whether PLAYER has a castable Instant response while an enemy spell is on A Pilha.
+ * Whether an ability of a permanent the player controls could matter right now: one that hits a
+ * legal target, or one that acts on its own source when the stack is about to remove that source.
+ */
+export function playerHasAbilityResponse(state: ArenaDuelState): boolean {
+  const seat = state.seats.PLAYER;
+  if (state.winnerTeam || state.stack.length === 0 || !seat || seat.eliminated) return false;
+  let outcome: ArenaDuelState | undefined;
+  for (const perm of seat.battlefield) {
+    const card = getArenaPermanentCardDef(perm);
+    if (!card || card.type === 'LAND' || perm.isToken) continue;
+    for (const ab of parseCardActivatedAbilities(card)) {
+      if (!canActivateAbilityNow(state, 'PLAYER', perm.instanceId, ab)) continue;
+      if (ab.targetMode !== 'NONE') {
+        const reaches = getEnemySeatIds(state, 'PLAYER').some(
+          (eid) =>
+            (ab.targetMode === 'ANY_TARGET' && /^DAMAGE/.test(ab.effectKind)) ||
+            state.seats[eid].battlefield.some((p) =>
+              isLegalAbilityTarget(state, 'PLAYER', card, ab, {
+                seatId: eid,
+                permanentId: p.instanceId,
+              })
+            )
+        );
+        if (reaches) return true;
+        continue;
+      }
+      if (!ab.requiresSacrificeSelf && !/^(?:GAIN_KEYWORD|PUMP)_SELF$/.test(ab.effectKind)) continue;
+      outcome ??= arenaResolveWholeStack(state);
+      if (!outcome.seats.PLAYER.battlefield.some((p) => p.instanceId === perm.instanceId)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Checks whether PLAYER can answer what a rival put on A Pilha, with a card or a permanent.
  */
 export function playerHasInstantResponse(state: ArenaDuelState): boolean {
   if (state.winnerTeam || state.stack.length === 0) return false;
   if (!state.stack.some((s) => s.controller !== 'PLAYER' && !s.countered)) {
     return false;
   }
-  return playerHasCastableInstant(state);
+  return playerHasCastableInstant(state) || playerHasAbilityResponse(state);
+}
+
+/** How good a position is for a seat: what stays on the board, life and cards in hand. */
+function scorePosition(state: ArenaDuelState, seatId: SeatId): number {
+  const team = state.seats[seatId].teamId;
+  if (state.winnerTeam) return state.winnerTeam === team ? 1000 : -1000;
+  let total = 0;
+  for (const sid of state.seatOrder) {
+    const seat = state.seats[sid];
+    if (seat.eliminated) continue;
+    let own = 10 + seat.life * 0.35 + seat.hand.length * 1.2;
+    for (const p of seat.battlefield) {
+      const def = getArenaPermanentCardDef(p);
+      if (def?.type === 'LAND') own += 2.5;
+      else if (isPlaneswalkerCard(def)) own += 3 + (p.counters.loyalty ?? 0);
+      else if (isPermanentCurrentlyCreature(state, p)) {
+        // Until-end-of-turn bonuses are worth nothing once the turn ends.
+        const st = arenaGetEffectiveStats(state, p);
+        own += 1.5 + Math.max(0, st.power - p.tempPowerMod) + 0.7 * Math.max(0, st.toughness - p.tempToughnessMod);
+      } else own += 1 + (def?.cmc ?? 0) * 0.8;
+    }
+    total += seat.teamId === team ? own : -own;
+  }
+  return total;
+}
+
+/** A response must beat both doing nothing and playing the same thing later by this much. */
+const RESPONSE_MARGIN = 1;
+
+/**
+ * Rivals answer what an opponent put on top of the stack: counterspells first, then instants and
+ * activated abilities. Every option is played out on a copy and used only when acting now is
+ * clearly better than letting the stack resolve and doing the same afterwards.
+ * Returns the same state when nobody wants to respond.
+ */
+export function arenaAiRespondToStack(state: ArenaDuelState): ArenaDuelState {
+  const top = state.stack[state.stack.length - 1];
+  if (!top || state.winnerTeam || state.pendingScry || state.pendingHandReveal) return state;
+  const countered = arenaCheckAiStackResponses(state);
+  if (countered !== state) return countered;
+  if (state.difficulty < 2 || top.countered) return state;
+
+  const topTeam = state.seats[top.controller]?.teamId;
+  let ignored: ArenaDuelState | undefined;
+  for (const sid of state.seatOrder) {
+    const seat = state.seats[sid];
+    if (seat.isHuman || seat.eliminated || seat.teamId === topTeam) continue;
+
+    // Only what the stack is about can gain from being answered now rather than later.
+    const involved = [top.target?.permanentId, top.ability?.sourcePermId];
+    const targets: Array<ArenaTarget | undefined> = [undefined, { seatId: top.controller, face: true }];
+    const foes: Array<{ target: ArenaTarget; size: number }> = [];
+    for (const owner of state.seatOrder) {
+      for (const p of state.seats[owner].battlefield) {
+        const target = { seatId: owner, permanentId: p.instanceId };
+        if (involved.includes(p.instanceId)) targets.push(target);
+        if (state.seats[owner].teamId !== seat.teamId && isPermanentCurrentlyCreature(state, p)) {
+          const st = arenaGetEffectiveStats(state, p);
+          foes.push({ target, size: st.power + st.toughness });
+        }
+      }
+    }
+    const later = [
+      ...targets,
+      ...foes.sort((a, b) => b.size - a.size).slice(0, 3).map((x) => x.target),
+    ];
+
+    type Play = (s: ArenaDuelState, target?: ArenaTarget) => ArenaDuelState;
+    const plays: Array<{ name: string; play: Play }> = [];
+    const seen = new Set<string>();
+    for (const hid of seat.hand) {
+      const c = CARDS_BY_ID.get(extractCardId(hid));
+      if (!c || seen.has(c.id) || !hasFlashSpeed(c) || isPureCounterspell(c)) continue;
+      seen.add(c.id);
+      const needsTarget = getArenaSpellTargetKind(c, { rulesMode: state.rulesMode }) !== 'NONE';
+      plays.push({
+        name: c.name,
+        play: (s, target) =>
+          needsTarget === Boolean(target) ? arenaPushSpellToStackSmart(s, sid, hid, target) : s,
+      });
+    }
+    for (const perm of seat.battlefield) {
+      const c = getArenaPermanentCardDef(perm);
+      if (!c || c.type === 'LAND' || perm.isToken) continue;
+      for (const ab of parseCardActivatedAbilities(c)) {
+        plays.push({
+          name: c.name,
+          play: (s, target) =>
+            (ab.targetMode !== 'NONE') === Boolean(target)
+              ? arenaActivateCardAbilitySmart(s, sid, perm.instanceId, ab, target)
+              : s,
+        });
+      }
+    }
+
+    let best: { state: ArenaDuelState; gain: number; name: string } | undefined;
+    for (const { name, play } of plays) {
+      const now = targets
+        .map((t) => play(state, t))
+        .filter((s) => s !== state)
+        .map((s) => ({ s, score: scorePosition(arenaResolveWholeStack(s), sid) }))
+        .sort((a, b) => b.score - a.score)[0];
+      if (!now) continue;
+      ignored ??= arenaResolveWholeStack(state);
+      const after = ignored;
+      let otherwise = scorePosition(after, sid);
+      if (now.score - otherwise <= RESPONSE_MARGIN) continue;
+      for (const t of after.winnerTeam ? [] : later) {
+        const s = play(after, t);
+        if (s !== after) otherwise = Math.max(otherwise, scorePosition(arenaResolveWholeStack(s), sid));
+      }
+      const gain = now.score - otherwise;
+      if (gain > RESPONSE_MARGIN && (!best || gain > best.gain)) best = { state: now.s, gain, name };
+    }
+    if (best) {
+      return {
+        ...best.state,
+        log: [...best.state.log, `↩️ [Resposta] ${seat.name} respondeu a ${top.cardName} com ${best.name}.`],
+      };
+    }
+  }
+  return state;
+}
+
+/** One beat of the stack: a rival's response when there is a good one, otherwise the top resolves. */
+export function arenaStepStack(state: ArenaDuelState): ArenaDuelState {
+  const responded = arenaAiRespondToStack(state);
+  return responded === state ? arenaResolveTopOfStack(state) : responded;
 }
 
 export { arenaResolveTopOfStack };
@@ -2158,7 +2328,7 @@ export function arenaFastForwardAiTurns(
     if (next.winnerTeam || next.activeSeatId === 'PLAYER') break;
     if (next.pendingScry || next.pendingHandReveal) break;
     if (next.stack.length > 0) {
-      next = arenaResolveTopOfStack(next);
+      next = arenaStepStack(next);
       continue;
     }
     if (
