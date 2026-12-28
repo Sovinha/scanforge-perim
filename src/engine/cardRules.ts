@@ -160,3 +160,16 @@ export function getCardRulesText(card: CardDef): string {
     `Efeito de regra (${card.rulesId}). Palavras-chave: ${card.keywords.join(', ') || 'Nenhuma'}.`
   );
 }
+
+/**
+ * DISPLAY-ONLY localization of the official (English) Oracle text. Never feed
+ * this back into engine parsers — they rely on the raw Oracle wording.
+ * Currently localizes mana production phrasing: "Add {R}" -> "Adiciona {R}".
+ */
+export function localizeRulesTextForDisplay(text: string): string {
+  return text
+    .replace(/\bAdd\s+(?=\{)/g, 'Adiciona ')
+    .replace(/Adiciona (\{[^}]+\}) or (\{[^}]+\})/g, 'Adiciona $1 ou $2')
+    .replace(/\bWhen (this creature) enters(?: the battlefield)?/g, 'Quando $1 entra em campo')
+    .replace(/\bWhenever you cast\b/g, 'Sempre que você conjura');
+}

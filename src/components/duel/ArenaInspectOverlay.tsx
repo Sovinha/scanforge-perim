@@ -1,6 +1,9 @@
 'use client';
 
-import { getCardRulesText } from '@/engine/cardRules';
+import {
+  getCardRulesText,
+  localizeRulesTextForDisplay,
+} from '@/engine/cardRules';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
 import { KeywordSvgIcon } from '@/components/duel/ArenaPermanentTile';
@@ -43,7 +46,7 @@ export function ArenaInspectOverlay({
     hasShieldCounter,
     rulesId: card.rulesId,
   });
-  const rulesText = getCardRulesText(card);
+  const rulesText = localizeRulesTextForDisplay(getCardRulesText(card));
   const activeCounterPills: Array<{ label: string; cls: string }> = [];
   if (isToken) {
     activeCounterPills.push({

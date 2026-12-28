@@ -75,6 +75,25 @@
   }
 }
 
+/* MTG Arena hit feedback: quick shake + red flash when a permanent takes an
+   effect/damage (driven by the existing isFxHighlight pipeline). */
+@keyframes perm-hit {
+  0% {
+    transform: scale(1.12) rotate(1.5deg);
+    filter: brightness(1.85) saturate(1.4) drop-shadow(0 0 14px rgba(248, 113, 113, 0.95));
+  }
+  25% {
+    transform: scale(1.04) rotate(-1deg);
+  }
+  50% {
+    transform: scale(0.98) rotate(0.5deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+    filter: none;
+  }
+}
+
 /* Floating info pills (ability / matchup / blocker) slide up smoothly into place. */
 @keyframes pill-in {
   0% {

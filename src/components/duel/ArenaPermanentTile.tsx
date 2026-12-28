@@ -32,7 +32,8 @@ import {
 } from '@/engine/mtgAdvancedMechanics';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { getTokenArtUrl } from '@/engine/tokenArt';
-import type { CardDef } from '@/engine/types';
+import type { CardDef, ManaColor } from '@/engine/types';
+import { MtgManaIcon } from './MtgManaIcon';
 
 export function KeywordSvgIcon({
   id,
@@ -166,9 +167,13 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const [fullCardFailed, setFullCardFailed] = useState(false);
   const [tokenArtFailed, setTokenArtFailed] = useState(false);
   const isToken = Boolean(perm.isToken || card.id.startsWith('token-'));
-  // MTG Arena style: battlefield permanents render the full official card face.
+  // MTG Arena style: battlefield permanents render the full official card face,
+  // EXCEPT lands — Arena shows lands as full-bleed art with a mana symbol badge
+  // (no rules-text frame eating the battlefield row).
   const fullCardUrl =
-    !isToken && !fullCardFailed
+    !isToken &&
+    card.type !== 'LAND' &&
+    !fullCardFailed
       ? getScryfallCardImageUrl(card.id, 'small')
       : null;
   const tokenArtUrl = isToken && !tokenArtFailed ? getTokenArtUrl(card) : null;
@@ -289,9 +294,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       onMouseLeave={onMouseLeave}
       className={`group relative select-none cursor-pointer touch-manipulation animate-[card-enter_260ms_ease-out] transition-transform duration-200 ease-out ${sizeClass} ${
         perm.tapped
-          ? 'rotate-[9deg] translate-y-0.5'
+          ? 'rotate-[12deg] translate-y-0.5'
           : 'hover:-translate-y-1.5 hover:z-30'
-      }`}
+      } ${isFxHighlighted ? 'animate-[perm-hit_420ms_ease-out]' : ''}`}
     >
       {/* Fanned back layers for stacked identical lands (like Floresta x3 in MTG Arena) */}
       {stackCount >= 3 && (
@@ -459,6 +464,28 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                 <RotateCw className="h-5 w-5 stroke-[2.6]" />
               </div>
             </div>
+          )}
+
+          {/* MTG Arena Full-Bleed Land: authentic mana symbol badge (no text frame) */}
+          {isLand && artUrl && (
+            (() => {
+              const rulesIdMap: Record<string, ManaColor> = {
+                LAND_ADD_W: 'W',
+                LAND_ADD_U: 'U',
+                LAND_ADD_B: 'B',
+                LAND_ADD_R: 'R',
+                LAND_ADD_G: 'G',
+              };
+              const sym = rulesIdMap[card.rulesId] ?? 'C';
+              return (
+                <span
+                  title={`${card.name} — adiciona {${sym}}`}
+                  className="pointer-events-none absolute bottom-1 right-1 z-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
+                >
+                  <MtgManaIcon color={sym} size="lg" />
+                </span>
+              );
+            })()
           )}
 
           {/* Summoning Sickness subtle mist indicator */}

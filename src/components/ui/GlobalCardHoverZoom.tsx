@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { CARDS_BY_ID } from '@/engine/catalog';
-import { getCardRulesText } from '@/engine/cardRules';
+import {
+  getCardRulesText,
+  localizeRulesTextForDisplay,
+} from '@/engine/cardRules';
 import { getDynamicCardOracleText } from '@/engine/dynamicCards';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef, ManaColor } from '@/engine/types';
@@ -144,7 +147,8 @@ export function GlobalCardHoverZoom() {
   if (!inspectedCard) return null;
 
   const oracle =
-    getDynamicCardOracleText(inspectedCard.id) ?? getCardRulesText(inspectedCard);
+    getDynamicCardOracleText(inspectedCard.id) ??
+    localizeRulesTextForDisplay(getCardRulesText(inspectedCard));
   const kwEntries = resolveCardKeywordEntries(inspectedCard.keywords, {
     rulesId: inspectedCard.rulesId,
   });
