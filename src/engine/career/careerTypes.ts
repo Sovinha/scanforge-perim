@@ -99,6 +99,8 @@ export interface CareerBoosterPull {
   foil: boolean;
   recycled: boolean;
   recycledGold: number;
+  /** False when the card came from the circuit filler pool (small editions). */
+  fromEdition?: boolean;
 }
 
 export interface CareerBoosterOutcome {

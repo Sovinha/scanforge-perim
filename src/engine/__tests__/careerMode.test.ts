@@ -128,6 +128,7 @@ console.log('\n[1b] Booster prioriza a edição escolhida (setCode) sem packs re
     let fromSet = 0;
     let excessCopies = 0;
     let distinctPerPackOk = true;
+    let originFlagsOk = true;
     for (let pack = 0; pack < 40; pack += 1) {
       const outcome = openCareerBooster({
         formatId,
@@ -141,9 +142,15 @@ console.log('\n[1b] Booster prioriza a edição escolhida (setCode) sem packs re
       collection = outcome.collection;
       totalPulls += outcome.pulls.length;
       const perPack = new Map<string, number>();
+      let fromEditionFlagOk = true;
       for (const pull of outcome.pulls) {
-        if (getCanonicalSetCode(pull.cardId)?.toLowerCase() === setCode) {
+        const isSetCard =
+          getCanonicalSetCode(pull.cardId)?.toLowerCase() === setCode;
+        if (isSetCard) {
           fromSet += 1;
+          if (pull.fromEdition === false) fromEditionFlagOk = false;
+        } else if (pull.fromEdition !== false) {
+          fromEditionFlagOk = false;
         }
         perPack.set(pull.cardId, (perPack.get(pull.cardId) ?? 0) + 1);
       }
@@ -151,11 +158,16 @@ console.log('\n[1b] Booster prioriza a edição escolhida (setCode) sem packs re
         if (n > 4) excessCopies += 1;
       }
       if (perPack.size < Math.min(5, expectedCount)) distinctPerPackOk = false;
+      if (!fromEditionFlagOk) originFlagsOk = false;
     }
     check(
-      `edição "${setCode}" (${expectedCount} cartas): ${totalPulls} pulls, ${fromSet} da edição, <= 4 cópias por carta no pack`,
-      totalPulls > 0 && fromSet > 0 && excessCopies === 0 && distinctPerPackOk,
-      `excessoCópias=${excessCopies} packRepetido=${!distinctPerPackOk}`
+      `edição "${setCode}" (${expectedCount} cartas): ${totalPulls} pulls, ${fromSet} da edição, <= 4 cópias por carta, flags de origem corretas`,
+      totalPulls > 0 &&
+        fromSet > 0 &&
+        excessCopies === 0 &&
+        distinctPerPackOk &&
+        originFlagsOk,
+      `excessoCópias=${excessCopies} packRepetido=${!distinctPerPackOk} flagsOk=${originFlagsOk}`
     );
   }
 }

@@ -119,6 +119,13 @@ export function CareerBoosterModal({
   const canAfford = save.gold >= CAREER_BOOSTER_COST;
 
   const handleOpenPack = () => {
+    if (selectedAvailable === 0) {
+      playSfx('SCAN_ALERT');
+      setErrorMsg(
+        `${selectedSet.name} (${selectedSet.code.toUpperCase()}) não tem cartas no pool deste formato — escolha outra edição.`
+      );
+      return;
+    }
     if (!canAfford) {
       playSfx('SCAN_ALERT');
       setErrorMsg(`Gold insuficiente (${CAREER_BOOSTER_COST}G por booster).`);
@@ -229,7 +236,7 @@ export function CareerBoosterModal({
             </div>
 
             <div
-              className={`booster-flip-face booster-flip-front border-2 bg-[#0a0d13] ${borderCls}`}
+              className={`booster-flip-face booster-flip-front border-2 bg-[#0a0d13] overflow-hidden ${borderCls}`}
             >
               {imageUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -251,10 +258,15 @@ export function CareerBoosterModal({
                   className="pointer-events-none absolute inset-0 prismatic-glow opacity-55 mix-blend-screen"
                 />
               )}
-              <span className="absolute left-1 top-1 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase text-[#f6dc9c]">
+              <span className="absolute left-1 top-1 z-10 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase text-[#f6dc9c]">
                 {RARITY_LABEL[pull.rarity] ?? pull.rarity}
                 {pull.foil ? ' ✦' : ''}
               </span>
+              {pull.fromEdition === false && (
+                <span className="absolute right-1 top-1 z-10 rounded border border-white/25 bg-slate-900/90 px-1 py-0.5 font-mono text-[7.5px] font-black uppercase text-slate-300">
+                  Circuito
+                </span>
+              )}
               {pull.recycled ? (
                 <span className="absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded bg-amber-950/90 px-1.5 py-0.5 font-mono text-[8.5px] font-bold text-amber-200">
                   <Recycle className="h-2.5 w-2.5" /> +{pull.recycledGold}G
@@ -451,14 +463,16 @@ export function CareerBoosterModal({
                 <GameButton
                   variant="primary"
                   size="lg"
-                  disabled={!canAfford}
+                  disabled={!canAfford || selectedAvailable === 0}
                   onClick={handleOpenPack}
                   className="arena-cta-shimmer"
                 >
                   <Sparkles className="h-4 w-4" />
-                  {canAfford
-                    ? `Rasgar Booster (${CAREER_BOOSTER_COST}G)`
-                    : `Gold insuficiente (${CAREER_BOOSTER_COST}G)`}
+                  {selectedAvailable === 0
+                    ? 'Edição sem pool neste formato'
+                    : canAfford
+                      ? `Rasgar Booster (${CAREER_BOOSTER_COST}G)`
+                      : `Gold insuficiente (${CAREER_BOOSTER_COST}G)`}
                 </GameButton>
               </div>
 

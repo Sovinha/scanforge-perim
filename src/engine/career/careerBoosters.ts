@@ -217,6 +217,7 @@ export function openCareerBooster(
   let goldGained = 0;
   let recycledCount = 0;
   const pulls: CareerBoosterPull[] = [];
+  const fillerIds = new Set(fillerPool.map((c) => c.id));
 
   const pushPull = (card: CardDef, foil: boolean): void => {
     const applied = applyCareerPullToCollection(
@@ -235,6 +236,9 @@ export function openCareerBooster(
       foil,
       recycled: applied.recycled,
       recycledGold: applied.recycledGold,
+      // When a small edition is padded with circuit-pool cards, mark the
+      // origin so the UI can label them honestly ("Circuito").
+      fromEdition: fillerIds.size === 0 ? true : !fillerIds.has(card.id),
     });
   };
 
