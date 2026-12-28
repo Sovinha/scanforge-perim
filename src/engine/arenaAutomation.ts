@@ -1,4 +1,4 @@
-import { CARDS_BY_ID } from './catalog';
+﻿import { CARDS_BY_ID } from './catalog';
 import { extractCardId, type DuelPhase } from './duelTypes';
 import {
   makeAbilityCostCard,
@@ -146,10 +146,10 @@ export function createInitialMatchHighlights(): MatchHighlights {
 
 /**
  * Computes comfortable, readable animation duration for FX popups & ticker:
- * - 0.75x (Lento): ~850–1450ms (maximum readability)
- * - 1x (Normal): ~550–1050ms (smooth MTG Arena feel)
- * - 1.5x (Rápido): ~360–680ms
- * - TURBO: ~110–190ms
+ * - 0.75x (Lento): ~850â€“1450ms (maximum readability)
+ * - 1x (Normal): ~550â€“1050ms (smooth MTG Arena feel)
+ * - 1.5x (RÃ¡pido): ~360â€“680ms
+ * - TURBO: ~110â€“190ms
  */
 export function getEventDurationMs(
   event: CombatEvent,
@@ -359,7 +359,7 @@ export interface LlmTurnGuidance {
 /**
  * Executes ONE visible, readable step of the active AI seat's turn so the player
  * can clearly watch every land drop, spell cast, Mugic, attack declaration, and
- * combat resolution — pausing automatically for official MTG Arena priority windows
+ * combat resolution â€” pausing automatically for official MTG Arena priority windows
  * (Declaring Blockers & casting Instant responses on A Pilha or during Combat).
  */
 export function arenaExecuteSingleAiStep(
@@ -393,7 +393,7 @@ export function arenaExecuteSingleAiStep(
       nextStage: 'LAND',
       castsDone: 0,
       acted: true,
-      actionLabel: `Turno ${passed.turn} · Vez de ${passed.seats[passed.activeSeatId]?.name}`,
+      actionLabel: `Turno ${passed.turn} Â· Vez de ${passed.seats[passed.activeSeatId]?.name}`,
       actorSeatId: passed.activeSeatId,
       delayMs: getAiStepDelayMs('END_TURN', speed),
     };
@@ -467,7 +467,7 @@ export function arenaExecuteSingleAiStep(
           nextStage: 'CAST',
           castsDone: castsDone + 1,
           acted: true,
-          actionLabel: `👑 ${seat.name} conjurou Comandante ${cmdCard?.name ?? ''}!`,
+          actionLabel: `ðŸ‘‘ ${seat.name} conjurou Comandante ${cmdCard?.name ?? ''}!`,
           spotlightCardId: cmdId,
           actorSeatId: seatId,
           delayMs: getAiStepDelayMs('CAST', speed),
@@ -548,7 +548,7 @@ export function arenaExecuteSingleAiStep(
             });
           }
 
-          // 2. If holding interaction (4★+), prefer casting permanents/sorceries over holding instants
+          // 2. If holding interaction (4â˜…+), prefer casting permanents/sorceries over holding instants
           if (
             !castable &&
             llmGuidance?.actionHint === 'HOLD_INTERACTION' &&
@@ -560,7 +560,7 @@ export function arenaExecuteSingleAiStep(
             });
           }
 
-          // 3. Otherwise, at 3★+, play highest-impact / highest-CMC card on curve
+          // 3. Otherwise, at 3â˜…+, play highest-impact / highest-CMC card on curve
           if (!castable) {
             if (state.difficulty >= 3) {
               castable = [...castableCandidates].sort((a, b) => {
@@ -671,7 +671,7 @@ export function arenaExecuteSingleAiStep(
           nextStage: 'MUGIC',
           castsDone,
           acted: true,
-          actionLabel: `🌟 ${seat.name} ativou ${chosenAbility?.costLabel ?? '+1'} de ${pwName}!`,
+          actionLabel: `ðŸŒŸ ${seat.name} ativou ${chosenAbility?.costLabel ?? '+1'} de ${pwName}!`,
           spotlightCardId: readyPw.cardId,
           actorSeatId: seatId,
           delayMs: getAiStepDelayMs('MUGIC', speed),
@@ -741,7 +741,7 @@ export function arenaExecuteSingleAiStep(
               nextStage: 'MUGIC',
               castsDone,
               acted: true,
-              actionLabel: `⚡ ${seat.name} ativou ${card.name} (${ab.shortLabel})`,
+              actionLabel: `âš¡ ${seat.name} ativou ${card.name} (${ab.shortLabel})`,
               spotlightCardId: card.id,
               actorSeatId: seatId,
               delayMs: getAiStepDelayMs('MUGIC', speed),
@@ -766,7 +766,7 @@ export function arenaExecuteSingleAiStep(
           nextStage: 'DECLARE_ATTACK',
           castsDone,
           acted: true,
-          actionLabel: `🎵 ${seat.name} usou Mugic PING em ${state.seats[lowTarget].name}!`,
+          actionLabel: `ðŸŽµ ${seat.name} usou Mugic PING em ${state.seats[lowTarget].name}!`,
           actorSeatId: seatId,
           delayMs: getAiStepDelayMs('MUGIC', speed),
         };
@@ -777,7 +777,7 @@ export function arenaExecuteSingleAiStep(
           nextStage: 'DECLARE_ATTACK',
           castsDone,
           acted: true,
-          actionLabel: `🎵 ${seat.name} usou Mugic HEAL (+3 HP)!`,
+          actionLabel: `ðŸŽµ ${seat.name} usou Mugic HEAL (+3 HP)!`,
           actorSeatId: seatId,
           delayMs: getAiStepDelayMs('MUGIC', speed),
         };
@@ -796,7 +796,7 @@ export function arenaExecuteSingleAiStep(
             nextStage: 'DECLARE_ATTACK',
             castsDone,
             acted: true,
-            actionLabel: `🎵 ${seat.name} fortaleceu criatura (+2/+2)!`,
+            actionLabel: `ðŸŽµ ${seat.name} fortaleceu criatura (+2/+2)!`,
             spotlightCardId: atkHost.cardId,
             actorSeatId: seatId,
             delayMs: getAiStepDelayMs('MUGIC', speed),
@@ -934,8 +934,8 @@ export function arenaExecuteSingleAiStep(
           acted: true,
           waitingForPlayer: needsPlayerBlock,
           actionLabel: needsPlayerBlock
-            ? `🛡️ ${seat.name} atacou você com ${chosenAttackers.length} criatura(s) — declare bloqueadores ou jogue Instantânea!`
-            : `⚔️ ${seat.name} atacou ${state.seats[targetDefSeat].name} com ${chosenAttackers.length} criatura(s)!`,
+            ? `ðŸ›¡ï¸ ${seat.name} atacou vocÃª com ${chosenAttackers.length} criatura(s) â€” declare bloqueadores ou jogue InstantÃ¢nea!`
+            : `âš”ï¸ ${seat.name} atacou ${state.seats[targetDefSeat].name} com ${chosenAttackers.length} criatura(s)!`,
           spotlightCardId: firstAtkPerm?.cardId,
           actorSeatId: seatId,
           delayMs: getAiStepDelayMs('DECLARE_ATTACK', speed),
@@ -968,7 +968,7 @@ export function arenaExecuteSingleAiStep(
         acted: false,
         waitingForPlayer: true,
         actionLabel:
-          '🛡️ Declare seus bloqueadores ou jogue uma Mágica Instantânea!',
+          'ðŸ›¡ï¸ Declare seus bloqueadores ou jogue uma MÃ¡gica InstantÃ¢nea!',
         actorSeatId: seatId,
         delayMs: 0,
       };
@@ -989,7 +989,7 @@ export function arenaExecuteSingleAiStep(
       nextStage: 'END_TURN',
       castsDone,
       acted: true,
-      actionLabel: `💥 Dano de combate resolvido!`,
+      actionLabel: `ðŸ’¥ Dano de combate resolvido!`,
       actorSeatId: seatId,
       delayMs: getAiStepDelayMs('RESOLVE_COMBAT', speed),
     };
@@ -1002,7 +1002,7 @@ export function arenaExecuteSingleAiStep(
     nextStage: 'LAND',
     castsDone: 0,
     acted: true,
-    actionLabel: `Turno ${passed.turn} · Vez de ${passed.seats[passed.activeSeatId]?.name}`,
+    actionLabel: `Turno ${passed.turn} Â· Vez de ${passed.seats[passed.activeSeatId]?.name}`,
     actorSeatId: seatId,
     delayMs: getAiStepDelayMs('END_TURN', speed),
   };
@@ -1644,7 +1644,7 @@ export function previewCombatOutcome(
 
 /**
  * Returns true if the active opponent's declared attackers deal lethal damage
- * (total power >= PLAYER's current life) — used to interrupt Auto-Pass immediately.
+ * (total power >= PLAYER's current life) â€” used to interrupt Auto-Pass immediately.
  */
 export function isIncomingAttackLethal(state: ArenaDuelState): boolean {
   if (
@@ -1760,9 +1760,31 @@ export function arenaCanAffordActivatedAbility(
 }
 
 /**
- * Smart 1-Click Activated Ability execution: automatically taps exact mana colors needed,
+ * Activated Ability execution: automatically taps exact mana colors needed,
  * then resolves the activated ability (with optional target).
  */
+/**
+ * Pre-payment gate mirroring arenaActivateCardAbility guards (winner/seat/perm/
+ * ability/ownTurnOnly/tap/sickness/lifeCost). Prevents Smart Auto-Tap from
+ * spending or tapping mana for an activation that would no-op.
+ */
+export function canActivateAbilityNow(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  permId: string,
+  ability: ParsedActivatedAbility
+): boolean {
+  if (state.winnerTeam) return false;
+  const seat = state.seats[seatId];
+  if (!seat || seat.eliminated) return false;
+  const perm = seat.battlefield.find((p) => p.instanceId === permId);
+  if (!perm) return false;
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  if (!card) return false;
+  const parsed = parseCardActivatedAbilities(card).find((a) => a.id === ability.id);
+  if (!parsed) return false;
+  return arenaCanAffordActivatedAbility(state, seatId, perm, parsed);
+}
 export function arenaActivateCardAbilitySmart(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -1770,6 +1792,8 @@ export function arenaActivateCardAbilitySmart(
   ability: ParsedActivatedAbility,
   target?: ArenaTarget
 ): ArenaDuelState {
+  // Guards run BEFORE payment so a failed activation never leaks tapped mana.
+  if (!canActivateAbilityNow(state, seatId, permId, ability)) return state;
   let next = state;
   if (ability.manaCost) {
     const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
@@ -1860,6 +1884,13 @@ export function arenaLevelUpClassSmart(
   const curLevel = Math.max(1, perm.counters?.charge ?? 1);
   const nextDef = parseClassLevels(card).find((l) => l.level === curLevel + 1);
   if (!nextDef) return state;
+
+  // Official MTG: level-up is sorcery-speed (own main phase). Guard BEFORE Smart Auto-Tap
+  // so a failed level-up never leaks tapped mana.
+  const isMain =
+    state.activeSeatId === seatId &&
+    (state.phase === 'MAIN_1' || state.phase === 'MAIN_2');
+  if (!isMain) return state;
 
   const costCard: CardDef = {
     ...card,
@@ -2012,7 +2043,7 @@ export function arenaSmartAutoStep(
       next = {
         ...next,
         phase: 'MAIN_2',
-        log: [...next.log, '⚡ [Smart Priority] Sem atacantes aptos — avançado para Main 2.'],
+        log: [...next.log, 'âš¡ [Smart Priority] Sem atacantes aptos â€” avanÃ§ado para Main 2.'],
       };
       continue;
     }

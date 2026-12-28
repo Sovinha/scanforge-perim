@@ -1,0 +1,69 @@
+{
+  "id": "activate-fail-no-mana-leak",
+  "description": "Ativacao com custo {1}{R} e restricao 'só no seu turno' falha fora do turno do controlador: mana pool intacto, terrenos nao virados, sem evento na pilha/log.",
+  "registerCards": [
+    {
+      "card": {
+        "id": "sf_mana_altar",
+        "name": "Altar de Mana de Teste",
+        "colors": ["R"],
+        "manaCost": "{3}",
+        "cmc": 3,
+        "type": "ARTIFACT",
+        "keywords": [],
+        "rulesId": "VANILLA_KEYWORDS",
+        "realBrlRef": 5,
+        "goldPrice": 5,
+        "tierCap": "UNCOMMON",
+        "regionTag": "TST"
+      },
+      "exactName": "Altar de Mana de Teste",
+      "imageSmall": "",
+      "imageNormal": "",
+      "imageArtCrop": "",
+      "setCode": "TST",
+      "collectorNumber": "2",
+      "oracleText": "{1}{R}: Gain 2 life. Activate only during your turn.",
+      "typeLine": "Artifact"
+    }
+  ],
+  "tags": ["triggers", "planeswalker"],
+  "duel": {
+    "format": "1V1",
+    "deckMode": "TEST_60_CARD",
+    "difficulty": 2,
+    "startingLifeMode": "STANDARD",
+    "playerDeckCardIds": ["mountain", "island"],
+    "primaryOpponentId": "npc-ignis-kael",
+    "activeLocationId": "loc-ancient-forest",
+    "rngSeed": 21
+  },
+  "setup": {
+    "activeSeatId": "AI_1",
+    "phase": "MAIN_1",
+    "seats": {
+      "PLAYER": {
+        "manaPool": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 1 },
+        "battlefield": [
+          { "instanceId": "p_altar", "cardId": "sf_mana_altar", "controller": "PLAYER" },
+          { "instanceId": "p_mtn", "cardId": "mountain", "controller": "PLAYER" },
+          { "instanceId": "p_isl", "cardId": "island", "controller": "PLAYER" }
+        ]
+      }
+    }
+  },
+  "actions": [
+    { "op": "activateAbilitySmart", "seatId": "PLAYER", "permanentId": "p_altar" }
+  ],
+  "assertions": [
+    { "path": "seats.PLAYER.manaPool.R", "op": "eq", "value": 1, "message": "Mana R intacta — falha de ativacao nao pode debitar custo" },
+    { "path": "seats.PLAYER.manaPool.C", "op": "eq", "value": 1, "message": "Mana C intacta — falha de ativacao nao pode debitar custo" },
+    { "path": "seats.PLAYER.battlefield[1].tapped", "op": "falsy", "message": "Mountain nao deve ser virada por ativacao falha" },
+    { "path": "seats.PLAYER.battlefield[2].tapped", "op": "falsy", "message": "Island nao deve ser virada por ativacao falha" },
+    { "path": "stack.length", "op": "eq", "value": 0, "message": "Nenhum evento na pilha" },
+    { "path": "seats.PLAYER.life", "op": "eq", "value": 20, "message": "Sem ganho de vida (efeito nao aplicado)" }
+  ],
+  "oracleNotes": [
+    "canActivateAbilityNow bloqueia a ativacao antes do Smart Auto-Tap: ownTurnOnly fora do turno do controlador => no-op sem custo."
+  ]
+}
