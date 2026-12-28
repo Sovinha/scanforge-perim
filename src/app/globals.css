@@ -75,6 +75,32 @@
   }
 }
 
+/* Floating info pills (ability / matchup / blocker) slide up smoothly into place. */
+@keyframes pill-in {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.9);
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -2px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+/* Gentle attention pulse for actionable prompts (never disruptive). */
+@keyframes pill-attention {
+  0%, 100% {
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
+  }
+  50% {
+    box-shadow: 0 4px 18px rgba(251, 191, 36, 0.65);
+  }
+}
+
 @keyframes stack-pulse {
   0%, 100% {
     box-shadow: 0 0 24px rgba(56, 189, 248, 0.45);
@@ -86,7 +112,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-\[card-enter_260ms_ease-out\],
-  .animate-\[stack-pulse_1\.6s_ease-in-out_infinite\] {
+  .animate-\[stack-pulse_1\.6s_ease-in-out_infinite\],
+  .animate-\[pill-in_220ms_ease-out\] {
     animation: none !important;
   }
 }

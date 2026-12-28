@@ -619,7 +619,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       {/* Combat Matchup Outcome Badge (Sobrevive / Troca / Morre / Fatal / Escudo) */}
       {matchupPreview && (
         <span
-          className={`pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg ${
+          className={`pointer-events-none absolute -top-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg animate-[pill-in_220ms_ease-out] ${
             matchupPreview.outcome === 'LETHAL'
               ? 'bg-rose-600 text-white'
               : matchupPreview.outcome === 'TRADE'
@@ -647,7 +647,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       {/* Blocker Status / Prompt Pill */}
       {canBlockNow && (
         <span
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg ${
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-full px-2 py-0.5 font-mono text-[8px] font-black uppercase shadow-lg animate-[pill-in_220ms_ease-out] ${
             isAssignedBlocker
               ? 'bg-amber-400 text-[#041811]'
               : isSelectedBlocker
@@ -723,7 +723,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         !canBlockNow &&
         !isAttacking && (
         <span
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 flex min-h-[24px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-2 py-0.5 font-mono text-[9px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 ${abilityPill.tone}`}
+          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 flex min-h-[26px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-2.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 animate-[pill-in_220ms_ease-out] ${abilityPill.tone}`}
         >
           {abilityPill.text}
         </span>
