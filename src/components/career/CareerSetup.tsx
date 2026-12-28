@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { MTG_FORMATS, type MtgFormatId } from '@/engine/formats';
-import type { CareerBasicDeckId } from '@/engine/career';
+import { CAREER_STARTING_GOLD, type CareerBasicDeckId } from '@/engine/career';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
@@ -30,7 +30,7 @@ export function CareerSetup({ onStart }: CareerSetupProps) {
         title="Sua carreira começa na Liga Bronze"
         artPosition="50% 55%"
         className="!min-h-[300px]"
-        description="Você recebe um deck simples e 300 Gold. Vença duelos, abra boosters, melhore o deck e suba até a Liga Mítica."
+        description={`Você recebe um deck pronto para jogar e ${CAREER_STARTING_GOLD} Gold. Vença duelos, abra boosters, melhore o deck e suba até a Liga Mítica.`}
       />
       <section>
         <SectionTitle>Escolha seu primeiro deck</SectionTitle>

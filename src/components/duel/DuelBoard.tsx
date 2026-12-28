@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -86,9 +86,9 @@ import {
 import { resolveCareerMatch } from '@/engine/career/careerLogic';
 import { loadCareerSave, saveCareerSave } from '@/engine/career/careerStorage';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
-import { buildCareerOpponentDeck } from '@/engine/career/careerOpponents';
+import { buildCareerOpponentDeck, getCareerAiProfile, getCareerTableMates } from '@/engine/career/careerOpponents';
+import { getStoryChapterEditionName } from '@/engine/career/careerStory';
 import { CareerResultPanel } from '@/components/career/CareerResultPanel';
-import type { AiProfile } from '@/engine/types';
 import {
   DIFFICULTY_CONFIGS,
   arenaActivateAbility,
@@ -202,7 +202,7 @@ import { ManaText } from '@/components/duel/ManaText';
 import { getAbilityDisplay, getManaAbilityLabel } from '@/engine/abilityText';
 import { PhaseTrack, TurnBanner } from './DuelHud';
 import { useBattlefieldMotion } from './useBattlefieldMotion';
-import { AbilityActionMenu } from '@/components/duel/AbilityActionMenu';
+import { AbilityActionMenu, type AbilityPromptAction } from '@/components/duel/AbilityActionMenu';
 import {
   PlaymatBackdrop,
   getPlaymatThemeForSeat,
@@ -310,6 +310,8 @@ interface HoveredCardInfo {
   };
   isToken?: boolean;
   equippedInfo?: string | null;
+  /** Set when inspecting a card of the player's hand on a phone: the sheet offers to play it. */
+  handId?: string;
 }
 
 const ABILITY_PILL_TONE =
@@ -535,12 +537,14 @@ export function DuelBoard() {
     x: number;
     y: number;
   } | null>(null);
-  const [abilityMenu, setAbilityMenu] = useState<{
+  const [abilityPrompt, setAbilityPrompt] = useState<{
     permId: string;
-    card: CardDef;
-    x: number;
-    y: number;
+    cardName: string;
+    actions: AbilityPromptAction[];
   } | null>(null);
+  // The offered actions belong to one game state; any change makes them stale.
+  useEffect(() => setAbilityPrompt(null), [arena]);
+  const closeAbilityPrompt = useCallback(() => setAbilityPrompt(null), []);
   const [pendingPlaneswalker, setPendingPlaneswalker] = useState<{
     permId: string;
     card: CardDef;
@@ -586,10 +590,7 @@ export function DuelBoard() {
     zone: 'GRAVEYARD' | 'EXILE';
   } | null>(null);
 
-  const [autoPrefs, setAutoPrefs] = useState<AutomationPrefs>({
-    ...DEFAULT_AUTOMATION_PREFS,
-    autoAbilities: true,
-  });
+  const [autoPrefs, setAutoPrefs] = useState<AutomationPrefs>(DEFAULT_AUTOMATION_PREFS);
   const [shaking, setShaking] = useState(false);
   const [activeFxHighlight, setActiveFxHighlight] = useState<{
     seatId?: SeatId;
@@ -617,14 +618,35 @@ export function DuelBoard() {
   const motionLayerRef = useRef<HTMLDivElement | null>(null);
   const [showAutomation, setShowAutomation] = useState(false);
   // Only one layout is mounted at a time, so each permanent has a single tile.
+  // A phone on its side uses the wide layout in a shorter version (see the board/short variants).
   const [isDesktop, setIsDesktop] = useState(true);
+  const [isShort, setIsShort] = useState(false);
+  const [isTouch, setIsTouch] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia('(min-width: 768px)');
-    const sync = () => setIsDesktop(mq.matches);
+    const short = window.matchMedia('(orientation: landscape) and (max-height: 500px)');
+    const wide = window.matchMedia('(min-width: 768px)');
+    const touch = window.matchMedia('(hover: none)');
+    const sync = () => {
+      setIsShort(short.matches);
+      setIsDesktop(wide.matches || short.matches);
+      setIsTouch(touch.matches);
+    };
     sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
+    const all = [short, wide, touch];
+    all.forEach((mq) => mq.addEventListener('change', sync));
+    return () => all.forEach((mq) => mq.removeEventListener('change', sync));
   }, []);
+  // Fingers fire mouse events too: on touch, cards open by tap or long press only.
+  const hoverCard = (info: HoveredCardInfo | null) => {
+    if (!isTouch) setHoveredCard(info);
+  };
+  const [showTowerEffects, setShowTowerEffects] = useState(false);
+  const handPlayRef = useRef(new Map<string, { label: string; reason?: string; play: () => void }>());
+  const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const cancelLongPress = () => {
+    if (longPressRef.current) window.clearTimeout(longPressRef.current.timer);
+    longPressRef.current = null;
+  };
   const shakeTimerRef = useRef<number | null>(null);
   const defeatLoggedRef = useRef(false);
 
@@ -1319,20 +1341,12 @@ export function DuelBoard() {
         : activeCareer && careerPending?.opponent
           ? (() => {
               const ref = careerPending.opponent;
-              const profile =
-                ref.style === 'Controle' || ref.style === 'Mill'
-                  ? 'CONTROL'
-                  : ref.style === 'Ramp'
-                    ? 'RAMP'
-                    : ref.style === 'Combo'
-                      ? 'COMBO'
-                      : 'AGGRO';
               return {
                 ...primaryOpponent,
                 id: ref.id,
                 name: ref.name,
                 title: ref.title,
-                aiProfile: profile as AiProfile,
+                aiProfile: getCareerAiProfile(ref.style),
                 deckCardIds: buildCareerOpponentDeck(
                   { id: ref.id, name: ref.name, title: ref.title, style: ref.style, difficulty: ref.difficulty, seed: ref.seed },
                   careerPending.mtgFormat,
@@ -1341,6 +1355,12 @@ export function DuelBoard() {
               };
             })()
         : primaryOpponent;
+
+    // Team and four player tables: every seat brings a deck of the level the event announced.
+    const careerMates =
+      activeCareer && careerPending?.opponent && careerPending.arenaFormat !== '1V1'
+        ? getCareerTableMates(careerPending.opponent, careerPending.mtgFormat)
+        : null;
 
     const fresh = storyChapter
       ? createStoryArenaDuel({
@@ -1387,6 +1407,8 @@ export function DuelBoard() {
                 : undefined,
           playerDeckCardIds: deckCardIds,
           primaryOpponent: effectiveOpponent,
+          customAlly: careerMates?.ally,
+          customOpponents: careerMates ? [undefined, ...careerMates.rivals] : undefined,
           activeLocation:
             (rulesMode === 'OFFICIAL_MTG' && !activeTowerRun) || activeCareer
               ? null
@@ -2031,7 +2053,7 @@ export function DuelBoard() {
       setClaimMsg(
         `+${sRes.goldAwarded}G · +${sRes.shardsAwarded}SH · +${sRes.xpAwarded}XP${
           cardName ? ` · Carta desbloqueada: ${cardName}!` : ''
-        }`
+        }${sRes.firstTime ? ` · Troque na carreira por 1 booster de ${getStoryChapterEditionName(arena.storyChapterId)}` : ''}`
       );
       return;
     }
@@ -2203,6 +2225,41 @@ export function DuelBoard() {
     }
     return 'Passar';
   })();
+
+  const abilityBlockReason = (ab: ParsedActivatedAbility, perm: ArenaPermanent): string => {
+    if (ab.requiresTap && perm.tapped) return 'A carta já está virada.';
+    if (ab.ownTurnOnly && arena?.activeSeatId !== 'PLAYER') return 'Só no seu turno.';
+    if (ab.lifeCost > 0 && (arena?.seats.PLAYER.life ?? 0) <= ab.lifeCost) return 'Falta vida para pagar.';
+    if (ab.requiresTap && perm.summoningSickness) return 'Espere o próximo turno.';
+    return 'Falta mana.';
+  };
+
+  /** Long press on any card of the table opens it for reading. */
+  const inspectAt = (target: Element) => {
+    if (!arena) return;
+    const handId = target.closest('[data-hand-id]')?.getAttribute('data-hand-id');
+    if (handId) {
+      const card = CARDS_BY_ID.get(extractCardId(handId));
+      if (card) setHoveredCard({ card, seatName: 'Sua mão', handId });
+      return;
+    }
+    const permId = target.closest('[data-perm-id]')?.getAttribute('data-perm-id');
+    if (!permId) return;
+    for (const seat of Object.values(arena.seats)) {
+      const perm = seat?.battlefield.find((p) => p.instanceId === permId);
+      const card = perm && getArenaPermanentCardDef(perm);
+      if (!perm || !card) continue;
+      setHoveredCard({
+        card,
+        stats: card.type === 'CREATURE' ? arenaGetEffectiveStats(arena, perm) : undefined,
+        seatName: seat.name,
+        hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
+        counters: perm.counters,
+        isToken: Boolean(perm.isToken || card.id.startsWith('token-')),
+      });
+      return;
+    }
+  };
 
   const renderSeatQuadrant = (seatId: SeatId) => {
     if (!arena) return null;
@@ -2432,6 +2489,7 @@ export function DuelBoard() {
               cur === perm.instanceId ? null : perm.instanceId
             );
           }
+          if (!assignedBlock) askAbility();
           return;
         }
         if (isHumanSeat && isAttackStep && arenaCanAttack(perm, arena)) {
@@ -2441,103 +2499,15 @@ export function DuelBoard() {
               ? prev.filter((id) => id !== perm.instanceId)
               : [...prev, perm.instanceId]
           );
+          if (!selectedAttackers.includes(perm.instanceId)) askAbility();
+          return;
+        }
+        if (activations.length > 0) {
+          askAbility();
           return;
         }
         if (canMana) {
-          const producible = getProducibleManaColors(card);
-          if (producible.length > 1) {
-            playSfx('CLICK');
-            const rect = document
-              .querySelector(`[data-perm-id="${perm.instanceId}"]`)
-              ?.getBoundingClientRect();
-            const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-            const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-            setPendingManaPicker({
-              permId: perm.instanceId,
-              cardName: card.name,
-              colors: producible,
-              x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
-              y: rect ? Math.max(76, rect.top - 8) : vh / 2,
-            });
-          } else {
-            playSfx('MANA');
-            setArena(arenaTapMana(arena, 'PLAYER', perm.instanceId, producible[0]));
-          }
-          return;
-        }
-        if (canFirebreathe) {
-          playSfx('SPELL');
-          setArena(arenaActivateAbility(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        if (canCrewNow) {
-          playSfx('SPELL');
-          setArena(arenaCrewVehicle(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        if (nextClassLevel?.canAfford) {
-          playSfx('SPELL');
-          setArena(arenaLevelUpClassSmart(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        if (activatableTokenEntry) {
-          playSfx('SPELL');
-          setArena(arenaActivateToken(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        if (canTransformNow) {
-          playSfx('SPELL');
-          setArena(arenaTransformPermanent(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        if (canStationNow) {
-          playSfx('SPELL');
-          setArena(arenaStationPermanent(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        if (canUnlockRoomNow) {
-          playSfx('SPELL');
-          setArena(arenaUnlockRoom(arena, 'PLAYER', perm.instanceId));
-          return;
-        }
-        // More than one option, or a cost worth a second thought: show the menu first.
-        const costsSomething = usableAbilities.some(
-          (ab) => ab.requiresSacrificeSelf || ab.lifeCost > 0
-        );
-        if (usableAbilities.length > 1 || costsSomething) {
-          playSfx('CLICK');
-          const rect = document
-            .querySelector(`[data-perm-id="${perm.instanceId}"]`)
-            ?.getBoundingClientRect();
-          const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-          const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-          setAbilityMenu({
-            permId: perm.instanceId,
-            card,
-            x: rect
-              ? Math.min(vw - 170, Math.max(170, rect.left + rect.width / 2))
-              : vw / 2,
-            y: rect ? rect.top + rect.height / 2 : vh / 2,
-          });
-          return;
-        }
-        if (usableAbilities.length === 1) {
-          const ab = usableAbilities[0];
-          if (ab.targetMode === 'NONE') {
-            playSfx('SPELL');
-            setArena(
-              arenaActivateCardAbilitySmart(arena, 'PLAYER', perm.instanceId, ab)
-            );
-          } else {
-            playSfx('CLICK');
-            setPendingTarget({
-              kind: 'ACTIVATED_ABILITY',
-              permId: perm.instanceId,
-              card,
-              ability: ab,
-              allowFace: ab.targetMode === 'ANY_TARGET',
-            });
-          }
+          tapForMana();
           return;
         }
         if (canActivateLoyalty) {
@@ -2548,28 +2518,6 @@ export function DuelBoard() {
             loyalty: perm.counters.loyalty,
             abilities: getPlaneswalkerAbilities(card, arena.rulesMode),
           });
-          return;
-        }
-        if (canEquipNow) {
-          const myCreatures = seat.battlefield.filter(
-            (p) =>
-              p.instanceId !== perm.instanceId &&
-              getArenaPermanentCardDef(p)?.type === 'CREATURE'
-          );
-          if (myCreatures.length === 1) {
-            playSfx('SPELL');
-            setArena(
-              arenaEquipArtifact(
-                arena,
-                'PLAYER',
-                perm.instanceId,
-                myCreatures[0].instanceId
-              )
-            );
-          } else if (myCreatures.length >= 2) {
-            playSfx('CLICK');
-            setPendingEquip({ permId: perm.instanceId, cardName: card.name });
-          }
           return;
         }
         setHoveredCard((prev) =>
@@ -2689,6 +2637,145 @@ export function DuelBoard() {
         isEquipmentCard(card) &&
         Boolean(equipTargetCreature) &&
         availableMana >= equipCostNow;
+
+      function tapForMana() {
+        const producible = getProducibleManaColors(card!);
+        if (producible.length > 1) {
+          playSfx('CLICK');
+          const rect = document.querySelector(`[data-perm-id="${perm.instanceId}"]`)?.getBoundingClientRect();
+          const vw = window.innerWidth;
+          setPendingManaPicker({
+            permId: perm.instanceId,
+            cardName: card!.name,
+            colors: producible,
+            x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
+            y: rect ? Math.max(76, rect.top - 8) : window.innerHeight / 2,
+          });
+        } else {
+          playSfx('MANA');
+          setArena(arenaTapMana(arena!, 'PLAYER', perm.instanceId, producible[0]));
+        }
+      }
+
+      const act = (next: () => ArenaDuelState) => () => {
+        playSfx('SPELL');
+        setArena(next());
+      };
+
+      /** Everything this permanent can do right now; a click asks before doing any of it. */
+      const activations: AbilityPromptAction[] = [];
+      if (canFirebreathe) {
+        activations.push({
+          id: 'fire',
+          cost: '{R}',
+          title: '+1/+0 até o fim do turno',
+          run: act(() => arenaActivateAbility(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (canCrewNow) {
+        activations.push({
+          id: 'crew',
+          title: `Tripular ${getVehicleCrewCost(card)}`,
+          detail: 'Vira criaturas suas para o veículo atacar ou bloquear.',
+          run: act(() => arenaCrewVehicle(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (nextClassLevel?.canAfford) {
+        activations.push({
+          id: 'class',
+          cost: nextClassLevel.manaCost,
+          title: `Subir para o nível ${nextClassLevel.level}`,
+          run: act(() => arenaLevelUpClassSmart(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (activatableTokenEntry) {
+        activations.push({
+          id: 'token',
+          title: activatableTokenEntry.spec.activationLabel ?? 'Usar ficha',
+          run: act(() => arenaActivateToken(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (canTransformNow) {
+        activations.push({
+          id: 'transform',
+          cost: transformCostStr ?? undefined,
+          title: 'Transformar',
+          run: act(() => arenaTransformPermanent(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (canStationNow) {
+        activations.push({
+          id: 'station',
+          title: 'Estacionar',
+          detail: 'Vira uma criatura sua para carregar esta nave.',
+          run: act(() => arenaStationPermanent(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (canUnlockRoomNow) {
+        activations.push({
+          id: 'room',
+          cost: roomUnlockCostStr ?? undefined,
+          title: 'Destrancar a outra sala',
+          run: act(() => arenaUnlockRoom(arena, 'PLAYER', perm.instanceId)),
+        });
+      }
+      if (usableAbilities.length > 0) {
+        for (const ab of parseCardActivatedAbilities(card)) {
+          const display = getAbilityDisplay(ab);
+          activations.push({
+            id: ab.id,
+            cost: display.cost,
+            title: display.title,
+            detail: display.detail,
+            needsTarget: ab.targetMode !== 'NONE',
+            blocked: usableAbilities.some((u) => u.id === ab.id) ? undefined : abilityBlockReason(ab, perm),
+            run: () => {
+              // A creature that taps for its ability can no longer attack.
+              if (ab.requiresTap || ab.requiresSacrificeSelf) {
+                setSelectedAttackers((prev) => prev.filter((id) => id !== perm.instanceId));
+              }
+              if (ab.targetMode === 'NONE') {
+                act(() => arenaActivateCardAbilitySmart(arena, 'PLAYER', perm.instanceId, ab))();
+                return;
+              }
+              playSfx('CLICK');
+              setPendingTarget({
+                kind: 'ACTIVATED_ABILITY',
+                permId: perm.instanceId,
+                card,
+                ability: ab,
+                allowFace: ab.targetMode === 'ANY_TARGET',
+              });
+            },
+          });
+        }
+      }
+      if (canEquipNow) {
+        activations.push({
+          id: 'equip',
+          cost: `{${equipCostNow}}`,
+          title: 'Equipar',
+          run: () => {
+            const wearers = seat.battlefield.filter(
+              (p) => p.instanceId !== perm.instanceId && getArenaPermanentCardDef(p)?.type === 'CREATURE'
+            );
+            if (wearers.length === 1) {
+              act(() => arenaEquipArtifact(arena, 'PLAYER', perm.instanceId, wearers[0].instanceId))();
+            } else {
+              playSfx('CLICK');
+              setPendingEquip({ permId: perm.instanceId, cardName: card.name });
+            }
+          },
+        });
+      }
+      if (activations.length > 0 && canMana) {
+        activations.push({ id: 'mana', title: 'Gerar mana', run: tapForMana });
+      }
+      const askAbility = () => {
+        if (activations.length === 0) return;
+        playSfx('CLICK');
+        setAbilityPrompt({ permId: perm.instanceId, cardName: card.name, actions: activations });
+      };
 
       const equippedToTarget = perm.equippedToPermId
         ? seat.battlefield.find((p) => p.instanceId === perm.equippedToPermId)
@@ -2810,7 +2897,7 @@ export function DuelBoard() {
           }
           isFxHighlighted={isFxHighlighted}
           matchupPreview={matchupPreview}
-          abilityPill={abilityPill}
+          abilityPill={(isShort || !isDesktop) && activations.length > 0 ? undefined : abilityPill}
           loyaltyQuickActions={loyaltyQuickActions}
           equippedLabel={equippedLabel}
           onClick={() => {
@@ -2839,7 +2926,7 @@ export function DuelBoard() {
             }
           }}
           onMouseEnter={() =>
-            setHoveredCard({
+            hoverCard({
               card,
               stats,
               seatName: seat.name,
@@ -2849,7 +2936,7 @@ export function DuelBoard() {
               equippedInfo: equippedLabel,
             })
           }
-          onMouseLeave={() => setHoveredCard(null)}
+          onMouseLeave={() => hoverCard(null)}
         />
       );
     };
@@ -2943,12 +3030,12 @@ export function DuelBoard() {
             );
           }}
           onMouseEnter={() =>
-            setHoveredCard({
+            hoverCard({
               card: group.card,
               seatName: `${seat.name} · ${group.perms.length}× ${group.card.name}`,
             })
           }
-          onMouseLeave={() => setHoveredCard(null)}
+          onMouseLeave={() => hoverCard(null)}
         />
       );
     };
@@ -3015,14 +3102,14 @@ export function DuelBoard() {
             }
           }}
           onMouseEnter={() =>
-            setHoveredCard({
+            hoverCard({
               card,
               seatName: `${seat.name} · ${count}× ${card.name} (${
                 stack.tapped ? 'Virados' : 'Desvirados'
               })`,
             })
           }
-          onMouseLeave={() => setHoveredCard(null)}
+          onMouseLeave={() => hoverCard(null)}
         />
       );
     };
@@ -3047,7 +3134,7 @@ export function DuelBoard() {
           {/* Circular Avatar Ring + Overlapping Life Total Orb */}
           <div
             data-life-orb={seatId}
-            className={`relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] bg-black p-0.5 shadow-2xl transition md:h-[clamp(52px,8.4dvh,88px)] md:w-[clamp(52px,8.4dvh,88px)] ${
+            className={`relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] bg-black p-0.5 shadow-2xl transition board:h-[clamp(52px,8.4dvh,88px)] board:w-[clamp(52px,8.4dvh,88px)] short:h-11 short:w-11 ${
               lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) < 0
                 ? 'border-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
                 : lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) > 0
@@ -3103,14 +3190,15 @@ export function DuelBoard() {
     const rowStyle = (count: number, tile: string, phoneMax: number) =>
       ({
         '--n': Math.max(1, !isDesktop && count > phoneMax ? Math.ceil(count / 2) : count),
-        '--tile': `var(${tile})`,
+        // Two lines still have to fit the half of the table.
+        '--tile': !isDesktop && count > phoneMax ? `calc(var(${tile}) * 0.8)` : `var(${tile})`,
         flexWrap: isDesktop ? 'nowrap' : 'wrap',
       }) as React.CSSProperties;
 
     // Back row: lands left, portrait and life in the middle, everything else right.
     const renderBackRow = () => (
       <div
-        className="grid w-full items-center gap-3 md:gap-6"
+        className="grid w-full items-center gap-3 board:gap-6"
         style={{
           // Phones give each side room in proportion to its cards; desktop keeps the portrait centred.
           gridTemplateColumns: isDesktop
@@ -3158,12 +3246,12 @@ export function DuelBoard() {
 
     const opponentHeader = !isHumanSeat && (
       <div
-        className={`relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2.5 ${
-          facesUp ? 'pb-1.5' : isDesktop && arena.format !== '1V1' ? 'pt-12' : 'pt-1.5'
+        className={`relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2.5 short:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] ${
+          facesUp ? 'pb-1.5' : isShort ? 'pt-1' : isDesktop && arena.format !== '1V1' ? 'pt-12' : 'pt-1.5'
         }`}
       >
-            <div className="flex min-w-0 justify-end">
-              <div className="inline-flex max-w-full flex-col rounded-lg border border-white/10 bg-black/65 px-2.5 py-1 backdrop-blur-md">
+            <div className="flex min-w-0 justify-end short:col-start-2 short:row-start-1 short:justify-start">
+              <div className="inline-flex max-w-full flex-col rounded-lg border border-white/10 bg-black/65 short:max-w-[130px] px-2.5 py-1 backdrop-blur-md">
                 <p className="truncate font-display text-xs font-bold text-white">
                   {seat.name}
                 </p>
@@ -3193,7 +3281,7 @@ export function DuelBoard() {
             <div
               data-opp-hand={seatId}
               title={`${seat.hand.length} carta(s) na mão`}
-              className="flex h-8 min-w-[72px] items-end justify-center md:h-10"
+              className="flex h-8 min-w-[72px] items-end justify-center board:h-10 short:hidden"
             >
               {seat.hand.slice(0, 10).map((id, i, all) => (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -3201,7 +3289,7 @@ export function DuelBoard() {
                   key={id}
                   src={MTG_CARD_BACK_SVG}
                   alt=""
-                  className="h-14 w-10 shrink-0 rounded-[4px] border border-black/70 shadow-md md:h-[70px] md:w-[50px]"
+                  className="h-14 w-10 shrink-0 rounded-[4px] border border-black/70 shadow-md board:h-[70px] board:w-[50px]"
                   style={{
                     marginLeft: i === 0 ? 0 : -24,
                     rotate: `${(i - (all.length - 1) / 2) * (facesUp ? 4 : -4)}deg`,
@@ -3211,11 +3299,11 @@ export function DuelBoard() {
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center justify-start gap-1 text-[10px]">
+            <div className="flex items-center justify-start gap-1 whitespace-nowrap text-[11px] short:col-start-2 short:row-start-1 short:ml-[136px]">
               <span className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-200">
                 Mão {seat.hand.length}
               </span>
-              <span className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300">
+              <span className="hidden rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300 board:inline-block short:hidden">
                 GRIM {seat.deck.length}
               </span>
               <button
@@ -3248,14 +3336,14 @@ export function DuelBoard() {
                 <button
                   type="button"
                   onMouseEnter={() =>
-                    setHoveredCard({
+                    hoverCard({
                       card: commanderCard,
                       seatName: `${seat.name} · Zona COM${
                         seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
                       }`,
                     })
                   }
-                  onMouseLeave={() => setHoveredCard(null)}
+                  onMouseLeave={() => hoverCard(null)}
                   className="inline-flex items-center gap-1 rounded-md border border-[#d6a954]/60 bg-[#1f1608]/90 px-2 py-1 font-mono font-bold text-[#f0cb7f]"
                 >
                   <Crown className="h-3 w-3" />
@@ -3278,11 +3366,13 @@ export function DuelBoard() {
       <div
         key={seatId}
         data-seat-id={seatId}
-        className={`duel-seat relative flex h-full min-h-0 flex-col justify-between overflow-hidden ${
+        className={`duel-seat relative flex h-full min-h-0 flex-col justify-between overflow-clip ${
           seat.eliminated ? 'opacity-45 grayscale' : ''
         }`}
         style={
-          (isDesktop
+          (isShort
+            ? { '--tile-front': '14dvh', '--tile-back': '10.5dvh', '--hand-w': '17dvh', '--hand-tilt': '1.8deg' }
+            : isDesktop
             ? arena.format === '1V1'
               ? {
                   '--tile-front': '16.5dvh',
@@ -3295,10 +3385,12 @@ export function DuelBoard() {
                   '--hand-w': 'clamp(76px, 11.5dvh, 132px)',
                 }
             : {
-                '--tile-front': 'min(21vw, 10.5dvh)',
-                '--tile-back': 'min(14vw, 7dvh)',
+                '--tile-front': isHumanSeat ? 'min(21vw, 10.5dvh)' : 'min(18vw, 8.6dvh)',
+                '--tile-back': isHumanSeat ? 'min(14vw, 7dvh)' : 'min(12vw, 5.8dvh)',
                 '--hand-w': 'min(24vw, 14dvh)',
-              }) as React.CSSProperties
+                '--hand-tilt': '1.4deg',
+                '--hand-pad': '0.16',
+              }) as unknown as React.CSSProperties
         }
       >
         {dragAttack && isEnemy && dragAttack.hoverSeatId === seatId && (
@@ -3336,8 +3428,8 @@ export function DuelBoard() {
 
         {/* Two rows: creatures face the centre line, lands and support sit behind them */}
         <div
-          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-evenly gap-1.5 px-2 md:px-4 ${
-            facesUp ? 'pt-3' : 'pb-3'
+          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-evenly gap-1.5 px-2 board:px-4 ${
+            isShort ? 'gap-0.5 py-0.5' : facesUp ? 'pt-3' : 'pb-3'
           }`}
         >
           {facesUp ? renderCreatureRow() : renderBackRow()}
@@ -3350,10 +3442,10 @@ export function DuelBoard() {
         {isHumanSeat && (
           <div className="relative z-20 flex flex-col">
             <div
-              className={`grid grid-cols-[auto_minmax(0,1fr)] items-end gap-1.5 px-2 md:gap-2 md:px-3 ${
+              className={`grid grid-cols-[auto_minmax(0,1fr)] items-end gap-1.5 px-2 board:gap-2 board:px-3 ${
                 arena.format === '1V1'
-                  ? 'md:grid-cols-[minmax(248px,auto)_minmax(0,1fr)_248px]'
-                  : 'md:grid-cols-[auto_minmax(0,1fr)_248px]'
+                  ? 'board:grid-cols-[minmax(248px,auto)_minmax(0,1fr)_248px] short:grid-cols-[auto_minmax(0,1fr)_208px]'
+                  : 'board:grid-cols-[auto_minmax(0,1fr)_248px] short:grid-cols-[auto_minmax(0,1fr)_208px]'
               }`}
             >
               {/* Bottom-Left: Deck / Graveyard / Exile + Player Nameplate (Screenshot 1 bottom-left!) */}
@@ -3363,14 +3455,14 @@ export function DuelBoard() {
                   <button
                     type="button"
                     onMouseEnter={() =>
-                      setHoveredCard({
+                      hoverCard({
                         card: commanderCard,
                         seatName: `Zona de Comando${
                           seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
                         }`,
                       })
                     }
-                    onMouseLeave={() => setHoveredCard(null)}
+                    onMouseLeave={() => hoverCard(null)}
                     onClick={() => {
                       if (canCastMyCommander && arena.stack.length === 0) {
                         playSfx('MUGIC');
@@ -3383,7 +3475,7 @@ export function DuelBoard() {
                       👑 COM{seat.commanderTax > 0 ? `+${seat.commanderTax}` : ''}
                     </span>
                     <div
-                      className={`w-[42px] md:w-[clamp(60px,8.6dvh,92px)] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
+                      className={`w-[42px] board:w-[clamp(60px,8.6dvh,92px)] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
                         canCastMyCommander && arena.stack.length === 0
                           ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] cursor-pointer'
                           : seat.commanderInZone
@@ -3406,7 +3498,7 @@ export function DuelBoard() {
                     alt="Grimório"
                     loading="lazy"
                     decoding="async"
-                    className="aspect-[5/7] w-[26px] md:w-[clamp(38px,5.6dvh,60px)] rounded-[5px] border border-[#d6a954]/35 shadow-md"
+                    className="aspect-[5/7] w-[26px] board:w-[clamp(38px,5.6dvh,60px)] rounded-[5px] border border-[#d6a954]/35 shadow-md"
                   />
                 </div>
 
@@ -3424,7 +3516,7 @@ export function DuelBoard() {
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-300 group-hover:text-[#5ec2e6]">
                     CEM {seat.graveyard.length}
                   </span>
-                  <div className="flex aspect-[5/7] w-[26px] md:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
+                  <div className="flex aspect-[5/7] w-[26px] board:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
                     {seat.graveyard.length > 0 ? (
                       <RealMtgCard
                         card={
@@ -3452,13 +3544,13 @@ export function DuelBoard() {
                     )
                   }
                   className={`group hidden flex-col items-center ${
-                    arena.format === '1V1' ? 'md:flex' : '2xl:flex'
+                    arena.format === '1V1' ? 'board:flex' : '2xl:flex'
                   }`}
                 >
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-300 group-hover:text-fuchsia-300">
                     EXÍLIO {seat.exile.length}
                   </span>
-                  <div className="flex aspect-[5/7] w-[26px] md:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
+                  <div className="flex aspect-[5/7] w-[26px] board:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
                     {seat.exile.length > 0 ? (
                       <RealMtgCard
                         card={
@@ -3556,14 +3648,39 @@ export function DuelBoard() {
                       }
                     };
 
+                    const playBlock = canDrop || canCast
+                      ? undefined
+                      : arena.winnerTeam || isPreGamePending
+                        ? 'O duelo não está em andamento.'
+                        : isCounterspellCard && !hasEnemyOnStack
+                          ? 'Precisa de uma mágica do rival para anular.'
+                          : !isPlayerMain && (card.type === 'LAND' || !hasFlashSpeedForSeat(arena, 'PLAYER', card))
+                            ? 'Só no seu turno, fora do combate.'
+                            : card.type === 'LAND'
+                              ? seat.landsPlayedThisTurn >= 1
+                                ? 'Você já baixou um terreno neste turno.'
+                                : 'Espere a pilha resolver.'
+                              : arena.stack.length > 0 && !hasFlashSpeedForSeat(arena, 'PLAYER', card)
+                                ? 'Espere a pilha resolver.'
+                                : 'Falta mana.';
+                    handPlayRef.current.set(handId, {
+                      label: card.type === 'LAND' ? 'Baixar terreno' : 'Jogar carta',
+                      reason: playBlock,
+                      play: playFromHand,
+                    });
+
                     return (
                       <div
                         key={handId}
                         onMouseEnter={() =>
-                          setHoveredCard({ card, seatName: 'Sua Mão' })
+                          hoverCard({ card, seatName: 'Sua Mão' })
                         }
-                        onMouseLeave={() => setHoveredCard(null)}
-                        onClick={playFromHand}
+                        onMouseLeave={() => hoverCard(null)}
+                        onClick={() => {
+                          // Fingers cannot hover: the first tap reads the card and offers to play it.
+                          if (isTouch) setHoveredCard({ card, seatName: 'Sua mão', handId });
+                          else playFromHand();
+                        }}
                         data-hand-id={handId}
                         style={
                           {
@@ -4146,9 +4263,9 @@ export function DuelBoard() {
         )
       ) : (
         /* The table fills the screen; HUD, actions and dialogs float over it */
-        <div className="relative flex min-h-dvh w-full flex-col overflow-hidden md:h-dvh md:min-h-0">
+        <div className="relative flex h-dvh w-full select-none flex-col overflow-clip">
           {/* Slim HUD: menu, log, whose turn it is and what just happened */}
-          <div className="z-40 flex shrink-0 items-center gap-1.5 p-1.5 md:absolute md:left-0 md:top-0 md:max-w-[calc(50%-90px)] md:p-2.5">
+          <div className="z-40 flex shrink-0 items-center gap-1.5 p-1.5 board:absolute board:left-0 board:top-0 board:max-w-[calc(50%-90px)] board:p-2.5">
               <button
                 type="button"
                 onClick={() => setShowConfigDrawer((v) => !v)}
@@ -4187,11 +4304,28 @@ export function DuelBoard() {
                     ? 'Você'
                     : (liveActiveSeat?.name.split(' ')[0] ?? 'NPC')}
                 </span>
-                <span className="truncate text-white/70 md:hidden">
+                <span className="truncate text-white/70 board:hidden">
                   {livePhaseMeta.short}
                 </span>
               </span>
-            <div className="hidden min-w-0 max-w-[270px] items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-black/60 px-3 py-1.5 lg:flex">
+              {arena.towerModifiers?.enabled && (
+                <button
+                  type="button"
+                  aria-expanded={showTowerEffects}
+                  onClick={() => setShowTowerEffects((v) => !v)}
+                  className={`inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 font-display text-xs font-bold ${
+                    showTowerEffects ? 'border-[#f2cf84] bg-[#f2cf84] text-[#140e04]' : 'border-[#f2cf84]/60 bg-black/65 text-[#f2cf84]'
+                  }`}
+                >
+                  <Sparkles className="h-4 w-4" />
+                  <span className="sr-only board:not-sr-only">Efeitos</span>
+                </button>
+              )}
+            <div
+              className={`hidden min-w-0 max-w-[270px] items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-black/60 px-3 py-1.5 ${
+                arena.towerModifiers?.enabled ? 'min-[1800px]:flex' : 'xl:flex'
+              }`}
+            >
               {llmBossBanner && (
                 <span
                   title={
@@ -4239,7 +4373,7 @@ export function DuelBoard() {
           </div>
 
           {/* Automation and speed, tucked behind one button */}
-          <div className="absolute right-0 top-0 z-[46] p-1.5 md:p-2.5">
+          <div className="absolute right-0 top-0 z-[46] p-1.5 board:p-2.5">
             <button
               type="button"
               aria-expanded={showAutomation}
@@ -4353,8 +4487,8 @@ export function DuelBoard() {
           </div>
 
           {/* Roguelike Tower 3-Slot Random Modifiers Bar */}
-          {arena.towerModifiers?.enabled && (
-            <div className="grid grid-cols-1 gap-1.5 border-b border-[#d6a954]/25 bg-[#090d16]/95 px-2.5 py-1.5 sm:grid-cols-3">
+          {arena.towerModifiers?.enabled && showTowerEffects && (
+            <div className="fixed inset-x-2 top-14 z-[48] grid max-w-3xl grid-cols-1 gap-1.5 rounded-xl bg-[#0b0f18] p-2 shadow-2xl ring-1 ring-[#f2cf84]/40 sm:grid-cols-3">
               {[arena.towerModifiers.slot1, arena.towerModifiers.slot2].map((mod) => {
                 const isPos = mod.polarity === 'POSITIVE';
                 const isMine = mod.seatId === 'PLAYER';
@@ -4577,7 +4711,44 @@ export function DuelBoard() {
           {/* ANIMATED TABLETOP STAGE CONTAINER */}
           <div
             ref={stageRef}
-            className={`relative min-h-[520px] flex-1 overflow-hidden bg-black md:min-h-0 ${
+            onContextMenu={(e) => isTouch && e.preventDefault()}
+            onPointerDownCapture={(e) => {
+              if (e.pointerType === 'mouse') return;
+              const target = e.target as Element;
+              cancelLongPress();
+              longPressRef.current = {
+                x: e.clientX,
+                y: e.clientY,
+                timer: window.setTimeout(() => {
+                  suppressClickAfterDragRef.current = true;
+                  setDragAttack(null);
+                  inspectAt(target);
+                }, 420),
+              };
+            }}
+            onPointerMoveCapture={(e) => {
+              const press = longPressRef.current;
+              if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelLongPress();
+            }}
+            onPointerUpCapture={() => {
+              cancelLongPress();
+              // The click that follows a long press must not play or attack.
+              if (suppressClickAfterDragRef.current) {
+                window.setTimeout(() => {
+                  suppressClickAfterDragRef.current = false;
+                }, 140);
+              }
+            }}
+            onPointerCancelCapture={() => {
+              cancelLongPress();
+              suppressClickAfterDragRef.current = false;
+            }}
+            onClickCapture={(e) => {
+              if (!suppressClickAfterDragRef.current) return;
+              e.stopPropagation();
+              e.preventDefault();
+            }}
+            className={`relative min-h-0 flex-1 overflow-clip bg-black ${
               shaking ? 'arena-shake' : ''
             }`}
           >
@@ -4649,16 +4820,20 @@ export function DuelBoard() {
           </div>
 
           {/* Actions: next to the hand on desktop, a bar under the table on phones */}
-          <div className="z-40 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-[#0c1018] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:absolute md:bottom-3 md:right-3 md:w-[236px] md:flex-col md:items-center md:gap-2 md:border-0 md:bg-transparent md:p-0">
+          <div className="z-40 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-[#0c1018] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] board:absolute board:bottom-3 board:right-3 board:w-[236px] board:flex-col short:bottom-2 short:right-2 short:w-[200px] short:gap-1.5 board:items-center board:gap-2 board:border-0 board:bg-transparent board:p-0">
             {actionPrompt && (
               <p
                 key={actionPrompt}
-                className="fx-banner-in w-full text-center font-display text-xs font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] md:text-base"
+                className="fx-banner-in w-full text-center font-display text-xs font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] board:text-base"
               >
                 {actionPrompt}
               </p>
             )}
-          <div className="flex min-w-0 flex-1 items-center gap-2 md:w-full md:flex-none md:flex-col md:items-stretch">
+          <div
+            className={`min-w-0 items-center gap-2 board:flex board:w-full board:flex-none board:flex-col board:items-stretch ${
+              arena.activeSeatId === 'PLAYER' ? 'contents' : isPlayerBlocking ? 'flex basis-full' : 'flex flex-1'
+            }`}
+          >
             {isPlayerBlocking && !arena.winnerTeam ? (
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-950/85 px-3 py-1.5">
                 <Shield className="h-4 w-4 shrink-0 text-emerald-300" />
@@ -4729,10 +4904,12 @@ export function DuelBoard() {
                       setArena(arenaAutoTapAll(arena, 'PLAYER'));
                     }}
                     title="Virar todos os terrenos para gerar mana [A]"
-                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[#5ec2e6]/45 bg-black/65 px-3 font-display text-xs font-bold text-[#5ec2e6] hover:bg-[#5ec2e6]/20"
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[#5ec2e6]/45 bg-black/65 max-sm:portrait:w-auto px-3 font-display text-xs font-bold text-[#5ec2e6] hover:bg-[#5ec2e6]/20"
                   >
                     <Zap className="h-3.5 w-3.5" />
-                    <span>Gerar Mana</span>
+                    <span>
+                      <span className="hidden board:inline">Gerar </span>Mana
+                    </span>
                   </button>
 
                 </>
@@ -4740,10 +4917,12 @@ export function DuelBoard() {
             )}
           </div>
 
-            <div className="hidden rounded-full bg-black/55 px-2 py-1.5 md:block">
+            <div className="hidden rounded-full bg-black/55 px-2 py-1.5 board:block short:hidden">
               <PhaseTrack phase={arena.phase} isAllyTurn={liveActiveIsPlayer} />
             </div>
-          <div className="flex flex-wrap items-center justify-end gap-2 md:w-full md:flex-col md:items-stretch">
+          <div className={`items-center justify-end gap-2 board:ml-0 board:flex board:w-full board:flex-col board:items-stretch ${
+              arena.activeSeatId === 'PLAYER' ? 'contents' : 'ml-auto flex flex-wrap'
+            }`}>
             {!arena.winnerTeam ? (
               <>
                 {arena.stack.length > 0 && (
@@ -4754,7 +4933,7 @@ export function DuelBoard() {
                         cur ? arenaStepStack(cur) : cur
                       )
                     }
-                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#5ec2e6] bg-[#5ec2e6] px-3.5 md:h-12 md:w-full md:justify-center font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg"
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#5ec2e6] bg-[#5ec2e6] px-3.5 board:h-12 board:w-full board:justify-center font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg"
                   >
                     {canRespondToEnemyStack
                       ? `Deixar Resolver (${arena.stack.length})`
@@ -4763,7 +4942,7 @@ export function DuelBoard() {
                 )}
 
                 {isPlayerBlocking && arena.stack.length === 0 && (
-                  <div className="flex items-center gap-1.5 md:[&>*]:flex-1 md:[&>*]:justify-center">
+                  <div className="flex items-center gap-1.5 board:[&>*]:flex-1 board:[&>*]:justify-center short:flex-col short:items-stretch short:[&>*]:flex-none">
                     <GameButton
                       variant="secondary"
                       size="sm"
@@ -4803,7 +4982,7 @@ export function DuelBoard() {
 
                 {isAttackStep &&
                   playerSeat?.battlefield.some((p) => arenaCanAttack(p, arena)) && (
-                    <div className="flex items-center gap-1.5 md:[&>*]:flex-1 md:[&>*]:justify-center">
+                    <div className="flex items-center gap-1.5 board:[&>*]:flex-1 board:[&>*]:justify-center">
                       <button
                         type="button"
                         onClick={() => {
@@ -4838,7 +5017,7 @@ export function DuelBoard() {
                   <button
                     type="button"
                     onClick={handlePhaseButton}
-                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border-2 px-5 font-display text-sm font-extrabold uppercase shadow-lg transition active:scale-95 md:h-12 md:w-full md:justify-center md:rounded-full md:text-base ${
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border-2 px-5 font-display text-sm font-extrabold uppercase shadow-lg transition active:scale-95 board:h-12 board:w-full board:justify-center board:rounded-full board:text-base ${
                       isAttackStep && selectedAttackers.length > 0
                         ? 'border-orange-300 bg-gradient-to-b from-orange-500 to-rose-600 text-white shadow-[0_0_22px_rgba(249,115,22,0.65)] hover:brightness-110'
                         : 'border-[#ffe2a4] bg-gradient-to-b from-[#f2cf84] to-[#b98632] text-[#1a1003] shadow-[0_0_20px_rgba(214,169,84,0.45)] hover:brightness-110'
@@ -4995,11 +5174,14 @@ export function DuelBoard() {
                         key={hid}
                         type="button"
                         onMouseEnter={() =>
-                          setHoveredCard({ card, seatName: 'Mão Inicial' })
+                          hoverCard({ card, seatName: 'Mão Inicial' })
                         }
-                        onMouseLeave={() => setHoveredCard(null)}
+                        onMouseLeave={() => hoverCard(null)}
                         onClick={() => {
-                          if (!isBottomMode) return;
+                          if (!isBottomMode) {
+                            if (isTouch) setHoveredCard({ card, seatName: 'Mão inicial' });
+                            return;
+                          }
                           playSfx('CLICK');
                           setBottomSelectedIds((prev) => {
                             if (prev.includes(hid)) {
@@ -5116,6 +5298,12 @@ export function DuelBoard() {
               counters={hoveredCard.counters}
               isToken={hoveredCard.isToken}
               equippedInfo={hoveredCard.equippedInfo}
+              touch={isTouch}
+              action={
+                hoveredCard.handId && playerSeat?.hand.includes(hoveredCard.handId)
+                  ? handPlayRef.current.get(hoveredCard.handId)
+                  : undefined
+              }
               onCloseMobile={() => setHoveredCard(null)}
             />
           )}
@@ -6194,57 +6382,15 @@ export function DuelBoard() {
         </div>
       )}
 
-      {/* Activated Ability Quick Picker (complex cards with multiple abilities) */}
-      {abilityMenu && arena && (() => {
-        const menuPerm = arena.seats.PLAYER.battlefield.find(
-          (p) => p.instanceId === abilityMenu.permId
-        );
-        const allAbilities = parseCardActivatedAbilities(abilityMenu.card);
-        return (
-          <AbilityActionMenu
-            card={abilityMenu.card}
-            abilities={allAbilities}
-            anchor={{ x: abilityMenu.x, y: abilityMenu.y }}
-            isAffordable={(ab) =>
-              Boolean(menuPerm) &&
-              arenaCanAffordActivatedAbility(arena, 'PLAYER', menuPerm!, ab)
-            }
-            blockReason={(ab) => {
-              if (!menuPerm) return 'indisponível';
-              if (ab.requiresTap && menuPerm.tapped) return 'já virada';
-              if (ab.ownTurnOnly && arena.activeSeatId !== 'PLAYER') return 'só no seu turno';
-              if (ab.lifeCost > 0 && arena.seats.PLAYER.life <= ab.lifeCost) return 'vida insuficiente';
-              if (ab.requiresTap && menuPerm.summoningSickness) return 'espere o próximo turno';
-              return 'mana insuficiente';
-            }}
-            onClose={() => setAbilityMenu(null)}
-            onSelect={(ab) => {
-              setAbilityMenu(null);
-              if (!menuPerm) return;
-              if (ab.targetMode === 'NONE') {
-                playSfx('SPELL');
-                setArena(
-                  arenaActivateCardAbilitySmart(
-                    arena,
-                    'PLAYER',
-                    menuPerm.instanceId,
-                    ab
-                  )
-                );
-              } else {
-                playSfx('CLICK');
-                setPendingTarget({
-                  kind: 'ACTIVATED_ABILITY',
-                  permId: menuPerm.instanceId,
-                  card: abilityMenu.card,
-                  ability: ab,
-                  allowFace: ab.targetMode === 'ANY_TARGET',
-                });
-              }
-            }}
-          />
-        );
-      })()}
+      {abilityPrompt && arena && (
+        <AbilityActionMenu
+          key={abilityPrompt.permId}
+          permId={abilityPrompt.permId}
+          cardName={abilityPrompt.cardName}
+          actions={abilityPrompt.actions}
+          onClose={closeAbilityPrompt}
+        />
+      )}
 
       {/* Interactive Planeswalker Loyalty Ability Picker Modal */}
       {pendingPlaneswalker && arena && (

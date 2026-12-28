@@ -36,10 +36,12 @@ import {
   type CareerBasicDeckId,
   type CareerReward,
   type CareerSave,
+  getStoryBoosterClaims,
 } from '@/engine/career';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import type { MtgFormatId } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
+import { useGameStore } from '@/store/useGameStore';
 import { SeasonRecapDialog } from '@/components/career/CareerSeason';
 import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHeader } from '@/components/career/CareerHeader';
@@ -71,6 +73,7 @@ type CareerTab = (typeof TABS)[number]['id'];
 
 export default function CareerPage() {
   const router = useRouter();
+  const storyDone = useGameStore((s) => s.completedStoryChapterIds);
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
   const [tab, setTabState] = useState<CareerTab>('circuit');
@@ -212,6 +215,7 @@ export default function CareerPage() {
   if (!save) return <CareerSetup onStart={handleStart} />;
 
   const badges: Partial<Record<CareerTab, number>> = {
+    market: getStoryBoosterClaims(save, storyDone).length,
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
     cards: getCareerScoutWait(save) === 0 ? 1 : 0,
     album: [...getCareerAlbum(save)].filter(([code, ids]) => getUnclaimedAlbumMilestones(save, code, ids.length).length > 0).length,

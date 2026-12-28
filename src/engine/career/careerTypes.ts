@@ -272,6 +272,8 @@ export interface CareerSave {
   fans?: number;
   /** Free booster openings per edition (from the booster counter). */
   editionBoosterCredits?: Record<string, number>;
+  /** Story chapters (and `era:` bonuses) already exchanged for boosters. */
+  storyClaimed?: string[];
   /** Goals, sponsor, cup and books of the current season. */
   club?: CareerClub;
   /** Closed seasons, newest first. */

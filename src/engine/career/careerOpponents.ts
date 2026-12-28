@@ -1,9 +1,11 @@
 // Procedural career opponents: 50 NPCs (10 styles x 5 tiers) with deterministic
 // style-based decks. Pure engine code — no DOM/network.
+import { bodyValue, fillDeckPlan, fitToPower, getCardRole, planSize, type DeckPlan } from './careerDeckPlan';
 import { getCardPower, getDeckShape, rateCardList, splitBasicLands, type ColorKey, type DeckRating } from '../deckRating';
 import { getCareerCardPool } from './careerPool';
 import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
-import type { CardDef, ManaColor } from '../types';
+import type { StoryCharacterDef } from '../storyCampaign';
+import type { AiProfile, CardDef, ManaColor } from '../types';
 
 export interface CareerOpponentDef {
   id: string;
@@ -81,7 +83,7 @@ export function pickCareerOpponent(
   // Hard tables no longer hand out beginner decks.
   const minTier = Math.max(1, Math.min(4, eventDifficulty - 1));
   const tier = minTier + (hash % (maxTier - minTier + 1));
-  const styleIdx = (hash >> 5) % 10;
+  const styleIdx = (hash >>> 5) % 10;
   return getCareerOpponent((tier - 1) * 10 + styleIdx);
 }
 
@@ -98,42 +100,66 @@ function rngFrom(seed: number): () => number {
 const PARTNER_COLOR: Record<string, ManaColor> = { W: 'G', U: 'W', B: 'R', R: 'B', G: 'R' };
 
 const FLYER = /FLYING/i;
-const BURN = /DAMAGE|BURN/i;
+const FAST = /HASTE|FIRST_STRIKE|DOUBLE_STRIKE|MENACE|TRAMPLE|PROWESS/i;
+
+/** How each style splits its cards; the rest of the 60 are lands. */
+const STYLE_PLANS: Record<string, DeckPlan> = {
+  Aggro: { creatures: [9, 10, 7, 3, 0], answers: 8, support: 0 },
+  Burn: { creatures: [8, 8, 6, 3, 0], answers: 12, support: 0 },
+  Tokens: { creatures: [8, 8, 6, 4, 2], answers: 8, support: 0 },
+  Voadores: { creatures: [5, 6, 7, 5, 4], answers: 9, support: 0 },
+  Midrange: { creatures: [5, 7, 7, 5, 3], answers: 9, support: 0 },
+  Controle: { creatures: [3, 6, 6, 5, 4], answers: 10, support: 2 },
+  Combo: { creatures: [4, 6, 6, 5, 3], answers: 8, support: 4 },
+  Mill: { creatures: [4, 6, 6, 5, 3], answers: 8, support: 4 },
+  Ramp: { creatures: [8, 3, 5, 5, 6], answers: 3, support: 6 },
+  Reanimar: { creatures: [5, 5, 5, 4, 4], answers: 10, support: 3 },
+};
+
+/** Average card strength each level aims for. */
+const LEVEL_POWER = [50, 56, 63, 72, 90];
 
 /** Small nudge so each style plays the part: it never outweighs a real gap in card quality. */
 function styleBonus(card: CardDef, style: string): number {
-  const creature = card.type === 'CREATURE';
+  const rules = card.rulesId;
+  const has = (re: RegExp) => card.keywords.some((k) => re.test(k));
   switch (style) {
     case 'Aggro':
-      return (creature ? 5 : 0) + (card.cmc <= 3 ? 5 : -5);
     case 'Burn':
-      return BURN.test(card.rulesId) ? 12 : 0;
+      // Attackers, not mana makers.
+      if (/TAP_ADD/.test(rules)) return -14;
+      return has(FAST) ? 7 : /DEAL|DAMAGE/.test(rules) && getCardRole(card) === 'ANSWER' ? 8 : 0;
     case 'Tokens':
-      return /TOKEN/i.test(card.rulesId) ? 12 : creature && card.cmc <= 3 ? 4 : 0;
+      return /TOKEN|ZOMBIES/.test(rules) ? 14 : 0;
     case 'Voadores':
-      return card.keywords.some((k) => FLYER.test(k)) ? 12 : 0;
+      return has(FLYER) ? 16 : 0;
     case 'Controle':
-    case 'Mill':
+      return /COUNTER_TARGET|DRAW/.test(rules) ? 7 : 0;
     case 'Combo':
-      return creature ? 0 : 6;
+      return /DRAW|FLASHBACK/.test(rules) ? 9 : 0;
+    case 'Mill':
+      return /DISCARD/.test(rules) ? 12 : has(/FLASH|FLYING/i) ? 4 : 0;
     case 'Ramp':
-      return card.cmc >= 5 ? 6 : 0;
+      return /TAP_ADD_G|SEARCH_TWO|TUTOR_2_LANDS/.test(rules) ? 14 : card.cmc >= 7 ? 16 : card.cmc >= 5 ? 5 : 0;
+    case 'Reanimar':
+      return /GRAVE|ZOMBIE/i.test(`${rules} ${card.id}`) || has(/DEATHTOUCH|LIFELINK/i) ? 8 : 0;
     default:
-      return creature ? 3 : 0;
+      return 0;
   }
 }
 
 /**
- * Builds a 60-card deck (24 lands + 36 spells) the opponent can actually cast: every
+ * Builds a 60-card deck (its style decides creatures, answers and lands) the opponent can actually cast: every
  * card fits the deck's colours and the lands follow the mana costs. The level decides
- * how strong the cards are, from the bottom of the pool (1) to its best (5).
+ * how strong the cards are, from simple commons (1) to the best of the pool (5).
  */
 export function buildCareerOpponentDeck(
   opponent: CareerOpponentDef,
   formatId: MtgFormatId
 ): string[] {
   const maxCopies = MTG_FORMATS_BY_ID.get(formatId)?.maxCopies ?? 4;
-  const SPELLS = 36;
+  const plan = STYLE_PLANS[opponent.style] ?? STYLE_PLANS.Midrange;
+  const SPELLS = planSize(plan);
   const spells = getCareerCardPool(formatId).filter((c) => c.type !== 'LAND');
   const poolFor = (colors: ReadonlyArray<ManaColor>) =>
     spells.filter((c) => c.colors.every((col) => col === 'C' || colors.includes(col)));
@@ -145,53 +171,66 @@ export function buildCareerOpponentDeck(
     if (!colors.includes(extra)) colors.push(extra);
   }
 
-  const ranked = poolFor(colors)
-    .map((card) => ({ card, score: getCardPower(card) + styleBonus(card, opponent.style) }))
-    .sort((a, b) => b.score - a.score || a.card.id.localeCompare(b.card.id))
-    .map(({ card }) => card);
-
-  // The level slides a window over the ranked pool.
   const level = Math.max(1, Math.min(5, Math.round(opponent.difficulty)));
-  const needed = Math.ceil(SPELLS / maxCopies) + 5;
-  const windowSize = Math.min(ranked.length, Math.max(needed, Math.ceil(ranked.length * 0.4)));
-  const start = Math.round((ranked.length - windowSize) * ((5 - level) / 4));
+  const target = LEVEL_POWER[level - 1];
   const rng = rngFrom(opponent.seed);
-  const shuffled = (cards: CardDef[]) => {
-    const list = [...cards];
-    for (let i = list.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(rng() * (i + 1));
-      [list[i], list[j]] = [list[j], list[i]];
-    }
-    return list;
-  };
-  const inWindow = shuffled(ranked.slice(start, start + windowSize));
-  const rest = ranked.filter((c) => !inWindow.includes(c)).reverse();
-
-  const counts = new Map<string, number>();
-  let left = SPELLS;
-  let heavyLeft = opponent.style === 'Ramp' ? 10 : 6;
-  const take = (list: CardDef[], strict: boolean) => {
-    for (const card of list) {
-      if (left <= 0) return;
-      const have = counts.get(card.id) ?? 0;
-      const heavy = card.cmc >= 5;
-      const wanted = strict && card.tierCap !== 'COMMON' ? 3 : 4;
-      const qty = Math.min(maxCopies, wanted) - have;
-      const allowed = Math.min(qty, left, strict && heavy ? heavyLeft : left);
-      if (allowed <= 0) continue;
-      counts.set(card.id, have + allowed);
-      left -= allowed;
-      if (heavy) heavyLeft -= allowed;
-    }
-  };
-  take(inWindow, true);
-  take(inWindow, false);
-  take(rest, false);
+  // Two rivals of the same style and level still bring different cards.
+  const taste = new Map(spells.map((card) => [card.id, rng() * 5]));
+  // Beginners do not own the best cards of the format.
+  const castable = poolFor(colors);
+  const modest = castable.filter((c) => getCardPower(c) <= target + 14);
+  const counts = fillDeckPlan({
+    pool: modest.length * maxCopies >= SPELLS * 1.4 ? modest : castable,
+    mythicCopies: level === 5 ? 3 : 2,
+    plan,
+    spells: SPELLS,
+    maxCopies,
+    score: (card) => fitToPower(card, target) + bodyValue(card) + styleBonus(card, opponent.style) + (taste.get(card.id) ?? 0),
+  });
+  const left = SPELLS - [...counts.values()].reduce((a, b) => a + b, 0);
 
   const entries = [...counts].map(([cardId, qty]) => ({ cardId, qty }));
   const fallback = colors.find((c): c is ColorKey => c !== 'C') ?? 'R';
-  const lands = splitBasicLands(getDeckShape(entries).pips, 24 + left, fallback);
+  const lands = splitBasicLands(getDeckShape(entries).pips, 60 - SPELLS + left, fallback);
   return [...entries, ...lands].flatMap(({ cardId, qty }) => Array.from({ length: qty }, () => cardId));
+}
+
+/** Who fills the other seats of a team or four player table: same level, other styles. */
+export function getCareerTableMates(
+  opponent: CareerOpponentDef,
+  formatId: MtgFormatId
+): { ally: StoryCharacterDef; rivals: StoryCharacterDef[] } {
+  const tier = Math.max(1, Math.min(5, Math.round(opponent.difficulty)));
+  const own = Math.max(0, OPPONENT_STYLES.indexOf(opponent.style as (typeof OPPONENT_STYLES)[number]));
+  const seat = (offset: number, avatarTint: string): StoryCharacterDef => {
+    const mate = getCareerOpponent((tier - 1) * 10 + ((own + offset) % 10));
+    return {
+      id: mate.id,
+      name: mate.name,
+      title: mate.title,
+      scryfallPortraitName: '',
+      aiProfile: getCareerAiProfile(mate.style),
+      avatarTint,
+      commanderCardId: '',
+      deckCardIds: buildCareerOpponentDeck(mate, formatId),
+    };
+  };
+  return { ally: seat(5, '#34d399'), rivals: [seat(3, '#f97316'), seat(7, '#facc15')] };
+}
+
+/** How the AI pilots each style. */
+export function getCareerAiProfile(style: string): AiProfile {
+  if (style === 'Controle' || style === 'Mill') return 'CONTROL';
+  if (style === 'Ramp') return 'RAMP';
+  return style === 'Combo' ? 'COMBO' : 'AGGRO';
+}
+
+/** The strongest card of the deck: what the player should be ready for. */
+export function getCareerOpponentAce(opponent: CareerOpponentDef, formatId: MtgFormatId): CardDef | undefined {
+  const cards = new Set(buildCareerOpponentDeck(opponent, formatId));
+  return getCareerCardPool(formatId)
+    .filter((c) => c.type !== 'LAND' && cards.has(c.id))
+    .sort((a, b) => getCardPower(b) - getCardPower(a) || b.cmc - a.cmc || a.id.localeCompare(b.id))[0];
 }
 
 const RATINGS = new Map<string, DeckRating>();

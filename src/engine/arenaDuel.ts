@@ -959,7 +959,8 @@ export interface CreateArenaDuelOptions {
   startingLifeMode?: 'STANDARD' | 'COMMANDER_40';
   playerCommanderId?: string;
   playerDeckCardIds: string[];
-  primaryOpponent: NpcDef;
+  /** `deckCardIds`: the exact list this rival brings (career, draft) instead of an archetype. */
+  primaryOpponent: NpcDef & { deckCardIds?: string[] };
   activeLocation: LocationDef | null;
   playerGearId?: string;
   mode?: 'FREE' | 'STORY' | 'CUP';
@@ -970,7 +971,8 @@ export interface CreateArenaDuelOptions {
   storyChapterId?: string;
   requireCoinFlip?: boolean;
   customAlly?: StoryCharacterDef;
-  customOpponents?: StoryCharacterDef[];
+  /** One per rival seat; an empty first entry keeps `primaryOpponent` in the first seat. */
+  customOpponents?: Array<StoryCharacterDef | undefined>;
   rng?: () => number;
 }
 
@@ -4686,7 +4688,9 @@ export function createArenaDuel({
     opp1Custom ? opp1Custom.id : difficulty === 6 ? 'arch-200' : primaryOpponent.deckId;
   const ai1RawCards = opp1Custom
     ? opp1Custom.deckCardIds
-    : expandArchetype(ai1DeckId);
+    : primaryOpponent.deckCardIds?.length
+      ? primaryOpponent.deckCardIds
+      : expandArchetype(ai1DeckId);
   const ai1Name = opp1Custom
     ? opp1Custom.name
     : difficulty === 6

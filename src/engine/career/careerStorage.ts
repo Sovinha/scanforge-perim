@@ -161,6 +161,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
       typeof input.scout?.returnsAt === 'number' && typeof input.scout.seed === 'number'
         ? input.scout
         : undefined,
+    storyClaimed: stringList(input.storyClaimed),
     inbox: Array.isArray(input.inbox) ? input.inbox : [],
     editionBoosterCredits:
       input.editionBoosterCredits && typeof input.editionBoosterCredits === 'object'

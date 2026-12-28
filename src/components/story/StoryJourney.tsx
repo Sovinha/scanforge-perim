@@ -3,6 +3,8 @@
 import { BookOpen, Check, Coins, Lock, MessageSquareText, Sparkles, Swords } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
+import Link from 'next/link';
+import { getStoryChapterEditionName } from '@/engine/career/careerStory';
 import type { StoryChapterDef, StoryExpansionDef } from '@/engine/storyCampaign';
 import { isStoryChapterUnlocked } from '@/engine/story/storyProgress';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
@@ -152,6 +154,7 @@ export function StoryBriefing({
   const complete = done.includes(chapter.id);
   const previous = era.chapters.find((c) => c.id === chapter.unlockRequirementId);
   const reward = CARDS_BY_ID.get(chapter.rewardCardId);
+  const booster = getStoryChapterEditionName(chapter.id);
   return (
     <div className="space-y-4">
       <section className={PANEL} aria-live="polite">
@@ -232,6 +235,14 @@ export function StoryBriefing({
             </span>
             <span>{chapter.rewardXp} XP</span>
           </p>
+          {booster && (
+            <p className="mt-1.5 text-sm text-slate-200">
+              Vale 1 booster de {booster} na{' '}
+              <Link href="/career?tab=market" className="font-semibold text-sky-200 underline-offset-4 hover:underline">
+                carreira
+              </Link>
+            </p>
+          )}
           {complete && <p className="mt-1.5 text-[13px] text-slate-400">Revanches pagam menos da metade do Gold.</p>}
         </div>
       </section>

@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+/* The duel table: "board" is the wide layout (also a phone on its side), "short" is that phone. */
+/* Block form on purpose: the one-line form splits the query at its comma and breaks the second half. */
+@custom-variant board {
+  @media (min-width: 768px), (orientation: landscape) and (max-height: 500px) {
+    @slot;
+  }
+}
+@custom-variant short (@media (orientation: landscape) and (max-height: 500px));
+
 :root {
   --bg-canvas: #080a0f;
   --bg-obsidian: #0f131b;
@@ -1044,7 +1053,14 @@
    ========================================================================== */
 /* While a match is live the table owns the screen (set by DuelBoard). */
 html[data-duel-live] {
-  overflow-x: hidden;
+  overflow: hidden;
+  /* No pull-to-refresh in the middle of a match. */
+  overscroll-behavior: none;
+}
+
+html[data-duel-live] :is(.duel-tile, .duel-hand-card, .duel-seat) {
+  touch-action: none;
+  -webkit-touch-callout: none;
 }
 
 html[data-duel-live] body > header {
@@ -1086,6 +1102,8 @@ html[data-duel-live] .page-enter {
   align-items: flex-end;
   justify-content: center;
   height: calc(var(--hand-w) * 1.02);
+  /* Room for the tilt of the outer cards. */
+  padding-inline: calc(var(--hand-w) * var(--hand-pad, 0.1));
 }
 
 .duel-hand-card {
@@ -1094,7 +1112,7 @@ html[data-duel-live] .page-enter {
   height: calc(var(--hand-w) * 1.4);
   margin-bottom: calc(var(--hand-w) * -0.38);
   transform-origin: 50% 100%;
-  rotate: calc(var(--fan) * 2.6deg);
+  rotate: calc(var(--fan) * var(--hand-tilt, 2.6deg));
   translate: 0 calc(var(--fan) * var(--fan) * 2.2px);
   transition:
     translate 200ms cubic-bezier(0.22, 1, 0.36, 1),

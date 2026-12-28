@@ -59,12 +59,22 @@ import {
   sendCareerScout,
   signCareerScoutPick,
   signCareerSponsor,
+  careerOpponentById,
+  pickCareerOpponent,
+  claimStoryBoosters,
+  getCareerTableMates,
+  getStoryBoosterClaims,
+  getStoryChapterEdition,
+  isCareerBoosterEdition,
   type CareerPackCard,
   type CareerSave,
 } from '../career';
-import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
+import { createArenaDuel } from '../arenaDuel';
+import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from '../catalog';
+import { extractCardId } from '../duelTypes';
+import { STORY_ERAS } from '../story/storyProgress';
 import { RULES_PT_IDS, translateKeywordLine } from '../rulesTextPt';
-import { applyDeckSwap, autoBuildDeck, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
+import { applyDeckSwap, autoBuildDeck, getDeckShape, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
 import type { CatalogCardView } from '../fullCatalog';
 import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
@@ -626,7 +636,8 @@ console.log('\n[6b] Eventos aleatorios de carreira');
   const booster = purchaseCareerBooster(withCredit);
   check(
     'credito de booster gratis nao debita gold e consome credito',
-    booster.ok && booster.save?.gold === 10 && booster.save?.freeBoosterCredits === 0,
+    // Repeated cards of the pack still turn into Gold.
+    booster.ok && booster.save?.gold === 10 + (booster.outcome?.goldGained ?? 0) && booster.save?.freeBoosterCredits === 0,
   );
 }
 
@@ -1302,6 +1313,66 @@ console.log('\n[12] Temporada do clube');
   delete old.club;
   delete old.recaps;
   check('save antigo ganha a ficha da temporada', refreshCareerWeek(normalizeCareerSave(old)!, now).club?.goals.length === 3);
+}
+
+// 13. Decks jogáveis, rival com o próprio deck e fusão com a história
+console.log('\n[13] Decks, rivais e história');
+{
+  const shapes = (['AGGRO', 'MIDRANGE', 'CONTROL'] as const).map((id) => {
+    const { deck } = buildCareerStarterDeck('STANDARD', id);
+    return { id, entries: deck.entries, shape: getDeckShape(deck.entries) };
+  });
+  check(
+    'deck inicial tem curva, criaturas e repetições em vez de uma cópia de cada',
+    shapes.every(({ entries, shape }) => {
+      const spells = entries.filter((e) => CARDS_BY_ID.get(e.cardId)?.type !== 'LAND');
+      return shape.lands >= 22 && shape.lands <= 24 && shape.curve[1] + shape.curve[2] >= 12 && shape.curve[5] + shape.curve[6] <= 6 && shape.creatures >= 22 && spells.length <= 18;
+    }),
+    shapes.map((x) => `${x.id}:${x.shape.curve}`).join(' ')
+  );
+
+  const rival = getCareerOpponent(24);
+  const list = buildCareerOpponentDeck(rival, 'STANDARD');
+  const table = createArenaDuel({
+    format: '1V1',
+    difficulty: 3,
+    startingLifeMode: 'STANDARD',
+    rulesMode: 'OFFICIAL_MTG',
+    mtgFormat: 'STANDARD',
+    activeLocation: null,
+    playerDeckCardIds: shapes[0].entries.flatMap((e) => Array.from({ length: e.qty }, () => e.cardId)),
+    primaryOpponent: { ...SEED_NPCS[0], deckCardIds: list },
+  });
+  const seat = table.seats.AI_1!;
+  const brought = [...seat.deck, ...seat.hand].map(extractCardId).sort().join();
+  check('rival joga com o deck mostrado antes do duelo', brought === [...list].sort().join());
+  check(
+    'mesa fácil nunca sorteia rival acima do nível 2',
+    Array.from({ length: 400 }, (_, i) => pickCareerOpponent(`mesa:${i}:${i * 7919}`, 1)).every((o) => o.difficulty <= 2)
+  );
+  const mates = getCareerTableMates(rival, 'STANDARD');
+  check(
+    'mesas com mais jogadores têm rivais diferentes do mesmo nível',
+    new Set([rival.id, mates.ally.id, ...mates.rivals.map((r) => r.id)]).size === 4 &&
+      [mates.ally, ...mates.rivals].every((m) => careerOpponentById(m.id)?.difficulty === rival.difficulty && m.deckCardIds.length === 60)
+  );
+
+  const fresh = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'AGGRO', seed: 99 });
+  const chapters = STORY_ERAS.flatMap((era) => era.chapters.map((c) => c.id));
+  check(
+    'todo capítulo vale um booster de uma edição que abre na carreira',
+    chapters.every((id) => {
+      const entry = getCareerEdition(getStoryChapterEdition(id) ?? '');
+      return entry !== undefined && isCareerBoosterEdition(entry);
+    })
+  );
+  const one = claimStoryBoosters(fresh, chapters.slice(0, 1));
+  check('uma vitória vira um booster da época, sem mexer no resto', one.editionBoosterCredits?.atq === 1 && one.gold === fresh.gold && one.season === fresh.season);
+  check('a mesma vitória não troca duas vezes', claimStoryBoosters(one, chapters.slice(0, 1)) === one);
+  const era = STORY_ERAS[0].chapters.map((c) => c.id);
+  check('terminar a era vale mais um', getStoryBoosterClaims(one, era).length === era.length);
+  const back = normalizeCareerSave(JSON.parse(JSON.stringify(one)))!;
+  check('troca sobrevive a salvar e carregar', getStoryBoosterClaims(back, chapters.slice(0, 1)).length === 0 && back.editionBoosterCredits?.atq === 1);
 }
 
 if (failures > 0) {

@@ -41,7 +41,8 @@ import {
   isCareerChallengeMet,
   isCareerGoalMet,
 } from './careerSeason';
-import { getDeckTargetSize } from '../deckRating';
+import { getCardPower, getDeckShape, getDeckTargetSize, splitBasicLands } from '../deckRating';
+import { bodyValue, fillDeckPlan, fitToPower, planSize, scalePlan, type DeckPlan } from './careerDeckPlan';
 import { createCareerSeed } from './careerRng';
 import type {
   CareerBasicDeckId,
@@ -71,14 +72,6 @@ export function getCareerDayKey(now: Date = new Date()): string {
 }
 
 type ColorKey = Exclude<ManaColor, 'C'>;
-
-const BASIC_LAND_BY_COLOR: Record<ColorKey, string> = {
-  W: 'plains',
-  U: 'island',
-  B: 'swamp',
-  R: 'mountain',
-  G: 'forest',
-};
 
 const PREFERRED_COLORS: Record<CareerBasicDeckId, ColorKey[]> = {
   AGGRO: ['R', 'G'],
@@ -116,21 +109,23 @@ function pickStarterColors(
   return chosen.length > 0 ? chosen : ['W'];
 }
 
-function archetypeScore(card: CardDef, archetype: CareerBasicDeckId): number {
-  const creaturePenalty = card.type === 'CREATURE' ? 0 : 1;
-  if (archetype === 'AGGRO') {
-    return (
-      card.cmc * 10 +
-      creaturePenalty * 12 +
-      (card.tierCap === 'RARE' ? 30 : 0)
-    );
-  }
-  if (archetype === 'CONTROL') {
-    const spellBonus =
-      card.type === 'INSTANT' || card.type === 'SORCERY' ? -8 : 0;
-    return -card.cmc * 10 + spellBonus + creaturePenalty * 18;
-  }
-  return Math.abs(card.cmc - 3) * 10 + creaturePenalty * 6;
+/** Fast creatures and burn; solid bodies on every turn; answers backed by a few finishers. */
+const STARTER_PLANS: Record<CareerBasicDeckId, DeckPlan> = {
+  AGGRO: { creatures: [7, 9, 8, 5, 3], answers: 6, support: 0 },
+  MIDRANGE: { creatures: [4, 7, 8, 5, 5], answers: 6, support: 2 },
+  CONTROL: { creatures: [4, 6, 7, 5, 3], answers: 9, support: 2 },
+};
+/** Card strength the starter aims for: a step above the weakest rivals, with room to grow. */
+const STARTER_POWER = 60;
+
+function starterBonus(card: CardDef, archetype: CareerBasicDeckId): number {
+  const has = (re: RegExp) => card.keywords.some((k) => re.test(k));
+  if (archetype === 'AGGRO' && /TAP_ADD/.test(card.rulesId)) return -14;
+  if (archetype === 'AGGRO') return has(/HASTE|PROWESS|TRAMPLE|FIRST_STRIKE/i) ? 6 : /DEAL|DAMAGE/.test(card.rulesId) ? 5 : 0;
+  if (archetype === 'CONTROL') return /COUNTER_TARGET|DRAW|DESTROY/.test(card.rulesId) ? 5 : has(/FLYING|DEATHTOUCH/i) ? 4 : 0;
+  // Without this the deck would be white with a splash of green.
+  const green = card.colors.includes('G') ? 6 : 0;
+  return green + (/TAP_ADD_G|LIFE/.test(card.rulesId) || has(/FLYING|VIGILANCE|REACH|LIFELINK/i) ? 5 : 0);
 }
 
 interface StarterDeckResult {
@@ -169,8 +164,7 @@ export function buildCareerStarterDeck(
   }
 
   const targetSize = format.hasCommanderZone ? 99 : 60;
-  const landTarget = format.hasCommanderZone ? 36 : 24;
-  const spellTarget = targetSize - landTarget;
+  const spellTarget = format.hasCommanderZone ? 63 : planSize(STARTER_PLANS[archetype]);
 
   let candidates = pool.filter(
     (card) =>
@@ -183,46 +177,26 @@ export function buildCareerStarterDeck(
   );
   if (balanced.length >= 12) candidates = balanced;
 
-  const ordered = [...candidates].sort(
-    (a, b) =>
-      archetypeScore(a, archetype) - archetypeScore(b, archetype) ||
-      a.cmc - b.cmc ||
-      a.id.localeCompare(b.id)
-  );
-
-  const spellCounts = new Map<string, number>();
-  const nonLandIds: string[] = [];
-  const maxCopies = Math.max(1, format.maxCopies);
-  let guard = 0;
-
-  while (nonLandIds.length < spellTarget && guard < 25) {
-    let progressed = false;
-    for (const card of ordered) {
-      if (nonLandIds.length >= spellTarget) break;
-      const current = spellCounts.get(card.id) ?? 0;
-      if (current >= maxCopies) continue;
-      spellCounts.set(card.id, current + 1);
-      nonLandIds.push(card.id);
-      progressed = true;
-    }
-    if (!progressed) break;
-    guard += 1;
-  }
-
-  const landCount = targetSize - nonLandIds.length;
-  const entriesMap = new Map<string, number>();
-  for (const id of nonLandIds) {
-    entriesMap.set(id, (entriesMap.get(id) ?? 0) + 1);
-  }
-  const landColors: ColorKey[] = colors.length > 0 ? colors : ['W'];
-  for (let i = 0; i < landCount; i += 1) {
-    const landId = BASIC_LAND_BY_COLOR[landColors[i % landColors.length]];
-    entriesMap.set(landId, (entriesMap.get(landId) ?? 0) + 1);
-  }
-
-  const entries: DeckEntry[] = [...entriesMap.entries()].map(
-    ([cardId, qty]) => ({ cardId, qty })
-  );
+  // One rare to build around: a creature the first rivals cannot match.
+  const star = format.hasCommanderZone
+    ? undefined
+    : candidates
+        .filter((c) => c.type === 'CREATURE' && c.tierCap === 'RARE' && c.cmc >= 2 && c.cmc <= 4 && cardColors(c).length === 1)
+        .sort((a, b) => getCardPower(b) - getCardPower(a) || a.id.localeCompare(b.id))[0];
+  const spellCounts = fillDeckPlan({
+    pool: candidates,
+    plan: scalePlan(STARTER_PLANS[archetype], spellTarget),
+    spells: spellTarget,
+    maxCopies: Math.max(1, format.maxCopies),
+    score: (card) => (card === star ? 50 : fitToPower(card, STARTER_POWER) + bodyValue(card) + starterBonus(card, archetype)),
+  });
+  const spells: DeckEntry[] = [...spellCounts].map(([cardId, qty]) => ({ cardId, qty }));
+  const landCount = targetSize - spells.reduce((sum, e) => sum + e.qty, 0);
+  // Lands follow the mana costs instead of an even split.
+  const entries: DeckEntry[] = [
+    ...spells,
+    ...splitBasicLands(getDeckShape(spells).pips, landCount, colors[0] ?? 'W'),
+  ];
 
   const collection: Record<string, number> = {};
   for (const [cardId, qty] of spellCounts.entries()) {

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Target } from 'lucide-react';
-import { getCareerDeckPower, rateCareerOpponent, type CareerSave } from '@/engine/career';
+import { getCareerDeckPower, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
@@ -42,6 +42,7 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
   const note = TABLE_NOTE[pending.arenaFormat];
   const mine = getCareerDeckPower(save);
   const theirs = pending.opponent ? rateCareerOpponent(pending.opponent, save.formatId) : null;
+  const ace = pending.opponent ? getCareerOpponentAce(pending.opponent, save.formatId) : undefined;
   const gap = theirs ? mine - theirs.overall : 0;
 
   return (
@@ -104,6 +105,11 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
         {theirs && (
           <p className="mt-2 text-sm text-slate-300">
             {gap >= 5 ? 'Seu deck é mais forte. O favoritismo é seu.' : gap <= -5 ? 'O deck adversário é mais forte. Jogue com cuidado e segure as respostas.' : 'Decks equilibrados: quem jogar melhor leva.'}
+          </p>
+        )}
+        {ace && (
+          <p className="mt-1 text-sm text-slate-300">
+            Carta mais forte dele: <strong className="text-white">{ace.name}</strong>
           </p>
         )}
         {pending.challenge && (

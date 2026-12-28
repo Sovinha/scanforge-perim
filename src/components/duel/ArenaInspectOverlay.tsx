@@ -22,6 +22,10 @@ export interface ArenaInspectOverlayProps {
   isToken?: boolean;
   equippedInfo?: string | null;
   onCloseMobile?: () => void;
+  /** Touch screens get a sheet; the pointer version floats beside the table. */
+  touch?: boolean;
+  /** What this card can do from the hand. */
+  action?: { label: string; reason?: string; play: () => void };
 }
 
 /**
@@ -39,6 +43,8 @@ export function ArenaInspectOverlay({
   isToken = false,
   equippedInfo = null,
   onCloseMobile,
+  touch = false,
+  action,
 }: ArenaInspectOverlayProps) {
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
     hasShieldCounter,
@@ -92,7 +98,8 @@ export function ArenaInspectOverlay({
   return (
     <>
       {/* Desktop Hover Inspection (Bottom-Left, MTG Arena stacked tooltip cards on right!) */}
-      <div className="pointer-events-none fixed left-4 top-[44%] z-50 hidden -translate-y-1/2 items-start gap-3 sm:flex">
+      {!touch && (
+      <div className="pointer-events-none fixed left-4 top-[44%] z-50 flex -translate-y-1/2 items-start gap-3">
         {/* Card Frame */}
         <div className="relative w-[245px] shrink-0">
           <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
@@ -182,14 +189,17 @@ export function ArenaInspectOverlay({
         </div>
       </div>
 
+      )}
+
       {/* Mobile Tap-to-Inspect Bottom Sheet */}
+      {touch && (
       <div
         onClick={onCloseMobile}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/80 backdrop-blur-sm sm:hidden"
+        className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/70"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="arena-safe-bottom relative flex max-h-[86dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-[#e8c37a]/60 bg-[#0a0e16]/98 shadow-[0_-24px_60px_rgba(0,0,0,0.9)] backdrop-blur-md"
+          className="arena-safe-bottom relative flex max-h-[86dvh] w-full max-w-2xl flex-col short:max-h-[96dvh] overflow-hidden rounded-t-2xl border-t border-[#e8c37a]/60 bg-[#0a0e16]/98 shadow-[0_-24px_60px_rgba(0,0,0,0.9)] backdrop-blur-md"
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#e8c37a]/80 to-transparent" />
 
@@ -199,8 +209,8 @@ export function ArenaInspectOverlay({
           </div>
 
           {/* Scrollable content */}
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3">
-            <div className="mx-auto w-[210px]">
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3 short:flex short:items-start short:gap-4">
+            <div className="mx-auto w-[min(210px,30dvh)] shrink-0 short:mx-0 short:w-[150px]">
               <div className="relative">
                 <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
                 <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_18px_40px_rgba(0,0,0,0.9)]">
@@ -209,7 +219,7 @@ export function ArenaInspectOverlay({
               </div>
             </div>
 
-            <div className="mt-4 space-y-3 rounded-xl border border-white/12 bg-[#0c111a]/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.7)]">
+            <div className="mt-4 min-w-0 flex-1 space-y-3 rounded-xl short:mt-0 border border-white/12 bg-[#0c111a]/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.7)]">
               {/* Header row */}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -291,8 +301,25 @@ export function ArenaInspectOverlay({
               )}
             </div>
           </div>
+          {action && (
+            <div className="shrink-0 border-t border-white/12 bg-[#0c111a] px-4 py-3 short:py-2">
+              {action.reason && <p className="mb-2 text-center text-sm text-rose-200">{action.reason}</p>}
+              <button
+                type="button"
+                disabled={Boolean(action.reason)}
+                onClick={() => {
+                  onCloseMobile?.();
+                  action.play();
+                }}
+                className="h-12 w-full rounded-xl bg-[#f2cf84] font-display text-base font-bold text-[#140e04] active:bg-[#ffe2a4] disabled:bg-white/10 disabled:text-slate-400 short:h-10"
+              >
+                {action.label}
+              </button>
+            </div>
+          )}
         </div>
       </div>
+      )}
     </>
   );
 }

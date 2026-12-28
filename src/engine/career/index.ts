@@ -13,3 +13,4 @@ export * from './careerShop';
 export * from './careerStorage';
 export * from './careerRemoteBooster';
 export * from './careerOpponents';
+export * from './careerStory';

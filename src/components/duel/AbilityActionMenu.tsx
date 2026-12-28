@@ -1,156 +1,121 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Crosshair, Sparkles, X, Zap } from 'lucide-react';
-import { getAbilityDisplay } from '@/engine/abilityText';
-import type { ParsedActivatedAbility } from '@/engine/activatedAbilities';
-import type { CardDef } from '@/engine/types';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ManaText } from './ManaText';
 
-export interface AbilityActionMenuProps {
-  card: CardDef;
-  abilities: ParsedActivatedAbility[];
-  isAffordable: (ability: ParsedActivatedAbility) => boolean;
-  /** Short reason shown when an ability cannot be used right now. */
-  blockReason?: (ability: ParsedActivatedAbility) => string;
-  anchor: { x: number; y: number };
-  onSelect: (ability: ParsedActivatedAbility) => void;
+export interface AbilityPromptAction {
+  id: string;
+  /** Mana or action cost, drawn with symbols. */
+  cost?: string;
+  title: string;
+  detail?: string;
+  needsTarget?: boolean;
+  /** Why it cannot be used now; absent when it can. */
+  blocked?: string;
+  run: () => void;
+}
+
+interface AbilityActionMenuProps {
+  cardName: string;
+  actions: ReadonlyArray<AbilityPromptAction>;
+  /** The permanent on the table: the balloon opens next to it. */
+  permId: string;
   onClose: () => void;
 }
 
-const PANEL_WIDTH = 320;
+const WIDTH = 264;
 
 /**
- * Quick ability picker anchored to the clicked permanent.
- * Shows every activated ability parsed from the card (Oracle text), with
- * cost, effect and a clear availability state so complex cards are intuitive.
+ * Small balloon beside the clicked permanent asking whether to use its ability. It never
+ * covers the table: any click elsewhere closes it and still does what it was meant to do.
  */
-export function AbilityActionMenu({
-  card,
-  abilities,
-  isAffordable,
-  blockReason,
-  anchor,
-  onSelect,
-  onClose,
-}: AbilityActionMenuProps) {
-  const [pos, setPos] = useState({ left: anchor.x, top: anchor.y });
+export function AbilityActionMenu({ cardName, actions, permId, onClose }: AbilityActionMenuProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const box = ref.current?.getBoundingClientRect();
+    const card = [...document.querySelectorAll(`[data-perm-id="${permId}"]`)].at(-1)?.getBoundingClientRect();
+    if (!box) return;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (!card) {
+      setPos({ left: (vw - box.width) / 2, top: (vh - box.height) / 2 });
+      return;
+    }
+    const gap = 10;
+    const clampY = (y: number) => Math.max(8, Math.min(vh - box.height - 8, y));
+    const clampX = (x: number) => Math.max(8, Math.min(vw - box.width - 8, x));
+    // Beside the card when there is room, so it hides neither the card nor its row; else above or below.
+    if (vw - card.right >= box.width + gap + 8) setPos({ left: card.right + gap, top: clampY(card.top) });
+    else if (card.left >= box.width + gap + 8) setPos({ left: card.left - gap - box.width, top: clampY(card.top) });
+    else if (card.top >= box.height + gap + 8) setPos({ left: clampX(card.left + card.width / 2 - box.width / 2), top: card.top - gap - box.height });
+    else setPos({ left: clampX(card.left + card.width / 2 - box.width / 2), top: clampY(card.bottom + gap) });
+  }, [permId, actions.length]);
 
   useEffect(() => {
-    const estimatedHeight = 86 + Math.max(1, abilities.length) * 78;
-    const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-    const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-    const left = Math.min(
-      Math.max(12, anchor.x - PANEL_WIDTH / 2),
-      Math.max(12, vw - PANEL_WIDTH - 12)
-    );
-    const top =
-      anchor.y > vh / 2
-        ? Math.max(12, anchor.y - estimatedHeight - 72)
-        : Math.min(vh - estimatedHeight - 12, anchor.y + 72);
-    setPos({ left, top: Math.max(12, top) });
-  }, [anchor, abilities.length]);
+    const onDown = (e: PointerEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('pointerdown', onDown, true);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
+
+  const usable = actions.filter((a) => !a.blocked).length;
 
   return (
     <div
-      className="fixed inset-0 z-[74]"
-      onClick={onClose}
-      role="presentation"
+      ref={ref}
+      role="dialog"
+      aria-label={`Habilidades de ${cardName}`}
+      style={{ width: WIDTH, left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? 'visible' : 'hidden' }}
+      className="modal-pop fixed z-[82] max-h-[70dvh] max-w-[calc(100vw-16px)] overflow-y-auto rounded-xl bg-[#111723] p-2.5 shadow-[0_16px_40px_rgba(0,0,0,0.75)] ring-1 ring-[#f2cf84]/60"
     >
-      <div
-        style={{ left: pos.left, top: pos.top, width: PANEL_WIDTH }}
-        onClick={(e) => e.stopPropagation()}
-        className="fixed z-[75] max-w-[94vw] overflow-hidden rounded-2xl border border-[#d6a954]/65 bg-[#0b101c]/97 shadow-[0_22px_60px_rgba(0,0,0,0.92)] backdrop-blur-md modal-pop"
-      >
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-gradient-to-r from-[#1a1408] to-[#0b101c] px-3 py-2">
-          <div className="min-w-0">
-            <p className="font-readable text-[11px] font-semibold text-[#f0cb7f]">
-              Escolha a habilidade
-            </p>
-            <h3 className="truncate font-display text-sm font-extrabold text-white">
-              {card.name}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Fechar habilidades"
-            className="shrink-0 rounded-md border border-white/15 bg-white/5 p-1 text-slate-300 hover:bg-white/10 hover:text-white"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="max-h-[52vh] space-y-1.5 overflow-y-auto p-2">
-          {abilities.length === 0 ? (
-            <p className="px-2 py-3 text-center font-readable text-[11px] text-slate-400">
-              Esta carta não possui habilidades ativadas neste momento.
-            </p>
-          ) : (
-            abilities.map((ab) => {
-              const ready = isAffordable(ab);
-              const needsTarget = ab.targetMode !== 'NONE';
-              const display = getAbilityDisplay(ab);
-              return (
-                <button
-                  key={ab.id}
-                  type="button"
-                  disabled={!ready}
-                  onClick={() => onSelect(ab)}
-                  className={`group flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition active:scale-[0.99] ${
-                    ready
-                      ? 'border-[#d6a954]/45 bg-[#141a26] hover:border-[#f0cb7f] hover:bg-[#1c2333] hover:shadow-[0_0_18px_rgba(214,169,84,0.25)]'
-                      : 'cursor-not-allowed border-white/8 bg-[#0d1119] opacity-55'
-                  }`}
-                >
-                  <span
-                    className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border ${
-                      ready
-                        ? 'border-amber-300/70 bg-gradient-to-b from-amber-500/30 to-amber-900/30 text-[#fbe7b0]'
-                        : 'border-white/15 bg-white/5 text-slate-500'
-                    }`}
-                  >
-                    {needsTarget ? (
-                      <Crosshair className="h-4 w-4" />
-                    ) : (
-                      <Zap className="h-4 w-4" />
-                    )}
+      <p className="px-1 pb-2 font-display text-sm font-bold text-[#f6e4ba]">{usable > 1 ? 'Ativar qual habilidade?' : 'Ativar habilidade?'}</p>
+      <ul className="space-y-1.5">
+        {actions.map((action) => (
+          <li key={action.id}>
+            <button
+              type="button"
+              disabled={Boolean(action.blocked)}
+              onClick={() => {
+                onClose();
+                action.run();
+              }}
+              className="w-full rounded-lg bg-white/[0.07] px-3 py-2.5 text-left transition-colors enabled:hover:bg-[#f2cf84]/20 enabled:active:bg-[#f2cf84]/30 disabled:opacity-55"
+            >
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-display text-sm font-bold text-white">
+                {action.cost && (
+                  <span className="text-[#f2cf84]">
+                    <ManaText text={action.cost} />
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="rounded bg-black/55 px-1.5 py-0.5 font-readable text-[13px] font-bold text-[#f0cb7f]">
-                        <ManaText text={display.cost} />
-                      </span>
-                      <span className="font-display text-[13px] font-bold text-white">
-                        {display.title}
-                      </span>
-                      {needsTarget && (
-                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-readable text-[11px] font-semibold text-sky-200">
-                          escolhe alvo
-                        </span>
-                      )}
-                      {!ready && (
-                        <span className="rounded bg-rose-500/20 px-1.5 py-0.5 font-readable text-[11px] font-semibold text-rose-200">
-                          {blockReason?.(ab) ?? 'sem recursos'}
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-1 block font-readable text-[12.5px] leading-snug text-slate-300">
-                      <ManaText text={display.detail} />
-                    </span>
-                  </span>
-                  {ready && (
-                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f0cb7f] opacity-0 transition-opacity group-hover:opacity-100" />
-                  )}
-                </button>
-              );
-            })
-          )}
-        </div>
-        <div className="border-t border-white/10 px-3 py-1.5 text-center font-readable text-[11px] text-slate-400">
-          A mana é paga automaticamente
-        </div>
-      </div>
+                )}
+                <ManaText text={action.title} />
+              </span>
+              {action.detail && action.detail !== action.title && (
+                <span className="mt-0.5 block text-[13px] leading-snug text-slate-300">
+                  <ManaText text={action.detail} />
+                </span>
+              )}
+              {action.blocked ? (
+                <span className="mt-0.5 block text-[13px] text-rose-200">{action.blocked}</span>
+              ) : (
+                action.needsTarget && <span className="mt-0.5 block text-[13px] text-sky-200">Você escolhe o alvo em seguida.</span>
+              )}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <button type="button" onClick={onClose} className="mt-1.5 h-10 w-full rounded-lg font-display text-sm font-bold text-slate-300 hover:bg-white/10 hover:text-white">
+        Agora não
+      </button>
     </div>
   );
 }

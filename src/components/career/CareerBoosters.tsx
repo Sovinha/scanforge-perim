@@ -24,6 +24,7 @@ import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
 import { BoosterPack } from './BoosterPack';
+import { StoryExchange } from './StoryExchange';
 import { getEditionArtUrl } from './editionArt';
 import { Gold, PANEL, ProgressBar, SectionTitle } from './careerUi';
 
@@ -167,6 +168,8 @@ export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersP
         title="Boosters"
         description={`${EDITIONS.length} edições reais, de Alpha até hoje. Cada pacote segue a receita, as chances e o preço da sua época.`}
       />
+
+      <StoryExchange save={save} onSave={onSave} notify={notify} />
 
       {waiting.length > 0 && (
         <section>

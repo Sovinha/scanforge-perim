@@ -489,7 +489,7 @@ export const CombatStageFx = memo(function CombatStageFx({
           ? getScryfallCardImageUrl(topCard.id, 'art_crop')
           : null;
         return (
-          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 md:top-[38%] z-40 flex w-[148px] sm:w-[225px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
+          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 md:top-[38%] short:left-2 short:right-auto short:top-[52%] z-40 flex w-[148px] sm:w-[225px] short:w-[180px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
 
             <div
               key={topItem.id}
@@ -532,7 +532,7 @@ export const CombatStageFx = memo(function CombatStageFx({
                   alt={topItem.cardName}
                   loading="lazy"
                   decoding="async"
-                  className="h-[72px] sm:h-[104px] w-full object-cover"
+                  className="h-[72px] sm:h-[104px] short:h-14 w-full object-cover"
                 />
               ) : topCard ? (
                 <div className="mx-auto w-16 sm:w-24 py-1">
@@ -560,7 +560,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
               {/* Clean Readable Rules Box */}
               <div className="px-2 sm:px-3 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
-                <p className="font-readable text-[9px] sm:text-[11px] leading-snug text-slate-100 whitespace-pre-line line-clamp-3 sm:line-clamp-6">
+                <p className="font-readable text-[11px] leading-snug text-slate-100 whitespace-pre-line line-clamp-3 sm:line-clamp-6 short:line-clamp-3">
                   {topItem.countered
                     ? 'Anulada na Pilha.'
                     : topCard && topItem.kind !== 'ABILITY'
@@ -613,7 +613,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
       {/* NPC Action Spotlight Card (Right side, shown only when Stack is empty!) */}
       {stack.length === 0 && aiSpotlight && spotlightCard && (
-        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-[#0a0d13]/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex">
+        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-[#0a0d13]/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex short:hidden">
           <span className="truncate font-mono text-[9px] font-bold uppercase text-[#f0cb7f]">
             {aiSpotlight.actorName}
           </span>

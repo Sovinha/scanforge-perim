@@ -366,6 +366,36 @@ export interface LlmTurnGuidance {
   attackPlan?: 'ALL_IN' | 'SAFE_ONLY' | 'HOLD_BLOCKERS';
 }
 
+/** The land that helps most: a colour the hand asks for and the table does not make yet. */
+function chooseLandToPlay(seat: ArenaDuelState['seats'][SeatId]): string | undefined {
+  const cardOf = (id: string) => CARDS_BY_ID.get(extractCardId(id));
+  const lands = seat.hand.filter((id) => cardOf(id)?.type === 'LAND');
+  if (lands.length < 2) return lands[0];
+  const sources: Record<string, number> = {};
+  for (const perm of seat.battlefield) {
+    const card = cardOf(perm.cardId);
+    if (card?.type !== 'LAND') continue;
+    for (const color of getProducibleManaColors(card)) sources[color] = (sources[color] ?? 0) + 1;
+  }
+  const manaNext = seat.battlefield.filter((p) => cardOf(p.cardId)?.type === 'LAND').length + 1;
+  const need: Record<string, number> = {};
+  for (const id of seat.hand) {
+    const card = cardOf(id);
+    if (!card || card.type === 'LAND') continue;
+    // Cards castable soon weigh more than the ones still far away.
+    const weight = card.cmc <= manaNext ? 3 : card.cmc <= manaNext + 2 ? 2 : 1;
+    for (const color of new Set(card.colors)) {
+      const pips = Math.max(1, card.manaCost.split(color).length - 1);
+      if (color !== 'C' && (sources[color] ?? 0) < pips) need[color] = (need[color] ?? 0) + weight;
+    }
+  }
+  const value = (id: string) => {
+    const colors = getProducibleManaColors(cardOf(id)!);
+    return colors.reduce((sum, c) => sum + (need[c] ?? 0), 0) + colors.length * 0.1;
+  };
+  return lands.reduce((best, id) => (value(id) > value(best) ? id : best));
+}
+
 /**
  * Executes ONE visible, readable step of the active AI seat's turn so the player
  * can clearly watch every land drop, spell cast, Mugic, attack declaration, and
@@ -425,9 +455,7 @@ export function arenaExecuteSingleAiStep(
 
   // Stage 1: Play 1 Land
   if (stage === 'LAND') {
-    const land = seat.hand.find(
-      (id) => CARDS_BY_ID.get(extractCardId(id))?.type === 'LAND'
-    );
+    const land = chooseLandToPlay(seat);
     if (land) {
       const cardId = extractCardId(land);
       const card = CARDS_BY_ID.get(cardId);
