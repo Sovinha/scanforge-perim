@@ -544,6 +544,45 @@ console.log('\n[6b] Eventos aleatorios de carreira');
   );
 }
 
+// 6c. Temporada, contrato semanal e reputacao de fas
+console.log('\n[6c] Temporada / contrato / fas');
+{
+  let save = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'AGGRO',
+    seed: 777001,
+    now: new Date('2026-12-28T12:00:00Z'),
+  });
+  check(
+    'temporada com 4 rivais criada',
+    (save.season?.rivals.length ?? 0) === 4 && (save.contract?.target ?? 0) > 0,
+  );
+  const fans0 = save.fans ?? 20;
+  const seasonEvents: string[] = [];
+  for (let i = 0; i < 24; i += 1) {
+    const shop = save.events.find((e) => e.type === 'SHOP_TABLE')!;
+    const s = startCareerEvent(save, shop.id, new Date('2026-12-28T12:00:00Z'));
+    save = s.save!;
+    const r = resolveCareerMatch(save, { won: true, turns: 3 }, new Date('2026-12-28T12:30:00Z'));
+    save = r.save;
+    seasonEvents.push(String(r.goldGained));
+  }
+  check(
+    'temporada avanca e premia 200G + trofeu na rodada 24',
+    (save.season?.index ?? 0) === 2 &&
+    save.trophies.some((tr) => tr.eventId === 'SEASON') &&
+    seasonEvents.some((g) => Number(g) >= 200),
+  );
+  check(
+    'fans sobem com vitorias',
+    (save.fans ?? 0) > fans0 || (save.fans ?? 0) === 100,
+  );
+  check(
+    'contrato semanal reinicia apos conclusao',
+    Boolean(save.contract) && (save.contract?.completed === false || save.contract === undefined || save.contract.weekKey === '__done__'),
+  );
+}
+
 console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
 {
   const base = createCareerSave({

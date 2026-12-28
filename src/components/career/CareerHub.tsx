@@ -20,6 +20,7 @@ import {
   type CareerSave,
 } from '@/engine/career';
 import { playSfx } from '@/engine/sfx';
+import { CareerSeasonPanel } from './CareerSeasonPanel';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 
 interface CareerHubProps {
@@ -219,6 +220,8 @@ export function CareerHub({
           próxima vitória (vale na Mesa de Loja grátis).
         </div>
       )}
+
+      <CareerSeasonPanel save={save} />
 
       {lastResult && (
         <GamePanel

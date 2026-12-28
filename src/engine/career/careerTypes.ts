@@ -106,6 +106,24 @@ export interface CareerSave {
   freeBoosterCredits?: number;
   /** Bonus gold applied to the NEXT win (from pre-match events). */
   bonusNextWinGold?: number;
+  /** 8-week season (24 rounds) with simulated rival standings. */
+  season?: {
+    index: number;
+    rivals: Array<{ name: string; points: number }>;
+    rivalWins: number;
+  };
+  /** Weekly contract objective. */
+  contract?: {
+    weekKey: string;
+    kind: 'WINS_3' | 'PLAY_5' | 'FFA_WIN';
+    label: string;
+    target: number;
+    progress: number;
+    reward: number;
+    completed: boolean;
+  };
+  /** Fan reputation 0-100 (50+ activates the sponsor bonus). */
+  fans?: number;
 }
 
 export interface CareerBoosterPull {

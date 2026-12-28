@@ -111,6 +111,11 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
       typeof input.lastDailyBonusDate === 'string'
         ? input.lastDailyBonusDate
         : undefined,
+    freeBoosterCredits: numberOr(input.freeBoosterCredits, 0),
+    bonusNextWinGold: numberOr(input.bonusNextWinGold, 0),
+    fans: numberOr(input.fans, 20),
+    season: input.season ?? undefined,
+    contract: input.contract ?? undefined,
   };
 }
 

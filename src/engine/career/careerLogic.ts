@@ -14,6 +14,7 @@ import {
   rollPostMatchEvent,
 } from './careerEvents';
 import { openCareerBooster } from './careerBoosters';
+import { careerRandom } from './careerRng';
 import {
   rollPreMatchEvent,
 } from './careerEvents';
@@ -269,6 +270,23 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     pendingMatch: null,
     marketRotation: 0,
     lastDailyBonusDate: undefined,
+    freeBoosterCredits: 0,
+    bonusNextWinGold: 0,
+    fans: 20,
+    season: {
+      index: 1,
+      rivals: RIVAL_NAMES.map((name) => ({ name, points: 0 })),
+      rivalWins: 0,
+    },
+    contract: {
+      weekKey,
+      kind: 'WINS_3',
+      label: 'Venca 3 duelos esta semana',
+      target: 3,
+      progress: 0,
+      reward: 120,
+      completed: false,
+    },
   };
 }
 
@@ -376,6 +394,37 @@ export function startCareerEvent(
  * Settles the pre-match stake choice: accepting charges the stake up front and
  * marks the pending match to pay double on victory.
  */
+const SEASON_ROUNDS = 24;
+const RIVAL_NAMES = [
+  'Kaelen, o Furia',
+  'Sofia Daguerre',
+  'Urza, o Colecionador',
+  'Nissa de Perim',
+];
+
+function ensureSeason(save: CareerSave): NonNullable<CareerSave['season']> {
+  return (
+    save.season ?? { index: 1, rivals: RIVAL_NAMES.map((name) => ({ name, points: 0 })), rivalWins: 0 }
+  );
+}
+
+const CONTRACT_POOL: ReadonlyArray<{
+  kind: NonNullable<CareerSave['contract']>['kind'];
+  label: string;
+  target: number;
+  reward: number;
+}> = [
+  { kind: 'WINS_3', label: 'Venca 3 duelos esta semana', target: 3, reward: 120 },
+  { kind: 'PLAY_5', label: 'Jogue 5 partidas esta semana', target: 5, reward: 80 },
+  { kind: 'FFA_WIN', label: 'Venca um Caos FFA4', target: 1, reward: 150 },
+];
+
+function ensureContract(save: CareerSave): NonNullable<CareerSave['contract']> {
+  const existing = save.contract;
+  if (existing && existing.weekKey === save.weekKey) return existing;
+  const pick = CONTRACT_POOL[Math.floor(careerRandom(save.rngSeed, save.rngCursor + 7) * CONTRACT_POOL.length) % CONTRACT_POOL.length];
+  return { weekKey: save.weekKey, kind: pick.kind, label: pick.label, target: pick.target, progress: 0, reward: pick.reward, completed: false };
+}
 export function resolvePreMatchStake(
   save: CareerSave,
   accept: boolean,
@@ -413,15 +462,47 @@ export function resolveCareerMatch(
   const dailyBonus =
     won && save.lastDailyBonusDate !== todayKey ? CAREER_DAILY_WIN_BONUS : 0;
   const stakePayout = won && pending.stake ? pending.stake * 2 : 0;
+  // Season / contract / fan-reputation progression (Lote 2-4).
+  const season = ensureSeason(save);
+  const contract = ensureContract(save);
+  const fansBefore = save.fans ?? 20;
+  const fans = Math.max(0, Math.min(100, fansBefore + (won ? 2 + (save.streak + 1 >= 3 ? 1 : 0) : -1)));
+  const sponsorBonus = won && fans >= 50 ? Math.floor(pending.rewardGold * 0.25) : 0;
+  const seasonRivals = season.rivals.map((r) => ({
+    name: r.name,
+    points: r.points + Math.floor(careerRandom(save.rngSeed, save.rngCursor + r.name.length) * 3),
+  }));
+  const seasonPoints = 0; // player points tracked via wins below
+  const seasonEnded = (save.played + 1) % SEASON_ROUNDS === 0;
+  const contractKind = contract.kind;
+  const contractProgress = contract.completed
+    ? contract.progress
+    : contract.progress +
+      (contractKind === 'PLAY_5'
+        ? 1
+        : contractKind === 'WINS_3'
+          ? won ? 1 : 0
+          : won && pending.arenaFormat === 'FFA4' ? 1 : 0);
+  const contractCompleted =
+    !contract.completed && contractProgress >= contract.target;
+  const contractReward = contractCompleted ? contract.reward : 0;
+  const seasonPrize = seasonEnded ? 200 : 0;
   const nextWinBonus = won ? (save.bonusNextWinGold ?? 0) : 0;
   const goldGained = won
-    ? pending.rewardGold + postRoll.event.goldDelta + dailyBonus + stakePayout + nextWinBonus
+    ? pending.rewardGold + postRoll.event.goldDelta + dailyBonus + stakePayout + nextWinBonus + sponsorBonus + contractReward + seasonPrize
     : 0;
   const goldSpent = pending.entryCost;
 
   const nextStreak = won ? save.streak + 1 : 0;
   let trophy: CareerTrophy | undefined;
-  if (won && matchedEvent?.type !== 'SHOP_TABLE') {
+  if (seasonEnded) {
+    trophy = {
+      id: `season-${season.index}-${now.getTime()}`,
+      eventId: 'SEASON',
+      label: `Campeao da Temporada ${season.index} (24 rodadas)`,
+      earnedAt: now.toISOString(),
+    };
+  } else if (won && matchedEvent?.type !== 'SHOP_TABLE') {
     trophy = {
       id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
       eventId: pending.eventId,
@@ -465,6 +546,21 @@ export function resolveCareerMatch(
       (save.freeBoosterCredits ?? 0) +
       (won && postRoll.event.grantBooster ? 1 : 0),
     bonusNextWinGold: won ? 0 : (save.bonusNextWinGold ?? 0),
+    fans,
+    season: {
+      index: seasonEnded ? season.index + 1 : season.index,
+      rivals: seasonEnded
+        ? RIVAL_NAMES.map((name) => ({ name, points: 0 }))
+        : seasonRivals,
+      rivalWins: seasonEnded ? 0 : season.rivalWins + (won ? 1 : 0),
+    },
+    contract: {
+      ...contract,
+      progress: contractCompleted ? 0 : contractProgress,
+      completed: contractCompleted,
+      // Completed contracts regenerate on the next week key.
+      weekKey: contractCompleted ? '__done__' : contract.weekKey,
+    },
     lastDailyBonusDate:
       dailyBonus > 0 ? todayKey : save.lastDailyBonusDate,
   };
