@@ -3,6 +3,7 @@
 import { Flame, Mail, PackageOpen, Settings } from 'lucide-react';
 import {
   CAREER_SEASON_ROUNDS,
+  getCareerDeckPower,
   getCareerLeague,
   getCareerLevel,
   getCareerSeasonView,
@@ -12,6 +13,7 @@ import {
 } from '@/engine/career';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
+import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
 
 interface CareerHeaderProps {
@@ -20,6 +22,7 @@ interface CareerHeaderProps {
   onOpenInbox: () => void;
   onOpenBoosters: () => void;
   onOpenSettings: () => void;
+  onOpenDeck: () => void;
 }
 
 export function CareerHeader({
@@ -28,6 +31,7 @@ export function CareerHeader({
   onOpenInbox,
   onOpenBoosters,
   onOpenSettings,
+  onOpenDeck,
 }: CareerHeaderProps) {
   const league = getCareerLeague(save);
   const season = getCareerSeasonView(save);
@@ -90,6 +94,10 @@ export function CareerHeader({
             </p>
           </div>
         </div>
+
+        <button type="button" onClick={onOpenDeck} className="rounded-lg bg-black/55 px-4 py-2.5 transition hover:bg-black/80" aria-label={`Abrir o deck, força ${getCareerDeckPower(save)}`}>
+          <PowerBadge value={getCareerDeckPower(save)} label="Força do deck" />
+        </button>
 
         <div className="w-full max-w-[300px]">
           <div className="mb-1.5 flex items-baseline justify-between text-sm">

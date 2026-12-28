@@ -6,6 +6,7 @@ import {
   getCardRulesText,
   localizeRulesTextForDisplay,
 } from '@/engine/cardRules';
+import { getRulesLinesPt } from '@/engine/rulesTextPt';
 import { getDynamicCardOracleText } from '@/engine/dynamicCards';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
@@ -61,6 +62,8 @@ export function GlobalCardHoverZoom() {
         return;
       }
       if (target.closest('[data-card-hover-modal="true"]')) return;
+      // Deck editors have their own, faster reader.
+      if (target.closest('[data-card-peek="true"]')) return;
 
       const cardEl = target.closest('[data-hover-card-id]');
       if (!cardEl) {
@@ -124,6 +127,7 @@ export function GlobalCardHoverZoom() {
   if (!inspectedCard) return null;
 
   const oracle =
+    getRulesLinesPt(inspectedCard.id)?.join('\n') ??
     getDynamicCardOracleText(inspectedCard.id) ??
     localizeRulesTextForDisplay(getCardRulesText(inspectedCard));
   const kwEntries = resolveCardKeywordEntries(inspectedCard.keywords, {

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   BookOpen,
   CheckCircle2,
@@ -183,6 +183,7 @@ import {
   STORY_CHAPTERS_BY_ID,
   STORY_EXPANSIONS,
 } from '@/engine/storyCampaign';
+import { getNextStoryChapterId } from '@/engine/story/storyProgress';
 import { CUPS_BY_ID, getCupRound } from '@/engine/tournament';
 import {
   MTG_FORMATS,
@@ -323,6 +324,7 @@ export function DuelBoard() {
   const qStars = Number(searchParams.get('stars') || 0);
   const qFormat = searchParams.get('format') as ArenaFormat | null;
   const qMtgFormat = searchParams.get('mtgFormat') as MtgFormatId | null;
+  const router = useRouter();
   const qStoryChapterId = searchParams.get('storyChapterId');
   const qRanked = searchParams.get('ranked') === '1';
   const isCupMode = searchParams.get('cupMode') === '1';
@@ -1129,10 +1131,10 @@ export function DuelBoard() {
     });
   }, [arena, storyChapter, isRankedMode]);
 
-  const resolveCareerOutcome = (won: boolean, turns: number) => {
+  const resolveCareerOutcome = (won: boolean, turns: number, life: number) => {
     const careerSave = loadCareerSave();
     if (!careerSave?.pendingMatch) return;
-    const resolved = resolveCareerMatch(careerSave, { won, turns });
+    const resolved = resolveCareerMatch(careerSave, { won, turns, life });
     saveCareerSave(resolved.save);
     setCareerResult(resolved);
   };
@@ -1193,7 +1195,7 @@ export function DuelBoard() {
         arena.format === 'FFA4' || arena.difficulty >= 5 ? 2 : 1;
       if (isFirstTimeLogging) {
         if (isCareerMode) {
-          resolveCareerOutcome(true, arena.turn);
+          resolveCareerOutcome(true, arena.turn, arena.seats.PLAYER.life);
         } else {
           addBoosterTokens(bonusTokens);
           if (isTowerMode) {
@@ -1209,7 +1211,7 @@ export function DuelBoard() {
       playSfx('DEFEAT');
       defeatLoggedRef.current = true;
       if (isCareerMode) {
-        if (isFirstTimeLogging) resolveCareerOutcome(false, arena.turn);
+        if (isFirstTimeLogging) resolveCareerOutcome(false, arena.turn, arena.seats.PLAYER.life);
       } else {
         const rNpc = findRegionNpcById(arena.primaryOpponent.id);
         recordDuelDefeat(arena.primaryOpponent.id, Boolean(rNpc?.isRival));
@@ -1341,7 +1343,7 @@ export function DuelBoard() {
             ...primaryOpponent,
             id: activeDraftMatch.bot.id,
             name: activeDraftMatch.bot.name,
-            title: `${activeDraftMatch.round.stageLabel} · Draft 40c`,
+            title: `${activeDraftMatch.round.stageLabel}, draft`,
             aiProfile: activeDraftMatch.bot.aiProfile,
             deckCardIds: activeDraftMatch.bot.builtDeckCardIds,
             rewardGold: 100,
@@ -6082,31 +6084,47 @@ export function DuelBoard() {
             )}
 
             <div className="flex flex-wrap justify-center gap-2">
+              {storyChapter && (
+                <GameButton
+                  variant={arena.winnerTeam === 'A' ? 'primary' : 'secondary'}
+                  onClick={() => {
+                    playSfx('PORTAL');
+                    const next =
+                      arena.winnerTeam === 'A'
+                        ? getNextStoryChapterId(storyChapter.id)
+                        : storyChapter.id;
+                    router.push(next ? `/story?chapter=${next}` : '/story');
+                  }}
+                >
+                  <BookOpen className="h-4 w-4" />
+                  {arena.winnerTeam === 'A' ? 'Continuar a história' : 'Voltar ao capítulo'}
+                </GameButton>
+              )}
               {isTowerMode && (
                 <Link
                   href="/tower"
                   onClick={() => playSfx('PORTAL')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#9a3412] bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#c2410c] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
                 >
                   {arena.winnerTeam === 'A'
-                    ? '🔥 Voltar à Torre (Draft & Loja)'
-                    : '🔥 Voltar à Torre'}
+                    ? 'Escolher a carta e ir à loja'
+                    : 'Voltar à torre'}
                 </Link>
               )}
               {isDraftMode && (
                 <Link
                   href="/draft"
                   onClick={() => playSfx('PORTAL')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#0369a1] bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-white shadow-lg hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
                 >
-                  📦 Voltar à Mesa de Draft
+                  Voltar ao torneio
                 </Link>
               )}
               {isCareerMode && (
                 <Link
                   href="/career"
                   onClick={() => playSfx('PORTAL')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#166534] bg-gradient-to-b from-[#4ade80] via-[#16a34a] to-[#15803d] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#052e16] shadow-lg hover:brightness-110"
+                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
                 >
                   Voltar ao circuito
                 </Link>
@@ -6205,7 +6223,7 @@ export function DuelBoard() {
                 <History className="h-3.5 w-3.5" />
                 Histórico
               </GameButton>
-              {!isCareerMode && (
+              {!isCareerMode && !isTowerMode && !isDraftMode && (
                 <GameButton
                   variant="secondary"
                   size="sm"

@@ -4,7 +4,89 @@ import type { CardTierCap, DeckEntry, SideboardEntry } from '../types';
 
 export type CareerBasicDeckId = 'AGGRO' | 'MIDRANGE' | 'CONTROL';
 
-export type CareerEventType = 'SHOP_TABLE' | 'DUEL_1V1' | 'DUEL_2V2' | 'DUEL_FFA4' | 'RIVAL_BOSS';
+export type CareerEventType = 'SHOP_TABLE' | 'DUEL_1V1' | 'DUEL_2V2' | 'DUEL_FFA4' | 'RIVAL_BOSS' | 'CUP';
+
+export type CareerGoalKind =
+  | 'PLACE'
+  | 'DECK_POWER'
+  | 'NEW_CARDS'
+  | 'CUP_WINS'
+  | 'PAID_WINS'
+  | 'CHALLENGES'
+  | 'MULTI_WINS';
+
+export interface CareerGoal {
+  kind: CareerGoalKind;
+  label: string;
+  target: number;
+  gold: number;
+  boosters?: number;
+  done: boolean;
+}
+
+export type CareerSponsorId = 'SAFE' | 'WINS' | 'BOLD';
+
+export interface CareerCupState {
+  /** Next match: 0 quarter, 1 semi, 2 final, 3 cup won. */
+  stage: number;
+  status: 'ALIVE' | 'OUT' | 'CHAMPION';
+}
+
+export type CareerLedgerCategory =
+  | 'DUELS'
+  | 'REWARDS'
+  | 'SPONSOR'
+  | 'SALES'
+  | 'FEES'
+  | 'BOOSTERS'
+  | 'MARKET';
+
+/** Everything that starts over with a new season. */
+export interface CareerClub {
+  seasonIndex: number;
+  goals: CareerGoal[];
+  sponsor?: { id: CareerSponsorId; name: string; perWin: number; podium: number };
+  cup: CareerCupState;
+  counters: {
+    wins: number;
+    losses: number;
+    cupWins: number;
+    paidWins: number;
+    multiWins: number;
+    challenges: number;
+  };
+  ledger: {
+    income: Partial<Record<CareerLedgerCategory, number>>;
+    spend: Partial<Record<CareerLedgerCategory, number>>;
+  };
+  start: { power: number; gold: number; cards: number };
+}
+
+export interface CareerSeasonRecap {
+  index: number;
+  place: number;
+  leagueBefore: number;
+  leagueAfter: number;
+  wins: number;
+  losses: number;
+  powerStart: number;
+  powerEnd: number;
+  cardsStart: number;
+  cardsEnd: number;
+  goldStart: number;
+  goldEnd: number;
+  income: number;
+  spend: number;
+  goals: Array<{ label: string; done: boolean }>;
+  cup: CareerCupState;
+}
+
+export interface CareerChallenge {
+  kind: 'FAST' | 'LIFE' | 'LONG';
+  label: string;
+  target: number;
+  gold: number;
+}
 
 export interface CareerStats {
   boostersOpened: number;
@@ -99,6 +181,8 @@ export interface CareerPendingMatch {
     goldDelta?: number;
     stakeAmount?: number;
   };
+  /** Optional objective of this table, worth extra Gold on a win. */
+  challenge?: CareerChallenge;
   /** Stake accepted from a pre-match choice event (charged up front). */
   stake?: number;
   stakeSettled?: boolean;
@@ -188,6 +272,14 @@ export interface CareerSave {
   fans?: number;
   /** Free booster openings per edition (from the booster counter). */
   editionBoosterCredits?: Record<string, number>;
+  /** Goals, sponsor, cup and books of the current season. */
+  club?: CareerClub;
+  /** Closed seasons, newest first. */
+  recaps?: CareerSeasonRecap[];
+  /** Last season whose report was already shown. */
+  recapSeen?: number;
+  /** Scout on the road: back when `played` reaches `returnsAt`. */
+  scout?: { returnsAt: number; seed: number };
   /** Sponsor / league inbox. */
   inbox?: Array<{
     id: string;
@@ -243,6 +335,8 @@ export interface CareerPostMatchEvent {
 export interface CareerMatchResult {
   won: boolean;
   turns: number;
+  /** Player's life when the duel ended. */
+  life?: number;
 }
 
 export interface CareerEventStartResult {
@@ -273,6 +367,11 @@ export interface CareerMatchResolveResult {
     boosters: number;
   };
   contractCompleted?: boolean;
+  /** Extra Gold (already in `goldGained`) from the table challenge. */
+  challengeGold?: number;
+  challenge?: CareerChallenge;
+  goalsCompleted?: string[];
+  cup?: CareerCupState;
 }
 
 export interface CareerSetupParams {

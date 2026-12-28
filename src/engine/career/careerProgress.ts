@@ -57,10 +57,12 @@ export function getCareerLeague(save: CareerSave): CareerLeague {
 export function getCareerEventTerms(
   save: CareerSave,
   event: CareerEventDef
-): { rewardGold: number; difficulty: DuelDifficulty } {
+): { entryCost: number; rewardGold: number; difficulty: DuelDifficulty } {
   const league = getCareerLeague(save);
   const bonus = event.type === 'SHOP_TABLE' ? 0 : league.difficultyBonus;
   return {
+    // Higher leagues play for more, and ask for more at the door.
+    entryCost: Math.round(event.entryCost * league.prizeMultiplier),
     rewardGold: Math.round(event.rewardGold * league.prizeMultiplier),
     difficulty: Math.min(6, event.difficulty + bonus) as DuelDifficulty,
   };
@@ -70,7 +72,7 @@ export function getCareerEventTerms(
 // Level and reward track
 // ---------------------------------------------------------------------------
 
-const xpToNext = (level: number) => 120 + (level - 1) * 20;
+const xpToNext = (level: number) => 120 + (level - 1) * 35;
 
 export interface CareerLevelInfo {
   level: number;
@@ -92,10 +94,10 @@ export function getCareerLevel(xp: number): CareerLevelInfo {
 
 export function getCareerLevelReward(level: number): CareerReward {
   if (level <= 1) return {};
-  if (level % 10 === 0) return { gold: 200, boosters: 3 };
-  if (level % 5 === 0) return { boosters: 2 };
-  if (level % 2 === 0) return { boosters: 1 };
-  return { gold: 40 + level * 5 };
+  if (level % 10 === 0) return { gold: 100, boosters: 2 };
+  if (level % 5 === 0) return { gold: 30, boosters: 1 };
+  if (level % 3 === 0) return { boosters: 1 };
+  return { gold: Math.min(70, 20 + level * 4) };
 }
 
 export function getUnclaimedCareerLevels(save: CareerSave): number[] {
@@ -164,19 +166,19 @@ type MissionTemplate = Omit<CareerDailyMission, 'progress' | 'claimed'>;
 /** One of each tier is drawn per day. */
 const MISSION_TIERS: ReadonlyArray<ReadonlyArray<MissionTemplate>> = [
   [
-    { kind: 'PLAY', label: 'Jogue 2 duelos', target: 2, reward: 25 },
-    { kind: 'WIN', label: 'Vença 1 duelo', target: 1, reward: 25 },
-    { kind: 'OPEN_BOOSTER', label: 'Abra 1 booster', target: 1, reward: 20 },
+    { kind: 'PLAY', label: 'Jogue 2 duelos', target: 2, reward: 15 },
+    { kind: 'WIN', label: 'Vença 1 duelo', target: 1, reward: 15 },
+    { kind: 'OPEN_BOOSTER', label: 'Abra 1 booster', target: 1, reward: 15 },
   ],
   [
-    { kind: 'WIN', label: 'Vença 2 duelos', target: 2, reward: 45 },
-    { kind: 'WIN_PAID', label: 'Vença um evento com taxa', target: 1, reward: 40 },
-    { kind: 'PLAY', label: 'Jogue 3 duelos', target: 3, reward: 40 },
+    { kind: 'WIN', label: 'Vença 2 duelos', target: 2, reward: 30 },
+    { kind: 'WIN_PAID', label: 'Vença um evento com taxa', target: 1, reward: 25 },
+    { kind: 'PLAY', label: 'Jogue 3 duelos', target: 3, reward: 25 },
   ],
   [
-    { kind: 'WIN_FAST', label: `Vença em até ${FAST_WIN_TURNS} turnos`, target: 1, reward: 60 },
-    { kind: 'WIN_MULTI', label: 'Vença uma mesa 2v2 ou de 4 jogadores', target: 1, reward: 70 },
-    { kind: 'WIN', label: 'Vença 3 duelos', target: 3, reward: 70 },
+    { kind: 'WIN_FAST', label: `Vença em até ${FAST_WIN_TURNS} turnos`, target: 1, reward: 40 },
+    { kind: 'WIN_MULTI', label: 'Vença uma mesa 2v2 ou de 4 jogadores', target: 1, reward: 45 },
+    { kind: 'WIN', label: 'Vença 3 duelos', target: 3, reward: 45 },
   ],
 ];
 
@@ -258,11 +260,11 @@ export function claimCareerDailyBonus(save: CareerSave): CareerSave {
 // ---------------------------------------------------------------------------
 
 export const ALBUM_MILESTONES: ReadonlyArray<{ cards: number; reward: CareerReward }> = [
-  { cards: 10, reward: { gold: 40 } },
-  { cards: 25, reward: { boosters: 1 } },
-  { cards: 50, reward: { gold: 60, boosters: 1 } },
-  { cards: 100, reward: { gold: 100, boosters: 2 } },
-  { cards: 200, reward: { gold: 250, boosters: 4 } },
+  { cards: 10, reward: { gold: 15 } },
+  { cards: 40, reward: { boosters: 1 } },
+  { cards: 80, reward: { gold: 40 } },
+  { cards: 150, reward: { boosters: 1 } },
+  { cards: 220, reward: { gold: 100, boosters: 2 } },
 ];
 
 /** Distinct cards per edition: what boosters of that set gave, plus the starter cards. */
@@ -329,22 +331,22 @@ const stat = (key: keyof CareerStats) => (save: CareerSave) => save.stats?.[key]
 export const CAREER_ACHIEVEMENTS: ReadonlyArray<CareerAchievement> = [
   { id: 'win-1', title: 'Primeiro sangue', description: 'Vença seu primeiro duelo do circuito.', target: 1, reward: { gold: 50 }, progress: (s) => s.wins },
   { id: 'win-10', title: 'Nome conhecido', description: 'Vença 10 duelos.', target: 10, reward: { boosters: 1 }, progress: (s) => s.wins },
-  { id: 'win-50', title: 'Veterano do circuito', description: 'Vença 50 duelos.', target: 50, reward: { gold: 200, boosters: 3 }, progress: (s) => s.wins },
+  { id: 'win-50', title: 'Veterano do circuito', description: 'Vença 50 duelos.', target: 50, reward: { gold: 150, boosters: 2 }, progress: (s) => s.wins },
   { id: 'streak-3', title: 'Em chamas', description: 'Vença 3 duelos seguidos.', target: 3, reward: { gold: 60 }, progress: (s) => s.bestStreak },
-  { id: 'streak-7', title: 'Imparável', description: 'Vença 7 duelos seguidos.', target: 7, reward: { boosters: 3 }, progress: (s) => s.bestStreak },
+  { id: 'streak-7', title: 'Imparável', description: 'Vença 7 duelos seguidos.', target: 7, reward: { boosters: 2 }, progress: (s) => s.bestStreak },
   { id: 'boss-1', title: 'Contas a acertar', description: 'Vença o Desafio do Rival.', target: 1, reward: { boosters: 1 }, progress: stat('bossesBeaten') },
-  { id: 'boss-5', title: 'Pesadelo dos rivais', description: 'Vença 5 Desafios do Rival.', target: 5, reward: { gold: 250, boosters: 2 }, progress: stat('bossesBeaten') },
-  { id: 'champion-1', title: 'Campeão', description: 'Termine uma temporada em 1º lugar.', target: 1, reward: { gold: 200, boosters: 2 }, progress: stat('championships') },
-  { id: 'league-2', title: 'Padrão Ouro', description: 'Suba até a Liga Ouro.', target: 2, reward: { boosters: 3 }, progress: (s) => s.league ?? 0 },
-  { id: 'league-5', title: 'Lenda de Perim', description: 'Chegue à Liga Mítica.', target: 5, reward: { gold: 500, boosters: 6 }, progress: (s) => s.league ?? 0 },
-  { id: 'fast-5', title: 'Relâmpago', description: `Vença 5 duelos em até ${FAST_WIN_TURNS} turnos.`, target: 5, reward: { gold: 120 }, progress: stat('fastWins') },
-  { id: 'multi-5', title: 'Dono da mesa', description: 'Vença 5 mesas 2v2 ou de 4 jogadores.', target: 5, reward: { boosters: 2 }, progress: stat('multiWins') },
-  { id: 'stake-3', title: 'Sangue frio', description: 'Ganhe 3 apostas.', target: 3, reward: { gold: 120 }, progress: stat('stakesWon') },
-  { id: 'booster-10', title: 'Cheiro de carta nova', description: 'Abra 10 boosters.', target: 10, reward: { gold: 100 }, progress: stat('boostersOpened') },
-  { id: 'booster-50', title: 'Colecionador', description: 'Abra 50 boosters.', target: 50, reward: { boosters: 5 }, progress: stat('boostersOpened') },
+  { id: 'boss-5', title: 'Pesadelo dos rivais', description: 'Vença 5 Desafios do Rival.', target: 5, reward: { gold: 150, boosters: 1 }, progress: stat('bossesBeaten') },
+  { id: 'champion-1', title: 'Campeão', description: 'Termine uma temporada em 1º lugar.', target: 1, reward: { gold: 100, boosters: 1 }, progress: stat('championships') },
+  { id: 'league-2', title: 'Padrão Ouro', description: 'Suba até a Liga Ouro.', target: 2, reward: { boosters: 2 }, progress: (s) => s.league ?? 0 },
+  { id: 'league-5', title: 'Lenda de Perim', description: 'Chegue à Liga Mítica.', target: 5, reward: { gold: 400, boosters: 4 }, progress: (s) => s.league ?? 0 },
+  { id: 'fast-5', title: 'Relâmpago', description: `Vença 5 duelos em até ${FAST_WIN_TURNS} turnos.`, target: 5, reward: { gold: 80 }, progress: stat('fastWins') },
+  { id: 'multi-5', title: 'Dono da mesa', description: 'Vença 5 mesas 2v2 ou de 4 jogadores.', target: 5, reward: { boosters: 1 }, progress: stat('multiWins') },
+  { id: 'stake-3', title: 'Sangue frio', description: 'Ganhe 3 apostas.', target: 3, reward: { gold: 80 }, progress: stat('stakesWon') },
+  { id: 'booster-10', title: 'Cheiro de carta nova', description: 'Abra 10 boosters.', target: 10, reward: { gold: 60 }, progress: stat('boostersOpened') },
+  { id: 'booster-50', title: 'Colecionador', description: 'Abra 50 boosters.', target: 50, reward: { boosters: 2 }, progress: stat('boostersOpened') },
   { id: 'mythic-3', title: 'Toque mítico', description: 'Abra 3 cartas míticas.', target: 3, reward: { boosters: 1 }, progress: stat('mythicsPulled') },
-  { id: 'cards-150', title: 'Biblioteca', description: 'Tenha 150 cartas diferentes.', target: 150, reward: { gold: 150, boosters: 1 }, progress: (s) => Object.keys(s.collection).length },
-  { id: 'missions-15', title: 'Rotina de campeão', description: 'Conclua 15 missões diárias.', target: 15, reward: { boosters: 2 }, progress: stat('missionsDone') },
+  { id: 'cards-150', title: 'Biblioteca', description: 'Tenha 150 cartas diferentes.', target: 150, reward: { gold: 80 }, progress: (s) => Object.keys(s.collection).length },
+  { id: 'missions-15', title: 'Rotina de campeão', description: 'Conclua 15 missões diárias.', target: 15, reward: { boosters: 1 }, progress: stat('missionsDone') },
 ];
 
 export function isAchievementReady(save: CareerSave, a: CareerAchievement): boolean {

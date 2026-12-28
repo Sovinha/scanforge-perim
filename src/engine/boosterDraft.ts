@@ -5,6 +5,7 @@ import {
   DEFAULT_LIMITED_EXPANSION_ID,
   LIMITED_EXPANSIONS_BY_ID,
 } from './limitedExpansions';
+import { autoBuildDeck, getCardPower, type ColorKey } from './deckRating';
 import { isOfficialMtgCard } from './scryfallArt';
 import type { AiProfile, CardDef, DeckEntry, ManaColor } from './types';
 
@@ -21,19 +22,19 @@ export const LIMITED_BOT_SKILLS: ReadonlyArray<LimitedBotSkillDef> = [
   {
     id: 'EASY',
     label: 'Fácil',
-    subtitle: 'Bots casuais: draft solto e duelos 1★–2★ (ideal para treinar).',
+    subtitle: 'Escolhem sem muito critério e jogam de forma simples.',
     duelStarsLabel: 'IA 1★–2★',
   },
   {
     id: 'MEDIUM',
     label: 'Médio',
-    subtitle: 'Bots BREAD: travam em 2 cores, curva sólida e duelos 3★–4★.',
+    subtitle: 'Fecham duas cores e montam decks coerentes.',
     duelStarsLabel: 'IA 3★–4★',
   },
   {
     id: 'HARD',
     label: 'Difícil',
-    subtitle: 'Bots Pro: leem sinais de cor, otimizam curva e duelam em 5★–6★ Ω.',
+    subtitle: 'Disputam as melhores cartas com você e jogam no limite.',
     duelStarsLabel: 'IA 5★–6★ Ω',
   },
 ];
@@ -69,10 +70,10 @@ export interface LimitedModeDef {
 export const LIMITED_MODES: ReadonlyArray<LimitedModeDef> = [
   {
     id: 'QUICK_DRAFT',
-    name: 'Quick Draft',
-    badge: 'Bots · Sem Tempo · Bo1 (7V / 3D)',
+    name: 'Draft rápido',
+    badge: 'Sem relógio',
     description:
-      'Escolha com calma contra 7 bots sem cronômetro. Jogue Melhor de 1 até 7 vitórias ou 3 derrotas.',
+      'Escolha com calma, uma carta por vez, numa mesa de 8. Depois jogue até 7 vitórias ou 3 derrotas.',
     isSealed: false,
     pickTimerSeconds: null,
     bestOf: 1,
@@ -83,10 +84,10 @@ export const LIMITED_MODES: ReadonlyArray<LimitedModeDef> = [
   },
   {
     id: 'PICK_TWO_DRAFT',
-    name: 'Pick-Two Draft (4P)',
-    badge: '4 Jogadores · 2 Cartas/Pick · Bo1 (7V / 3D)',
+    name: 'Duas por vez',
+    badge: 'Mesa de 4',
     description:
-      'Mesa ágil de 4 pessoas (foco de Spider-Man, TMNT, Marvel Super Heroes, The Hobbit e Draft Night): pegue 2 cartas por vez antes de passar o pacote!',
+      'Mesa menor em que você leva duas cartas de cada pacote. Termina mais rápido e os decks saem mais fortes.',
     isSealed: false,
     pickTimerSeconds: null,
     bestOf: 1,
@@ -97,10 +98,10 @@ export const LIMITED_MODES: ReadonlyArray<LimitedModeDef> = [
   },
   {
     id: 'PREMIER_DRAFT',
-    name: 'Premier Draft',
-    badge: 'Cronômetro 45s · Bo1 (7V / 3D)',
+    name: 'Draft com relógio',
+    badge: '45 segundos por escolha',
     description:
-      'Draft com cronômetro de 45s por escolha, ritmo competitivo e premiação ampliada até 7 vitórias ou 3 derrotas.',
+      'O mesmo draft de 8 jogadores com tempo para decidir. Paga 40% a mais.',
     isSealed: false,
     pickTimerSeconds: 45,
     bestOf: 1,
@@ -111,10 +112,10 @@ export const LIMITED_MODES: ReadonlyArray<LimitedModeDef> = [
   },
   {
     id: 'TRADITIONAL_DRAFT',
-    name: 'Traditional Draft',
-    badge: 'Bo3 com Sideboard · 3 Rodadas Fixas',
+    name: 'Melhor de três',
+    badge: '45 segundos por escolha',
     description:
-      'Experiência fiel ao presencial em loja: 3 rodadas em Melhor de 3 (Bo3) com troca de Sideboard entre jogos.',
+      'Três rodadas, cada uma em melhor de três partidas. Você pode mexer no deck entre elas.',
     isSealed: false,
     pickTimerSeconds: 45,
     bestOf: 3,
@@ -125,10 +126,10 @@ export const LIMITED_MODES: ReadonlyArray<LimitedModeDef> = [
   },
   {
     id: 'SEALED',
-    name: 'Selado (Sealed Deck)',
-    badge: '6 Play Boosters (84 cartas) · Bo1 (7V / 3D)',
+    name: 'Selado',
+    badge: 'Sem escolhas',
     description:
-      'Abra 6 Boosters de Jogo lacrados de uma vez (84 cartas), monte seu deck de 40+ cartas com terrenos básicos ilimitados e dispute até 7 vitórias.',
+      'Abra 6 boosters de uma vez e monte o deck com as 84 cartas. Até 7 vitórias ou 3 derrotas.',
     isSealed: true,
     pickTimerSeconds: null,
     bestOf: 1,
@@ -212,13 +213,13 @@ const BOT_PROFILES: ReadonlyArray<{
   portrait: string;
   profile: AiProfile;
 }> = [
-  { name: 'Lyra, Estrategista', title: 'Assento 2 · Mesa Limitada', portrait: 'Serra Angel', profile: 'CONTROL' },
-  { name: 'Kael, Lâmina Rápida', title: 'Assento 3 · Mesa Limitada', portrait: 'Goblin Guide', profile: 'AGGRO' },
-  { name: 'Vex, Sábio da Pilha', title: 'Assento 4 · Mesa Limitada', portrait: 'Snapcaster Mage', profile: 'CONTROL' },
-  { name: 'Talia, Guardiã', title: 'Assento 5 · Mesa Limitada', portrait: 'Thalia, Guardian of Thraben', profile: 'AGGRO' },
-  { name: 'Orin, Druida Ancestral', title: 'Assento 6 · Mesa Limitada', portrait: 'Primeval Titan', profile: 'RAMP' },
-  { name: 'Nyx, Sombra Dimir', title: 'Assento 7 · Mesa Limitada', portrait: 'Vampire Nighthawk', profile: 'CONTROL' },
-  { name: 'Rakan, Forjador', title: 'Assento 8 · Mesa Limitada', portrait: 'Steel Overseer', profile: 'COMBO' },
+  { name: 'Lyra, Estrategista', title: 'Lugar 2 da mesa', portrait: 'Serra Angel', profile: 'CONTROL' },
+  { name: 'Kael, Lâmina Rápida', title: 'Lugar 3 da mesa', portrait: 'Goblin Guide', profile: 'AGGRO' },
+  { name: 'Vex, Sábio da Pilha', title: 'Lugar 4 da mesa', portrait: 'Snapcaster Mage', profile: 'CONTROL' },
+  { name: 'Talia, Guardiã', title: 'Lugar 5 da mesa', portrait: 'Thalia, Guardian of Thraben', profile: 'AGGRO' },
+  { name: 'Orin, Druida Ancestral', title: 'Lugar 6 da mesa', portrait: 'Primeval Titan', profile: 'RAMP' },
+  { name: 'Nyx, Sombra Dimir', title: 'Lugar 7 da mesa', portrait: 'Vampire Nighthawk', profile: 'CONTROL' },
+  { name: 'Rakan, Forjador', title: 'Lugar 8 da mesa', portrait: 'Steel Overseer', profile: 'COMBO' },
 ];
 
 const BASIC_LAND_IDS = new Set([
@@ -257,7 +258,7 @@ export function classifyCardBread(card: CardDef): BreadClassification {
   ) {
     return {
       letter: 'B',
-      label: 'Bomb (Bomba)',
+      label: 'Bomba',
       badgeClass: 'border-orange-400/80 bg-orange-950/90 text-orange-200',
     };
   }
@@ -274,7 +275,7 @@ export function classifyCardBread(card: CardDef): BreadClassification {
   ) {
     return {
       letter: 'R',
-      label: 'Removal (Remoção)',
+      label: 'Remoção',
       badgeClass: 'border-rose-400/80 bg-rose-950/90 text-rose-200',
     };
   }
@@ -287,20 +288,20 @@ export function classifyCardBread(card: CardDef): BreadClassification {
   ) {
     return {
       letter: 'E',
-      label: 'Evasion (Evasão)',
+      label: 'Evasão',
       badgeClass: 'border-sky-400/80 bg-sky-950/90 text-sky-200',
     };
   }
   if (card.type === 'CREATURE' && card.cmc <= 3) {
     return {
       letter: 'A',
-      label: 'Aggro / Curva',
+      label: 'Curva',
       badgeClass: 'border-emerald-400/80 bg-emerald-950/90 text-emerald-200',
     };
   }
   return {
     letter: 'D',
-    label: 'Situacional / Utilidade',
+    label: 'Apoio',
     badgeClass: 'border-slate-400/60 bg-slate-900/90 text-slate-300',
   };
 }
@@ -654,13 +655,16 @@ function buildBot40CardDeck(
   bot: DraftBotSeat,
   skill: LimitedBotSkill = 'MEDIUM'
 ): string[] {
+  if (skill !== 'EASY') {
+    return buildLimitedDeck(bot.pickedCardIds).flatMap((entry) =>
+      Array.from({ length: entry.qty }, () => entry.cardId)
+    );
+  }
   const scored = bot.pickedCardIds
     .map((id) => ({ id, def: CARDS_BY_ID.get(id) }))
     .filter((x): x is { id: string; def: CardDef } => Boolean(x.def && x.def.type !== 'LAND'))
-    .sort(
-      (a, b) =>
-        scoreCardForBot(b.def, bot, skill) - scoreCardForBot(a.def, bot, skill)
-    );
+    .map((x) => ({ ...x, score: scoreCardForBot(x.def, bot, skill) }))
+    .sort((a, b) => b.score - a.score);
 
   const chosenSpells = scored.slice(0, 23).map((x) => x.id);
   const entryMap = new Map<string, number>();
@@ -682,47 +686,108 @@ function buildBot40CardDeck(
   return fullDeck;
 }
 
-function buildInitialPlayerMaindeck(pool: string[]): {
+/** Strongest 40 cards of a drafted pool, in at most two colours, lands included. */
+export function buildLimitedDeck(pool: ReadonlyArray<string>): DeckEntry[] {
+  const owned: Record<string, number> = {};
+  for (const id of pool) owned[id] = (owned[id] ?? 0) + 1;
+  return autoBuildDeck({ owned, formatId: 'CASUAL', limited: true });
+}
+
+export type DraftBasics = BoosterDraftState['playerBasicLands'];
+
+/** The draft save keeps basic lands apart from the drafted cards. */
+export function splitDraftDeck(entries: ReadonlyArray<DeckEntry>): {
   mainNonLands: DeckEntry[];
-  basicLands: Record<'plains' | 'island' | 'swamp' | 'mountain' | 'forest', number>;
+  basicLands: DraftBasics;
 } {
-  const nonLandPool = pool.filter((id) => CARDS_BY_ID.get(id)?.type !== 'LAND');
-  const colorCounts = new Map<ManaColor, number>();
-  for (const id of nonLandPool) {
-    const def = CARDS_BY_ID.get(id);
-    if (!def) continue;
-    for (const c of def.colors) {
-      if (c !== 'C') colorCounts.set(c, (colorCounts.get(c) ?? 0) + 1);
+  const basicLands: DraftBasics = { plains: 0, island: 0, swamp: 0, mountain: 0, forest: 0 };
+  const mainNonLands: DeckEntry[] = [];
+  for (const entry of entries) {
+    if (BASIC_LAND_IDS.has(entry.cardId)) basicLands[entry.cardId as keyof DraftBasics] = entry.qty;
+    else if (entry.qty > 0) mainNonLands.push(entry);
+  }
+  return { mainNonLands, basicLands };
+}
+
+export function getDraftDeckEntries(draft: BoosterDraftState): DeckEntry[] {
+  return [
+    ...draft.playerMainNonLands,
+    ...Object.entries(draft.playerBasicLands)
+      .filter(([, qty]) => qty > 0)
+      .map(([cardId, qty]) => ({ cardId, qty })),
+  ];
+}
+
+const buildInitialPlayerMaindeck = (pool: string[]) => splitDraftDeck(buildLimitedDeck(pool));
+
+/** The two colours the picks point to. Empty until there is something to read. */
+export function getDraftColors(pool: ReadonlyArray<string>): ColorKey[] {
+  if (pool.length < 3) return [];
+  const weight = new Map<ColorKey, number>();
+  for (const id of pool) {
+    const card = CARDS_BY_ID.get(id);
+    if (!card || card.type === 'LAND') continue;
+    for (const color of card.colors) {
+      if (color !== 'C') weight.set(color, (weight.get(color) ?? 0) + Math.max(1, getCardPower(card) - 40));
     }
   }
-  const top2 = [...colorCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 2)
-    .map(([c]) => c);
+  return [...weight].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([color]) => color);
+}
 
-  const ranked = [...nonLandPool].sort((a, b) => {
-    const ca = CARDS_BY_ID.get(a);
-    const cb = CARDS_BY_ID.get(b);
-    if (!ca || !cb) return 0;
-    const aOnColor =
-      ca.colors.every((c) => c === 'C' || top2.includes(c)) ? 1 : 0;
-    const bOnColor =
-      cb.colors.every((c) => c === 'C' || top2.includes(c)) ? 1 : 0;
-    if (aOnColor !== bOnColor) return bOnColor - aOnColor;
-    return (cb.goldPrice ?? 0) - (ca.goldPrice ?? 0);
+export interface DraftSuggestion {
+  index: number;
+  reason: string;
+}
+
+const COLOR_PT: Record<ColorKey, string> = { W: 'branco', U: 'azul', B: 'preto', R: 'vermelho', G: 'verde' };
+
+/** Best pick for this pack: raw strength first, then the player's colours and curve. */
+export function suggestDraftPick(
+  pack: ReadonlyArray<string>,
+  pool: ReadonlyArray<string>
+): DraftSuggestion | null {
+  const colors = getDraftColors(pool);
+  // Early picks stay open to any colour; later ones cost more when they do not fit.
+  const commitment = Math.min(1, pool.length / 18);
+  const cheap = pool.filter((id) => {
+    const card = CARDS_BY_ID.get(id);
+    return card && card.type !== 'LAND' && card.cmc <= 2;
+  }).length;
+  const wantsCheap = pool.length >= 12 && cheap < pool.length * 0.25;
+
+  let best: (DraftSuggestion & { score: number }) | null = null;
+  pack.forEach((id, index) => {
+    const card = CARDS_BY_ID.get(id);
+    if (!card) return;
+    const own = card.colors.filter((c): c is ColorKey => c !== 'C');
+    const fits = own.every((c) => colors.includes(c));
+    let score = card.type === 'LAND' ? (BASIC_LAND_IDS.has(id) ? 0 : 38) : getCardPower(card);
+    if (colors.length > 0 && !fits) score -= 34 * commitment;
+    else if (colors.length > 0 && own.length > 0) score += 6 * commitment;
+    if (own.length > 1 && pool.length < 6) score -= 4;
+    if (wantsCheap && card.type === 'CREATURE' && card.cmc <= 2) score += 7;
+    if (best && score <= best.score) return;
+
+    const kind = classifyCardBread(card);
+    const why =
+      kind.letter === 'B'
+        ? 'Carta que decide partidas'
+        : kind.letter === 'R'
+          ? 'Remoção, sempre útil'
+          : wantsCheap && card.cmc <= 2 && card.type !== 'LAND'
+            ? 'Faltam jogadas baratas no seu deck'
+            : kind.letter === 'E'
+              ? 'Criatura difícil de bloquear'
+              : 'A mais forte deste pacote';
+    const colorNote =
+      colors.length > 0 && own.length > 0 && fits
+        ? `, e combina com o seu ${own.map((c) => COLOR_PT[c]).join(' e ')}`
+        : colors.length === 2 && own.length > 0
+          ? ', mesmo fora das suas cores'
+          : '';
+    best = { index, score, reason: `${why}${colorNote}.` };
   });
-
-  const selected23 = ranked.slice(0, 23);
-  const map = new Map<string, number>();
-  for (const id of selected23) {
-    map.set(id, (map.get(id) ?? 0) + 1);
-  }
-  const mainNonLands: DeckEntry[] = [...map.entries()].map(([cardId, qty]) => ({
-    cardId,
-    qty,
-  }));
-  const basicLands = computeAutoBasicLands(mainNonLands, DRAFT_MIN_DECK_SIZE);
-  return { mainNonLands, basicLands };
+  return best;
 }
 
 function buildRoundMatch(
@@ -746,11 +811,11 @@ function buildRoundMatch(
   const stageLabel =
     mode.fixedRounds === 3
       ? roundNumber === 1
-        ? 'Rodada 1 · Quartas (Bo3)'
+        ? 'Rodada 1'
         : roundNumber === 2
-          ? 'Rodada 2 · Semifinal (Bo3)'
-          : 'Rodada 3 · Final (Bo3)'
-      : `Partida #${roundNumber} (Bo1 · Meta 7V)`;
+          ? 'Rodada 2'
+          : 'Rodada 3, a decisiva'
+      : `Partida ${roundNumber}`;
   return {
     round: roundNumber,
     stageLabel,
@@ -1053,17 +1118,7 @@ export function autoPickRemainingDraft(): DraftPersistedPayload {
     safety += 1;
     const pack = state.draft.packsInSeats[0] ?? [];
     if (pack.length === 0) break;
-    let bestIdx = 0;
-    let bestVal = -1;
-    for (let i = 0; i < pack.length; i += 1) {
-      const c = CARDS_BY_ID.get(pack[i]);
-      const v = (c?.goldPrice ?? 1) + (c?.type === 'CREATURE' ? 5 : 0);
-      if (v > bestVal) {
-        bestVal = v;
-        bestIdx = i;
-      }
-    }
-    state = makeDraftPick(bestIdx);
+    state = makeDraftPick(suggestDraftPick(pack, state.draft.playerPool)?.index ?? 0);
   }
   return state;
 }
@@ -1098,6 +1153,38 @@ export function lockDraftDeckAndEnterTournament(): DraftPersistedPayload {
   };
   saveDraftState(next);
   return next;
+}
+
+/** Back to the deck table between matches, without touching the score. */
+export function reopenDraftDeck(): DraftPersistedPayload {
+  const prev = loadDraftState();
+  if (!prev.draft || prev.draft.phase !== 'TOURNAMENT') return prev;
+  const next: DraftPersistedPayload = { ...prev, draft: { ...prev.draft, phase: 'DECKBUILD' } };
+  saveDraftState(next);
+  return next;
+}
+
+export const DRAFT_KEEP_LIMIT = 6;
+
+/** The best rares of the pool, which go to the permanent collection when the event ends. */
+export function getDraftKeepers(pool: ReadonlyArray<string>): string[] {
+  const rank = (id: string) => {
+    const card = CARDS_BY_ID.get(id);
+    if (!card || !['RARE', 'MYTHIC', 'RELIC'].includes(card.tierCap)) return -1;
+    return (card.tierCap === 'RARE' ? 0 : 1000) + getCardPower(card);
+  };
+  return pool
+    .filter((id) => rank(id) >= 0)
+    .sort((a, b) => rank(b) - rank(a))
+    .slice(0, DRAFT_KEEP_LIMIT);
+}
+
+export function getDraftReward(draft: BoosterDraftState): { gold: number; boosters: number } {
+  const mode = LIMITED_MODES_BY_ID.get(draft.modeId) ?? LIMITED_MODES[0];
+  return {
+    gold: Math.round((120 + draft.wins * 95) * mode.rewardMultiplier),
+    boosters: draft.wins >= mode.maxWins ? 3 : draft.wins >= 2 ? 2 : 1,
+  };
 }
 
 export function getPlayerDraftDeckCardIds(draft: BoosterDraftState): string[] {
@@ -1179,7 +1266,9 @@ export function recordDraftMatchResult(won: boolean): DraftPersistedPayload {
 
   let finalRounds = updatedRounds;
   if (!isEventFinished && curIdx + 1 >= updatedRounds.length) {
-    const nextOppSeat = ((curIdx + 1) % 7) + 1;
+    // Tables of four only have three rivals, so the seat has to come from who is really there.
+    const lastSeat = curRound.opponentSeatIndex;
+    const nextOppSeat = (lastSeat % draft.bots.length) + 1;
     finalRounds = [
       ...updatedRounds,
       buildRoundMatch(

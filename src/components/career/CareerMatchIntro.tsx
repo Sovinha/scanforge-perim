@@ -1,8 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
-import type { CareerSave } from '@/engine/career';
+import { ArrowLeft, Target } from 'lucide-react';
+import { getCareerDeckPower, rateCareerOpponent, type CareerSave } from '@/engine/career';
+import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
+import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
@@ -38,6 +40,9 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
   const stakeOpen = pre?.kind === 'STAKE_CHOICE' && Boolean(pre.stakeAmount) && !pending.stakeSettled;
   const canCover = save.gold >= (pre?.stakeAmount ?? 0);
   const note = TABLE_NOTE[pending.arenaFormat];
+  const mine = getCareerDeckPower(save);
+  const theirs = pending.opponent ? rateCareerOpponent(pending.opponent, save.formatId) : null;
+  const gap = theirs ? mine - theirs.overall : 0;
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Duelo: ${pending.label}`} className="fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-[#080a0f]">
@@ -51,6 +56,7 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
             <p className="text-sm text-slate-200">
               {save.wins} vitórias, {save.losses} derrotas
             </p>
+            <div className="mt-2"><PowerBadge value={mine} /></div>
           </div>
         </div>
         <div className="vs-right relative">
@@ -60,6 +66,16 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
           <div className="absolute inset-x-0 bottom-5 px-5 text-right sm:px-10">
             <p className="font-display text-xl font-extrabold text-white sm:text-4xl">{pending.opponent?.name ?? 'Adversário'}</p>
             <p className="text-sm text-slate-200">{pending.opponent?.title}</p>
+            {theirs && (
+              <div className="mt-2 flex items-center justify-end gap-3">
+                <span className="flex gap-1">
+                  {theirs.shape.colors.map((c) => (
+                    <MtgManaIcon key={c} color={c} size="md" />
+                  ))}
+                </span>
+                <PowerBadge value={theirs.overall} />
+              </div>
+            )}
           </div>
         </div>
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
@@ -85,6 +101,17 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
           <Stars value={pending.difficulty} />
           {note && <span className="text-sm">{note}</span>}
         </div>
+        {theirs && (
+          <p className="mt-2 text-sm text-slate-300">
+            {gap >= 5 ? 'Seu deck é mais forte. O favoritismo é seu.' : gap <= -5 ? 'O deck adversário é mais forte. Jogue com cuidado e segure as respostas.' : 'Decks equilibrados: quem jogar melhor leva.'}
+          </p>
+        )}
+        {pending.challenge && (
+          <p className="mx-auto mt-4 inline-flex items-center gap-2 rounded-lg bg-sky-950/60 px-4 py-2 text-[15px] text-sky-100 ring-1 ring-sky-400/30">
+            <Target className="h-4 w-4" aria-hidden="true" />
+            Desafio da mesa: {pending.challenge.label.toLowerCase()} e leve mais <Gold value={pending.challenge.gold} />
+          </p>
+        )}
 
         {pre && (
           <div className="mx-auto mt-5 max-w-xl rounded-xl bg-[#171c27] px-5 py-4 ring-1 ring-white/10">

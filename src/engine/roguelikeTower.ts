@@ -1,7 +1,8 @@
 import type { DuelDifficulty } from './arenaDuel';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { isOfficialMtgCard } from './scryfallArt';
-import type { AiProfile, DeckEntry, ManaColor } from './types';
+import { COLOR_KEYS, getCardPower, getDeckShape, type ColorKey } from './deckRating';
+import type { AiProfile, CardDef, DeckEntry, ManaColor } from './types';
 
 export const TOWER_MAX_FLOORS = 100;
 export const TOWER_MAX_RELICS = 5;
@@ -12,59 +13,36 @@ export type TowerPhase = 'READY' | 'DRAFT' | 'SHOP' | 'EVENT' | 'VICTORY' | 'DEF
 
 export interface TowerEventDef {
   id: string;
-  icon: string;
   title: string;
   description: string;
-  choiceALabel: string;
-  choiceADesc: string;
-  choiceBLabel: string;
-  choiceBDesc: string;
+  /** Exact English card name whose painting illustrates the room. */
+  art: string;
 }
 
 export const TOWER_EVENTS: ReadonlyArray<TowerEventDef> = [
   {
     id: 'evt-aether-campfire',
-    icon: '🔥',
-    title: 'Fogueira do Aether',
-    description:
-      'Um braseiro arcano brilha entre os andares. Você pode recuperar suas forças ou duplicar sua carta mais forte na Forja Prismática.',
-    choiceALabel: 'Descansar (+10 HP)',
-    choiceADesc: 'Restaura até 10 pontos de vida da Torre imediatamente.',
-    choiceBLabel: 'Forja Prismática (+1 Cópia)',
-    choiceBDesc: 'Duplica sua carta mais valiosa do Deck da Torre!',
+    title: 'Fogueira do Éter',
+    description: 'Um braseiro ainda aceso entre dois andares. Dá tempo de descansar ou de trabalhar numa carta, não dos dois.',
+    art: 'Ashling the Pilgrim',
   },
   {
     id: 'evt-blood-altar',
-    icon: '🩸',
-    title: 'Altar do Pacto Sombrio',
-    description:
-      'Uma estátua phyrexiana oferece um Coringa de poder em troca de sangue vital.',
-    choiceALabel: 'Selar Pacto (-5 HP → +1 Relíquia)',
-    choiceADesc: 'Pague 5 HP (se tiver > 6 HP) para receber 1 Relíquia aleatória grátis!',
-    choiceBLabel: 'Ignorar Altar (+25 Moedas)',
-    choiceBDesc: 'Segue em segurança e recolhe 25 Moedas da Torre.',
+    title: 'Altar do pacto',
+    description: 'Uma estátua phyrexiana estende a mão. Ela troca poder por sangue e não aceita outra moeda.',
+    art: 'Phyrexian Altar',
   },
   {
     id: 'evt-prismatic-spring',
-    icon: '✨',
-    title: 'Fonte Prismática',
-    description:
-      'Águas luminosas de cinco cores correm por um santuário antigo.',
-    choiceALabel: 'Beber da Fonte (+4 HP Máx)',
-    choiceADesc: 'Aumenta seu HP máximo em +4 permanentemente na run e cura +4 HP.',
-    choiceBLabel: 'Colher Cristais (+45 Moedas · +200 pts)',
-    choiceBDesc: 'Converte a energia em Moedas da Torre e Pontuação Balatro.',
+    title: 'Fonte prismática',
+    description: 'Água de cinco cores corre por um santuário vazio. Beber fortalece, e os cristais do fundo valem dinheiro.',
+    art: 'Prismatic Vista',
   },
   {
     id: 'evt-gambler-vault',
-    icon: '🎲',
-    title: 'Roleta do Mercador',
-    description:
-      'Um mercador encapuzado propõe uma aposta rápida estilo Balatro antes do próximo andar.',
-    choiceALabel: 'Apostar 20 Moedas (Relíquia ou +250 pts)',
-    choiceADesc: '65% chance de ganhar 1 Relíquia grátis; senão ganha +250 Pontos.',
-    choiceBLabel: 'Recusar (+15 Moedas)',
-    choiceBDesc: 'Guarda suas moedas e leva +15 de bônus de cautela.',
+    title: 'Roleta do mercador',
+    description: 'Um mercador encapuzado propõe uma aposta rápida antes do próximo andar.',
+    art: "Krark's Thumb",
   },
 ];
 
@@ -75,8 +53,8 @@ export interface TowerRelicDef {
   name: string;
   rarity: 'COMMON' | 'UNCOMMON' | 'RARE' | 'LEGENDARY';
   cost: number;
-  icon: string;
-  accent: string;
+  /** Exact English card name whose painting illustrates the relic. */
+  art: string;
   shortTag: string;
   description: string;
   multBonus?: number; // Balatro-style multiplier (+0.5x, +1.0x...)
@@ -93,25 +71,23 @@ export interface TowerRelicDef {
 export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
   {
     id: 'relic-balatro-lens',
-    name: 'Lente Prismática ×1.5',
+    name: 'Lente Prismática',
     rarity: 'UNCOMMON',
     cost: 45,
-    icon: '💎',
-    accent: 'border-amber-400/70 bg-amber-950/50 text-amber-200',
-    shortTag: '+0.5× MULT',
-    description: 'Adiciona +0.5× ao Multiplicador de Pontos e +20% Moedas da Torre por andar.',
+    art: 'Prismatic Lens',
+    shortTag: 'Multiplicador +0,5',
+    description: 'Soma 0,5 ao multiplicador de pontos e paga 20% mais moedas por andar.',
     multBonus: 0.5,
     goldMult: 0.2,
   },
   {
     id: 'relic-mox-multiplier',
-    name: 'Mox Multiplicador ×2.0',
+    name: 'Mox Multiplicador',
     rarity: 'LEGENDARY',
     cost: 90,
-    icon: '👑',
-    accent: 'border-orange-400/80 bg-orange-950/60 text-orange-200',
-    shortTag: '+1.0× MULT',
-    description: 'Adiciona +1.0× ao Multiplicador de Pontos e +60 Chips por andar vencido.',
+    art: 'Mox Opal',
+    shortTag: 'Multiplicador +1',
+    description: 'Soma 1 ao multiplicador de pontos e dá 60 pontos de base por vitória.',
     multBonus: 1.0,
     chipsBonus: 60,
   },
@@ -120,10 +96,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Selo do Vampiro',
     rarity: 'COMMON',
     cost: 35,
-    icon: '🩸',
-    accent: 'border-rose-400/70 bg-rose-950/50 text-rose-200',
-    shortTag: '+4 HP/VITÓRIA',
-    description: 'Recupera +4 HP da Torre automaticamente após vencer cada andar.',
+    art: 'Exquisite Blood',
+    shortTag: 'Cura 4 por vitória',
+    description: 'Recupera 4 de vida depois de cada andar vencido e dá 20 pontos de base.',
     healOnWin: 4,
     chipsBonus: 20,
   },
@@ -132,10 +107,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Cálice do Arcanista',
     rarity: 'COMMON',
     cost: 35,
-    icon: '🔮',
-    accent: 'border-sky-400/70 bg-sky-950/50 text-sky-200',
-    shortTag: '+1 REROLL GRÁTIS',
-    description: 'Concede +1 Reroll gratuito em todo Draft de cartas após cada batalha.',
+    art: 'Chalice of the Void',
+    shortTag: '1 troca grátis',
+    description: 'Troca as três cartas oferecidas uma vez de graça depois de cada vitória e dá 25 pontos de base.',
     freeRerolls: 1,
     chipsBonus: 25,
   },
@@ -144,10 +118,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Pacto do Mercador',
     rarity: 'UNCOMMON',
     cost: 40,
-    icon: '🪙',
-    accent: 'border-yellow-400/70 bg-yellow-950/50 text-yellow-200',
-    shortTag: '+45% MOEDAS',
-    description: 'Ganha +45% mais Moedas da Torre em todos os andares para dominar a Loja.',
+    art: 'Smothering Tithe',
+    shortTag: 'Moedas +45%',
+    description: 'Paga 45% mais moedas em todos os andares.',
     goldMult: 0.45,
     multBonus: 0.25,
   },
@@ -156,10 +129,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Espelho de Kiki-Jiki',
     rarity: 'RARE',
     cost: 70,
-    icon: '🪞',
-    accent: 'border-fuchsia-400/70 bg-fuchsia-950/50 text-fuchsia-200',
-    shortTag: '2× CARTA DRAFT',
-    description: 'Toda carta escolhida no Draft entra em 2 cópias no seu deck da Torre!',
+    art: 'Kiki-Jiki, Mirror Breaker',
+    shortTag: 'Carta em dobro',
+    description: 'A carta escolhida depois da vitória entra no deck em duas cópias.',
     duplicateDraft: true,
     multBonus: 0.35,
   },
@@ -168,10 +140,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Ampulheta de Teferi',
     rarity: 'LEGENDARY',
     cost: 85,
-    icon: '⏳',
-    accent: 'border-cyan-400/80 bg-cyan-950/60 text-cyan-200',
-    shortTag: 'REVIVER 1×',
-    description: 'Evita a derrota na Torre 1 vez por run, restaurando 50% do seu HP máximo!',
+    art: 'Teferi, Time Raveler',
+    shortTag: 'Volta uma vez',
+    description: 'Uma vez por escalada, a derrota vira nova chance no mesmo andar com metade da vida máxima.',
     reviveOnce: true,
     chipsBonus: 40,
   },
@@ -180,10 +151,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Coração de Égide',
     rarity: 'UNCOMMON',
     cost: 45,
-    icon: '🛡️',
-    accent: 'border-emerald-400/70 bg-emerald-950/50 text-emerald-200',
-    shortTag: '+6 HP MÁX',
-    description: 'Aumenta o HP máximo da Torre em +6 e cura +6 HP imediatamente ao equipar.',
+    art: 'Aegis of the Gods',
+    shortTag: 'Vida máxima +6',
+    description: 'Aumenta a vida máxima em 6 e cura 6 na hora.',
     extraMaxHp: 6,
     chipsBonus: 30,
   },
@@ -192,10 +162,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Coroa Mata-Chefes',
     rarity: 'RARE',
     cost: 65,
-    icon: '⚔️',
-    accent: 'border-red-400/75 bg-red-950/55 text-red-200',
-    shortTag: '+8 HP VS CHEFE',
-    description: 'Inicia batalhas contra Elites e Chefes (andares 5/10) com +8 HP bônus e +0.6× Mult.',
+    art: 'Embercleave',
+    shortTag: 'Vida +8 contra chefes',
+    description: 'Começa com 8 de vida a mais contra elites e chefes e soma ao multiplicador de pontos.',
     bossExtraHp: 8,
     multBonus: 0.6,
   },
@@ -204,10 +173,9 @@ export const TOWER_RELICS: ReadonlyArray<TowerRelicDef> = [
     name: 'Forja de Urza',
     rarity: 'RARE',
     cost: 60,
-    icon: '⚙️',
-    accent: 'border-slate-300/70 bg-slate-900/70 text-slate-100',
-    shortTag: '+80 CHIPS',
-    description: 'Concede +80 Chips base em cada vitória e +0.3× Mult para disparar sua pontuação.',
+    art: "Urza's Saga",
+    shortTag: '80 pontos por vitória',
+    description: 'Dá 80 pontos de base por vitória e soma 0,3 ao multiplicador.',
     chipsBonus: 80,
     multBonus: 0.3,
   },
@@ -233,7 +201,6 @@ export interface TowerStarterDef {
   archetypeStyle: TowerArchetypeStyle;
   difficultyLabel: 'Fácil' | 'Intermediário' | 'Avançado';
   signatureCardId: string;
-  accent: string;
   startingRelicId: string;
   entries: DeckEntry[];
 }
@@ -242,12 +209,11 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   {
     id: 'starter-boros-blitz',
     name: 'Boros Relâmpago',
-    subtitle: 'Aggro veloz com dano direto e anjos de finalização.',
+    subtitle: 'Ataque rápido, dano direto e um anjo para fechar a conta.',
     colors: ['R', 'W'],
     archetypeStyle: 'AGGRO',
     difficultyLabel: 'Fácil',
     signatureCardId: 'serra-angel',
-    accent: 'border-rose-400/60 from-rose-950/70 to-amber-950/60',
     startingRelicId: 'relic-balatro-lens',
     entries: [
       { cardId: 'mountain', qty: 6 },
@@ -264,13 +230,12 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   },
   {
     id: 'starter-dimir-control',
-    name: 'Dimir Pilha & Sombra',
-    subtitle: 'Controle tático com Counterspell, remoções e vampiros.',
+    name: 'Dimir Sombra',
+    subtitle: 'Anula, destrói e vence com vampiros.',
     colors: ['U', 'B'],
     archetypeStyle: 'CONTROL',
     difficultyLabel: 'Intermediário',
     signatureCardId: 'snapcaster-mage',
-    accent: 'border-sky-400/60 from-sky-950/70 to-purple-950/60',
     startingRelicId: 'relic-arcanist-chalice',
     entries: [
       { cardId: 'island', qty: 5 },
@@ -287,12 +252,11 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   {
     id: 'starter-golgari-swarm',
     name: 'Golgari Enxame',
-    subtitle: 'Ramp verde + criaturas gigantes e drenagem de vida.',
+    subtitle: 'Acelera a mana, baixa gigantes e drena vida.',
     colors: ['G', 'B'],
     archetypeStyle: 'RAMP',
     difficultyLabel: 'Fácil',
     signatureCardId: 'questing-beast-perim',
-    accent: 'border-emerald-400/60 from-emerald-950/70 to-slate-950/60',
     startingRelicId: 'relic-vampire-seal',
     entries: [
       { cardId: 'forest', qty: 6 },
@@ -310,12 +274,11 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   {
     id: 'starter-esper-artifacts',
     name: 'Esper Forja de Aço',
-    subtitle: 'Sinergia de artefatos com mana explosiva e proteção.',
+    subtitle: 'Artefatos que se fortalecem e muita mana cedo.',
     colors: ['W', 'U', 'C'],
     archetypeStyle: 'ARTEFATOS',
     difficultyLabel: 'Intermediário',
     signatureCardId: 'wurmcoil-engine-perim',
-    accent: 'border-amber-400/60 from-slate-900/80 to-sky-950/60',
     startingRelicId: 'relic-urza-forge',
     entries: [
       { cardId: 'island', qty: 5 },
@@ -332,13 +295,12 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   },
   {
     id: 'starter-monored-burn',
-    name: 'Mono-Red Queimada',
-    subtitle: 'Explosão pura de dano direto, Prowess e pressão no Turno 1.',
+    name: 'Queimada Vermelha',
+    subtitle: 'Dano direto e pressão desde o primeiro turno.',
     colors: ['R'],
     archetypeStyle: 'BURN',
     difficultyLabel: 'Fácil',
     signatureCardId: 'monastery-swiftspear',
-    accent: 'border-orange-500/65 from-red-950/80 to-orange-950/60',
     startingRelicId: 'relic-boss-slayer',
     entries: [
       { cardId: 'mountain', qty: 9 },
@@ -353,13 +315,12 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   },
   {
     id: 'starter-monoblue-tempo',
-    name: 'Mono-Blue Tempo',
-    subtitle: 'Ameaças evasivas baratas protegidas por anulações e compras.',
+    name: 'Maré Azul',
+    subtitle: 'Criaturas difíceis de bloquear, protegidas por anulações.',
     colors: ['U'],
     archetypeStyle: 'TEMPO',
     difficultyLabel: 'Intermediário',
     signatureCardId: 'jace-wielder-of-mysteries',
-    accent: 'border-cyan-400/60 from-sky-950/80 to-indigo-950/60',
     startingRelicId: 'relic-arcanist-chalice',
     entries: [
       { cardId: 'island', qty: 10 },
@@ -374,13 +335,12 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   },
   {
     id: 'starter-monogreen-stompy',
-    name: 'Mono-Green Stompy',
-    subtitle: 'Aceleração com Elfos e feras colossais com Atropelar.',
+    name: 'Feras Verdes',
+    subtitle: 'Elfos dão mana, feras com atropelar resolvem.',
     colors: ['G'],
     archetypeStyle: 'RAMP',
     difficultyLabel: 'Fácil',
     signatureCardId: 'craterhoof-behemoth',
-    accent: 'border-lime-400/60 from-emerald-950/80 to-lime-950/50',
     startingRelicId: 'relic-aegis-heart',
     entries: [
       { cardId: 'forest', qty: 10 },
@@ -395,13 +355,12 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   },
   {
     id: 'starter-monowhite-vanguard',
-    name: 'Mono-White Vanguarda',
-    subtitle: 'Soldados disciplinados, Thalia, exílio cirúrgico e Anjos.',
+    name: 'Vanguarda Branca',
+    subtitle: 'Soldados baratos, exílio e anjos.',
     colors: ['W'],
     archetypeStyle: 'AGGRO',
     difficultyLabel: 'Fácil',
     signatureCardId: 'baneslayer-angel',
-    accent: 'border-amber-200/60 from-amber-950/65 to-slate-900/75',
     startingRelicId: 'relic-aegis-heart',
     entries: [
       { cardId: 'plains', qty: 10 },
@@ -416,13 +375,12 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   },
   {
     id: 'starter-monoblack-drain',
-    name: 'Mono-Black Dreno',
-    subtitle: 'Descarte implacável, remoções pretas, Vampiros e Sheoldred.',
+    name: 'Dreno Preto',
+    subtitle: 'Descarte, remoção, vampiros e Sheoldred.',
     colors: ['B'],
     archetypeStyle: 'MIDRANGE',
     difficultyLabel: 'Intermediário',
     signatureCardId: 'sheoldred-apocalypse',
-    accent: 'border-purple-400/65 from-purple-950/80 to-zinc-950/80',
     startingRelicId: 'relic-vampire-seal',
     entries: [
       { cardId: 'swamp', qty: 10 },
@@ -439,12 +397,11 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   {
     id: 'starter-izzet-storm',
     name: 'Izzet Tempestade Arcana',
-    subtitle: 'Combo de instantâneas, compras, Burn e Chandra Artesã do Fogo.',
+    subtitle: 'Mágicas baratas em sequência, com Chandra.',
     colors: ['U', 'R'],
     archetypeStyle: 'SPELLSLINGER',
     difficultyLabel: 'Avançado',
     signatureCardId: 'chandra-fire-artisan',
-    accent: 'border-indigo-400/65 from-blue-950/75 to-rose-950/65',
     startingRelicId: 'relic-mirror-draft',
     entries: [
       { cardId: 'island', qty: 5 },
@@ -461,12 +418,11 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   {
     id: 'starter-gruul-fury',
     name: 'Gruul Fúria Selvagem',
-    subtitle: 'Curva explosiva de criaturas grandes com Ímpeto, Domri e dano.',
+    subtitle: 'Criaturas grandes com ímpeto, Domri e dano.',
     colors: ['R', 'G'],
     archetypeStyle: 'MIDRANGE',
     difficultyLabel: 'Fácil',
     signatureCardId: 'domri-anarch-of-bolas',
-    accent: 'border-amber-500/65 from-orange-950/75 to-emerald-950/65',
     startingRelicId: 'relic-boss-slayer',
     entries: [
       { cardId: 'forest', qty: 5 },
@@ -483,12 +439,11 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
   {
     id: 'starter-grixis-bolas',
     name: 'Grixis Domínio de Bolas',
-    subtitle: 'Controle supremo de 3 cores liderado por Nicol Bolas e Liliana.',
+    subtitle: 'Três cores, lideradas por Nicol Bolas e Liliana.',
     colors: ['U', 'B', 'R'],
     archetypeStyle: 'CONTROL',
     difficultyLabel: 'Avançado',
     signatureCardId: 'nicol-bolas-dragon-god',
-    accent: 'border-fuchsia-400/65 from-purple-950/80 to-rose-950/70',
     startingRelicId: 'relic-teferi-hourglass',
     entries: [
       { cardId: 'island', qty: 4 },
@@ -523,16 +478,16 @@ export interface TowerEncounterDef {
 }
 
 const STRATA = [
-  'Estrato I · Salões de Terisiare',
-  'Estrato II · Cidadela de Rath',
-  'Estrato III · Fosso de Phyrexia',
-  'Estrato IV · Hedros de Zendikar',
-  'Estrato V · Catedral de Innistrad',
-  'Estrato VI · Praça de Ravnica',
-  'Estrato VII · Deserto de Amonkhet',
-  'Estrato VIII · Árvore Rompe-Reinos',
-  'Estrato IX · Mansão de Duskmourn',
-  'Estrato X · Trono das Eternidades',
+  'Salões de Terisiare',
+  'Cidadela de Rath',
+  'Fosso de Phyrexia',
+  'Hedros de Zendikar',
+  'Catedral de Innistrad',
+  'Praça de Ravnica',
+  'Deserto de Amonkhet',
+  'Árvore Rompe-Reinos',
+  'Mansão de Duskmourn',
+  'Trono das Eternidades',
 ];
 
 const BOSSES_BY_TEN: ReadonlyArray<{
@@ -545,100 +500,100 @@ const BOSSES_BY_TEN: ReadonlyArray<{
 }> = [
   {
     name: 'Urza, o Artífice',
-    title: 'Guardião do Andar 10',
+    title: 'Chefe do andar 10',
     portrait: 'Urza, Lord High Artificer',
     profile: 'CONTROL',
-    blindName: 'Blind: A Engrenagem',
-    blindDesc: 'O chefe inicia com +4 HP e controla o ritmo com artefatos.',
+    blindName: 'A Engrenagem',
+    blindDesc: 'Segura o ritmo com artefatos.',
   },
   {
     name: 'Volrath, Evincar de Rath',
-    title: 'Guardião do Andar 20',
+    title: 'Chefe do andar 20',
     portrait: 'Volrath the Fallen',
     profile: 'AGGRO',
-    blindName: 'Blind: A Pedra-Fluxo',
-    blindDesc: 'Pressão implacável com +6 HP inicial.',
+    blindName: 'A Pedra-Fluxo',
+    blindDesc: 'Ataca sem parar.',
   },
   {
     name: 'Yawgmoth, Pai das Máquinas',
-    title: 'Guardião do Andar 30',
+    title: 'Chefe do andar 30',
     portrait: 'Yawgmoth, Thran Physician',
     profile: 'COMBO',
-    blindName: 'Blind: A Praga',
-    blindDesc: 'Remoções cirúrgicas e +8 HP inicial.',
+    blindName: 'A Praga',
+    blindDesc: 'Destrói suas melhores criaturas.',
   },
   {
     name: 'Kozilek, o Grande Desastre',
-    title: 'Guardião do Andar 40',
+    title: 'Chefe do andar 40',
     portrait: 'Kozilek, Butcher of Truth',
     profile: 'RAMP',
-    blindName: 'Blind: O Vazio Incolor',
-    blindDesc: 'Ramp acelerado e +10 HP inicial.',
+    blindName: 'O Vazio Incolor',
+    blindDesc: 'Acelera a mana e baixa criaturas enormes.',
   },
   {
     name: 'Sheoldred, o Apocalipse',
-    title: 'Guardião do Andar 50',
+    title: 'Chefe do andar 50',
     portrait: 'Sheoldred, the Apocalypse',
     profile: 'CONTROL',
-    blindName: 'Blind: O Sussurro',
-    blindDesc: 'Punição constante de vida e +10 HP inicial.',
+    blindName: 'O Sussurro',
+    blindDesc: 'Tira sua vida um pouco a cada turno.',
   },
   {
     name: 'Emrakul, o Fim Prometido',
-    title: 'Guardião do Andar 60',
+    title: 'Chefe do andar 60',
     portrait: 'Emrakul, the Promised End',
     profile: 'COMBO',
-    blindName: 'Blind: A Lua de Prata',
-    blindDesc: 'Distorsão mental e +12 HP inicial.',
+    blindName: 'A Lua de Prata',
+    blindDesc: 'Encadeia mágicas para virar a mesa de uma vez.',
   },
   {
     name: 'Nicol Bolas, Deus-Dragão',
-    title: 'Guardião do Andar 70',
+    title: 'Chefe do andar 70',
     portrait: 'Nicol Bolas, Dragon-God',
     profile: 'CONTROL',
-    blindName: 'Blind: A Centelha',
-    blindDesc: 'Controle Grixis completo e +12 HP inicial.',
+    blindName: 'A Centelha',
+    blindDesc: 'Responde a quase tudo que você joga.',
   },
   {
     name: 'Elesh Norn, Mãe das Máquinas',
-    title: 'Guardião do Andar 80',
+    title: 'Chefe do andar 80',
     portrait: 'Elesh Norn, Mother of Machines',
     profile: 'CONTROL',
-    blindName: 'Blind: A Ortodoxia',
-    blindDesc: 'Legião de porcelana e +14 HP inicial.',
+    blindName: 'A Ortodoxia',
+    blindDesc: 'Enche a mesa e enfraquece a sua.',
   },
   {
     name: 'Valgavoth, Devorador de Terror',
-    title: 'Guardião do Andar 90',
+    title: 'Chefe do andar 90',
     portrait: 'Valgavoth, Terror Eater',
     profile: 'COMBO',
-    blindName: 'Blind: A Casa Sem Saída',
-    blindDesc: 'IA nível 6★ Ω com +15 HP inicial.',
+    blindName: 'A Casa Sem Saída',
+    blindDesc: 'Joga no nível máximo e não perdoa erros.',
   },
   {
-    name: 'Arquiteto da Eternidade (Ω)',
-    title: 'Chefe Supremo · Andar 100',
+    name: 'Arquiteto da Eternidade',
+    title: 'Chefe do andar 100',
     portrait: 'Ugin, the Spirit Dragon',
     profile: 'COMBO',
-    blindName: 'Final Blind: O Eclipse Absoluto',
-    blindDesc: 'Teste supremo 6★ Ω com +20 HP inicial. Vença para conquistar a Torre!',
+    blindName: 'O Eclipse Absoluto',
+    blindDesc: 'O último teste. Vença para conquistar a torre.',
   },
 ];
 
 const ELITE_BLINDS = [
   {
-    name: 'Blind: O Muro',
-    desc: 'Oponente inicia com +6 HP extra.',
+    name: 'O Muro',
+    desc: 'Aguenta mais pancada que os outros.',
     lifeBonus: 6,
   },
   {
-    name: 'Blind: A Agulha',
-    desc: 'Inimigo tático com +4 HP extra e curva agressiva.',
+    name: 'A Agulha',
+    desc: 'Joga rápido e bate cedo.',
     lifeBonus: 4,
   },
   {
-    name: 'Blind: O Espelho',
-    desc: 'Controle avançado com +5 HP extra.',
+    name: 'O Espelho',
+    desc: 'Joga na defesa e responde às suas mágicas.',
     lifeBonus: 5,
   },
 ];
@@ -705,8 +660,8 @@ export function getTowerEncounter(floor: number): TowerEncounterDef {
       stratumName,
       kind: 'ELITE',
       difficulty: Math.min(6, baseDifficulty + 1) as DuelDifficulty,
-      enemyName: `Elite · ${guard.name}`,
-      enemyTitle: `Guardião Elite · Andar ${clamped}`,
+      enemyName: `${guard.name} de elite`,
+      enemyTitle: `Elite do andar ${clamped}`,
       enemyPortraitScryfall: guard.portrait,
       enemyProfile: guard.profile,
       enemyLifeBonus: blind.lifeBonus,
@@ -724,7 +679,7 @@ export function getTowerEncounter(floor: number): TowerEncounterDef {
     kind: 'NORMAL',
     difficulty: baseDifficulty,
     enemyName: guard.name,
-    enemyTitle: `Guardião do Andar ${clamped}`,
+    enemyTitle: `Guardião do andar ${clamped}`,
     enemyPortraitScryfall: guard.portrait,
     enemyProfile: guard.profile,
     enemyLifeBonus: Math.floor(stratumIdx / 2),
@@ -754,6 +709,8 @@ export interface TowerRunState {
   shopRemoveUsed: boolean;
   activeEventId?: string;
   lastEventMessage?: string;
+  /** Extra card choices left when the climb starts above the first floor. */
+  bonusDrafts?: number;
   lastRewardSummary?: {
     floorCleared: number;
     chips: number;
@@ -850,110 +807,118 @@ export function computeRelicTotals(relicIds: string[]) {
   };
 }
 
-export function rollDraftCards(count = 3): string[] {
-  const pool = ALL_CARDS.filter(
-    (c) => isOfficialMtgCard(c.id) && c.type !== 'LAND'
+const shuffle = <T,>(list: ReadonlyArray<T>): T[] => {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+};
+
+/** Colours the deck can really cast, read from its basic lands. */
+export function getTowerDeckColors(entries: ReadonlyArray<DeckEntry>): ColorKey[] {
+  const { sources } = getDeckShape(entries);
+  return COLOR_KEYS.filter((color) => sources[color] > 0);
+}
+
+/** Two choices fit the deck's colours; the last one is open, for whoever wants to branch out. */
+export function rollDraftCards(count = 3, colors: ReadonlyArray<ColorKey> = []): string[] {
+  const pool = shuffle(ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && c.type !== 'LAND'));
+  if (colors.length === 0) return pool.slice(0, count).map((c) => c.id);
+  const fits = pool.filter((c) => c.colors.every((color) => color === 'C' || colors.includes(color)));
+  const picked = fits.slice(0, count - 1);
+  const open = pool.find((c) => !picked.includes(c));
+  return shuffle(open ? [...picked, open] : picked).map((c) => c.id);
+}
+
+export function rollShopRelics(ownedRelicIds: string[], count = 3, reviveUsed = false): string[] {
+  const pool = TOWER_RELICS.filter(
+    (r) => !ownedRelicIds.includes(r.id) && !(reviveUsed && r.reviveOnce)
   );
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, count).map((c) => c.id);
+  return shuffle(pool).slice(0, count).map((r) => r.id);
 }
 
-export function rollShopRelics(ownedRelicIds: string[], count = 3): string[] {
-  const pool = TOWER_RELICS.filter((r) => !ownedRelicIds.includes(r.id));
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  return shuffled.slice(0, count).map((r) => r.id);
+/** Highest floor the player may start from: right after the last boss they have beaten. */
+export function getTowerCheckpoints(meta: TowerMetaRecord): number[] {
+  const bosses = Math.min(9, Math.floor(meta.bestFloor / 10));
+  return Array.from({ length: bosses + 1 }, (_, i) => i * 10 + 1);
 }
 
-export function startNewTowerRun(starterId: string): TowerPersistedPayload {
-  const prev = loadTowerState();
-  const starter =
-    TOWER_STARTERS.find((s) => s.id === starterId) ?? TOWER_STARTERS[0];
-  const startRelic = TOWER_RELICS_BY_ID.get(starter.startingRelicId);
-  const maxHp = 20 + (startRelic?.extraMaxHp ?? 0);
+/** What a climb that skips floors starts with, to make up for the wins it did not have. */
+export function getTowerHeadStart(startFloor: number) {
+  const bosses = Math.floor((startFloor - 1) / 10);
+  return { coins: bosses * 60, picks: Math.min(12, bosses * 3), hp: bosses * 2 };
+}
 
-  const run: TowerRunState = {
+function buildRun(name: string, entries: DeckEntry[], relicId: string, startFloor: number): TowerRunState {
+  const relic = TOWER_RELICS_BY_ID.get(relicId);
+  const head = getTowerHeadStart(startFloor);
+  const maxHp = 20 + (relic?.extraMaxHp ?? 0) + head.hp;
+  const skipping = startFloor > 1;
+  return {
     runId: `tower_${Date.now().toString(36)}`,
     active: true,
-    starterName: starter.name,
-    floor: 1,
+    starterName: name,
+    // A climb that starts higher opens in the shop of the floor below.
+    floor: skipping ? startFloor - 1 : 1,
     hp: maxHp,
     maxHp,
-    coins: 25,
+    coins: 25 + head.coins,
     score: 0,
     streak: 0,
-    phase: 'READY',
-    deckEntries: starter.entries.map((e) => ({ ...e })),
-    relicIds: [starter.startingRelicId],
+    phase: skipping ? 'DRAFT' : 'READY',
+    deckEntries: entries.map((e) => ({ ...e })),
+    relicIds: [relicId],
     reviveUsed: false,
-    draftOptions: [],
+    draftOptions: skipping ? rollDraftCards(3, getTowerDeckColors(entries)) : [],
     draftFreeRerollsLeft: 0,
-    shopRelicOfferIds: [],
+    bonusDrafts: skipping ? head.picks - 1 : 0,
+    shopRelicOfferIds: skipping ? rollShopRelics([relicId], 3) : [],
     shopHealUsed: false,
     shopRemoveUsed: false,
   };
+}
 
-  const next: TowerPersistedPayload = {
-    run,
-    meta: {
-      ...prev.meta,
-      totalRuns: prev.meta.totalRuns + 1,
-    },
-  };
+function beginRun(run: TowerRunState, meta: TowerMetaRecord): TowerPersistedPayload {
+  const next = { run, meta: { ...meta, totalRuns: meta.totalRuns + 1 } };
   saveTowerState(next);
   return next;
 }
 
-/**
- * Starts a 100-Floor Tower run using one of the player's own saved/imported decks.
- */
+const legalStart = (floor: number, meta: TowerMetaRecord) =>
+  getTowerCheckpoints(meta).includes(floor) ? floor : 1;
+
+export function startNewTowerRun(starterId: string, startFloor = 1): TowerPersistedPayload {
+  const { meta } = loadTowerState();
+  const starter = TOWER_STARTERS.find((s) => s.id === starterId) ?? TOWER_STARTERS[0];
+  return beginRun(
+    buildRun(starter.name, starter.entries, starter.startingRelicId, legalStart(startFloor, meta)),
+    meta
+  );
+}
+
+/** Climbs with one of the player's own decks and a relic of their choice. */
 export function startNewTowerRunWithCustomDeck(
   deckName: string,
   entries: Array<{ cardId: string; qty: number }>,
-  startingRelicId?: string
+  startingRelicId?: string,
+  startFloor = 1
 ): TowerPersistedPayload {
-  const prev = loadTowerState();
-  const validEntries = entries.filter((e) => e.qty > 0);
-  if (validEntries.length === 0) {
-    return startNewTowerRun(TOWER_STARTERS[0].id);
-  }
+  const { meta } = loadTowerState();
+  const valid = entries.filter((e) => e.qty > 0 && CARDS_BY_ID.has(e.cardId));
+  if (valid.length === 0) return startNewTowerRun(TOWER_STARTERS[0].id, startFloor);
   const relicId =
     startingRelicId && TOWER_RELICS_BY_ID.has(startingRelicId)
       ? startingRelicId
       : TOWER_STARTERS[0].startingRelicId;
-  const startRelic = TOWER_RELICS_BY_ID.get(relicId);
-  const maxHp = 20 + (startRelic?.extraMaxHp ?? 0);
-
-  const run: TowerRunState = {
-    runId: `tower_${Date.now().toString(36)}`,
-    active: true,
-    starterName: `${deckName} (Meu Deck)`,
-    floor: 1,
-    hp: maxHp,
-    maxHp,
-    coins: 25,
-    score: 0,
-    streak: 0,
-    phase: 'READY',
-    deckEntries: validEntries.map((e) => ({ ...e })),
-    relicIds: [relicId],
-    reviveUsed: false,
-    draftOptions: [],
-    draftFreeRerollsLeft: 0,
-    shopRelicOfferIds: [],
-    shopHealUsed: false,
-    shopRemoveUsed: false,
-  };
-
-  const next: TowerPersistedPayload = {
-    run,
-    meta: {
-      ...prev.meta,
-      totalRuns: prev.meta.totalRuns + 1,
-    },
-  };
-  saveTowerState(next);
-  return next;
+  return beginRun(buildRun(deckName, valid, relicId, legalStart(startFloor, meta)), meta);
 }
+
+/** Relics a player's own deck may start with: the simple ones, not the rare finds. */
+export const TOWER_OWN_DECK_RELICS = TOWER_RELICS.filter(
+  (r) => r.rarity === 'COMMON' || r.rarity === 'UNCOMMON'
+);
 
 export function recordTowerFloorVictory(
   remainingHp: number
@@ -985,9 +950,9 @@ export function recordTowerFloorVictory(
     streak: run.streak + 1,
     phase: isConquered ? 'VICTORY' : 'DRAFT',
     active: !isConquered,
-    draftOptions: isConquered ? [] : rollDraftCards(3),
+    draftOptions: isConquered ? [] : rollDraftCards(3, getTowerDeckColors(run.deckEntries)),
     draftFreeRerollsLeft: totals.freeRerolls,
-    shopRelicOfferIds: isConquered ? [] : rollShopRelics(run.relicIds, 3),
+    shopRelicOfferIds: isConquered ? [] : rollShopRelics(run.relicIds, 3, run.reviveUsed),
     shopHealUsed: false,
     shopRemoveUsed: false,
     lastRewardSummary: {
@@ -1030,6 +995,7 @@ export function recordTowerFloorDefeat(): {
       hp: Math.max(10, Math.ceil(prev.run.maxHp * 0.5)),
       reviveUsed: true,
       phase: 'READY',
+      lastEventMessage: 'A Ampulheta de Teferi quebrou e trouxe você de volta. Ela não funciona de novo nesta escalada.',
     };
     const next = { ...prev, run: revivedRun };
     saveTowerState(next);
@@ -1054,6 +1020,53 @@ export function recordTowerFloorDefeat(): {
   return { payload: next, revivedByHourglass: false };
 }
 
+/** The next free choice when the climb still owes some, otherwise the shop. */
+function afterDraft(run: TowerRunState, deckEntries: DeckEntry[]): Partial<TowerRunState> {
+  const left = run.bonusDrafts ?? 0;
+  return left > 0
+    ? {
+        deckEntries,
+        bonusDrafts: left - 1,
+        draftOptions: rollDraftCards(3, getTowerDeckColors(deckEntries)),
+      }
+    : { deckEntries, phase: 'SHOP' };
+}
+
+/** Equips a relic, including what it does to the life total. */
+function withRelic(run: TowerRunState, relicId: string): TowerRunState {
+  const extraHp = TOWER_RELICS_BY_ID.get(relicId)?.extraMaxHp ?? 0;
+  return {
+    ...run,
+    relicIds: [...run.relicIds, relicId],
+    maxHp: run.maxHp + extraHp,
+    hp: run.hp + extraHp,
+  };
+}
+
+export const getTowerRelicSaleValue = (relicId: string): number =>
+  Math.floor((TOWER_RELICS_BY_ID.get(relicId)?.cost ?? 0) / 2);
+
+/** Half the price back, and the slot is free again. */
+export function sellTowerRelic(relicId: string): TowerPersistedPayload {
+  const prev = loadTowerState();
+  const run = prev.run;
+  if (!run || !run.active || !run.relicIds.includes(relicId)) return prev;
+  const extraHp = TOWER_RELICS_BY_ID.get(relicId)?.extraMaxHp ?? 0;
+  const maxHp = run.maxHp - extraHp;
+  const next: TowerPersistedPayload = {
+    ...prev,
+    run: {
+      ...run,
+      relicIds: run.relicIds.filter((id) => id !== relicId),
+      coins: run.coins + getTowerRelicSaleValue(relicId),
+      maxHp,
+      hp: Math.max(1, Math.min(maxHp, run.hp)),
+    },
+  };
+  saveTowerState(next);
+  return next;
+}
+
 export function pickTowerDraftCard(cardId: string): TowerPersistedPayload {
   const prev = loadTowerState();
   if (!prev.run || prev.run.phase !== 'DRAFT') return prev;
@@ -1072,8 +1085,7 @@ export function pickTowerDraftCard(cardId: string): TowerPersistedPayload {
     ...prev,
     run: {
       ...prev.run,
-      deckEntries: nextEntries,
-      phase: 'SHOP',
+      ...afterDraft(prev.run, nextEntries),
     },
   };
   saveTowerState(next);
@@ -1087,8 +1099,8 @@ export function skipTowerDraft(): TowerPersistedPayload {
     ...prev,
     run: {
       ...prev.run,
+      ...afterDraft(prev.run, prev.run.deckEntries),
       coins: prev.run.coins + 15,
-      phase: 'SHOP',
     },
   };
   saveTowerState(next);
@@ -1109,7 +1121,7 @@ export function rerollTowerDraft(): TowerPersistedPayload {
       draftFreeRerollsLeft: useFree
         ? prev.run.draftFreeRerollsLeft - 1
         : prev.run.draftFreeRerollsLeft,
-      draftOptions: rollDraftCards(3),
+      draftOptions: rollDraftCards(3, getTowerDeckColors(prev.run.deckEntries)),
     },
   };
   saveTowerState(next);
@@ -1125,15 +1137,11 @@ export function buyTowerShopRelic(relicId: string): TowerPersistedPayload {
   if (prev.run.relicIds.includes(relicId)) return prev;
   if (prev.run.coins < relic.cost) return prev;
 
-  const extraHp = relic.extraMaxHp ?? 0;
   const next: TowerPersistedPayload = {
     ...prev,
     run: {
-      ...prev.run,
+      ...withRelic(prev.run, relicId),
       coins: prev.run.coins - relic.cost,
-      maxHp: prev.run.maxHp + extraHp,
-      hp: prev.run.hp + extraHp,
-      relicIds: [...prev.run.relicIds, relicId],
       shopRelicOfferIds: prev.run.shopRelicOfferIds.filter((id) => id !== relicId),
     },
   };
@@ -1211,93 +1219,149 @@ export function advanceToNextTowerFloor(): TowerPersistedPayload {
       floor: nextFloor,
       phase: 'READY',
       activeEventId: undefined,
+      lastEventMessage: undefined,
     },
   };
   saveTowerState(next);
   return next;
 }
 
-export function resolveTowerEventChoice(
-  choice: 'A' | 'B'
-): TowerPersistedPayload {
+export interface TowerEventOption {
+  label: string;
+  detail: string;
+  /** Why the choice cannot be taken right now. */
+  blocked?: string;
+}
+
+const ALTAR_PRICE = 5;
+const BET_PRICE = 20;
+
+/** Card the forge would copy: the strongest one with room for another copy. */
+function getForgeTarget(run: TowerRunState): CardDef | undefined {
+  return run.deckEntries
+    .filter((e) => e.qty < 4)
+    .map((e) => CARDS_BY_ID.get(e.cardId))
+    .filter((c): c is CardDef => Boolean(c) && c!.type !== 'LAND')
+    .sort((a, b) => getCardPower(b) - getCardPower(a))[0];
+}
+
+/** Both choices of the current room, already checked against the climb. */
+export function getTowerEventOptions(run: TowerRunState): { A: TowerEventOption; B: TowerEventOption } | null {
+  const slotsFull = run.relicIds.length >= TOWER_MAX_RELICS ? 'Seus espaços de relíquia estão cheios. Venda uma antes.' : undefined;
+  switch (run.activeEventId) {
+    case 'evt-aether-campfire': {
+      const target = getForgeTarget(run);
+      return {
+        A: {
+          label: 'Descansar',
+          detail: `Recupera ${Math.min(10, run.maxHp - run.hp)} de vida.`,
+          blocked: run.hp >= run.maxHp ? 'Sua vida já está cheia.' : undefined,
+        },
+        B: {
+          label: 'Copiar uma carta',
+          detail: target ? `Mais uma cópia de ${target.name} no deck.` : 'Mais uma cópia da sua melhor carta.',
+          blocked: target ? undefined : 'Todas as cartas já têm quatro cópias.',
+        },
+      };
+    }
+    case 'evt-blood-altar':
+      return {
+        A: {
+          label: 'Aceitar o pacto',
+          detail: `Perde ${ALTAR_PRICE} de vida e ganha uma relíquia sorteada.`,
+          blocked: slotsFull ?? (run.hp <= ALTAR_PRICE + 1 ? 'Você não tem vida para pagar.' : undefined),
+        },
+        B: { label: 'Seguir em frente', detail: 'Recolhe 25 moedas do chão.' },
+      };
+    case 'evt-prismatic-spring':
+      return {
+        A: { label: 'Beber da fonte', detail: 'Aumenta a vida máxima em 4 e cura 4.' },
+        B: { label: 'Colher os cristais', detail: 'Ganha 45 moedas e 200 pontos.' },
+      };
+    case 'evt-gambler-vault':
+      return {
+        A: {
+          label: `Apostar ${BET_PRICE} moedas`,
+          detail: '65% de chance de ganhar uma relíquia. Se perder, ganha 250 pontos.',
+          blocked: slotsFull ?? (run.coins < BET_PRICE ? 'Faltam moedas para a aposta.' : undefined),
+        },
+        B: { label: 'Recusar', detail: 'O mercador respeita e deixa 15 moedas.' },
+      };
+    default:
+      return null;
+  }
+}
+
+export function resolveTowerEventChoice(choice: 'A' | 'B'): TowerPersistedPayload {
   const prev = loadTowerState();
   const run = prev.run;
   if (!run || run.phase !== 'EVENT') return prev;
+  const options = getTowerEventOptions(run);
+  // A choice that cannot be paid leaves the room open instead of turning into the other one.
+  if (options?.[choice].blocked) return prev;
 
-  let nextRun: TowerRunState = {
-    ...run,
-    phase: 'READY',
-    activeEventId: undefined,
+  let next: TowerRunState = { ...run, phase: 'READY', activeEventId: undefined };
+  const say = (message: string) => {
+    next.lastEventMessage = message;
+  };
+  const gainRelic = (): string | undefined => {
+    const id = rollShopRelics(run.relicIds, 1, run.reviveUsed)[0];
+    if (!id) return undefined;
+    next = withRelic(next, id);
+    return TOWER_RELICS_BY_ID.get(id)?.name;
   };
 
-  if (run.activeEventId === 'evt-aether-campfire') {
-    if (choice === 'A') {
-      nextRun.hp = Math.min(run.maxHp, run.hp + 10);
-      nextRun.lastEventMessage = '🔥 Fogueira: +10 HP restaurados!';
-    } else {
-      // Duplicate highest-value non-land card in deck
-      const best = [...run.deckEntries]
-        .filter((e) => CARDS_BY_ID.get(e.cardId)?.type !== 'LAND')
-        .sort(
-          (a, b) =>
-            (CARDS_BY_ID.get(b.cardId)?.goldPrice ?? 0) -
-            (CARDS_BY_ID.get(a.cardId)?.goldPrice ?? 0)
-        )[0];
-      if (best) {
-        nextRun.deckEntries = run.deckEntries.map((e) =>
-          e.cardId === best.cardId ? { ...e, qty: Math.min(4, e.qty + 1) } : e
-        );
-        const name = CARDS_BY_ID.get(best.cardId)?.name ?? best.cardId;
-        nextRun.lastEventMessage = `⚒️ Forja Prismática: +1 cópia de ${name}!`;
+  switch (`${run.activeEventId}:${choice}`) {
+    case 'evt-aether-campfire:A':
+      next.hp = Math.min(run.maxHp, run.hp + 10);
+      say(`Você descansou e recuperou ${next.hp - run.hp} de vida.`);
+      break;
+    case 'evt-aether-campfire:B': {
+      const target = getForgeTarget(run);
+      if (target) {
+        next.deckEntries = run.deckEntries.map((e) => (e.cardId === target.id ? { ...e, qty: e.qty + 1 } : e));
+        say(`${target.name} ganhou mais uma cópia no deck.`);
       }
+      break;
     }
-  } else if (run.activeEventId === 'evt-blood-altar') {
-    if (choice === 'A' && run.hp > 6 && run.relicIds.length < TOWER_MAX_RELICS) {
-      const offer = rollShopRelics(run.relicIds, 1)[0];
-      if (offer) {
-        const rel = TOWER_RELICS_BY_ID.get(offer);
-        nextRun.hp = Math.max(1, run.hp - 5);
-        nextRun.relicIds = [...run.relicIds, offer];
-        nextRun.lastEventMessage = `🩸 Pacto selado: ganhou ${rel?.icon ?? ''} ${rel?.name ?? 'Relíquia'}!`;
-      }
-    } else {
-      nextRun.coins += 25;
-      nextRun.lastEventMessage = '🪙 Altar ignorado: +25 Moedas da Torre.';
+    case 'evt-blood-altar:A': {
+      next.hp = run.hp - ALTAR_PRICE;
+      const name = gainRelic();
+      say(`Pacto selado. Relíquia recebida: ${name}.`);
+      break;
     }
-  } else if (run.activeEventId === 'evt-prismatic-spring') {
-    if (choice === 'A') {
-      nextRun.maxHp += 4;
-      nextRun.hp = Math.min(nextRun.maxHp, run.hp + 4);
-      nextRun.lastEventMessage = '✨ Fonte Prismática: +4 HP Máximo!';
-    } else {
-      nextRun.coins += 45;
-      nextRun.score += 200;
-      nextRun.lastEventMessage = '✨ Cristais colhidos: +45 Moedas e +200 pts!';
+    case 'evt-blood-altar:B':
+      next.coins += 25;
+      say('Você passou direto e recolheu 25 moedas.');
+      break;
+    case 'evt-prismatic-spring:A':
+      next.maxHp += 4;
+      next.hp = run.hp + 4;
+      say('Vida máxima aumentada em 4.');
+      break;
+    case 'evt-prismatic-spring:B':
+      next.coins += 45;
+      next.score += 200;
+      say('Você colheu 45 moedas e 200 pontos.');
+      break;
+    case 'evt-gambler-vault:A': {
+      next.coins -= BET_PRICE;
+      const name = Math.random() < 0.65 ? gainRelic() : undefined;
+      if (!name) next.score += 250;
+      say(name ? `Você ganhou a aposta. Relíquia recebida: ${name}.` : 'Você perdeu a aposta, mas levou 250 pontos.');
+      break;
     }
-  } else if (run.activeEventId === 'evt-gambler-vault') {
-    if (choice === 'A' && run.coins >= 20) {
-      nextRun.coins -= 20;
-      const offer =
-        run.relicIds.length < TOWER_MAX_RELICS
-          ? rollShopRelics(run.relicIds, 1)[0]
-          : undefined;
-      if (offer && Math.random() < 0.65) {
-        const rel = TOWER_RELICS_BY_ID.get(offer);
-        nextRun.relicIds = [...run.relicIds, offer];
-        nextRun.lastEventMessage = `🎲 Jackpot! Ganhou ${rel?.icon ?? ''} ${rel?.name ?? 'Relíquia'}!`;
-      } else {
-        nextRun.score += 250;
-        nextRun.lastEventMessage = '🎲 Roleta: +250 Pontos Balatro!';
-      }
-    } else {
-      nextRun.coins += 15;
-      nextRun.lastEventMessage = '🎲 Cautela recompensada: +15 Moedas.';
-    }
+    case 'evt-gambler-vault:B':
+      next.coins += 15;
+      say('Você recusou e levou 15 moedas.');
+      break;
+    default:
+      break;
   }
 
-  const next = { ...prev, run: nextRun };
-  saveTowerState(next);
-  return next;
+  const payload = { ...prev, run: next };
+  saveTowerState(payload);
+  return payload;
 }
 
 export function abandonTowerRun(): TowerPersistedPayload {

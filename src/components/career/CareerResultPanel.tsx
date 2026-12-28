@@ -52,6 +52,19 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
       )}
 
       <ul className="space-y-1 text-sm text-slate-200">
+        {result.challenge && result.won && (
+          <li className={result.challengeGold ? 'text-sky-200' : 'text-slate-400'}>
+            Desafio da mesa {result.challengeGold ? `cumprido: +${result.challengeGold} Gold incluídos` : `não cumprido: ${result.challenge.label.toLowerCase()}`}
+          </li>
+        )}
+        {result.cup && (
+          <li className={result.won ? 'text-[#f2cf84]' : 'text-rose-300'}>
+            {result.cup.status === 'CHAMPION' ? 'Você é campeão da Copa de Perim' : result.won ? 'Você avançou na Copa de Perim' : 'Você foi eliminado da Copa de Perim'}
+          </li>
+        )}
+        {result.goalsCompleted?.map((label) => (
+          <li key={label} className="text-emerald-300">Meta cumprida: {label}. O prêmio está nas mensagens.</li>
+        ))}
         {result.dailyBonus > 0 && <li>Primeira vitória do dia: +{result.dailyBonus} Gold incluídos</li>}
         {result.postMatchEvent && (
           <li>

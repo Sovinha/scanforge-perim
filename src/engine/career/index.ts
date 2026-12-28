@@ -5,6 +5,8 @@ export * from './careerBoosters';
 export * from './careerEditions';
 export * from './careerProgress';
 export * from './careerEvents';
+export * from './careerSeason';
+export * from './careerScout';
 export * from './careerMarket';
 export * from './careerLogic';
 export * from './careerShop';

@@ -1,3 +1,4 @@
+import { getRulesLinesPt, translateKeywordLine } from './rulesTextPt';
 import {
   parseCardActivatedAbilities,
   type ParsedActivatedAbility,
@@ -138,11 +139,22 @@ export interface RulesLine {
 
 const COST_START = /^(?:\{[^}]+\}|[+−–-]?\d+\s*:|sacrifice\b|pay\b|discard\b|tap\b|equip\b)/i;
 
+const COST_START_PT = /^(?:\{[^}]+\}|[+−]\d+:|sacrifique\b|pague\b)/i;
+
+function splitCostPt(line: string): RulesLine {
+  const colon = line.indexOf(':');
+  return colon > 0 && COST_START_PT.test(line)
+    ? { cost: line.slice(0, colon).trim(), text: line.slice(colon + 1).trim() }
+    : { text: line };
+}
+
 /**
  * Splits a card's text into one entry per ability. Abilities the engine parses
  * get the clear Portuguese wording; the rest keep the printed text.
  */
 export function getRulesLines(card: CardDef): RulesLine[] {
+  const translated = getRulesLinesPt(card.id);
+  if (translated) return translated.map(splitCostPt);
   const abilities = parseCardActivatedAbilities(card);
   const lines = localizeRulesTextForDisplay(getCardRulesText(card))
     .split('\n')
@@ -150,6 +162,8 @@ export function getRulesLines(card: CardDef): RulesLine[] {
     .filter((line) => line && line !== '//');
 
   return lines.map((line) => {
+    const keywords = translateKeywordLine(line);
+    if (keywords) return { text: keywords };
     const colon = line.indexOf(':');
     if (colon <= 0 || colon > 90 || !COST_START.test(line)) return { text: line };
     const cost = line.slice(0, colon).trim();

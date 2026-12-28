@@ -30,7 +30,7 @@ const PROFILES: Record<EditionBoosterKind, ProfileBase> = {
     kind: 'VINTAGE',
     label: 'Vintage',
     tagline: 'Os primeiros anos do Magic: sem foil e sem mítica.',
-    price: 90,
+    price: 190,
     slots: [
       { slot: 'COMMON', count: 11 },
       { slot: 'UNCOMMON', count: 3 },
@@ -41,7 +41,7 @@ const PROFILES: Record<EditionBoosterKind, ProfileBase> = {
     kind: 'CLASSIC',
     label: 'Clássico',
     tagline: 'Receita dos anos 90, antes das cartas foil.',
-    price: 60,
+    price: 130,
     slots: [
       { slot: 'COMMON', count: 11 },
       { slot: 'UNCOMMON', count: 3 },
@@ -52,7 +52,7 @@ const PROFILES: Record<EditionBoosterKind, ProfileBase> = {
     kind: 'DRAFT',
     label: 'Draft Booster',
     tagline: 'O pacote tradicional de 15 cartas, com um foil.',
-    price: 45,
+    price: 110,
     slots: [
       { slot: 'COMMON', count: 10 },
       { slot: 'UNCOMMON', count: 3 },
@@ -64,7 +64,7 @@ const PROFILES: Record<EditionBoosterKind, ProfileBase> = {
     kind: 'PLAY',
     label: 'Play Booster',
     tagline: 'Formato atual: coringa e foil podem ser raras extras.',
-    price: 55,
+    price: 125,
     slots: [
       { slot: 'COMMON', count: 7 },
       { slot: 'UNCOMMON', count: 4 },
@@ -77,7 +77,7 @@ const PROFILES: Record<EditionBoosterKind, ProfileBase> = {
     kind: 'MASTERS',
     label: 'Masters',
     tagline: 'Edição premium: duas raras garantidas.',
-    price: 85,
+    price: 195,
     slots: [
       { slot: 'COMMON', count: 8 },
       { slot: 'UNCOMMON', count: 4 },
@@ -89,7 +89,7 @@ const PROFILES: Record<EditionBoosterKind, ProfileBase> = {
     kind: 'COMMANDER',
     label: 'Commander',
     tagline: 'Menos comuns e três raras para a mesa de Commander.',
-    price: 95,
+    price: 210,
     slots: [
       { slot: 'COMMON', count: 5 },
       { slot: 'UNCOMMON', count: 5 },

@@ -1,5 +1,7 @@
 import type { CardTierCap } from '../types';
-import { getMaxCopiesForCard } from './careerBoosters';
+import { getMaxCopiesForCard, getRecycleGoldForCard } from './careerBoosters';
+import { isBasicLandId } from '../collection';
+import { bookCareerGold } from './careerSeason';
 import { getCareerCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
@@ -7,15 +9,15 @@ import { getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditio
 import type { CareerSave } from './careerTypes';
 
 export const CAREER_MARKET_OFFER_COUNT = 6;
-export const CAREER_MARKET_REFRESH_COST = 100;
+export const CAREER_MARKET_REFRESH_COST = 40;
 
 /** Gold price of a card in the career market, by rarity tier. */
 const PRICE_BY_TIER: Record<CardTierCap, number> = {
   COMMON: 20,
-  UNCOMMON: 35,
-  RARE: 80,
-  MYTHIC: 140,
-  RELIC: 220,
+  UNCOMMON: 40,
+  RARE: 110,
+  MYTHIC: 200,
+  RELIC: 280,
 };
 
 export interface CareerMarketOffer {
@@ -110,12 +112,34 @@ export function buyCareerMarketOffer(
   return {
     ok: true,
     offer,
-    save: {
-      ...save,
-      gold: save.gold - offer.price,
-      collection: { ...save.collection, [offer.cardId]: owned + 1 },
-    },
+    save: bookCareerGold(
+      {
+        ...save,
+        gold: save.gold - offer.price,
+        collection: { ...save.collection, [offer.cardId]: owned + 1 },
+      },
+      'MARKET',
+      -offer.price
+    ),
   };
+}
+
+/** Copies that can be sold: whatever the deck, sideboard and command zone do not use. */
+export function getCareerSpareCopies(save: CareerSave, cardId: string): number {
+  if (isBasicLandId(cardId)) return 0;
+  const main = save.deck.entries.find((e) => e.cardId === cardId)?.qty ?? 0;
+  const side = save.deck.sideboard.reduce((n, e) => n + (e.cardId === cardId ? e.qty : 0), 0);
+  const command = save.deck.commanderCardId === cardId ? 1 : 0;
+  return Math.max(0, (save.collection[cardId] ?? 0) - main - side - command);
+}
+
+export function sellCareerCard(save: CareerSave, cardId: string, qty = 1): CareerSave {
+  const sold = Math.min(Math.floor(qty), getCareerSpareCopies(save, cardId));
+  if (sold <= 0) return save;
+  const gold = sold * getRecycleGoldForCard(cardId);
+  const collection = { ...save.collection, [cardId]: save.collection[cardId] - sold };
+  if (collection[cardId] <= 0) delete collection[cardId];
+  return bookCareerGold({ ...save, gold: save.gold + gold, collection }, 'SALES', gold);
 }
 
 export interface CareerMarketRefreshResult {
@@ -133,11 +157,15 @@ export function refreshCareerMarket(save: CareerSave): CareerMarketRefreshResult
   }
   return {
     ok: true,
-    save: {
-      ...save,
-      gold: save.gold - CAREER_MARKET_REFRESH_COST,
-      marketRotation: (save.marketRotation ?? 0) + 1,
-    },
+    save: bookCareerGold(
+      {
+        ...save,
+        gold: save.gold - CAREER_MARKET_REFRESH_COST,
+        marketRotation: (save.marketRotation ?? 0) + 1,
+      },
+      'MARKET',
+      -CAREER_MARKET_REFRESH_COST
+    ),
   };
 }
 
@@ -208,6 +236,10 @@ export function buyCareerBoosterOffer(save: CareerSave, offerId: string): Career
     ok: true,
     setCode: offer.setCode,
     setName: offer.setName,
-    save: { ...save, gold: save.gold - offer.price, editionBoosterCredits: credits },
+    save: bookCareerGold(
+      { ...save, gold: save.gold - offer.price, editionBoosterCredits: credits },
+      'BOOSTERS',
+      -offer.price
+    ),
   };
 }

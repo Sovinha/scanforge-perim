@@ -6,7 +6,7 @@ import {
   CAREER_STORAGE_KEY,
 } from './careerLogic';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
-import type { CareerSave } from './careerTypes';
+import type { CareerClub, CareerSave } from './careerTypes';
 
 const VALID_ARENA_FORMATS: ReadonlyArray<ArenaFormat> = ['1V1', '2V2', 'FFA4'];
 
@@ -30,6 +30,20 @@ function sanitizeAlbum(raw: unknown): Record<string, string[]> {
   return Object.fromEntries(
     Object.entries(raw as Record<string, unknown>).map(([code, ids]) => [code, stringList(ids)])
   );
+}
+
+/** A damaged season sheet is dropped: a fresh one is built from the save. */
+function sanitizeClub(raw: CareerClub | undefined): CareerClub | undefined {
+  return raw &&
+    typeof raw.seasonIndex === 'number' &&
+    Array.isArray(raw.goals) &&
+    raw.cup &&
+    raw.counters &&
+    raw.start &&
+    raw.ledger?.income &&
+    raw.ledger.spend
+    ? raw
+    : undefined;
 }
 
 /**
@@ -140,6 +154,13 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     fans: numberOr(input.fans, 20),
     season: input.season ?? undefined,
     contract: input.contract ?? undefined,
+    club: sanitizeClub(input.club),
+    recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
+    recapSeen: numberOr(input.recapSeen, 0),
+    scout:
+      typeof input.scout?.returnsAt === 'number' && typeof input.scout.seed === 'number'
+        ? input.scout
+        : undefined,
     inbox: Array.isArray(input.inbox) ? input.inbox : [],
     editionBoosterCredits:
       input.editionBoosterCredits && typeof input.editionBoosterCredits === 'object'

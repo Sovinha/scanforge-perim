@@ -2,16 +2,17 @@ import { openCareerBooster } from './careerBoosters';
 import { getCareerEdition, getEditionBoosterProfile, type CareerPackCard } from './careerEditions';
 import { getCardSetCode } from './careerPool';
 import { bumpCareerStats, progressCareerMissions } from './careerProgress';
+import { bookCareerGold } from './careerSeason';
 import type { CareerBoosterOutcome, CareerSave } from './careerTypes';
 
 // Kept apart from careerLogic: this pulls in the full edition index, which the
 // duel table and the home page do not need.
 
 /** Price of a booster with no edition; editions are priced by getCareerBoosterPrice. */
-export const CAREER_BOOSTER_COST = 60;
+export const CAREER_BOOSTER_COST = 110;
 /** After this many boosters without a mythic, the next one is guaranteed. */
 export const CAREER_MYTHIC_PITY = 7;
-const BOOSTER_XP = 15;
+const BOOSTER_XP = 5;
 
 export interface CareerBoosterResult {
   save: CareerSave;
@@ -66,8 +67,9 @@ export function applyCareerBooster(
     mythicPity: mythics > 0 ? 0 : (save.mythicPity ?? 0) + 1,
     xp: (save.xp ?? 0) + BOOSTER_XP,
   };
+  const booked = bookCareerGold(opened, 'SALES', outcome.goldGained);
   return {
-    save: bumpCareerStats(progressCareerMissions(opened, { OPEN_BOOSTER: 1 }), {
+    save: bumpCareerStats(progressCareerMissions(booked, { OPEN_BOOSTER: 1 }), {
       boostersOpened: 1,
       mythicsPulled: mythics,
     }),
@@ -131,5 +133,9 @@ export function purchaseCareerBooster(
         ? { ...afterPull.editionBoosterCredits, [setKey]: Math.max(0, (afterPull.editionBoosterCredits?.[setKey] ?? 0) - 1) }
         : afterPull.editionBoosterCredits,
   };
-  return { ok: true, save: nextSave, outcome };
+  return {
+    ok: true,
+    save: payment === 'GOLD' ? bookCareerGold(nextSave, 'BOOSTERS', -price) : nextSave,
+    outcome,
+  };
 }

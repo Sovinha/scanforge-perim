@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Layers, Medal, PackageOpen, Swords } from 'lucide-react';
+import { BookOpen, Layers, Medal, PackageOpen, Store, Swords } from 'lucide-react';
 import {
+  bookCareerGold,
   CAREER_MYTHIC_PITY,
+  signCareerSponsor,
   claimCareerAchievement,
   claimCareerAlbum,
   claimCareerDailyBonus,
@@ -19,6 +21,7 @@ import {
   getCareerBoosterPayment,
   getCareerBoosterPrice,
   getCareerEdition,
+  getCareerScoutWait,
   getUnclaimedAlbumMilestones,
   isAchievementReady,
   loadCareerSave,
@@ -37,6 +40,7 @@ import {
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import type { MtgFormatId } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
+import { SeasonRecapDialog } from '@/components/career/CareerSeason';
 import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHeader } from '@/components/career/CareerHeader';
 import { CareerHub } from '@/components/career/CareerHub';
@@ -48,6 +52,7 @@ import { GameButton } from '@/components/ui/GameControls';
 
 const TabLoading = () => <div className="page-hero animate-pulse" aria-label="Carregando" />;
 const CareerBoosters = dynamic(() => import('@/components/career/CareerBoosters').then((m) => m.CareerBoosters), { loading: TabLoading });
+const CareerMarket = dynamic(() => import('@/components/career/CareerMarket').then((m) => m.CareerMarket), { loading: TabLoading });
 const CareerAlbum = dynamic(() => import('@/components/career/CareerAlbum').then((m) => m.CareerAlbum), { loading: TabLoading });
 const CareerAchievements = dynamic(() => import('@/components/career/CareerAchievements').then((m) => m.CareerAchievements), { loading: TabLoading });
 const CareerDeckbuilder = dynamic(() => import('@/components/career/CareerDeckbuilder').then((m) => m.CareerDeckbuilder), { loading: TabLoading });
@@ -56,6 +61,7 @@ const CareerBoosterOpening = dynamic(() => import('@/components/career/CareerBoo
 const TABS = [
   { id: 'circuit', label: 'Circuito', icon: Swords },
   { id: 'market', label: 'Boosters', icon: PackageOpen },
+  { id: 'cards', label: 'Mercado', icon: Store },
   { id: 'album', label: 'Álbum', icon: BookOpen },
   { id: 'deck', label: 'Deck', icon: Layers },
   { id: 'achievements', label: 'Conquistas', icon: Medal },
@@ -68,7 +74,7 @@ export default function CareerPage() {
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
   const [tab, setTabState] = useState<CareerTab>('circuit');
-  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | null>(null);
+  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | null>(null);
   const [showIntro, setShowIntro] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [reward, setReward] = useState<{ title: string; reward: CareerReward } | null>(null);
@@ -77,6 +83,7 @@ export default function CareerPage() {
   // Async booster opening must always pay from the newest save.
   const saveRef = useRef<CareerSave | null>(null);
   const toastTimer = useRef(0);
+  const navRef = useRef<HTMLElement>(null);
 
   const persist = useCallback((next: CareerSave) => {
     saveRef.current = next;
@@ -88,7 +95,10 @@ export default function CareerPage() {
     // Downloaded cards must be back in the catalog before the collection is read.
     hydrateDynamicCardsFromStorage();
     const loaded = loadCareerSave();
-    if (loaded) persist(refreshCareerWeek(loaded));
+    if (loaded) {
+      persist(refreshCareerWeek(loaded));
+      if ((loaded.recaps?.[0]?.index ?? 0) > (loaded.recapSeen ?? 0)) setDialog('RECAP');
+    }
     const params = new URLSearchParams(window.location.search);
     const wanted = TABS.find((t) => t.id === params.get('tab'));
     if (wanted) setTabState(wanted.id);
@@ -96,6 +106,13 @@ export default function CareerPage() {
     setHydrated(true);
     return () => window.clearTimeout(toastTimer.current);
   }, [persist]);
+
+  // On a phone the open tab may start outside the strip.
+  useEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current]');
+    if (nav && active) nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.clientWidth) / 2;
+  }, [tab, hydrated]);
 
   const setTab = useCallback((next: CareerTab) => {
     playSfx('CLICK');
@@ -117,8 +134,9 @@ export default function CareerPage() {
     (title: string, action: (current: CareerSave) => CareerSave) => {
       const before = saveRef.current;
       if (!before) return;
-      const next = action(before);
-      if (next === before) return;
+      const claimed = action(before);
+      if (claimed === before) return;
+      const next = bookCareerGold(claimed, 'REWARDS', claimed.gold - before.gold);
       persist(next);
       playSfx('QUEST_CLAIM');
       setReward({
@@ -195,12 +213,13 @@ export default function CareerPage() {
 
   const badges: Partial<Record<CareerTab, number>> = {
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
+    cards: getCareerScoutWait(save) === 0 ? 1 : 0,
     album: [...getCareerAlbum(save)].filter(([code, ids]) => getUnclaimedAlbumMilestones(save, code, ids.length).length > 0).length,
   };
 
   return (
     <div className="mx-auto max-w-[1500px] space-y-6 pb-10">
-      <nav aria-label="Seções da carreira" className="no-scrollbar relative -mx-1 flex gap-1 overflow-x-auto px-1">
+      <nav ref={navRef} aria-label="Seções da carreira" className="no-scrollbar relative -mx-1 flex gap-1 overflow-x-auto px-1">
         {TABS.map(({ id, label, icon: Icon }) => {
           const active = tab === id;
           return (
@@ -235,6 +254,7 @@ export default function CareerPage() {
               onOpenInbox={() => setDialog('INBOX')}
               onOpenBoosters={() => setTab('market')}
               onOpenSettings={() => setDialog('SETTINGS')}
+              onOpenDeck={() => setTab('deck')}
             />
             <CareerHub
               save={save}
@@ -242,14 +262,23 @@ export default function CareerPage() {
               onResumeMatch={() => setShowIntro(true)}
               onClaimMission={(i) => claim('Missão cumprida!', (s) => claimCareerMission(s, i))}
               onClaimDailyBonus={() => claim('Três de três!', claimCareerDailyBonus)}
+              onSignSponsor={(id) => {
+                const next = signCareerSponsor(save, id);
+                if (next === save) return;
+                persist(next);
+                playSfx('QUEST_CLAIM');
+                notify(`${next.club?.sponsor?.name} é o seu patrocinador nesta temporada.`);
+              }}
+              onOpenRecaps={() => setDialog('RECAP')}
             />
           </>
         )}
         {tab === 'market' && <CareerBoosters save={save} onSave={persist} onOpen={setOpening} notify={notify} />}
+        {tab === 'cards' && <CareerMarket save={save} onSave={persist} notify={notify} />}
         {tab === 'album' && (
           <CareerAlbum save={save} onClaim={(code) => claim('Página do álbum premiada!', (s) => claimCareerAlbum(s, code))} onBrowseBoosters={() => setTab('market')} />
         )}
-        {tab === 'deck' && <CareerDeckbuilder save={save} onUpdateDeck={(deck) => persist({ ...save, deck })} />}
+        {tab === 'deck' && <CareerDeckbuilder save={save} onSave={persist} notify={notify} />}
         {tab === 'achievements' && <CareerAchievements save={save} onClaim={(id) => claim('Conquista!', (s) => claimCareerAchievement(s, id))} />}
       </div>
 
@@ -259,6 +288,16 @@ export default function CareerPage() {
           onClaim={(id) => claim('Prêmio recebido!', (s) => claimCareerEmailReward(s, id))}
           onClose={() => {
             persist(markCareerInboxRead(saveRef.current ?? save));
+            closeDialog();
+          }}
+        />
+      )}
+      {dialog === 'RECAP' && (
+        <SeasonRecapDialog
+          recaps={save.recaps ?? []}
+          onClose={() => {
+            const current = saveRef.current ?? save;
+            persist({ ...current, recapSeen: current.recaps?.[0]?.index ?? 0 });
             closeDialog();
           }}
         />

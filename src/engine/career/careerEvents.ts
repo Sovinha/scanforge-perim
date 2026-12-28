@@ -7,7 +7,7 @@ import type {
 import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
 
 interface BaseCareerEvent {
-  type: CareerEventType;
+  type: Exclude<CareerEventType, 'CUP'>;
   label: string;
   description: string;
   arenaFormat: ArenaFormat;
@@ -28,7 +28,7 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
       'Duelo sem taxa contra um jogador da loja. Bom para treinar e recuperar a banca.',
     arenaFormat: '1V1',
     entryCost: 0,
-    baseReward: 15,
+    baseReward: 12,
     difficulty: 1,
   },
   {
@@ -37,7 +37,7 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
     description: 'Duelo individual do circuito profissional com prêmio em Gold.',
     arenaFormat: '1V1',
     entryCost: 25,
-    baseReward: 80,
+    baseReward: 55,
     difficulty: 2,
   },
   {
@@ -46,7 +46,7 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
     description: 'Evento cooperativo 2v2 contra uma dupla rival.',
     arenaFormat: '2V2',
     entryCost: 40,
-    baseReward: 130,
+    baseReward: 85,
     difficulty: 3,
   },
   {
@@ -55,7 +55,7 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
     description: 'Quatro planeswalkers na mesa, apenas um vencedor.',
     arenaFormat: 'FFA4',
     entryCost: 50,
-    baseReward: 180,
+    baseReward: 120,
     difficulty: 3,
   },
   {
@@ -63,8 +63,8 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
     label: 'Desafio do Rival',
     description: 'O rival mais perigoso da temporada aceita um duelo por semana. Vencer rende um booster.',
     arenaFormat: '1V1',
-    entryCost: 60,
-    baseReward: 220,
+    entryCost: 55,
+    baseReward: 130,
     difficulty: 4,
   },
 ];
@@ -99,7 +99,7 @@ export function generateCareerEvents(
   let cursor = rngCursor;
   const events: CareerEventDef[] = BASE_CAREER_EVENTS.map((base) => {
     const roll = careerRandom(rngSeed, cursor++);
-    const bonus = roll < 0.25 ? 25 : roll < 0.5 ? 10 : 0;
+    const bonus = roll < 0.25 ? 15 : roll < 0.5 ? 5 : 0;
     return {
       id: `career-${weekKey}-${base.type}`,
       type: base.type,

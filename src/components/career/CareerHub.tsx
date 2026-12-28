@@ -1,8 +1,12 @@
 'use client';
 
-import { Check, ChevronDown, ChevronUp, Gift, Lock, Users } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Gift, Lock, Target, Users } from 'lucide-react';
 import {
   CAREER_DAILY_WIN_BONUS,
+  CAREER_FANS_BONUS,
+  getCareerChallenge,
+  rateCareerOpponent,
+  type CareerSponsorId,
   CAREER_LEAGUES,
   CAREER_SEASON_PRIZES,
   CAREER_SEASON_ROUNDS,
@@ -21,7 +25,10 @@ import {
 } from '@/engine/career';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
-import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle, Stars } from './careerUi';
+import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
+import { PowerBadge } from '@/components/deckbuilder/deckUi';
+import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
+import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
 interface CareerHubProps {
   save: CareerSave;
@@ -29,24 +36,53 @@ interface CareerHubProps {
   onResumeMatch: () => void;
   onClaimMission: (index: number) => void;
   onClaimDailyBonus: () => void;
+  onSignSponsor: (id: CareerSponsorId) => void;
+  onOpenRecaps: () => void;
 }
 
-const EVENT_ART: Record<Exclude<CareerEventType, 'RIVAL_BOSS'>, string> = {
+const EVENT_ART: Record<Exclude<CareerEventType, 'RIVAL_BOSS' | 'CUP'>, string> = {
   SHOP_TABLE: 'Trading Post',
   DUEL_1V1: "Duelist's Heritage",
   DUEL_2V2: 'Regna, the Redeemer',
   DUEL_FFA4: 'Fight to the Death',
 };
 
-function eventButtonLabel(save: CareerSave, event: CareerEventDef): string {
-  if (save.gold < event.entryCost) return `Faltam ${event.entryCost - save.gold} Gold`;
-  return event.entryCost === 0 ? 'Jogar grátis' : `Jogar por ${event.entryCost}`;
+function eventButtonLabel(save: CareerSave, cost: number, verb = 'Jogar'): string {
+  if (save.gold < cost) return `Faltam ${cost - save.gold} Gold`;
+  return cost === 0 ? 'Jogar grátis' : `${verb} por ${cost}`;
+}
+
+/** What a scout would whisper: how strong the deck is and which colours it plays. */
+function OpponentDeck({ save, opponent }: { save: CareerSave; opponent: ReturnType<typeof getCareerEventOpponent> }) {
+  const rating = rateCareerOpponent(opponent, save.formatId);
+  return (
+    <span className="flex items-center gap-2.5">
+      <PowerBadge size="sm" value={rating.overall} />
+      <span className="flex gap-0.5">
+        {rating.shape.colors.map((c) => (
+          <MtgManaIcon key={c} color={c} size="sm" />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+function Challenge({ save, event, rewardGold }: { save: CareerSave; event: CareerEventDef; rewardGold: number }) {
+  const challenge = getCareerChallenge(save, event, rewardGold);
+  return (
+    <p className="flex items-start gap-1.5 text-[13px] leading-snug text-sky-200">
+      <Target className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>
+        {challenge.label}: <strong className="whitespace-nowrap text-[#f2cf84]">+{challenge.gold}</strong>
+      </span>
+    </p>
+  );
 }
 
 function EventPoster({ save, event, onStart }: { save: CareerSave; event: CareerEventDef; onStart: () => void }) {
   const terms = getCareerEventTerms(save, event);
   const opponent = getCareerEventOpponent(save, event);
-  const poor = save.gold < event.entryCost;
+  const poor = save.gold < terms.entryCost;
   const art = EVENT_ART[event.type as keyof typeof EVENT_ART];
   return (
     <article className="art-tile is-live flex min-h-[330px] flex-col justify-end p-4">
@@ -68,11 +104,14 @@ function EventPoster({ save, event, onStart }: { save: CareerSave; event: Career
         />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-white">{opponent.name}</p>
-          <Stars value={terms.difficulty} />
+          <OpponentDeck save={save} opponent={opponent} />
         </div>
       </div>
+      <div className="mb-3 min-h-9">
+        <Challenge save={save} event={event} rewardGold={terms.rewardGold} />
+      </div>
       <GameButton variant={poor ? 'secondary' : 'primary'} disabled={poor} onClick={onStart} className="w-full">
-        {eventButtonLabel(save, event)}
+        {eventButtonLabel(save, terms.entryCost)}
       </GameButton>
     </article>
   );
@@ -82,7 +121,7 @@ function BossPoster({ save, event, onStart }: { save: CareerSave; event: CareerE
   const terms = getCareerEventTerms(save, event);
   const opponent = getCareerEventOpponent(save, event);
   const lock = getCareerEventLock(save, event);
-  const poor = save.gold < event.entryCost;
+  const poor = save.gold < terms.entryCost;
   return (
     <article className={`art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6 ${lock ? 'is-locked' : 'is-live'}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -97,14 +136,14 @@ function BossPoster({ save, event, onStart }: { save: CareerSave; event: CareerE
           </p>
           <div className="mt-2.5 flex items-center gap-4 text-lg">
             <RewardChips reward={{ gold: terms.rewardGold, boosters: 1 }} />
-            <Stars value={terms.difficulty} />
+            <OpponentDeck save={save} opponent={opponent} />
           </div>
         </div>
         {lock ? (
           <Lock className="h-7 w-7 text-slate-400" aria-hidden="true" />
         ) : (
           <GameButton variant={poor ? 'secondary' : 'danger'} size="lg" disabled={poor} onClick={onStart}>
-            {poor ? eventButtonLabel(save, event) : `Desafiar por ${event.entryCost}`}
+            {eventButtonLabel(save, terms.entryCost, 'Desafiar')}
           </GameButton>
         )}
       </div>
@@ -112,7 +151,7 @@ function BossPoster({ save, event, onStart }: { save: CareerSave; event: CareerE
   );
 }
 
-function SeasonLadder({ save }: { save: CareerSave }) {
+function SeasonLadder({ save, onOpenRecaps }: { save: CareerSave; onOpenRecaps: () => void }) {
   const season = getCareerSeasonView(save);
   const league = getCareerLeague(save);
   const left = CAREER_SEASON_ROUNDS - season.round;
@@ -143,8 +182,13 @@ function SeasonLadder({ save }: { save: CareerSave }) {
         })}
       </ol>
       <p className="mt-3 text-[13px] leading-snug text-slate-400">
-        Vitória vale 3 pontos. Os dois primeiros sobem de liga, onde os prêmios são maiores.
+        Vitória vale 3 pontos. Os dois primeiros sobem de liga, onde prêmios, taxas e rivais crescem.
       </p>
+      {(save.recaps?.length ?? 0) > 0 && (
+        <button type="button" onClick={onOpenRecaps} className="mt-2 min-h-10 text-sm font-semibold text-[#f2cf84] underline-offset-4 hover:underline">
+          Ver temporadas anteriores
+        </button>
+      )}
     </section>
   );
 }
@@ -282,14 +326,14 @@ function Fans({ save }: { save: CareerSave }) {
       <p className="mt-3 flex gap-2 text-sm leading-snug text-slate-300">
         <Users className="mt-0.5 h-4 w-4 shrink-0 text-orange-300" aria-hidden="true" />
         {fans >= 50
-          ? 'Patrocínio ativo: cada vitória paga 25% a mais. Derrotas esfriam a torcida.'
-          : 'Vencer aumenta a torcida. Com 50, um patrocinador passa a pagar 25% a mais por vitória.'}
+          ? `Torcida em festa: cada vitória paga ${Math.round(CAREER_FANS_BONUS * 100)}% a mais. Derrotas esfriam a torcida.`
+          : `Vencer aumenta a torcida. Com 50, cada vitória passa a pagar ${Math.round(CAREER_FANS_BONUS * 100)}% a mais.`}
       </p>
     </section>
   );
 }
 
-export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus }: CareerHubProps) {
+export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerDayKey();
@@ -298,6 +342,7 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-7">
+        {!pending && <SponsorPicker save={save} onSign={onSignSponsor} />}
         <section>
           <SectionTitle
             aside={
@@ -330,8 +375,11 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
             </article>
           ) : (
             <div className="stagger grid gap-3.5 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="sm:col-span-2">
+                <CupPoster save={save} onStart={onStartEvent} />
+              </div>
               {boss && (
-                <div className="sm:col-span-2 2xl:col-span-4">
+                <div className="sm:col-span-2">
                   <BossPoster save={save} event={boss} onStart={() => onStartEvent(boss.id)} />
                 </div>
               )}
@@ -346,8 +394,10 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
       </div>
 
       <aside className="space-y-4">
+        <SeasonLadder save={save} onOpenRecaps={onOpenRecaps} />
+        <SeasonGoals save={save} />
         <Missions save={save} onClaim={onClaimMission} onBonus={onClaimDailyBonus} />
-        <SeasonLadder save={save} />
+        <Finances save={save} />
         <Fans save={save} />
         <LeagueStrip current={getCareerLeague(save).index} />
       </aside>

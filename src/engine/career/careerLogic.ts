@@ -30,6 +30,18 @@ import {
   refreshCareerDaily,
 } from './careerProgress';
 import { getCareerCardPool } from './careerPool';
+import {
+  advanceCareerCup,
+  bookCareerGold,
+  buildCareerRecap,
+  CAREER_CUP_STAGES,
+  ensureCareerClub,
+  getCareerChallenge,
+  getCareerCupEvent,
+  isCareerChallengeMet,
+  isCareerGoalMet,
+} from './careerSeason';
+import { getDeckTargetSize } from '../deckRating';
 import { createCareerSeed } from './careerRng';
 import type {
   CareerBasicDeckId,
@@ -45,7 +57,9 @@ import type {
 
 export const CAREER_SCHEMA_VERSION = 1;
 export const CAREER_STORAGE_KEY = 'scanforge-career-v1';
-export const CAREER_STARTING_GOLD = 300;
+/** Extra share of each prize while the fan base is at 50 or more. */
+export const CAREER_FANS_BONUS = 0.15;
+export const CAREER_STARTING_GOLD = 200;
 /** Duels per season. */
 export const CAREER_SEASON_ROUNDS = 12;
 /** Anti-softlock rescue: first win of each UTC day pays an extra bonus. */
@@ -246,6 +260,12 @@ function expandCareerDeck(deck: CareerDeckState): {
   return { main, sideboard };
 }
 
+/** Opens the season sheet right away, so its starting numbers are the real ones. */
+const withCareerClub = (save: CareerSave): CareerSave => {
+  const club = ensureCareerClub(save);
+  return club === save.club ? save : { ...save, club };
+};
+
 export function createCareerSave(params: CareerSetupParams): CareerSave {
   const now = params.now ?? new Date();
   const seed =
@@ -257,7 +277,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     params.basicDeckId
   );
 
-  return {
+  return withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,
     createdAt: now.toISOString(),
     formatId: params.formatId,
@@ -292,7 +312,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
       label: 'Vença 3 duelos esta semana',
       target: 3,
       progress: 0,
-      reward: 120,
+      reward: 90,
       completed: false,
     },
     league: 0,
@@ -304,7 +324,8 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     album: {},
     claimedAlbum: [],
     mythicPity: 0,
-  };
+    recaps: [],
+  });
 }
 
 /**
@@ -316,7 +337,7 @@ export function refreshCareerWeek(
   now: Date = new Date()
 ): CareerSave {
   const currentWeek = getCareerWeekKey(now);
-  const today = refreshCareerDaily(save, getCareerDayKey(now));
+  const today = withCareerClub(refreshCareerDaily(save, getCareerDayKey(now)));
   if (save.weekKey === currentWeek && save.events.length >= BASE_CAREER_EVENTS.length) {
     return today;
   }
@@ -333,7 +354,8 @@ export function getCareerEventById(
   save: CareerSave,
   eventId: string
 ): CareerEventDef | undefined {
-  return save.events.find((event) => event.id === eventId);
+  const cup = getCareerCupEvent(save);
+  return cup?.id === eventId ? cup : save.events.find((event) => event.id === eventId);
 }
 
 /** Lifetime wins needed before the season rival accepts a duel. */
@@ -356,7 +378,9 @@ export function getCareerEventOpponent(
   event: CareerEventDef
 ): NonNullable<NonNullable<CareerSave['pendingMatch']>['opponent']> {
   const { difficulty } = getCareerEventTerms(save, event);
-  const base = pickCareerOpponent(`${event.id}:${save.played}:${save.rngSeed}`, difficulty);
+  // A cup rival is drawn once and waits for the player.
+  const draw = event.type === 'CUP' ? 'cup' : save.played;
+  const base = pickCareerOpponent(`${event.id}:${draw}:${save.rngSeed}`, difficulty);
   if (event.type !== 'RIVAL_BOSS') {
     const { id, name, title, style, seed } = base;
     return { id, name, title, style, difficulty: base.difficulty, seed };
@@ -393,10 +417,11 @@ export function startCareerEvent(
       error: 'Existe uma partida pendente. Conclua-a antes de entrar em outro evento.',
     };
   }
-  if (refreshed.gold < event.entryCost) {
+  const terms = getCareerEventTerms(refreshed, event);
+  if (refreshed.gold < terms.entryCost) {
     return {
       ok: false,
-      error: `Gold insuficiente (${event.entryCost}G de taxa).`,
+      error: `Gold insuficiente (${terms.entryCost}G de taxa).`,
     };
   }
 
@@ -407,20 +432,27 @@ export function startCareerEvent(
   if (main.length === 0) {
     return { ok: false, error: 'Seu deck de carreira está vazio.' };
   }
+  const minimum = getDeckTargetSize(refreshed.formatId);
+  if (main.length < minimum) {
+    return {
+      ok: false,
+      error: `Seu deck tem ${main.length} cartas e precisa de ${minimum}. Complete na aba Deck.`,
+    };
+  }
 
-  const terms = getCareerEventTerms(refreshed, event);
   const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
     label: event.label,
     arenaFormat: event.arenaFormat,
     mtgFormat: refreshed.formatId,
     difficulty: terms.difficulty,
-    entryCost: event.entryCost,
+    entryCost: terms.entryCost,
     rewardGold: terms.rewardGold,
     deckCardIds: main,
     sideboardIds: sideboard,
     startedAt: now.toISOString(),
     opponent: getCareerEventOpponent(refreshed, event),
+    challenge: getCareerChallenge(refreshed, event, terms.rewardGold),
   };
 
   // Random pre-match event (deterministic per seed/cursor).
@@ -440,14 +472,14 @@ export function startCareerEvent(
 
   const nextSave: CareerSave = {
     ...refreshed,
-    gold: refreshed.gold - event.entryCost,
+    gold: refreshed.gold - terms.entryCost,
     // Gift events become a bonus on the NEXT win (economy: only winning pays).
     bonusNextWinGold: (refreshed.bonusNextWinGold ?? 0) + giftGold,
     pendingMatch,
     rngCursor: preRoll.rngCursor,
   };
 
-  return { ok: true, save: nextSave, pendingMatch };
+  return { ok: true, save: bookCareerGold(nextSave, 'FEES', -terms.entryCost), pendingMatch };
 }
 
 const RIVAL_NAMES = [
@@ -516,9 +548,9 @@ export function getCareerSeasonView(save: CareerSave): CareerSeasonView {
 
 /** Final position prizes (1st to 5th). Top two go up a league, last place goes down. */
 export const CAREER_SEASON_PRIZES: ReadonlyArray<{ gold: number; boosters: number }> = [
-  { gold: 250, boosters: 3 },
-  { gold: 150, boosters: 2 },
-  { gold: 80, boosters: 1 },
+  { gold: 180, boosters: 2 },
+  { gold: 110, boosters: 1 },
+  { gold: 70, boosters: 0 },
   { gold: 40, boosters: 0 },
   { gold: 20, boosters: 0 },
 ];
@@ -529,9 +561,9 @@ const CONTRACT_POOL: ReadonlyArray<{
   target: number;
   reward: number;
 }> = [
-  { kind: 'WINS_3', label: 'Vença 3 duelos esta semana', target: 3, reward: 120 },
-  { kind: 'PLAY_5', label: 'Jogue 5 partidas esta semana', target: 5, reward: 80 },
-  { kind: 'FFA_WIN', label: 'Vença uma Mesa do Caos', target: 1, reward: 150 },
+  { kind: 'WINS_3', label: 'Vença 3 duelos esta semana', target: 3, reward: 90 },
+  { kind: 'PLAY_5', label: 'Jogue 5 partidas esta semana', target: 5, reward: 60 },
+  { kind: 'FFA_WIN', label: 'Vença uma Mesa do Caos', target: 1, reward: 110 },
 ];
 
 function ensureContract(save: CareerSave): NonNullable<CareerSave['contract']> {
@@ -560,11 +592,12 @@ export function resolvePreMatchStake(
     stakeSettled: true,
     ...(accept ? { stake: pre.stakeAmount } : {}),
   };
-  return {
+  const settled: CareerSave = {
     ...save,
     gold: accept ? save.gold - pre.stakeAmount : save.gold,
     pendingMatch: nextPending,
   };
+  return accept ? bookCareerGold(settled, 'FEES', -pre.stakeAmount) : settled;
 }
 const INBOX_CAP = 30;
 
@@ -574,8 +607,11 @@ function pushCareerEmail(
   now: Date,
 ): CareerSave {
   const inbox = save.inbox ?? [];
+  // A full inbox keeps the same length, so its size alone would repeat ids.
+  let serial = inbox.length;
+  while (inbox.some((m) => m.id === `mail-${now.getTime()}-${save.played}-${serial}`)) serial += 1;
   const entry = {
-    id: `mail-${now.getTime()}-${save.played}-${inbox.length}`,
+    id: `mail-${now.getTime()}-${save.played}-${serial}`,
     from: email.from,
     subject: email.subject,
     body: email.body,
@@ -640,8 +676,10 @@ export function resolveCareerMatch(
     return { save: input, won: result.won, goldGained: 0, goldSpent: 0, dailyBonus: 0 };
   }
   const todayKey = getCareerDayKey(now);
-  const save = refreshCareerDaily(input, todayKey);
+  const save = withCareerClub(refreshCareerDaily(input, todayKey));
+  const club = ensureCareerClub(save);
   const eventType = getCareerEventById(save, pending.eventId)?.type;
+  const isCup = eventType === 'CUP';
   const won = result.won;
   const isBoss = eventType === 'RIVAL_BOSS';
   const isMulti = pending.arenaFormat !== '1V1';
@@ -658,15 +696,19 @@ export function resolveCareerMatch(
     0,
     Math.min(100, fansBefore + (won ? (nextStreak >= 3 ? 3 : 2) + (isBoss ? 3 : 0) : -1))
   );
-  const sponsorBonus = won && fans >= 50 ? Math.floor(pending.rewardGold * 0.25) : 0;
+  const sponsorBonus = won && fans >= 50 ? Math.floor(pending.rewardGold * CAREER_FANS_BONUS) : 0;
+  const challengeMet = isCareerChallengeMet(pending.challenge, result);
+  const challengeGold = challengeMet ? (pending.challenge?.gold ?? 0) : 0;
   const goldGained = won
     ? pending.rewardGold +
       postRoll.event.goldDelta +
       dailyBonus +
       stakePayout +
       (save.bonusNextWinGold ?? 0) +
-      sponsorBonus
+      sponsorBonus +
+      challengeGold
     : 0;
+  const sponsorPerWin = won ? (club.sponsor?.perWin ?? 0) : 0;
 
   // Weekly contract: pays once, then waits for the next week.
   const contract = ensureContract(save);
@@ -732,7 +774,7 @@ export function resolveCareerMatch(
 
   let next: CareerSave = {
     ...save,
-    gold: save.gold + goldGained,
+    gold: save.gold + goldGained + sponsorPerWin,
     streak: nextStreak,
     bestStreak: Math.max(save.bestStreak, nextStreak),
     played: save.played + 1,
@@ -770,7 +812,7 @@ export function resolveCareerMatch(
     fans,
     xp: xpBefore + xpGained,
     league: leagueAfter,
-    season: seasonEnded ? newSeason(season.index + 1) : played,
+    season: played,
     contract: {
       ...contract,
       progress: contractProgress,
@@ -778,6 +820,35 @@ export function resolveCareerMatch(
     },
     lastDailyBonusDate: dailyBonus > 0 ? todayKey : save.lastDailyBonusDate,
   };
+
+  const counters = {
+    wins: club.counters.wins + (won ? 1 : 0),
+    losses: club.counters.losses + (won ? 0 : 1),
+    cupWins: club.counters.cupWins + (won && isCup ? 1 : 0),
+    paidWins: club.counters.paidWins + (won && pending.entryCost > 0 ? 1 : 0),
+    multiWins: club.counters.multiWins + (won && isMulti ? 1 : 0),
+    challenges: club.counters.challenges + (challengeMet ? 1 : 0),
+  };
+  const cup = isCup ? advanceCareerCup(club.cup, won) : club.cup;
+  const cupStage = isCup && won ? CAREER_CUP_STAGES[club.cup.stage] : undefined;
+  next = { ...next, club: { ...club, counters, cup } };
+  if (cupStage?.boosters) {
+    next = { ...next, freeBoosterCredits: (next.freeBoosterCredits ?? 0) + cupStage.boosters };
+  }
+  next = bookCareerGold(next, 'DUELS', goldGained);
+  next = bookCareerGold(next, 'SPONSOR', sponsorPerWin);
+
+  // Board goals pay as soon as they are met; the table goal waits for the last duel.
+  const goalsMet = club.goals.filter((g) => !g.done && isCareerGoalMet(next, g, place, seasonEnded));
+  if (goalsMet.length > 0) {
+    next = {
+      ...next,
+      club: {
+        ...ensureCareerClub(next),
+        goals: club.goals.map((g) => (goalsMet.includes(g) ? { ...g, done: true } : g)),
+      },
+    };
+  }
 
   // A forfeit does not count as playing.
   if (result.turns > 0) {
@@ -797,14 +868,27 @@ export function resolveCareerMatch(
     multiWins: won && isMulti ? 1 : 0,
   });
 
+  for (const goal of goalsMet) {
+    next = pushCareerEmail(
+      next,
+      {
+        from: 'Liga de Perim · Diretoria',
+        subject: 'Meta da temporada cumprida',
+        body: `${goal.label}: feito. A diretoria liberou o combinado.`,
+        rewardGold: goal.gold,
+        rewardBoosters: goal.boosters,
+      },
+      now
+    );
+  }
   if (fansBefore < 50 && fans >= 50) {
     next = pushCareerEmail(
       next,
       {
         from: 'Patrocínio Arena Prime',
         subject: 'Queremos você no nosso time',
-        body: 'Sua torcida passou de 50. Enquanto ela ficar aí, cada vitória paga 25% a mais. Um agrado para começar:',
-        rewardGold: 80,
+        body: 'Sua torcida passou de 50. Enquanto ela ficar aí, cada vitória paga 15% a mais. Um agrado para começar:',
+        rewardGold: 50,
       },
       now
     );
@@ -839,6 +923,24 @@ export function resolveCareerMatch(
       },
       now
     );
+    if (club.sponsor?.podium && place <= 2) {
+      next = pushCareerEmail(
+        next,
+        {
+          from: club.sponsor.name,
+          subject: 'Aposta paga',
+          body: `Você terminou em ${place}º, como combinamos. Aqui está a sua parte.`,
+          rewardGold: club.sponsor.podium,
+        },
+        now
+      );
+    }
+    next = {
+      ...next,
+      recaps: [buildCareerRecap(next, place, league.index, leagueAfter), ...(next.recaps ?? [])].slice(0, 20),
+      season: newSeason(season.index + 1),
+    };
+    next = withCareerClub(next);
   }
 
   return {
@@ -852,6 +954,10 @@ export function resolveCareerMatch(
     xpGained,
     xpBefore,
     contractCompleted,
+    challenge: pending.challenge,
+    challengeGold,
+    goalsCompleted: goalsMet.map((g) => g.label),
+    cup: isCup ? cup : undefined,
     seasonResult: seasonEnded
       ? {
           index: season.index,

@@ -44,10 +44,27 @@ import {
   getUnclaimedCareerLevels,
   planEditionPack,
   refreshCareerWeek,
+  buildCareerOpponentDeck,
+  CAREER_CUP_STAGES,
+  CAREER_SCOUT_COST,
+  CAREER_SCOUT_DUELS,
+  getCareerCupEvent,
+  getCareerDeckPower,
+  getCareerOpponent,
+  getCareerScoutPicks,
+  getCareerSpareCopies,
+  getEditionBoosterProfile as boosterProfile,
+  getRecycleGoldForCard,
+  sellCareerCard,
+  sendCareerScout,
+  signCareerScoutPick,
+  signCareerSponsor,
   type CareerPackCard,
   type CareerSave,
 } from '../career';
-import { ALL_CARDS } from '../catalog';
+import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
+import { RULES_PT_IDS, translateKeywordLine } from '../rulesTextPt';
+import { applyDeckSwap, autoBuildDeck, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
 import type { CatalogCardView } from '../fullCatalog';
 import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
@@ -1159,6 +1176,132 @@ console.log('\n[11] Progressão da carreira');
       JSON.stringify(reloaded.claimedAlbum) === JSON.stringify(albumPaid.claimedAlbum) &&
       JSON.stringify(reloaded.stats) === JSON.stringify(albumPaid.stats)
   );
+}
+
+// 12. Temporada: metas, copa, patrocínio, desafios, olheiro, vendas e contas
+console.log('\n[12] Temporada do clube');
+{
+  const now = new Date('2026-12-28T12:00:00Z');
+  const base = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'AGGRO', seed: 4711, now });
+  const play = (save: CareerSave, eventId: string, won: boolean, extra: { turns?: number; life?: number } = {}) => {
+    const st = startCareerEvent(save, eventId, now);
+    if (!st.ok) throw new Error(st.error);
+    return resolveCareerMatch(st.save!, { won, turns: extra.turns ?? 10, life: extra.life }, now);
+  };
+
+  // Rivais
+  let castable = true;
+  const mean = [1, 2, 3, 4, 5].map((level) => {
+    let sum = 0;
+    for (let i = 0; i < 10; i += 1) {
+      const deck = buildCareerOpponentDeck(getCareerOpponent((level - 1) * 10 + i), 'STANDARD');
+      const lands = new Set(deck.filter((id) => CARDS_BY_ID.get(id)?.type === 'LAND'));
+      const made: Record<string, string> = { W: 'plains', U: 'island', B: 'swamp', R: 'mountain', G: 'forest' };
+      const copies = Math.max(...[...new Set(deck)].filter((id) => !lands.has(id)).map((id) => deck.filter((x) => x === id).length));
+      if (deck.length !== 60 || copies > 4 || deck.some((id) => CARDS_BY_ID.get(id)?.colors.some((c) => c !== 'C' && CARDS_BY_ID.get(id)?.type !== 'LAND' && !lands.has(made[c])))) castable = false;
+      sum += rateCardList(deck).overall;
+    }
+    return sum / 10;
+  });
+  check('decks dos rivais: 60 cartas, sem carta impossível de conjurar', castable);
+  check('cada nível de rival é mais forte que o anterior', mean.every((v, i) => i === 0 || v > mean[i - 1]), mean.join(' '));
+
+  // Patrocínio e contas
+  const safe = signCareerSponsor(base, 'SAFE');
+  check(
+    'patrocínio fixo paga na hora, uma vez, e entra nas contas',
+    safe.gold > base.gold && signCareerSponsor(safe, 'WINS') === safe && safe.club?.ledger.income.SPONSOR === safe.gold - base.gold
+  );
+  const duel = base.events.find((e) => e.type === 'DUEL_1V1')!;
+  const perWin = play(signCareerSponsor(base, 'WINS'), duel.id, true);
+  check('patrocínio por vitória soma ao prêmio do duelo', perWin.save.gold === base.gold - duel.entryCost + perWin.goldGained + perWin.save.club!.sponsor!.perWin);
+  const book = perWin.save.club!.ledger;
+  check('contas batem com o Gold', Object.values(book.income).reduce((a, b) => a + b, 0) - Object.values(book.spend).reduce((a, b) => a + b, 0) === perWin.save.gold - base.gold);
+
+  // Desafio de mesa
+  const st = startCareerEvent(base, duel.id, now).save!;
+  const withLife = { ...st, pendingMatch: { ...st.pendingMatch!, challenge: { kind: 'LIFE' as const, label: 'x', target: 12, gold: 11 } } };
+  const hit = resolveCareerMatch(withLife, { won: true, turns: 10, life: 12 }, now);
+  const miss = resolveCareerMatch(withLife, { won: true, turns: 10, life: 11 }, now);
+  check('desafio de vida paga só quando cumprido', hit.challengeGold === 11 && miss.challengeGold === 0 && hit.goldGained - miss.goldGained === 11);
+  check('desafio não vale em derrota', resolveCareerMatch(withLife, { won: false, turns: 10, life: 20 }, now).challengeGold === 0);
+
+  // Copa
+  check('copa fechada no começo da temporada', getCareerCupEvent(base) === null);
+  let run = base;
+  const shop = run.events.find((e) => e.type === 'SHOP_TABLE')!;
+  const boostersBefore = () => run.freeBoosterCredits ?? 0;
+  for (const stage of CAREER_CUP_STAGES) {
+    while ((run.season?.round ?? 0) < stage.opensAt) run = play(run, shop.id, true).save;
+    const credits = boostersBefore();
+    const res = play(run, getCareerCupEvent(run)!.id, true);
+    run = res.save;
+    if (stage.boosters) check('final da copa paga os boosters', boostersBefore() >= credits + stage.boosters);
+  }
+  check('três vitórias dão o título da copa', run.club?.cup.status === 'CHAMPION' && getCareerCupEvent(run) === null && run.trophies.some((tr) => tr.label.includes('Final')));
+  let out = base;
+  while (!getCareerCupEvent(out)) out = play(out, shop.id, true).save;
+  out = play(out, getCareerCupEvent(out)!.id, false).save;
+  check('derrota elimina da copa até a próxima temporada', out.club?.cup.status === 'OUT' && getCareerCupEvent(out) === null);
+
+  // Fim de temporada
+  let end: CareerSave = signCareerSponsor(base, 'BOLD');
+  for (let i = 0; i < CAREER_SEASON_ROUNDS; i += 1) end = play(end, shop.id, true).save;
+  const recap = end.recaps?.[0];
+  check(
+    'fim de temporada guarda o resumo e abre uma nova ficha',
+    recap?.index === 1 && recap.wins === CAREER_SEASON_ROUNDS && recap.place === 1 && end.club?.seasonIndex === 2 && !end.club.sponsor && end.club.cup.status === 'ALIVE'
+  );
+  const mails = end.inbox ?? [];
+  check('meta de colocação e bônus do patrocinador chegam por mensagem', mails.some((m) => m.subject.startsWith('Meta')) && mails.some((m) => m.subject === 'Aposta paga'));
+  check('cada mensagem tem identidade própria', new Set(mails.map((m) => m.id)).size === mails.length);
+
+  // Deck
+  const short = { ...base, deck: { ...base.deck, entries: base.deck.entries.slice(1) } };
+  check('deck incompleto não entra em duelo', !startCareerEvent(short, duel.id, now).ok);
+  const rich = { ...base, collection: Object.fromEntries(ALL_CARDS.filter((c) => c.type !== 'LAND').map((c) => [c.id, 4])) };
+  const pool = { owned: rich.collection, formatId: rich.formatId };
+  const built = autoBuildDeck(pool);
+  check('montagem automática: legal, 60 cartas, só o que você tem e mais forte', validateDeckForFormat(built, 'STANDARD').legal && built.reduce((n, e) => n + e.qty, 0) === 60 && rateDeck(built).overall > getCareerDeckPower(base));
+  const swaps = suggestDeckSwaps(base.deck.entries, pool);
+  check('troca sugerida melhora o deck e mantém o tamanho', swaps.length > 0 && rateDeck(applyDeckSwap(base.deck.entries, swaps[0])).cards >= rateDeck(base.deck.entries).cards && applyDeckSwap(base.deck.entries, swaps[0]).reduce((n, e) => n + e.qty, 0) === 60);
+
+  // Texto em português
+  check('toda tradução aponta para uma carta do catálogo', RULES_PT_IDS.every((id) => CARDS_BY_ID.has(id)), RULES_PT_IDS.filter((id) => !CARDS_BY_ID.has(id)).join(', '));
+  check('linha só de palavras-chave é traduzida', translateKeywordLine('Flying, haste (texto)') === 'Voar, ímpeto' && translateKeywordLine('Draw a card.') === null);
+
+  // Venda
+  const inDeck = base.deck.entries.find((e) => CARDS_BY_ID.get(e.cardId)?.type !== 'LAND')!;
+  const extra = { ...base, collection: { ...base.collection, [inDeck.cardId]: inDeck.qty + 2 } };
+  const sold = sellCareerCard(extra, inDeck.cardId, 99);
+  check(
+    'venda só leva as cópias fora do deck',
+    getCareerSpareCopies(extra, inDeck.cardId) === 2 && sold.collection[inDeck.cardId] === inDeck.qty && sold.gold === base.gold + 2 * getRecycleGoldForCard(inDeck.cardId) && sellCareerCard(sold, inDeck.cardId) === sold
+  );
+  const value = (tier: string) => getRecycleGoldForCard(ALL_CARDS.find((c) => c.tierCap === tier)!.id);
+  const cheapest = boosterProfile(getCareerEdition('neo')!);
+  const resale = cheapest.slots.reduce((sum, { slot, count }) => sum + count * (slot === 'COMMON' ? value('COMMON') : slot === 'UNCOMMON' ? value('UNCOMMON') : value('RARE') * 0.86 + value('MYTHIC') * 0.14), 0);
+  check('comprar booster para revender não dá lucro nem com o maior desconto', resale < cheapest.price * 0.7, `${resale} x ${cheapest.price}`);
+
+  // Olheiro
+  const sent = sendCareerScout(base);
+  let trip = sent.ok ? sent.save : base;
+  check('olheiro cobra e não repete viagem', trip.gold === base.gold - CAREER_SCOUT_COST && !sendCareerScout(trip).ok && getCareerScoutPicks(trip).length === 0);
+  for (let i = 0; i < CAREER_SCOUT_DUELS; i += 1) trip = play(trip, shop.id, false).save;
+  const picks = getCareerScoutPicks(trip);
+  const signed = signCareerScoutPick(trip, picks[0]?.id ?? '');
+  check(
+    'olheiro volta com três cartas diferentes e só uma entra na coleção',
+    new Set(picks.map((c) => c.id)).size === 3 && signed.ok && signed.save.collection[picks[0].id] === (trip.collection[picks[0].id] ?? 0) + 1 && !signCareerScoutPick(signed.ok ? signed.save : trip, picks[1].id).ok
+  );
+
+  // Persistência
+  const saved = normalizeCareerSave(JSON.parse(JSON.stringify({ ...trip, recaps: end.recaps })))!;
+  check('metas, copa, contas, resumos e olheiro sobrevivem a salvar', JSON.stringify(saved.club) === JSON.stringify(trip.club) && saved.recaps?.length === 1 && saved.scout?.returnsAt === trip.scout?.returnsAt);
+  const old = JSON.parse(JSON.stringify(base)) as Partial<CareerSave>;
+  delete old.club;
+  delete old.recaps;
+  check('save antigo ganha a ficha da temporada', refreshCareerWeek(normalizeCareerSave(old)!, now).club?.goals.length === 3);
 }
 
 if (failures > 0) {

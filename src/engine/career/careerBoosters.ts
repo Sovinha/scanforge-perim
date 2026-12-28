@@ -18,13 +18,16 @@ const PACK_COMMONS = 10;
 const PACK_UNCOMMONS = 3;
 const MYTHIC_UPGRADE_CHANCE = 0.135;
 
-/** Gold refunded when a pulled copy exceeds the format's copy limit. */
+/**
+ * What a spare copy is worth, sold or recycled. Kept under the price of the cheapest
+ * discounted booster, so opening packs to sell the cards never turns a profit.
+ */
 const RECYCLE_GOLD_BY_TIER: Record<CardTierCap, number> = {
-  COMMON: 2,
-  UNCOMMON: 4,
-  RARE: 10,
-  MYTHIC: 20,
-  RELIC: 30,
+  COMMON: 1,
+  UNCOMMON: 3,
+  RARE: 12,
+  MYTHIC: 30,
+  RELIC: 40,
 };
 
 export function getRecycleGoldForCard(cardId: string): number {

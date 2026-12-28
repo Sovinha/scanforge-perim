@@ -5,7 +5,6 @@ import { RefreshCw, Search } from 'lucide-react';
 import { SETS_INDEX, type SetIndexEntry } from '@/engine/fullCatalog';
 import {
   buyCareerBoosterOffer,
-  buyCareerMarketOffer,
   CAREER_MARKET_REFRESH_COST,
   CAREER_MYTHIC_PITY,
   getCareerAlbum,
@@ -13,9 +12,7 @@ import {
   getCareerBoosterPayment,
   getCareerBoosterPrice,
   getCareerEdition,
-  getCareerMarketOffers,
   getEditionBoosterProfile,
-  getMaxCopiesForCard,
   isCareerBoosterEdition,
   refreshCareerMarket,
   type CareerSave,
@@ -23,13 +20,12 @@ import {
   type EditionSlotKind,
 } from '@/engine/career';
 import { MTG_FORMATS_BY_ID } from '@/engine/formats';
-import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
 import { BoosterPack } from './BoosterPack';
 import { getEditionArtUrl } from './editionArt';
-import { Gold, PANEL, ProgressBar, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
+import { Gold, PANEL, ProgressBar, SectionTitle } from './careerUi';
 
 interface CareerBoostersProps {
   save: CareerSave;
@@ -129,7 +125,6 @@ export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersP
   const query = useDeferredValue(search.trim().toLowerCase());
 
   const offers = useMemo(() => getCareerBoosterOffers(save), [save]);
-  const singles = useMemo(() => getCareerMarketOffers(save), [save]);
   const credits = save.editionBoosterCredits ?? {};
   const waiting = Object.entries(credits)
     .filter(([, qty]) => qty > 0)
@@ -307,43 +302,6 @@ export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersP
             )}
           </section>
 
-          <section>
-            <SectionTitle aside="Mudam toda semana">Cartas avulsas</SectionTitle>
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-              {singles.map((offer) => {
-                const owned = save.collection[offer.cardId] ?? 0;
-                const max = getMaxCopiesForCard(offer.cardId, save.formatId);
-                const full = owned >= max;
-                const url = getScryfallCardImageUrl(offer.cardId, 'normal');
-                return (
-                  <div key={offer.offerId} className="flex flex-col gap-2">
-                    <div className="card-hover-lift aspect-[5/7] rounded-[5%] bg-[#10141d]">
-                      {url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={url} alt={offer.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
-                      ) : (
-                        <span className="flex h-full items-center justify-center p-2 text-center text-sm font-bold">{offer.name}</span>
-                      )}
-                    </div>
-                    <p className="flex justify-between text-[13px]">
-                      <span style={{ color: RARITY_COLOR[offer.rarity] }}>{RARITY_LABEL[offer.rarity]}</span>
-                      <span className="text-slate-400">
-                        {owned} de {max}
-                      </span>
-                    </p>
-                    <GameButton
-                      size="sm"
-                      variant={full || save.gold < offer.price ? 'secondary' : 'primary'}
-                      disabled={full || save.gold < offer.price}
-                      onClick={() => apply(buyCareerMarketOffer(save, offer.offerId), `${offer.name} entrou na sua coleção.`)}
-                    >
-                      {full ? 'Completa' : `${offer.price} Gold`}
-                    </GameButton>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
         </div>
       </div>
     </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react';
 
 export type GameButtonVariant =
   | 'primary'
@@ -17,6 +17,7 @@ export interface GameButtonProps
   size?: GameButtonSize;
   chamfer?: boolean;
   children: ReactNode;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 const VARIANT_CLASSES: Record<GameButtonVariant, string> = {
