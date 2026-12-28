@@ -94,7 +94,7 @@ export function ArenaInspectOverlay({
   return (
     <>
       {/* Desktop Hover Inspection (Bottom-Left, MTG Arena stacked tooltip cards on right!) */}
-      <div className="pointer-events-none fixed bottom-20 left-4 z-50 hidden items-start gap-3 sm:flex">
+      <div className="pointer-events-none fixed left-4 top-[44%] z-50 hidden -translate-y-1/2 items-start gap-3 sm:flex">
         {/* Card Frame */}
         <div className="relative w-[245px] shrink-0">
           <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />

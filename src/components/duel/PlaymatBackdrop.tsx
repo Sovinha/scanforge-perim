@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import type { SeatId } from '@/engine/arenaDuel';
 import { getPlaymatArtUrl } from '@/engine/scryfallArt';
 
@@ -68,8 +68,14 @@ const MOTES: Array<{
  * Always pointer-events-none and overflow-hidden so it never blocks
  * card interactions or creates scrollbars on mobile/desktop.
  */
-export function PlaymatBackdrop({ theme }: { theme: PlaymatTheme }) {
-  const uid = useId().replace(/:/g, '');
+export function PlaymatBackdrop({
+  theme,
+  seam,
+}: {
+  theme: PlaymatTheme;
+  /** Edge that meets the centre of the table: it fades to dark so both mats blend. */
+  seam?: 'top' | 'bottom';
+}) {
   const [imgFailed, setImgFailed] = useState(false);
   const artUrl = getPlaymatArtUrl(theme);
 
@@ -88,122 +94,17 @@ export function PlaymatBackdrop({ theme }: { theme: PlaymatTheme }) {
           loading="lazy"
           decoding="async"
           onError={() => setImgFailed(true)}
-          className="absolute inset-0 h-full w-full object-cover object-center opacity-70 scale-[1.03]"
+          className="absolute inset-0 h-full w-full object-cover object-center opacity-60 scale-[1.04] blur-[2px] saturate-[0.85]"
         />
       )}
 
-      {/* Dual ambient color-wash glows: opponent (top, cool/crimson) + player (bottom, warm/cyan-gold) */}
+      {/* Vignette plus a dark fade at the centre line, so cards always read clearly */}
       <div
         className="absolute inset-0"
         style={{
-          background:
-            'radial-gradient(ellipse 70% 45% at 50% 0%, rgba(220,60,80,0.22) 0%, rgba(120,40,90,0.10) 40%, rgba(0,0,0,0) 75%), radial-gradient(ellipse 70% 45% at 50% 100%, rgba(80,200,255,0.20) 0%, rgba(255,200,110,0.10) 40%, rgba(0,0,0,0) 75%)',
+          background: `linear-gradient(to ${seam === 'top' ? 'bottom' : 'top'}, rgba(5,8,14,0.88) 0%, rgba(5,8,14,0.35) 24%, rgba(5,8,14,0.15) 55%, rgba(5,8,14,0.6) 100%), radial-gradient(ellipse 85% 90% at 50% 50%, rgba(5,8,14,0.12) 35%, rgba(5,8,14,0.72) 100%)`,
         }}
       />
-
-      {/* Engraved Arena battleground geometry + vignette */}
-      <svg
-        viewBox="0 0 800 450"
-        preserveAspectRatio="xMidYMid slice"
-        className="absolute inset-0 h-full w-full"
-      >
-        <defs>
-          <radialGradient id={`vig-${uid}`} cx="50%" cy="50%" r="72%">
-            <stop offset="0%" stopColor="#000000" stopOpacity="0.10" />
-            <stop offset="68%" stopColor="#060910" stopOpacity="0.42" />
-            <stop offset="100%" stopColor="#04060a" stopOpacity="0.86" />
-          </radialGradient>
-          <linearGradient id={`line-${uid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="rgba(255,255,255,0)" />
-            <stop offset="20%" stopColor="rgba(255,255,255,0.14)" />
-            <stop offset="50%" stopColor="rgba(255,255,255,0.22)" />
-            <stop offset="80%" stopColor="rgba(255,255,255,0.14)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0)" />
-          </linearGradient>
-          <radialGradient id={`rune-${uid}`} cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.06)" />
-            <stop offset="70%" stopColor="rgba(255,255,255,0.02)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0)" />
-          </radialGradient>
-        </defs>
-
-        {/* Vignette frame */}
-        <rect width="800" height="450" fill={`url(#vig-${uid})`} />
-
-        {/* Central battle line */}
-        <line
-          x1="40"
-          y1="225"
-          x2="760"
-          y2="225"
-          stroke={`url(#line-${uid})`}
-          strokeWidth="1.2"
-          strokeDasharray="6 8"
-        />
-
-        {/* Central rune / sigil ring */}
-        <circle cx="400" cy="225" r="118" fill={`url(#rune-${uid})`} />
-        <circle
-          cx="400"
-          cy="225"
-          r="118"
-          fill="none"
-          stroke="rgba(255,255,255,0.10)"
-          strokeWidth="1.2"
-        />
-        <circle
-          cx="400"
-          cy="225"
-          r="96"
-          fill="none"
-          stroke="rgba(255,255,255,0.07)"
-          strokeWidth="1"
-          strokeDasharray="3 6"
-        />
-        <circle
-          cx="400"
-          cy="225"
-          r="58"
-          fill="none"
-          stroke="rgba(255,255,255,0.06)"
-          strokeWidth="1"
-        />
-        {/* Cardinal ticks on the sigil */}
-        <line x1="400" y1="107" x2="400" y2="127" stroke="rgba(255,255,255,0.14)" strokeWidth="1.2" />
-        <line x1="400" y1="323" x2="400" y2="343" stroke="rgba(255,255,255,0.14)" strokeWidth="1.2" />
-        <line x1="282" y1="225" x2="302" y2="225" stroke="rgba(255,255,255,0.14)" strokeWidth="1.2" />
-        <line x1="498" y1="225" x2="518" y2="225" stroke="rgba(255,255,255,0.14)" strokeWidth="1.2" />
-
-        {/* Side lane guides — Deck / Graveyard / Exile zones */}
-        <rect
-          x="18"
-          y="60"
-          width="86"
-          height="330"
-          rx="10"
-          fill="none"
-          stroke="rgba(255,255,255,0.06)"
-          strokeWidth="1"
-          strokeDasharray="4 6"
-        />
-        <rect
-          x="696"
-          y="60"
-          width="86"
-          height="330"
-          rx="10"
-          fill="none"
-          stroke="rgba(255,255,255,0.06)"
-          strokeWidth="1"
-          strokeDasharray="4 6"
-        />
-
-        {/* Subtle corner brackets */}
-        <path d="M 24 24 L 24 44 M 24 24 L 44 24" stroke="rgba(255,255,255,0.10)" strokeWidth="1.2" fill="none" />
-        <path d="M 776 24 L 776 44 M 776 24 L 756 24" stroke="rgba(255,255,255,0.10)" strokeWidth="1.2" fill="none" />
-        <path d="M 24 426 L 24 406 M 24 426 L 44 426" stroke="rgba(255,255,255,0.10)" strokeWidth="1.2" fill="none" />
-        <path d="M 776 426 L 776 406 M 776 426 L 756 426" stroke="rgba(255,255,255,0.10)" strokeWidth="1.2" fill="none" />
-      </svg>
 
       {/* Floating ambient mana motes — pure CSS, hidden under reduced motion */}
       <div className="absolute inset-0 motion-reduce:hidden">

@@ -19,6 +19,7 @@ import {
   Play,
   RefreshCw,
   ScrollText,
+  Settings2,
   Shield,
   Skull,
   Sparkles,
@@ -200,6 +201,8 @@ import type { CardDef, ManaColor, NpcDef, ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
+import { PhaseTrack, TurnBanner } from './DuelHud';
+import { useBattlefieldMotion } from './useBattlefieldMotion';
 import { AbilityActionMenu } from '@/components/duel/AbilityActionMenu';
 import {
   PlaymatBackdrop,
@@ -607,6 +610,17 @@ export function DuelBoard() {
 
   const prevLifeRef = useRef<Partial<Record<SeatId, number>>>({});
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const motionLayerRef = useRef<HTMLDivElement | null>(null);
+  const [showAutomation, setShowAutomation] = useState(false);
+  // Only one layout is mounted at a time, so each permanent has a single tile.
+  const [isDesktop, setIsDesktop] = useState(true);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 768px)');
+    const sync = () => setIsDesktop(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
   const shakeTimerRef = useRef<number | null>(null);
   const defeatLoggedRef = useRef(false);
 
@@ -631,7 +645,8 @@ export function DuelBoard() {
     }
     if (changed) {
       setLifeFlash((old) => ({ ...old, ...updates }));
-      const t = window.setTimeout(() => {
+      // Not cancelled by the next state change: `ts` already protects newer flashes.
+      window.setTimeout(() => {
         setLifeFlash((old) => {
           const next = { ...old };
           for (const k of Object.keys(updates) as SeatId[]) {
@@ -640,7 +655,6 @@ export function DuelBoard() {
           return next;
         });
       }, 1150);
-      return () => window.clearTimeout(t);
     }
   }, [arena]);
 
@@ -981,6 +995,15 @@ export function DuelBoard() {
         return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
       };
 
+      // Start and end short of the centres, so arrows never hide a life total or P/T.
+      const trimmed = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+        const dist = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+        const cut = Math.min(46, dist * 0.25);
+        const ux = ((to.x - from.x) / dist) * cut;
+        const uy = ((to.y - from.y) / dist) * cut;
+        return { fromX: from.x + ux, fromY: from.y + uy, toX: to.x - ux, toY: to.y - uy };
+      };
+
       // 1. Player's selected attackers preview arrows during COMBAT_DECLARE_ATTACKERS
       if (
         arena.activeSeatId === 'PLAYER' &&
@@ -992,15 +1015,14 @@ export function DuelBoard() {
           centerOf(`[data-seat-id="${targetSeatId}"]`);
         if (targetCenter) {
           for (const aid of selectedAttackers) {
+            const pwId = planeswalkerAttacks[aid];
             const from = centerOf(`[data-perm-id="${aid}"]`);
+            const to = (pwId && centerOf(`[data-perm-id="${pwId}"]`)) || targetCenter;
             if (!from) continue;
             next.push({
               id: `atk-preview-${aid}`,
               kind: 'ATTACK_PREVIEW',
-              fromX: from.x,
-              fromY: from.y,
-              toX: targetCenter.x,
-              toY: targetCenter.y,
+              ...trimmed(from, to),
             });
           }
         }
@@ -1018,15 +1040,14 @@ export function DuelBoard() {
           centerOf(`[data-seat-id="${arena.combat.defenderSeatId}"]`);
         if (defCenter) {
           for (const aid of arena.combat.attackers) {
+            const pwId = arena.combat.planeswalkerTargets?.[aid];
             const from = centerOf(`[data-perm-id="${aid}"]`);
+            const to = (pwId && centerOf(`[data-perm-id="${pwId}"]`)) || defCenter;
             if (!from) continue;
             next.push({
               id: `atk-decl-${aid}`,
               kind: 'ATTACK_DECLARED',
-              fromX: from.x,
-              fromY: from.y,
-              toX: defCenter.x,
-              toY: defCenter.y,
+              ...trimmed(from, to),
             });
           }
         }
@@ -1048,10 +1069,7 @@ export function DuelBoard() {
         next.push({
           id: `blk-${pair.blockerId}-${pair.attackerId}`,
           kind: 'BLOCK',
-          fromX: from.x,
-          fromY: from.y,
-          toX: to.x,
-          toY: to.y,
+          ...trimmed(from, to),
         });
       }
 
@@ -1059,10 +1077,13 @@ export function DuelBoard() {
     };
 
     const rafId = window.requestAnimationFrame(computeArrows);
+    // Attackers step forward when chosen: aim again once they are in place.
+    const settleId = window.setTimeout(computeArrows, 260);
     window.addEventListener('resize', computeArrows);
     window.addEventListener('scroll', computeArrows, true);
     return () => {
       window.cancelAnimationFrame(rafId);
+      window.clearTimeout(settleId);
       window.removeEventListener('resize', computeArrows);
       window.removeEventListener('scroll', computeArrows, true);
     };
@@ -2090,6 +2111,26 @@ export function DuelBoard() {
     return ['AI_1', 'AI_2', 'AI_3', 'PLAYER'];
   }, [arena]);
 
+  const isDuelLive = Boolean(arena);
+  useEffect(() => {
+    if (!isDuelLive) return;
+    document.documentElement.dataset.duelLive = '';
+    window.scrollTo(0, 0);
+    return () => {
+      delete document.documentElement.dataset.duelLive;
+    };
+  }, [isDuelLive]);
+
+  useBattlefieldMotion({
+    stageRef,
+    layerRef: motionLayerRef,
+    arena,
+    speed: autoPrefs.speed,
+    layoutKey: `${selectedAttackers.join()}|${playerBlockPairs
+      .map((b) => b.blockerId)
+      .join()}|${selectedBlockerId ?? ''}|${mobileFocusSeatId}|${isDesktop}`,
+  });
+
   const playerSeat = arena?.seats.PLAYER;
   const isPlayerMain =
     arena?.activeSeatId === 'PLAYER' &&
@@ -2166,6 +2207,13 @@ export function DuelBoard() {
     targetSeatId,
   ]);
 
+  const actionPrompt = isPlayerBlocking
+    ? null
+    : isAttackStep
+      ? 'Escolha atacantes'
+      : canRespondToEnemyStack && arena?.activeSeatId === 'PLAYER'
+        ? 'Responder à pilha?'
+        : null;
   const primaryActionLabel = (() => {
     if (!arena) return 'Iniciar';
     if (isCoinPending) return 'Sorteio';
@@ -2190,6 +2238,9 @@ export function DuelBoard() {
 
     const isHumanSeat = seatId === 'PLAYER';
     const isEnemy = seat.teamId !== 'A';
+    // Seats on the bottom half of the table keep their creatures on the upper side.
+    const facesUp =
+      isHumanSeat || (isDesktop && orderedQuadrantSeats.indexOf(seatId) >= 2);
     const isActive = arena.activeSeatId === seatId && !seat.eliminated;
     const isTargetedEnemy = isEnemy && targetSeatId === seatId && !seat.eliminated;
     const playmatTheme: PlaymatTheme = isHumanSeat
@@ -2226,8 +2277,6 @@ export function DuelBoard() {
       const t = getArenaPermanentCardDef(p)?.type;
       return t !== 'LAND' && t !== 'CREATURE';
     });
-    const hasBothLanes =
-      creatures.length > 0 && (lands.length > 0 || artifacts.length > 0);
 
     const renderPermanent = (perm: ArenaPermanent) => {
       const card = getArenaPermanentCardDef(perm);
@@ -2768,7 +2817,7 @@ export function DuelBoard() {
           perm={perm}
           card={card}
           stats={stats}
-          compact={arena.format !== '1V1' || hasBothLanes}
+          facesUp={facesUp}
           isAttacking={isAtk}
           isEnemy={isEnemy}
           canTapMana={canMana}
@@ -2907,9 +2956,10 @@ export function DuelBoard() {
           perm={group.top}
           card={group.card}
           stats={stats}
-          compact={arena.format !== '1V1' || hasBothLanes}
+          facesUp={facesUp}
           isEnemy={isEnemy}
           stackCount={group.perms.length}
+          memberIds={group.perms.map((p) => p.instanceId).join(' ')}
           onClick={() => {
             playSfx('CLICK');
             setExpandedGroup((prev) =>
@@ -2960,8 +3010,9 @@ export function DuelBoard() {
           key={`${stack.cardId}-${stack.tapped ? 't' : 'u'}`}
           perm={topPerm}
           card={card}
-          compact={arena.format !== '1V1'}
+          facesUp={facesUp}
           stackCount={count}
+          memberIds={stack.perms.map((p) => p.instanceId).join(' ')}
           canTapMana={canTapOne}
           isEnemy={isEnemy}
           onClick={() => {
@@ -3017,30 +3068,10 @@ export function DuelBoard() {
         }}
         className="group relative flex flex-col items-center focus:outline-none"
       >
-        <div className="flex items-center gap-1.5">
-          {/* Left Phase Diamonds (MTG Arena style) */}
-          <span
-            className={`hidden sm:inline-block h-2 w-2 rotate-45 border ${
-              isActive && arena.phase === 'MAIN_1'
-                ? 'border-sky-200 bg-[#38bdf8] shadow-[0_0_8px_#38bdf8]'
-                : 'border-white/25 bg-black/70'
-            }`}
-          />
-          <span
-            className={`hidden sm:inline-block h-2 w-2 rotate-45 border ${
-              isActive &&
-              (arena.phase === 'COMBAT_DECLARE_ATTACKERS' ||
-                arena.phase === 'COMBAT_DECLARE_BLOCKERS' ||
-                arena.phase === 'COMBAT_DAMAGE')
-                ? 'border-orange-200 bg-orange-400 shadow-[0_0_8px_#fb923c]'
-                : 'border-white/25 bg-black/70'
-            }`}
-          />
-
           {/* Circular Avatar Ring + Overlapping Life Total Orb */}
           <div
             data-life-orb={seatId}
-            className={`relative flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full border-2 p-0.5 shadow-2xl transition ${
+            className={`relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] bg-black p-0.5 shadow-2xl transition md:h-[clamp(52px,8.4dvh,88px)] md:w-[clamp(52px,8.4dvh,88px)] ${
               lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) < 0
                 ? 'border-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
                 : lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) > 0
@@ -3061,7 +3092,7 @@ export function DuelBoard() {
               className="h-full w-full rounded-full object-cover"
             />
             <span
-              className={`absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border-2 px-2.5 py-0.5 font-display text-sm sm:text-base font-black leading-none shadow-lg ${
+              className={`absolute -bottom-2 left-1/2 -translate-x-1/2 rounded-full border-2 px-3 py-1 font-display text-base sm:text-lg font-black leading-none shadow-lg tabular-nums ${
                 seat.eliminated
                   ? 'border-slate-500 bg-slate-900 text-slate-400'
                   : seat.life <= 5
@@ -3089,93 +3120,73 @@ export function DuelBoard() {
             )}
           </div>
 
-          {/* Right Phase Diamond */}
-          <span
-            className={`hidden sm:inline-block h-2 w-2 rotate-45 border ${
-              isActive && arena.phase === 'MAIN_2'
-                ? 'border-sky-200 bg-[#38bdf8] shadow-[0_0_8px_#38bdf8]'
-                : 'border-white/25 bg-black/70'
-            }`}
-          />
-        </div>
       </button>
     );
 
-    // MTG Arena Back Row (Lands on LEFT, Artifacts/Non-creatures on RIGHT — Screenshots 1, 4, 5!)
+    // One line on desktop; phones break a long row in two so cards stay readable.
+    const rowStyle = (count: number, tile: string, phoneMax: number) =>
+      ({
+        '--n': Math.max(1, !isDesktop && count > phoneMax ? Math.ceil(count / 2) : count),
+        '--tile': `var(${tile})`,
+        flexWrap: isDesktop ? 'nowrap' : 'wrap',
+      }) as React.CSSProperties;
+
+    // Back row: lands left, portrait and life in the middle, everything else right.
     const renderBackRow = () => (
-      <div className="flex w-full flex-wrap items-center justify-between gap-2 px-2 sm:px-4">
-        <div className="flex flex-wrap items-center justify-start gap-2">
+      <div
+        className="grid w-full items-center gap-3 md:gap-6"
+        style={{
+          // Phones give each side room in proportion to its cards; desktop keeps the portrait centred.
+          gridTemplateColumns: isDesktop
+            ? 'minmax(0,1fr) auto minmax(0,1fr)'
+            : `minmax(0,${Math.min(3, landStacks.length) + 1}fr) auto minmax(0,${Math.min(3, artifactGroups.length) + 1}fr)`,
+        }}
+      >
+        <div className="duel-row justify-end" style={rowStyle(landStacks.length, '--tile-back', 3)}>
           {landStacks.map(renderLandStack)}
         </div>
-        {artifactGroups.length > 0 && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {artifactGroups.map(renderPermanentGroup)}
-          </div>
-        )}
+        <div className="relative">
+          {renderLifeMedallion()}
+          {isHumanSeat && getTotalMana(seat.manaPool) > 0 && (
+            <div
+              title="Mana disponível"
+              className="absolute left-full top-0 z-20 ml-1 flex -translate-y-1/2 items-center gap-1.5 rounded-full border border-[#d6a954]/60 bg-black/90 px-2.5 py-1 shadow-lg"
+            >
+              {MANA_ORDER.filter((c) => seat.manaPool[c] > 0).map((c) => (
+                <span
+                  key={c}
+                  className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-white"
+                >
+                  <MtgManaIcon color={c} size="sm" />
+                  {seat.manaPool[c] > 1 && <span>×{seat.manaPool[c]}</span>}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="duel-row justify-start" style={rowStyle(artifactGroups.length, '--tile-back', 3)}>
+          {artifactGroups.map(renderPermanentGroup)}
+        </div>
       </div>
     );
 
-    // MTG Arena Front Row (Creatures facing center across the battlefield!)
+    // Front row: creatures facing the centre line. Keeps its height while empty.
     const renderCreatureRow = () => (
-      <div className="flex w-full flex-wrap items-center justify-center gap-2.5 sm:gap-3 px-2">
+      <div
+        className="duel-row min-h-[calc(var(--tile-front)*1.12)] w-full justify-center"
+        style={rowStyle(creatureGroups.length, '--tile-front', 5)}
+      >
         {creatureGroups.map(renderPermanentGroup)}
       </div>
     );
 
-    const allDisplayGroups = [...creatureGroups, ...artifactGroups];
-    const activeExpandedGroup =
-      expandedGroup && expandedGroup.seatId === seatId
-        ? allDisplayGroups.find(
-            (g) => g.key === expandedGroup.key && g.perms.length > 1
-          )
-        : undefined;
-
-    return (
+    const opponentHeader = !isHumanSeat && (
       <div
-        key={seatId}
-        data-seat-id={seatId}
-        className={`relative flex h-full flex-col justify-between overflow-hidden border transition-colors ${
-          arena.format === '1V1'
-            ? 'min-h-[215px] sm:min-h-[300px] md:min-h-0'
-            : 'min-h-[255px] sm:min-h-[310px] md:min-h-0'
-        } ${
-          seat.eliminated
-            ? 'border-black/80 opacity-45 grayscale'
-            : dragAttack && isEnemy && dragAttack.hoverSeatId === seatId
-              ? 'border-orange-400 ring-2 ring-inset ring-orange-400 shadow-[inset_0_0_38px_rgba(251,146,60,0.45)]'
-              : dragAttack && isEnemy
-                ? 'border-amber-400/75 shadow-[inset_0_0_24px_rgba(251,191,36,0.22)]'
-                : isSeatFxHighlighted
-                  ? 'border-[#5ec2e6] shadow-[inset_0_0_28px_rgba(94,194,230,0.34)]'
-                  : isActive
-                    ? PHASE_META[arena.phase]?.tone === 'combat'
-                      ? 'border-orange-400/85 shadow-[inset_0_0_26px_rgba(251,146,60,0.28)]'
-                      : 'border-[#d6a954]/80 shadow-[inset_0_0_24px_rgba(214,169,84,0.22)]'
-                    : isTargetedEnemy
-                      ? 'border-rose-400/90 shadow-[inset_0_0_18px_rgba(244,63,94,0.22)]'
-                      : 'border-black/90'
+        className={`relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2.5 ${
+          facesUp ? 'pb-1.5' : isDesktop && arena.format !== '1V1' ? 'pt-12' : 'pt-1.5'
         }`}
       >
-        {dragAttack && isEnemy && dragAttack.hoverSeatId === seatId && (
-          <div className="pointer-events-none absolute inset-x-0 top-1/2 z-40 flex -translate-y-1/2 justify-center">
-            <span className="rounded-full border border-orange-300 bg-orange-950/92 px-3 py-1 font-display text-[11px] font-extrabold uppercase tracking-wide text-orange-100 shadow-2xl">
-              Solte para atacar {seat.name}
-            </span>
-          </div>
-        )}
-        <PlaymatBackdrop theme={playmatTheme} />
-
-        {/* Subtle edge vignettes for card contrast */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/80 via-black/30 to-transparent"
-        />
-
-        {/* OPPONENT HEADER: Name Left, Centered MTG Arena Portrait+Life Orb, Compact Zones Right */}
-        {!isHumanSeat && (
-          <div className="relative z-10 grid grid-cols-3 items-start gap-1 px-2.5 pt-1.5">
-            {/* Left: Opponent Nameplate + Commander Identity (like "duja · A Rainha Borg" in Screenshot 1!) */}
-            <div className="min-w-0">
+            <div className="flex min-w-0 justify-end">
               <div className="inline-flex max-w-full flex-col rounded-lg border border-white/10 bg-black/65 px-2.5 py-1 backdrop-blur-md">
                 <p className="truncate font-display text-xs font-bold text-white">
                   {seat.name}
@@ -3202,17 +3213,33 @@ export function DuelBoard() {
               </div>
             </div>
 
-            {/* Center: MTG Arena Portrait + Circular Life Orb */}
-            <div className="flex justify-center pt-0.5">
-              {renderLifeMedallion()}
+            {/* Face-down hand peeking from the edge of the table */}
+            <div
+              data-opp-hand={seatId}
+              title={`${seat.hand.length} carta(s) na mão`}
+              className="flex h-8 min-w-[72px] items-end justify-center md:h-10"
+            >
+              {seat.hand.slice(0, 10).map((id, i, all) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={id}
+                  src={MTG_CARD_BACK_SVG}
+                  alt=""
+                  className="h-14 w-10 shrink-0 rounded-[4px] border border-black/70 shadow-md md:h-[70px] md:w-[50px]"
+                  style={{
+                    marginLeft: i === 0 ? 0 : -24,
+                    rotate: `${(i - (all.length - 1) / 2) * (facesUp ? 4 : -4)}deg`,
+                    translate: `0 ${facesUp ? 55 : 0}%`,
+                  }}
+                />
+              ))}
             </div>
 
-            {/* Right: Compact Opponent Deck / Graveyard / Exile / Hand Badges */}
-            <div className="flex flex-wrap items-center justify-end gap-1 text-[10px]">
-              <span className="rounded-md border border-white/15 bg-black/75 px-2 py-1 font-mono font-bold text-slate-200">
+            <div className="flex flex-wrap items-center justify-start gap-1 text-[10px]">
+              <span className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-200">
                 Mão {seat.hand.length}
               </span>
-              <span className="rounded-md border border-white/15 bg-black/75 px-2 py-1 font-mono font-bold text-slate-300">
+              <span className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300">
                 GRIM {seat.deck.length}
               </span>
               <button
@@ -3224,7 +3251,7 @@ export function DuelBoard() {
                       : { seatId, zone: 'GRAVEYARD' }
                   )
                 }
-                className="rounded-md border border-white/15 bg-black/75 px-2 py-1 font-mono font-bold text-slate-300 hover:border-[#5ec2e6] hover:text-[#5ec2e6]"
+                className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300 hover:border-[#5ec2e6] hover:text-[#5ec2e6]"
               >
                 CEM {seat.graveyard.length}
               </button>
@@ -3237,7 +3264,7 @@ export function DuelBoard() {
                       : { seatId, zone: 'EXILE' }
                   )
                 }
-                className="hidden sm:inline-block rounded-md border border-white/15 bg-black/75 px-2 py-1 font-mono font-bold text-slate-300 hover:border-fuchsia-400 hover:text-fuchsia-300"
+                className="hidden sm:inline-block rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300 hover:border-fuchsia-400 hover:text-fuchsia-300"
               >
                 EXÍLIO {seat.exile.length}
               </button>
@@ -3260,55 +3287,140 @@ export function DuelBoard() {
                 </button>
               )}
             </div>
+      </div>
+    );
+
+    const allDisplayGroups = [...creatureGroups, ...artifactGroups];
+    const activeExpandedGroup =
+      expandedGroup && expandedGroup.seatId === seatId
+        ? allDisplayGroups.find(
+            (g) => g.key === expandedGroup.key && g.perms.length > 1
+          )
+        : undefined;
+
+    return (
+      <div
+        key={seatId}
+        data-seat-id={seatId}
+        className={`duel-seat relative flex h-full min-h-0 flex-col justify-between overflow-hidden ${
+          seat.eliminated ? 'opacity-45 grayscale' : ''
+        }`}
+        style={
+          (isDesktop
+            ? arena.format === '1V1'
+              ? {
+                  '--tile-front': '16.5dvh',
+                  '--tile-back': '10.5dvh',
+                  '--hand-w': 'clamp(84px, 14dvh, 168px)',
+                }
+              : {
+                  '--tile-front': '11.5dvh',
+                  '--tile-back': '8dvh',
+                  '--hand-w': 'clamp(76px, 11.5dvh, 132px)',
+                }
+            : {
+                '--tile-front': 'min(21vw, 10.5dvh)',
+                '--tile-back': 'min(14vw, 7dvh)',
+                '--hand-w': 'min(24vw, 14dvh)',
+              }) as React.CSSProperties
+        }
+      >
+        {dragAttack && isEnemy && dragAttack.hoverSeatId === seatId && (
+          <div className="pointer-events-none absolute inset-x-0 top-1/2 z-40 flex -translate-y-1/2 justify-center">
+            <span className="rounded-full border border-orange-300 bg-orange-950/92 px-3 py-1 font-display text-[11px] font-extrabold uppercase tracking-wide text-orange-100 shadow-2xl">
+              Solte para atacar {seat.name}
+            </span>
           </div>
         )}
+        <PlaymatBackdrop theme={playmatTheme} seam={facesUp ? 'top' : 'bottom'} />
 
-        {/* MTG ARENA 2-ROW BATTLEFIELD:
-            - Opponent: Back Row (Lands Left / Artifacts Right) ABOVE Front Row (Creatures facing center)
-            - Player:   Front Row (Creatures facing center) ABOVE Back Row (Lands Left / Artifacts Right) */}
+        {/* Whose turn it is, targets and effects: a soft light on the mat instead of borders */}
         <div
-          className={`relative z-10 flex flex-1 flex-col gap-2 overflow-visible px-2 py-1.5 ${
-            isHumanSeat ? 'justify-between pt-2.5' : 'justify-between pb-2.5'
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 transition-shadow duration-500 ${
+            seat.eliminated
+              ? ''
+              : dragAttack && isEnemy && dragAttack.hoverSeatId === seatId
+                ? 'shadow-[inset_0_0_90px_rgba(251,146,60,0.6)]'
+                : dragAttack && isEnemy
+                  ? 'shadow-[inset_0_0_60px_rgba(251,191,36,0.3)]'
+                  : isSeatFxHighlighted
+                    ? 'shadow-[inset_0_0_70px_rgba(94,194,230,0.35)]'
+                    : isActive
+                      ? PHASE_META[arena.phase]?.tone === 'combat'
+                        ? 'shadow-[inset_0_0_80px_rgba(251,146,60,0.32)]'
+                        : 'shadow-[inset_0_0_80px_rgba(214,169,84,0.24)]'
+                      : isTargetedEnemy && arena.format !== '1V1'
+                        ? 'shadow-[inset_0_0_60px_rgba(244,63,94,0.3)]'
+                        : ''
+          }`}
+        />
+
+        {!facesUp && opponentHeader}
+
+        {/* Two rows: creatures face the centre line, lands and support sit behind them */}
+        <div
+          className={`relative z-10 flex min-h-0 flex-1 flex-col justify-evenly gap-1.5 px-2 md:px-4 ${
+            facesUp ? 'pt-3' : 'pb-3'
           }`}
         >
-          {isHumanSeat ? (
-            <>
-              {creatures.length > 0 ? renderCreatureRow() : <div className="min-h-[16px]" />}
-              {(landStacks.length > 0 || artifacts.length > 0) && renderBackRow()}
-            </>
-          ) : (
-            <>
-              {(landStacks.length > 0 || artifacts.length > 0) && renderBackRow()}
-              {creatures.length > 0 ? renderCreatureRow() : <div className="min-h-[16px]" />}
-            </>
-          )}
+          {facesUp ? renderCreatureRow() : renderBackRow()}
+          {facesUp ? renderBackRow() : renderCreatureRow()}
         </div>
+
+        {facesUp && opponentHeader}
 
         {/* HUMAN PLAYER BOTTOM STAGE: Centered Life Medallion + Left Zones + Fanned Hand + Glowing Commander Slot */}
         {isHumanSeat && (
           <div className="relative z-20 flex flex-col">
-            {/* Centered Player Portrait + Life Orb + Floating Mana Strip */}
-            <div className="pointer-events-none relative flex items-center justify-center px-3 -mb-3">
-              <div className="pointer-events-auto">{renderLifeMedallion()}</div>
-              {getTotalMana(seat.manaPool) > 0 && (
-                <div className="pointer-events-auto absolute right-3 bottom-2 flex items-center gap-1.5 rounded-full border border-[#d6a954]/50 bg-black/85 px-2.5 py-1 shadow-lg">
-                  {MANA_ORDER.filter((c) => seat.manaPool[c] > 0).map((c) => (
-                    <span
-                      key={c}
-                      className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-white"
-                    >
-                      <MtgManaIcon color={c} size="sm" />
-                      {seat.manaPool[c] > 1 && <span>×{seat.manaPool[c]}</span>}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-end justify-between gap-2 px-2 pb-1">
+            <div
+              className={`grid grid-cols-[auto_minmax(0,1fr)] items-end gap-1.5 px-2 md:gap-2 md:px-3 ${
+                arena.format === '1V1'
+                  ? 'md:grid-cols-[minmax(248px,auto)_minmax(0,1fr)_248px]'
+                  : 'md:grid-cols-[auto_minmax(0,1fr)_248px]'
+              }`}
+            >
               {/* Bottom-Left: Deck / Graveyard / Exile + Player Nameplate (Screenshot 1 bottom-left!) */}
-              <div className="flex shrink-0 items-end gap-1.5">
-                <div className="flex flex-col items-center">
+              <div className="flex shrink-0 items-end gap-1.5 pb-2">
+                {/* Command zone: glows when the commander can be cast */}
+                {commanderCard && (
+                  <button
+                    type="button"
+                    onMouseEnter={() =>
+                      setHoveredCard({
+                        card: commanderCard,
+                        seatName: `Zona de Comando${
+                          seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
+                        }`,
+                      })
+                    }
+                    onMouseLeave={() => setHoveredCard(null)}
+                    onClick={() => {
+                      if (canCastMyCommander && arena.stack.length === 0) {
+                        playSfx('MUGIC');
+                        applyArenaUpdate(arenaCastCommanderSmart(arena, 'PLAYER'));
+                      }
+                    }}
+                    className="flex shrink-0 flex-col items-center"
+                  >
+                    <span className="relative z-10 mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-[#f0cb7f]">
+                      👑 COM{seat.commanderTax > 0 ? `+${seat.commanderTax}` : ''}
+                    </span>
+                    <div
+                      className={`w-[42px] md:w-[clamp(60px,8.6dvh,92px)] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
+                        canCastMyCommander && arena.stack.length === 0
+                          ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] cursor-pointer'
+                          : seat.commanderInZone
+                            ? 'border-[#d6a954]/80'
+                            : 'border-slate-700 opacity-35'
+                      }`}
+                    >
+                      <RealMtgCard card={commanderCard} size="normal" />
+                    </div>
+                  </button>
+                )}
+
+                <div data-deck-pile="PLAYER" className="flex flex-col items-center">
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-200">
                     GRIM {seat.deck.length}
                   </span>
@@ -3318,7 +3430,7 @@ export function DuelBoard() {
                     alt="Grimório"
                     loading="lazy"
                     decoding="async"
-                    className="h-[58px] w-[42px] sm:h-[68px] sm:w-[49px] rounded-[5px] border border-[#d6a954]/35 shadow-md"
+                    className="aspect-[5/7] w-[26px] md:w-[clamp(38px,5.6dvh,60px)] rounded-[5px] border border-[#d6a954]/35 shadow-md"
                   />
                 </div>
 
@@ -3336,7 +3448,7 @@ export function DuelBoard() {
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-300 group-hover:text-[#5ec2e6]">
                     CEM {seat.graveyard.length}
                   </span>
-                  <div className="flex h-[58px] w-[42px] sm:h-[68px] sm:w-[49px] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
+                  <div className="flex aspect-[5/7] w-[26px] md:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
                     {seat.graveyard.length > 0 ? (
                       <RealMtgCard
                         card={
@@ -3363,12 +3475,14 @@ export function DuelBoard() {
                         : { seatId, zone: 'EXILE' }
                     )
                   }
-                  className="group hidden md:flex flex-col items-center"
+                  className={`group hidden flex-col items-center ${
+                    arena.format === '1V1' ? 'md:flex' : '2xl:flex'
+                  }`}
                 >
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-300 group-hover:text-fuchsia-300">
                     EXÍLIO {seat.exile.length}
                   </span>
-                  <div className="flex h-[58px] w-[42px] sm:h-[68px] sm:w-[49px] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
+                  <div className="flex aspect-[5/7] w-[26px] md:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
                     {seat.exile.length > 0 ? (
                       <RealMtgCard
                         card={
@@ -3385,9 +3499,11 @@ export function DuelBoard() {
                 </button>
               </div>
 
-              {/* Center: Classic MTG Arena Fanned Hand (touch-friendly horizontal scroll on mobile) */}
-              <div className="flex min-w-0 flex-1 items-end justify-start overflow-x-auto overflow-y-visible px-1.5 pb-1 pt-2.5 sm:justify-center sm:px-2 sm:pt-4 [scrollbar-width:none]">
-                <div className="flex items-end gap-1 px-1 sm:gap-0 sm:px-2">
+              {/* Fanned hand */}
+              <div
+                className="duel-hand"
+                style={{ '--n': seat.hand.length } as React.CSSProperties}
+              >
                   {seat.hand.map((handId, idx) => {
                     const card = CARDS_BY_ID.get(extractCardId(handId));
                     if (!card) return null;
@@ -3472,68 +3588,24 @@ export function DuelBoard() {
                         }
                         onMouseLeave={() => setHoveredCard(null)}
                         onClick={playFromHand}
-                        style={{
-                          marginLeft:
-                            idx === 0
-                              ? 0
-                              : arena.format === '1V1'
-                                ? -18
-                                : -24,
-                        }}
-                        className={`relative shrink-0 cursor-pointer transition-all duration-150 active:scale-95 hover:-translate-y-4 sm:hover:-translate-y-6 hover:z-40 hover:scale-105 ${
-                          arena.format === '1V1'
-                            ? 'w-[90px] sm:w-[118px] lg:w-[132px]'
-                            : 'w-[78px] sm:w-[92px] lg:w-[102px]'
-                        } ${
+                        data-hand-id={handId}
+                        style={
+                          {
+                            '--fan': idx - (seat.hand.length - 1) / 2,
+                          } as React.CSSProperties
+                        }
+                        className={`duel-hand-card shrink-0 cursor-pointer rounded-[7px] ${
                           canDrop || canCast
-                            ? '-translate-y-2 ring-2 ring-[#38bdf8] rounded-[7px] shadow-[0_0_18px_rgba(56,189,248,0.75)]'
-                            : 'translate-y-1 opacity-95'
+                            ? 'is-playable ring-2 ring-[#38bdf8] shadow-[0_0_18px_rgba(56,189,248,0.75)]'
+                            : ''
                         } ${scan?.quality === 'PRISMATIC' ? 'ring-[#d6a954]' : ''}`}
                       >
                         <RealMtgCard card={card} size="normal" />
                       </div>
                     );
                   })}
-                </div>
               </div>
 
-              {/* Bottom-Right: Glowing Commander Zone Card beside Hand (only in Commander / Story matches) */}
-              {commanderCard && (
-                <button
-                  type="button"
-                  onMouseEnter={() =>
-                    setHoveredCard({
-                      card: commanderCard,
-                      seatName: `Zona de Comando${
-                        seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
-                      }`,
-                    })
-                  }
-                  onMouseLeave={() => setHoveredCard(null)}
-                  onClick={() => {
-                    if (canCastMyCommander && arena.stack.length === 0) {
-                      playSfx('MUGIC');
-                      applyArenaUpdate(arenaCastCommanderSmart(arena, 'PLAYER'));
-                    }
-                  }}
-                  className="flex shrink-0 flex-col items-center"
-                >
-                  <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-[#f0cb7f]">
-                    👑 COM{seat.commanderTax > 0 ? `+${seat.commanderTax}` : ''}
-                  </span>
-                  <div
-                    className={`w-[76px] sm:w-[92px] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
-                      canCastMyCommander && arena.stack.length === 0
-                        ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] -translate-y-2 cursor-pointer'
-                        : seat.commanderInZone
-                          ? 'border-[#d6a954]/80'
-                          : 'border-slate-700 opacity-35'
-                    }`}
-                  >
-                    <RealMtgCard card={commanderCard} size="normal" />
-                  </div>
-                </button>
-              )}
             </div>
           </div>
         )}
@@ -3596,10 +3668,10 @@ export function DuelBoard() {
   );
 
   return (
-    <div data-duel-board="true" className="space-y-2.5">
+    <div data-duel-board="true" className={arena ? undefined : 'space-y-2.5'}>
       {/* In-Game Menu Drawer (only during a live match) */}
       {arena && showConfigDrawer && (
-        <section className="game-surface-gold rounded-[9px] p-4 space-y-3.5">
+        <section className="game-surface-gold fixed inset-x-2 top-2 z-[70] mx-auto max-h-[calc(100dvh-16px)] max-w-[1200px] space-y-3.5 overflow-y-auto rounded-[9px] p-4 shadow-2xl">
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#c99a45]/25 pb-3">
             <div className="flex flex-wrap items-center gap-2.5">
               {storyChapter ? (
@@ -3676,6 +3748,12 @@ export function DuelBoard() {
                   Mapa da História
                 </Link>
               )}
+              <Link
+                href="/"
+                className="game-btn-bevel inline-flex items-center gap-1.5 rounded-[6px] border-rose-400/50 border-b-[#0a0d13] bg-[#1d1218] px-3 py-1.5 font-display text-[11px] font-bold text-rose-100 hover:border-rose-300"
+              >
+                Sair do duelo
+              </Link>
               <GameButton
                 variant="ghost"
                 size="sm"
@@ -4689,66 +4767,53 @@ export function DuelBoard() {
           </div>
         </div>
       ) : (
-        /* FULL-VIEWPORT RESPONSIVE EDHPLAY TABLETOP + FLUID MTG ARENA AUTOMATION */
-        <div className="relative w-full space-y-1.5">
-          {/* Dedicated Top Bar: Phase/Turn HUD + Live Action Ticker + Automation Toggles + Speed */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-gradient-to-r from-[#111620] via-[#0d1420] to-[#111620] px-2.5 py-1.5 text-[11px] shadow-[0_10px_30px_rgba(0,0,0,0.45)]">
-            {/* Phase / Turn HUD chip — always visible (color-coded by phase tone) */}
-            <div
-              key={`hud-${arena.turn}-${arena.activeSeatId}-${arena.phase}`}
-              title={`Turno ${arena.turn} · ${liveActiveIsPlayer ? 'Sua vez' : (liveActiveSeat?.name ?? 'NPC')} · ${livePhaseMeta.label}`}
-              className={`arena-turn-flash flex shrink-0 items-center gap-2 rounded-lg border px-2.5 py-1 ${
-                livePhaseMeta.tone === 'combat'
-                  ? 'border-orange-400/60 bg-orange-950/50'
-                  : livePhaseMeta.tone === 'main'
-                    ? 'border-[#d6a954]/50 bg-[#1a1408]/80'
-                    : 'border-white/10 bg-black/40'
-              }`}
-            >
+        /* The table fills the screen; HUD, actions and dialogs float over it */
+        <div className="relative flex min-h-dvh w-full flex-col overflow-hidden md:h-dvh md:min-h-0">
+          {/* Slim HUD: menu, log, whose turn it is and what just happened */}
+          <div className="z-40 flex shrink-0 items-center gap-1.5 p-1.5 md:absolute md:left-0 md:top-0 md:max-w-[calc(50%-90px)] md:p-2.5">
+              <button
+                type="button"
+                onClick={() => setShowConfigDrawer((v) => !v)}
+                title="Menu / Configurar Mesa"
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-black/65 px-2.5 font-display text-xs font-semibold text-slate-200 hover:border-[#d6a954]"
+              >
+                <Menu className="h-4 w-4" />
+                <span className="hidden">Menu</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowLogDrawer((v) => !v)}
+                title="Abrir Log & Triggers [L]"
+                className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/12 bg-black/65 px-2.5 font-display text-xs font-semibold text-slate-200 hover:border-[#5ec2e6]"
+              >
+                <MessageSquare className="h-4 w-4" />
+                <span className="hidden">Log</span>
+                <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-[#5ec2e6]">
+                  {arena.log.length}
+                </span>
+              </button>
+
               <span
-                className={`flex h-6 w-6 items-center justify-center rounded-md ${
-                  livePhaseMeta.tone === 'combat'
-                    ? 'bg-orange-400/90 text-[#1a0f00]'
-                    : 'bg-[#d6a954]/90 text-[#0a0d13]'
+                key={`hud-${arena.turn}-${arena.activeSeatId}`}
+                title={`Turno ${arena.turn} · ${livePhaseMeta.label}`}
+                className={`arena-turn-flash inline-flex h-9 min-w-0 items-center gap-1.5 rounded-lg border px-2.5 font-display text-xs font-bold ${
+                  liveActiveIsPlayer
+                    ? 'border-sky-300/50 bg-sky-950/75 text-sky-100'
+                    : 'border-rose-300/50 bg-rose-950/75 text-rose-100'
                 }`}
               >
-                {livePhaseMeta.tone === 'combat' ? (
-                  <Swords className="h-3.5 w-3.5" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" />
-                )}
+                <span className="font-mono">T{arena.turn}</span>
+                <span className="max-w-[90px] truncate">
+                  {arena.activeSeatId === 'PLAYER'
+                    ? 'Você'
+                    : (liveActiveSeat?.name.split(' ')[0] ?? 'NPC')}
+                </span>
+                <span className="truncate text-white/70 md:hidden">
+                  {livePhaseMeta.short}
+                </span>
               </span>
-              <div className="leading-tight">
-                <p className="flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-wider text-slate-400">
-                  Turno {arena.turn}
-                  <span
-                    className={`rounded px-1 py-0.5 text-[8.5px] font-black tracking-normal ${
-                      liveActiveIsPlayer
-                        ? 'bg-[#d6a954] text-[#0a0d13]'
-                        : 'bg-rose-500/85 text-white'
-                    }`}
-                  >
-                    {liveActiveIsPlayer
-                      ? 'VOCÊ'
-                      : liveActiveSeat?.name.split(' ')[0] ?? 'NPC'}
-                  </span>
-                </p>
-                <p
-                  className={`font-display text-[11px] font-extrabold ${
-                    livePhaseMeta.tone === 'combat'
-                      ? 'text-orange-200'
-                      : livePhaseMeta.tone === 'main'
-                        ? 'text-[#f0cb7f]'
-                        : 'text-slate-200'
-                  }`}
-                >
-                  {livePhaseMeta.label}
-                </p>
-              </div>
-            </div>
-
-            {/* Left: Dedicated Live Action & NPC Ticker (NEVER covers battlefield cards!) */}
-            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+            <div className="hidden min-w-0 max-w-[270px] items-center gap-2 overflow-hidden rounded-full border border-white/10 bg-black/60 px-3 py-1.5 lg:flex">
               {llmBossBanner && (
                 <span
                   title={
@@ -4756,7 +4821,7 @@ export function DuelBoard() {
                       ? `IA ao vivo (${llmBossBanner.provider?.toUpperCase() ?? 'LLM'}) · Nível ${arena.difficulty}★`
                       : 'Fallback tático local (defina DEEPSEEK_API_KEY em .env.local para IA ao vivo)'
                   }
-                  className="hidden shrink-0 items-center gap-1 rounded border border-[#5ec2e6]/45 bg-[#0c1a2a]/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#9be3ff] md:inline-flex"
+                  className="hidden shrink-0 items-center gap-1 rounded border border-[#5ec2e6]/45 bg-[#0c1a2a]/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#9be3ff]"
                 >
                   {arena.difficulty}★{' '}
                   {llmBossBanner.source === 'LLM'
@@ -4793,8 +4858,33 @@ export function DuelBoard() {
               )}
             </div>
 
-            {/* Right: Automation Toggles + 4-Step Speed Selector (0.75x / 1x / 1.5x / Turbo) */}
-            <div className="flex flex-wrap items-center gap-1.5">
+          </div>
+
+          {/* Automation and speed, tucked behind one button */}
+          <div className="absolute right-0 top-0 z-[46] p-1.5 md:p-2.5">
+            <button
+              type="button"
+              aria-expanded={showAutomation}
+              title="Automação e velocidade"
+              onClick={() => setShowAutomation((v) => !v)}
+              className={`ml-auto flex h-9 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-bold ${
+                showAutomation
+                  ? 'border-[#d6a954] bg-[#1a1408] text-[#f0cb7f]'
+                  : 'border-white/12 bg-black/65 text-slate-200 hover:border-[#d6a954]'
+              }`}
+            >
+              <Settings2 className="h-4 w-4" />
+              {autoPrefs.holdPriority
+                ? 'Prioridade'
+                : autoPrefs.autoPassTurn
+                  ? 'Auto-Pass'
+                  : autoPrefs.speed === 'TURBO'
+                    ? 'Turbo'
+                    : autoPrefs.speed}
+            </button>
+            {showAutomation && (
+              <div className="mt-1.5 w-56 rounded-xl border border-white/15 bg-[#0c1018]/97 p-2 shadow-2xl">
+            <div className="flex flex-col gap-1.5">
               <button
                 type="button"
                 onClick={() =>
@@ -4804,7 +4894,7 @@ export function DuelBoard() {
                     holdPriority: !p.autoPassTurn ? false : p.holdPriority,
                   }))
                 }
-                className={`rounded-md border px-2 py-0.5 font-display text-[11px] font-semibold transition ${
+                className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.autoPassTurn
                     ? 'border-[#5ec2e6]/70 bg-[#5ec2e6]/15 text-[#5ec2e6]'
                     : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
@@ -4817,7 +4907,7 @@ export function DuelBoard() {
                 onClick={() =>
                   setAutoPrefs((p) => ({ ...p, resolveAll: !p.resolveAll }))
                 }
-                className={`rounded-md border px-2 py-0.5 font-display text-[11px] font-semibold transition ${
+                className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.resolveAll
                     ? 'border-emerald-400/60 bg-emerald-950/50 text-emerald-300'
                     : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
@@ -4831,7 +4921,7 @@ export function DuelBoard() {
                 onClick={() =>
                   setAutoPrefs((p) => ({ ...p, autoAbilities: !p.autoAbilities }))
                 }
-                className={`rounded-md border px-2 py-0.5 font-display text-[11px] font-semibold transition ${
+                className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.autoAbilities
                     ? 'border-amber-400/70 bg-amber-500/15 text-[#f0cb7f]'
                     : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
@@ -4848,7 +4938,7 @@ export function DuelBoard() {
                     autoPassTurn: !p.holdPriority ? false : p.autoPassTurn,
                   }))
                 }
-                className={`rounded-md border px-2 py-0.5 font-display text-[11px] font-semibold transition ${
+                className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.holdPriority
                     ? 'border-[#d6a954]/70 bg-[#d6a954]/15 text-[#f0cb7f]'
                     : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
@@ -4864,7 +4954,7 @@ export function DuelBoard() {
                       key={spd}
                       type="button"
                       onClick={() => setAutoPrefs((p) => ({ ...p, speed: spd }))}
-                      className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold transition ${
+                      className={`flex-1 rounded px-1.5 py-1.5 font-mono text-[11px] font-bold transition ${
                         autoPrefs.speed === spd
                           ? 'bg-[#d6a954] text-[#0a0d13]'
                           : 'text-slate-400 hover:text-white'
@@ -4880,6 +4970,8 @@ export function DuelBoard() {
                 )}
               </div>
             </div>
+              </div>
+            )}
           </div>
 
           {/* Roguelike Tower 3-Slot Random Modifiers Bar */}
@@ -5067,7 +5159,8 @@ export function DuelBoard() {
           )}
 
           {/* MOBILE SEAT SWITCHER BAR (< md) */}
-          <div className="mb-1 flex items-center gap-1.5 overflow-x-auto md:hidden">
+          {!isDesktop && arena.format !== '1V1' && (
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-1.5 pb-1">
             {orderedQuadrantSeats
               .filter((sid) => sid !== 'PLAYER')
               .map((sid) => {
@@ -5101,11 +5194,12 @@ export function DuelBoard() {
                 );
               })}
           </div>
+          )}
 
           {/* ANIMATED TABLETOP STAGE CONTAINER */}
           <div
             ref={stageRef}
-            className={`relative overflow-hidden rounded-xl border border-black bg-black shadow-2xl ${
+            className={`relative min-h-[520px] flex-1 overflow-hidden bg-black md:min-h-0 ${
               shaking ? 'arena-shake' : ''
             }`}
           >
@@ -5115,28 +5209,7 @@ export function DuelBoard() {
               eventQueue={arena.eventQueue}
               stack={arena.stack}
               speed={autoPrefs.speed}
-              previewAttackers={isAttackStep ? selectedAttackers : []}
-              previewDefenderSeatId={isAttackStep ? targetSeatId : null}
-              liveCombatAttackers={arena.combat.attackers}
-              liveCombatAttackerSeatId={
-                arena.combat.attackers.length > 0 ? arena.activeSeatId : null
-              }
-              liveCombatDefenderSeatId={arena.combat.defenderSeatId}
-              blockerPairs={
-                isPlayerBlocking ? playerBlockPairs : arena.combat.blockers
-              }
               playerCanRespondToStack={canRespondToEnemyStack}
-              centerPrompt={
-                isPlayerBlocking
-                  ? selectedBlockerId
-                    ? 'Clique no atacante para bloquear.'
-                    : 'Escolha bloqueadores.'
-                  : isAttackStep
-                    ? 'Escolha atacantes.'
-                    : canRespondToEnemyStack
-                      ? 'Responder à Pilha?'
-                      : null
-              }
               aiSpotlight={aiSpotlight}
               onHeavyImpact={triggerMicroShake}
               onHighlightChange={setActiveFxHighlight}
@@ -5147,24 +5220,278 @@ export function DuelBoard() {
               skipNonce={skipNonce}
             />
 
-            {/* MOBILE VIEW (< md): Focused Top Playmat + Full-Width Player Playmat */}
-            <div className="grid grid-cols-1 gap-1 md:hidden">
-              {renderSeatQuadrant(
-                arena.seats[mobileFocusSeatId] ? mobileFocusSeatId : 'AI_1'
-              )}
-              {renderSeatQuadrant('PLAYER')}
-            </div>
-
-            {/* DESKTOP FULL-HEIGHT EDHPLAY GRID (md+): balanced height leaving clean room for bottom Arena Command Bar */}
             <div
-              className={`hidden md:grid md:h-[calc(100dvh-166px)] md:min-h-[540px] ${
-                arena.format === '1V1'
-                  ? 'md:grid-cols-1 md:grid-rows-[42%_58%]'
-                  : 'md:grid-cols-2 md:grid-rows-[46%_54%]'
+              className={`grid h-full ${
+                !isDesktop
+                  ? 'absolute inset-0 grid-cols-1 grid-rows-[42%_58%]'
+                  : arena.format === '1V1'
+                    ? 'grid-cols-1 grid-rows-[43%_57%]'
+                    : 'grid-cols-2 grid-rows-[45%_55%]'
               }`}
             >
-              {orderedQuadrantSeats.map(renderSeatQuadrant)}
+              {(isDesktop
+                ? orderedQuadrantSeats
+                : [
+                    arena.seats[mobileFocusSeatId] ? mobileFocusSeatId : ('AI_1' as SeatId),
+                    'PLAYER' as SeatId,
+                  ]
+              ).map(renderSeatQuadrant)}
             </div>
+
+            {/* Glowing seams where the mats meet */}
+            <div
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-x-0 z-[5] h-[2px] bg-gradient-to-r from-transparent via-[#f2cf84]/70 to-transparent shadow-[0_0_18px_3px_rgba(242,207,132,0.35)] ${
+                !isDesktop ? 'top-[42%]' : arena.format === '1V1' ? 'top-[43%]' : 'top-[45%]'
+              }`}
+            />
+            {isDesktop && arena.format !== '1V1' && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-1/2 z-[5] w-px bg-gradient-to-b from-transparent via-[#f2cf84]/45 to-transparent"
+              />
+            )}
+
+            {/* Cards in flight, burning permanents and impact sparks (filled by useBattlefieldMotion) */}
+            <div
+              ref={motionLayerRef}
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[35] overflow-hidden"
+            />
+
+            {!isPreGamePending && !arena.winnerTeam && (
+              <TurnBanner
+                key={`${arena.turn}-${arena.activeSeatId}`}
+                turn={arena.turn}
+                name={liveActiveSeat?.name ?? 'Rival'}
+                isPlayer={arena.activeSeatId === 'PLAYER'}
+                isAlly={liveActiveIsPlayer}
+              />
+            )}
+          </div>
+
+          {/* Actions: next to the hand on desktop, a bar under the table on phones */}
+          <div className="z-40 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-[#0c1018] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] md:absolute md:bottom-3 md:right-3 md:w-[236px] md:flex-col md:items-center md:gap-2 md:border-0 md:bg-transparent md:p-0">
+            {actionPrompt && (
+              <p
+                key={actionPrompt}
+                className="fx-banner-in w-full text-center font-display text-xs font-bold text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] md:text-base"
+              >
+                {actionPrompt}
+              </p>
+            )}
+          <div className="flex min-w-0 flex-1 items-center gap-2 md:w-full md:flex-none md:flex-col md:items-stretch">
+            {isPlayerBlocking && !arena.winnerTeam ? (
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-950/85 px-3 py-1.5">
+                <Shield className="h-4 w-4 shrink-0 text-emerald-300" />
+                <span className="font-display text-xs font-bold text-emerald-100">
+                  {selectedBlockerId
+                    ? 'Clique no atacante inimigo para bloquear'
+                    : playerBlockPairs.length > 0
+                      ? `${playerBlockPairs.length} bloqueio(s) pronto(s) · Você pode jogar Instantâneas`
+                      : playerHasLegalBlocker(arena)
+                        ? 'Clique em suas criaturas para bloquear ou use Instantânea'
+                        : 'Janela de Resposta · Use uma Instantânea ou siga ao dano'}
+                </span>
+                {playerBlockPairs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPlayerBlockPairs([]);
+                      setSelectedBlockerId(null);
+                    }}
+                    className="rounded-md border border-white/15 bg-black/50 px-2 py-0.5 font-display text-[11px] text-slate-200 hover:border-rose-400"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            ) : arena.activeSeatId !== 'PLAYER' && !arena.winnerTeam ? (
+              <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[#d6a954]/40 bg-black/75 px-3 py-2">
+                <span className="font-display text-xs font-bold text-[#f0cb7f]">
+                  {canRespondToEnemyStack
+                    ? 'Responda com instantânea ou habilidade, ou deixe resolver.'
+                    : `Turno de ${arena.seats[arena.activeSeatId]?.name}`}
+                </span>
+                {!canRespondToEnemyStack && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setAiPaused((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0a0d13] px-2 py-1 font-display text-[11px] font-semibold text-white hover:border-[#d6a954]"
+                    >
+                      {aiPaused ? (
+                        <>
+                          <Play className="h-3 w-3 text-emerald-400" /> Retomar
+                        </>
+                      ) : (
+                        <>
+                          <Pause className="h-3 w-3 text-amber-300" /> Pausar
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSkipAiTurn}
+                      className="inline-flex items-center gap-1 rounded-md bg-[#d6a954] px-2.5 py-1 font-display text-[11px] font-bold text-[#0a0d13] hover:bg-[#e3ba68]"
+                    >
+                      <FastForward className="h-3 w-3" />
+                      Pular IA
+                    </button>
+                  </>
+                )}
+              </div>
+            ) : (
+              !arena.winnerTeam && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playSfx('MANA');
+                      setArena(arenaAutoTapAll(arena, 'PLAYER'));
+                    }}
+                    title="Virar todos os terrenos para gerar mana [A]"
+                    className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-[#5ec2e6]/45 bg-black/65 px-3 font-display text-xs font-bold text-[#5ec2e6] hover:bg-[#5ec2e6]/20"
+                  >
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>Gerar Mana</span>
+                  </button>
+
+                </>
+              )
+            )}
+          </div>
+
+            <div className="hidden rounded-full bg-black/55 px-2 py-1.5 md:block">
+              <PhaseTrack phase={arena.phase} isAllyTurn={liveActiveIsPlayer} />
+            </div>
+          <div className="flex flex-wrap items-center justify-end gap-2 md:w-full md:flex-col md:items-stretch">
+            {!arena.winnerTeam ? (
+              <>
+                {arena.stack.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setArena((cur) =>
+                        cur ? arenaStepStack(cur) : cur
+                      )
+                    }
+                    className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#5ec2e6] bg-[#5ec2e6] px-3.5 md:h-12 md:w-full md:justify-center font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg"
+                  >
+                    {canRespondToEnemyStack
+                      ? `Deixar Resolver (${arena.stack.length})`
+                      : `Resolver Pilha (${arena.stack.length})`}
+                  </button>
+                )}
+
+                {isPlayerBlocking && arena.stack.length === 0 && (
+                  <div className="flex items-center gap-1.5 md:[&>*]:flex-1 md:[&>*]:justify-center">
+                    <GameButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        playSfx('CLICK');
+                        const autoBlocks = arenaChooseSmartBlockers(
+                          arena,
+                          'PLAYER'
+                        );
+                        setPlayerBlockPairs(autoBlocks);
+                        setSelectedBlockerId(null);
+                      }}
+                    >
+                      <Shield className="h-3.5 w-3.5 text-emerald-300" />
+                      Auto-Bloquear
+                    </GameButton>
+                    <button
+                      type="button"
+                      onClick={handleConfirmPlayerBlocks}
+                      className={`inline-flex h-10 flex-col items-center justify-center rounded-full border px-5 font-display shadow-lg transition ${
+                        playerBlockPairs.length > 0
+                          ? 'border-emerald-300 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_0_20px_rgba(16,185,129,0.55)] hover:brightness-110'
+                          : 'border-sky-300 bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-white shadow-[0_0_20px_rgba(59,130,246,0.6)] hover:brightness-110'
+                      }`}
+                    >
+                      <span className="text-xs font-extrabold leading-none">
+                        {playerBlockPairs.length > 0
+                          ? `Confirmar bloqueios (${playerBlockPairs.length})`
+                          : 'Sem bloqueios'}
+                      </span>
+                      <span className="mt-0.5 font-mono text-[9px] text-white/80 leading-none">
+                        Para o dano
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {isAttackStep &&
+                  playerSeat?.battlefield.some((p) => arenaCanAttack(p, arena)) && (
+                    <div className="flex items-center gap-1.5 md:[&>*]:flex-1 md:[&>*]:justify-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playSfx('CLICK');
+                          setSelectedAttackers(
+                            playerSeat.battlefield
+                              .filter((p) => arenaCanAttack(p, arena))
+                              .map((p) => p.instanceId)
+                          );
+                        }}
+                        className="inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-full border border-orange-400/70 bg-orange-950/85 px-3 font-display text-xs font-bold text-orange-100 hover:bg-orange-900"
+                      >
+                        <Swords className="h-3.5 w-3.5" />
+                        Atacar Todos
+                      </button>
+                      {selectedAttackers.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            playSfx('CLICK');
+                            setSelectedAttackers([]);
+                          }}
+                          className="inline-flex h-9 items-center rounded-full border border-white/20 bg-[#141923] px-2.5 font-display text-xs font-bold text-slate-200 hover:border-white/40"
+                        >
+                          Limpar
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePhaseButton}
+                    className={`inline-flex h-10 items-center gap-1.5 rounded-full border-2 px-5 font-display text-sm font-extrabold uppercase shadow-lg transition active:scale-95 md:h-12 md:w-full md:justify-center md:rounded-full md:text-base ${
+                      isAttackStep && selectedAttackers.length > 0
+                        ? 'border-orange-300 bg-gradient-to-b from-orange-500 to-rose-600 text-white shadow-[0_0_22px_rgba(249,115,22,0.65)] hover:brightness-110'
+                        : 'border-[#ffe2a4] bg-gradient-to-b from-[#f2cf84] to-[#b98632] text-[#1a1003] shadow-[0_0_20px_rgba(214,169,84,0.45)] hover:brightness-110'
+                    }`}
+                  >
+                    <span>{primaryActionLabel}</span>
+                  </button>
+                )}
+
+                {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={handlePassFullTurn}
+                    title="Passar Turno [P]"
+                    className="inline-flex h-9 items-center justify-center rounded-full border border-white/20 bg-black/70 px-3 font-display text-xs font-bold text-slate-200 hover:border-white/35"
+                  >
+                    Passar Turno
+                  </button>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowModal(true)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#d6a954] px-4 font-display text-xs font-extrabold uppercase text-[#0a0d13]"
+              >
+                <Trophy className="h-4 w-4" />
+                Ver Resultado
+              </button>
+            )}
+          </div>
           </div>
 
           {/* INTERACTIVE COIN FLIP (CARA OU COROA) OVERLAY */}
@@ -5401,329 +5728,6 @@ export function DuelBoard() {
             </div>
           )}
 
-          {/* UNIFIED ERGONOMIC MTG ARENA COMMAND BAR (Desktop + Mobile touch-friendly) */}
-          <div className="sticky bottom-0 z-40 flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-white/15 bg-[#0c1018]/98 px-2.5 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-2xl backdrop-blur-md sm:bottom-1 sm:gap-2 sm:px-3">
-            {/* Left Group: Menu + Log + Turn & Phase Stepper */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={() => setShowConfigDrawer((v) => !v)}
-                title="Menu / Configurar Mesa"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-[#141923] px-2.5 font-display text-xs font-semibold text-slate-200 hover:border-[#d6a954]"
-              >
-                <Menu className="h-4 w-4" />
-                <span className="hidden sm:inline">Menu</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowLogDrawer((v) => !v)}
-                title="Abrir Log & Triggers [L]"
-                className="relative inline-flex h-9 items-center gap-1.5 rounded-lg border border-white/10 bg-[#141923] px-2.5 font-display text-xs font-semibold text-slate-200 hover:border-[#5ec2e6]"
-              >
-                <MessageSquare className="h-4 w-4" />
-                <span className="hidden sm:inline">Log</span>
-                <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-[#5ec2e6]">
-                  {arena.log.length}
-                </span>
-              </button>
-
-              {/* Compact Mobile Turn & Phase Pill (active-seat aware) */}
-              <span
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 font-mono text-[10px] font-bold lg:hidden ${
-                  livePhaseMeta.tone === 'combat'
-                    ? 'border-orange-400/50 bg-orange-950/50 text-orange-200'
-                    : 'border-[#d6a954]/35 bg-[#19140b] text-[#f0cb7f]'
-                }`}
-              >
-                T{arena.turn} · {livePhaseMeta.short}
-                {!liveActiveIsPlayer && liveActiveSeat
-                  ? ` · ${liveActiveSeat.name.split(' ')[0]}`
-                  : ''}
-              </span>
-
-              {/* Turn & Phase Progress Breadcrumb — all phases, active-seat aware */}
-              <div className="hidden items-center gap-1 rounded-lg border border-white/[0.07] bg-[#0a0d13] px-2.5 py-1.5 lg:flex">
-                <span className="mr-1 flex items-center gap-1 font-mono text-xs font-bold text-[#f0cb7f]">
-                  T{arena.turn}
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[9px] font-black ${
-                      liveActiveIsPlayer
-                        ? 'bg-[#d6a954] text-[#0a0d13]'
-                        : 'bg-rose-500/85 text-white'
-                    }`}
-                  >
-                    {liveActiveIsPlayer
-                      ? 'VOCÊ'
-                      : liveActiveSeat?.name.split(' ')[0] ?? 'NPC'}
-                  </span>
-                </span>
-                <div className="flex items-center gap-0.5">
-                  {PHASE_ORDER.map((ph) => {
-                    const meta = PHASE_META[ph];
-                    const idx = PHASE_ORDER.indexOf(ph);
-                    const isCurr = arena.phase === ph;
-                    const isPast = idx < livePhaseIndex;
-                    return (
-                      <span
-                        key={ph}
-                        title={meta.label}
-                        className={`rounded px-1.5 py-0.5 font-display text-[9.5px] font-bold transition-colors ${
-                          isCurr
-                            ? meta.tone === 'combat'
-                              ? 'bg-orange-400 text-[#1a0f00] shadow-[0_0_10px_rgba(251,146,60,0.55)]'
-                              : 'bg-[#d6a954] text-[#0a0d13] shadow-[0_0_10px_rgba(214,169,84,0.5)]'
-                            : isPast
-                              ? 'text-slate-300'
-                              : 'text-slate-600'
-                        }`}
-                      >
-                        {meta.short}
-                      </span>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* Center Group: Player Blocking Prompt OR Enemy Turn Controls OR Floating MTG Mana Pool */}
-            <div className="flex flex-wrap items-center gap-2">
-              {isPlayerBlocking && !arena.winnerTeam ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-400/60 bg-emerald-950/60 px-3 py-1.5">
-                  <Shield className="h-4 w-4 shrink-0 text-emerald-300" />
-                  <span className="font-display text-xs font-bold text-emerald-100">
-                    {selectedBlockerId
-                      ? 'Clique no atacante inimigo para bloquear'
-                      : playerBlockPairs.length > 0
-                        ? `${playerBlockPairs.length} bloqueio(s) pronto(s) · Você pode jogar Instantâneas`
-                        : playerHasLegalBlocker(arena)
-                          ? 'Clique em suas criaturas para bloquear ou use Instantânea'
-                          : 'Janela de Resposta · Use uma Instantânea ou siga ao dano'}
-                  </span>
-                  {playerBlockPairs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPlayerBlockPairs([]);
-                        setSelectedBlockerId(null);
-                      }}
-                      className="rounded-md border border-white/15 bg-black/50 px-2 py-0.5 font-display text-[11px] text-slate-200 hover:border-rose-400"
-                    >
-                      Limpar
-                    </button>
-                  )}
-                </div>
-              ) : arena.activeSeatId !== 'PLAYER' && !arena.winnerTeam ? (
-                <div className="flex items-center gap-2 rounded-lg border border-[#d6a954]/40 bg-[#d6a954]/10 px-3 py-1.5">
-                  <span className="font-display text-xs font-bold text-[#f0cb7f]">
-                    {canRespondToEnemyStack
-                      ? 'Responda com instantânea ou habilidade, ou deixe resolver.'
-                      : `Turno de ${arena.seats[arena.activeSeatId]?.name}`}
-                  </span>
-                  {!canRespondToEnemyStack && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setAiPaused((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0a0d13] px-2 py-1 font-display text-[11px] font-semibold text-white hover:border-[#d6a954]"
-                      >
-                        {aiPaused ? (
-                          <>
-                            <Play className="h-3 w-3 text-emerald-400" /> Retomar
-                          </>
-                        ) : (
-                          <>
-                            <Pause className="h-3 w-3 text-amber-300" /> Pausar
-                          </>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSkipAiTurn}
-                        className="inline-flex items-center gap-1 rounded-md bg-[#d6a954] px-2.5 py-1 font-display text-[11px] font-bold text-[#0a0d13] hover:bg-[#e3ba68]"
-                      >
-                        <FastForward className="h-3 w-3" />
-                        Pular IA
-                      </button>
-                    </>
-                  )}
-                </div>
-              ) : (
-                !arena.winnerTeam && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playSfx('MANA');
-                        setArena(arenaAutoTapAll(arena, 'PLAYER'));
-                      }}
-                      title="Virar todos os terrenos para gerar mana [A]"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#5ec2e6]/45 bg-[#5ec2e6]/12 px-3 font-display text-xs font-bold text-[#5ec2e6] hover:bg-[#5ec2e6]/20"
-                    >
-                      <Zap className="h-3.5 w-3.5" />
-                      <span>Gerar Mana</span>
-                    </button>
-
-                    {/* Visible Floating MTG Mana Pool with Official Icons */}
-                    <div className="flex h-9 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#0a0d13] px-3">
-                      <span className="font-mono text-[10px] uppercase text-slate-500">
-                        Mana
-                      </span>
-                      {playerSeat && getTotalMana(playerSeat.manaPool) > 0 ? (
-                        <div className="flex items-center gap-1.5">
-                          {MANA_ORDER.filter(
-                            (c) => playerSeat.manaPool[c] > 0
-                          ).map((c) => (
-                            <span
-                              key={c}
-                              className="inline-flex items-center gap-1 font-mono text-xs font-extrabold text-white"
-                            >
-                              <MtgManaIcon color={c} size="sm" />
-                              <span>{playerSeat.manaPool[c]}</span>
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="font-mono text-[11px] text-slate-600">
-                          0
-                        </span>
-                      )}
-                    </div>
-                  </>
-                )
-              )}
-            </div>
-
-            {/* Right Group: Stack Resolve + Blocker Confirm + Big Clear MTG Arena Combat & Pass Actions */}
-            <div className="flex items-center gap-2">
-              {!arena.winnerTeam ? (
-                <>
-                  {arena.stack.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setArena((cur) =>
-                          cur ? arenaStepStack(cur) : cur
-                        )
-                      }
-                      className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[#5ec2e6] bg-[#5ec2e6] px-3.5 font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg"
-                    >
-                      {canRespondToEnemyStack
-                        ? `Deixar Resolver (${arena.stack.length})`
-                        : `Resolver Pilha (${arena.stack.length})`}
-                    </button>
-                  )}
-
-                  {isPlayerBlocking && arena.stack.length === 0 && (
-                    <div className="flex items-center gap-1.5">
-                      <GameButton
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => {
-                          playSfx('CLICK');
-                          const autoBlocks = arenaChooseSmartBlockers(
-                            arena,
-                            'PLAYER'
-                          );
-                          setPlayerBlockPairs(autoBlocks);
-                          setSelectedBlockerId(null);
-                        }}
-                      >
-                        <Shield className="h-3.5 w-3.5 text-emerald-300" />
-                        Auto-Bloquear
-                      </GameButton>
-                      <button
-                        type="button"
-                        onClick={handleConfirmPlayerBlocks}
-                        className={`inline-flex h-10 flex-col items-center justify-center rounded-full border px-5 font-display shadow-lg transition ${
-                          playerBlockPairs.length > 0
-                            ? 'border-emerald-300 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_0_20px_rgba(16,185,129,0.55)] hover:brightness-110'
-                            : 'border-sky-300 bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-white shadow-[0_0_20px_rgba(59,130,246,0.6)] hover:brightness-110'
-                        }`}
-                      >
-                        <span className="text-xs font-extrabold leading-none">
-                          {playerBlockPairs.length > 0
-                            ? `Confirmar bloqueios (${playerBlockPairs.length})`
-                            : 'Sem bloqueios'}
-                        </span>
-                        <span className="mt-0.5 font-mono text-[9px] text-white/80 leading-none">
-                          Para o dano
-                        </span>
-                      </button>
-                    </div>
-                  )}
-
-                  {isAttackStep &&
-                    playerSeat?.battlefield.some((p) => arenaCanAttack(p, arena)) && (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            playSfx('CLICK');
-                            setSelectedAttackers(
-                              playerSeat.battlefield
-                                .filter((p) => arenaCanAttack(p, arena))
-                                .map((p) => p.instanceId)
-                            );
-                          }}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-orange-400/70 bg-orange-950/85 px-3 font-display text-xs font-bold text-orange-100 hover:bg-orange-900"
-                        >
-                          <Swords className="h-3.5 w-3.5" />
-                          Atacar Todos
-                        </button>
-                        {selectedAttackers.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              playSfx('CLICK');
-                              setSelectedAttackers([]);
-                            }}
-                            className="inline-flex h-9 items-center rounded-lg border border-white/20 bg-[#141923] px-2.5 font-display text-xs font-bold text-slate-200 hover:border-white/40"
-                          >
-                            Limpar
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                  {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={handlePhaseButton}
-                      className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-4 font-display text-xs font-extrabold uppercase shadow-lg transition ${
-                        isAttackStep && selectedAttackers.length > 0
-                          ? 'border-orange-300 bg-gradient-to-b from-orange-500 to-rose-600 text-white shadow-[0_0_22px_rgba(249,115,22,0.65)] hover:brightness-110'
-                          : 'border-[#d6a954] bg-[#d6a954] text-[#0a0d13] hover:bg-[#e3ba68]'
-                      }`}
-                    >
-                      <span>{primaryActionLabel}</span>
-                    </button>
-                  )}
-
-                  {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={handlePassFullTurn}
-                      title="Passar Turno [P]"
-                      className="inline-flex h-9 items-center rounded-lg border border-white/15 bg-[#141923] px-3 font-display text-xs font-bold text-slate-200 hover:border-white/35"
-                    >
-                      Passar Turno
-                    </button>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setShowModal(true)}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#d6a954] px-4 font-display text-xs font-extrabold uppercase text-[#0a0d13]"
-                >
-                  <Trophy className="h-4 w-4" />
-                  Ver Resultado
-                </button>
-              )}
-            </div>
-          </div>
-
           {/* MTG ARENA FULL CARD INSPECTION + STACKED KEYWORD GLOSSARY TOOLTIPS (Screenshot 2!) */}
           {hoveredCard && (
             <ArenaInspectOverlay
@@ -5740,7 +5744,7 @@ export function DuelBoard() {
 
           {/* Floating Combat & Triggers Log Drawer */}
           {showLogDrawer && (
-            <div className="fixed bottom-4 right-14 z-40 w-80 rounded-2xl border border-white/15 bg-[#0c1018]/96 p-3.5 shadow-2xl backdrop-blur-md">
+            <div className="fixed left-2 top-14 z-[60] w-80 rounded-2xl border border-white/15 bg-[#0c1018]/96 p-3.5 shadow-2xl backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-display text-xs font-bold text-[#d6a954] uppercase">
                   Log &amp; Triggers ({arena.log.length})
@@ -6385,7 +6389,7 @@ export function DuelBoard() {
                 d={`M ${arrow.fromX} ${arrow.fromY} Q ${midX} ${midY} ${arrow.toX} ${arrow.toY}`}
                 fill="none"
                 stroke={stroke}
-                strokeWidth={arrow.kind === 'BLOCK' ? '3.5' : '4'}
+                strokeWidth="3.5"
                 strokeDasharray={arrow.kind === 'ATTACK_PREVIEW' ? '9 6' : undefined}
                 strokeLinecap="round"
                 markerEnd={markerEnd}

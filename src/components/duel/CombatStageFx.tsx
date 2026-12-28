@@ -25,7 +25,6 @@ interface ActiveBeam {
   from: Point;
   to: Point;
   color: string;
-  dashed?: boolean;
 }
 
 interface ActivePopup {
@@ -48,14 +47,7 @@ export interface CombatStageFxProps {
   eventQueue: CombatEvent[];
   stack?: StackItem[];
   speed: AnimationSpeed;
-  previewAttackers?: string[];
-  previewDefenderSeatId?: SeatId | null;
-  liveCombatAttackers?: string[];
-  liveCombatAttackerSeatId?: SeatId | null;
-  liveCombatDefenderSeatId?: SeatId | null;
-  blockerPairs?: Array<{ attackerId: string; blockerId: string }>;
   playerCanRespondToStack?: boolean;
-  centerPrompt?: string | null;
   aiSpotlight?: { cardId?: string; label: string; actorName: string } | null;
   onHeavyImpact?: () => void;
   onHighlightChange?: (hl: { seatId?: SeatId; permId?: string } | null) => void;
@@ -85,8 +77,12 @@ function findAnchorCenter(
     }
   }
   if (!el && seatId) {
-    const nodes = container.querySelectorAll(`[data-seat-id="${seatId}"]`);
-    for (const node of Array.from(nodes)) {
+    // Aim at the player's portrait; the whole seat is only a fallback.
+    const nodes = [
+      ...container.querySelectorAll(`[data-life-orb="${seatId}"]`),
+      ...container.querySelectorAll(`[data-seat-id="${seatId}"]`),
+    ];
+    for (const node of nodes) {
       const r = node.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) {
         el = node;
@@ -165,14 +161,7 @@ export const CombatStageFx = memo(function CombatStageFx({
   eventQueue,
   stack = [],
   speed,
-  previewAttackers = [],
-  previewDefenderSeatId = null,
-  liveCombatAttackers = [],
-  liveCombatAttackerSeatId = null,
-  liveCombatDefenderSeatId = null,
-  blockerPairs = [],
   playerCanRespondToStack = false,
-  centerPrompt = null,
   aiSpotlight = null,
   onHeavyImpact,
   onHighlightChange,
@@ -188,9 +177,6 @@ export const CombatStageFx = memo(function CombatStageFx({
   const [beams, setBeams] = useState<ActiveBeam[]>([]);
   const [popups, setPopups] = useState<ActivePopup[]>([]);
   const [bursts, setBursts] = useState<ActiveBurst[]>([]);
-  const [previewBeams, setPreviewBeams] = useState<ActiveBeam[]>([]);
-  const [liveCombatBeams, setLiveCombatBeams] = useState<ActiveBeam[]>([]);
-  const [blockerBeams, setBlockerBeams] = useState<ActiveBeam[]>([]);
   const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
     w: 1200,
     h: 700,
@@ -209,107 +195,6 @@ export const CombatStageFx = memo(function CombatStageFx({
     window.addEventListener('resize', updateSize);
     return () => window.removeEventListener('resize', updateSize);
   }, [containerRef]);
-
-  // Live aiming arcs when player selects attackers
-  useEffect(() => {
-    if (previewAttackers.length === 0 || !previewDefenderSeatId) {
-      setPreviewBeams([]);
-      return;
-    }
-    const container = containerRef.current;
-    const to = findAnchorCenter(container, undefined, previewDefenderSeatId);
-    if (!to) {
-      setPreviewBeams([]);
-      return;
-    }
-    const next: ActiveBeam[] = [];
-    for (const aid of previewAttackers) {
-      const from = findAnchorCenter(container, aid, 'PLAYER');
-      if (from) {
-        next.push({
-          id: `prev_${aid}`,
-          from,
-          to,
-          color: '#d6a954',
-          dashed: true,
-        });
-      }
-    }
-    setPreviewBeams(next);
-  }, [containerRef, previewAttackers, previewDefenderSeatId]);
-
-  // Live red attack arcs when AI (or Player) has declared attackers awaiting damage resolution!
-  useEffect(() => {
-    if (
-      liveCombatAttackers.length === 0 ||
-      !liveCombatDefenderSeatId ||
-      !liveCombatAttackerSeatId
-    ) {
-      setLiveCombatBeams([]);
-      return;
-    }
-    const container = containerRef.current;
-    const to = findAnchorCenter(container, undefined, liveCombatDefenderSeatId);
-    if (!to) {
-      setLiveCombatBeams([]);
-      return;
-    }
-    const next: ActiveBeam[] = [];
-    for (const aid of liveCombatAttackers) {
-      const from = findAnchorCenter(container, aid, liveCombatAttackerSeatId);
-      if (from) {
-        next.push({
-          id: `live_${aid}`,
-          from,
-          to,
-          color: '#fb7185',
-          dashed: true,
-        });
-      }
-    }
-    setLiveCombatBeams(next);
-  }, [
-    containerRef,
-    liveCombatAttackers,
-    liveCombatAttackerSeatId,
-    liveCombatDefenderSeatId,
-  ]);
-
-  // Emerald shield arcs linking each assigned Blocker -> Attacker (MTG Arena style!)
-  useEffect(() => {
-    if (blockerPairs.length === 0) {
-      setBlockerBeams([]);
-      return;
-    }
-    const container = containerRef.current;
-    const next: ActiveBeam[] = [];
-    for (const pair of blockerPairs) {
-      const from = findAnchorCenter(
-        container,
-        pair.blockerId,
-        liveCombatDefenderSeatId ?? 'PLAYER'
-      );
-      const to = findAnchorCenter(
-        container,
-        pair.attackerId,
-        liveCombatAttackerSeatId ?? undefined
-      );
-      if (from && to) {
-        next.push({
-          id: `blk_${pair.blockerId}_${pair.attackerId}`,
-          from,
-          to,
-          color: '#34d399',
-        });
-      }
-    }
-    setBlockerBeams(next);
-  }, [
-    containerRef,
-    blockerPairs,
-    liveCombatAttackerSeatId,
-    liveCombatDefenderSeatId,
-  ]);
 
   const pumpQueueRef = useRef<() => void>(() => {});
 
@@ -352,7 +237,11 @@ export const CombatStageFx = memo(function CombatStageFx({
       nextEv.targetSeatId
     );
 
-    if (fromPt && toPt && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) > 24) {
+    // Combat damage is shown by the attacker itself lunging (useBattlefieldMotion).
+    if (
+      nextEv.type !== 'STRIKE_DAMAGE' &&
+      fromPt && toPt && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) > 24
+    ) {
       setBeams([
         {
           id: nextEv.id,
@@ -447,12 +336,6 @@ export const CombatStageFx = memo(function CombatStageFx({
     };
   }, []);
 
-  const allBeams = [
-    ...previewBeams,
-    ...liveCombatBeams,
-    ...blockerBeams,
-    ...beams,
-  ];
   const spotlightCard = aiSpotlight?.cardId
     ? CARDS_BY_ID.get(aiSpotlight.cardId)
     : null;
@@ -519,7 +402,7 @@ export const CombatStageFx = memo(function CombatStageFx({
           </marker>
         </defs>
 
-        {allBeams.map((b) => {
+        {beams.map((b) => {
           const mx = (b.from.x + b.to.x) / 2;
           const my = (b.from.y + b.to.y) / 2 - 42;
           const marker =
@@ -536,8 +419,8 @@ export const CombatStageFx = memo(function CombatStageFx({
                 d={`M ${b.from.x} ${b.from.y} Q ${mx} ${my} ${b.to.x} ${b.to.y}`}
                 fill="none"
                 stroke={b.color}
-                strokeWidth={b.dashed ? 4 : 6}
-                strokeOpacity={b.dashed ? 0.35 : 0.22}
+                strokeWidth={6}
+                strokeOpacity={0.22}
                 strokeLinecap="round"
                 filter="url(#fx-glow)"
               />
@@ -545,11 +428,10 @@ export const CombatStageFx = memo(function CombatStageFx({
                 d={`M ${b.from.x} ${b.from.y} Q ${mx} ${my} ${b.to.x} ${b.to.y}`}
                 fill="none"
                 stroke={b.color}
-                strokeWidth={b.dashed ? 2.4 : 3}
-                strokeDasharray={b.dashed ? '7 6' : undefined}
+                strokeWidth={3}
                 strokeLinecap="round"
                 markerEnd={marker}
-                className={b.dashed ? '' : 'fx-beam-line'}
+                className="fx-beam-line"
               />
             </g>
           );
@@ -598,17 +480,6 @@ export const CombatStageFx = memo(function CombatStageFx({
         ))}
       </div>
 
-      {/* MTG ARENA CENTERED BATTLEFIELD PROMPT (e.g. "Escolha bloqueadores." — Screenshot 3!) */}
-      {centerPrompt && (
-        <div className="pointer-events-none absolute left-1/2 top-[43%] z-30 -translate-x-1/2 -translate-y-1/2">
-          <div className="fx-banner-in rounded-lg border border-[#d6a954]/50 bg-gradient-to-b from-black/85 to-black/70 px-5 sm:px-7 py-1.5 sm:py-2 text-center shadow-[0_0_28px_rgba(214,169,84,0.35),0_8px_24px_rgba(0,0,0,0.65)] backdrop-blur-md">
-            <p className="font-display text-sm sm:text-base font-bold tracking-wide text-white drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)]">
-              {centerPrompt}
-            </p>
-          </div>
-        </div>
-      )}
-
       {/* MTG ARENA RIGHT-EDGE GLOWING STACK CARD ("A PILHA" — Screenshot 4!) */}
       {stack.length > 0 && (() => {
         const topItem = stack[stack.length - 1];
@@ -617,10 +488,11 @@ export const CombatStageFx = memo(function CombatStageFx({
           ? getScryfallCardImageUrl(topCard.id, 'art_crop')
           : null;
         return (
-          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 z-40 flex w-[148px] sm:w-[225px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
+          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 md:top-[38%] z-40 flex w-[148px] sm:w-[225px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
 
             <div
-              className={`pointer-events-auto overflow-hidden rounded-xl sm:rounded-2xl border-2 bg-gradient-to-b from-[#0f1828]/96 to-[#0a111d]/96 backdrop-blur-md transition-shadow ${
+              key={topItem.id}
+              className={`duel-stack-in pointer-events-auto overflow-hidden rounded-xl sm:rounded-2xl border-2 bg-gradient-to-b from-[#0f1828]/96 to-[#0a111d]/96 backdrop-blur-md transition-shadow ${
                 topItem.countered
                   ? 'border-rose-500/80 opacity-85 shadow-[0_0_20px_rgba(244,63,94,0.45)]'
                   : playerCanRespondToStack
@@ -687,7 +559,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
               {/* Clean Readable Rules Box */}
               <div className="px-2 sm:px-3 py-1.5 sm:py-2.5 space-y-1.5 sm:space-y-2">
-                <p className="font-readable text-[9px] sm:text-[11px] leading-snug text-slate-100 line-clamp-3 sm:line-clamp-none">
+                <p className="font-readable text-[9px] sm:text-[11px] leading-snug text-slate-100 line-clamp-3 sm:line-clamp-6">
                   {topItem.countered
                     ? 'Anulada na Pilha.'
                     : topCard && topItem.kind !== 'ABILITY'
@@ -740,7 +612,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
       {/* NPC Action Spotlight Card (Right side, shown only when Stack is empty!) */}
       {stack.length === 0 && aiSpotlight && spotlightCard && (
-        <div className="pointer-events-none absolute right-3 top-1/2 z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-[#0a0d13]/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex">
+        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-[#0a0d13]/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex">
           <span className="truncate font-mono text-[9px] font-bold uppercase text-[#f0cb7f]">
             {aiSpotlight.actorName}
           </span>

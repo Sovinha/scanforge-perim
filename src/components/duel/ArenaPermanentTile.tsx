@@ -103,8 +103,11 @@ export interface ArenaPermanentTileProps {
   perm: ArenaPermanent;
   card: CardDef;
   stats?: { power: number; toughness: number };
-  compact?: boolean;
+  /** Bottom-half seats: attackers step up toward the centre line instead of down. */
+  facesUp?: boolean;
   stackCount?: number;
+  /** Every permanent shown by this tile when it stands for a pile of copies. */
+  memberIds?: string;
   isAttacking?: boolean;
   isEnemy?: boolean;
   canTapMana?: boolean;
@@ -142,8 +145,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   perm,
   card,
   stats,
-  compact = false,
+  facesUp,
   stackCount = 1,
+  memberIds,
   isAttacking = false,
   isEnemy = false,
   canTapMana = false,
@@ -167,21 +171,20 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const [fullCardFailed, setFullCardFailed] = useState(false);
   const [tokenArtFailed, setTokenArtFailed] = useState(false);
   const isToken = Boolean(perm.isToken || card.id.startsWith('token-'));
-  // MTG Arena style: battlefield permanents render the full official card face,
-  // EXCEPT lands — Arena shows lands as full-bleed art with a mana symbol badge
-  // (no rules-text frame eating the battlefield row).
+  // MTG Arena style: battlefield permanents show their art in a coloured frame; the
+  // full card face is one hover away and only stands in when the art is unavailable.
   const fullCardUrl =
-    !isToken &&
-    card.type !== 'LAND' &&
-    !fullCardFailed
+    !isToken && card.type !== 'LAND' && imgFailed && !fullCardFailed
       ? getScryfallCardImageUrl(card.id, 'small')
       : null;
-  const tokenArtUrl = isToken && !tokenArtFailed ? getTokenArtUrl(card) : null;
-  const faceUrl = fullCardUrl ?? tokenArtUrl;
+  const tokenArtUrl =
+    isToken && !tokenArtFailed
+      ? (getTokenArtUrl(card)?.replace('/normal/', '/art_crop/') ?? null)
+      : null;
+  const faceUrl = fullCardUrl;
   const artUrl =
     !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
   const isLand = card.type === 'LAND';
-  const isArtifact = card.type === 'ARTIFACT';
   const subtype = isToken ? 'NONE' : getPermanentSubtype(card);
   const isCrewedVehicle = subtype === 'VEHICLE' && Boolean(perm.isCrewedThisTurn);
   const isPlaneswalker =
@@ -244,18 +247,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       })
   );
 
-  // MTG Arena vertical card proportions (5:7); width-only, height from aspect-ratio
-  const sizeClass = isLand
-    ? compact
-      ? 'w-[46px] sm:w-[54px]'
-      : 'w-[54px] sm:w-[60px] lg:w-[66px]'
-    : isArtifact
-      ? compact
-        ? 'w-[52px] sm:w-[60px]'
-        : 'w-[60px] sm:w-[68px] lg:w-[74px]'
-      : compact
-        ? 'w-[56px] sm:w-[64px]'
-        : 'w-[66px] sm:w-[74px] lg:w-[82px]';
+  const pointsUp = facesUp ?? !isEnemy;
 
   const hasLoyaltyActions = Boolean(
     loyaltyQuickActions && loyaltyQuickActions.length > 0
@@ -288,42 +280,49 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   return (
     <div
       data-perm-id={perm.instanceId}
+      data-member-ids={memberIds}
       onClick={onClick}
       onPointerDown={onPointerDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
-      className={`group relative select-none cursor-pointer touch-manipulation animate-[card-enter_260ms_ease-out] transition-transform duration-200 ease-out ${sizeClass} ${
-        perm.tapped
-          ? 'rotate-[12deg] translate-y-0.5'
-          : 'hover:-translate-y-1.5 hover:z-30'
+      className={`duel-tile group relative shrink-0 select-none cursor-pointer touch-manipulation ${
+        perm.tapped ? 'rotate-[9deg]' : ''
+      } ${
+        isAttacking
+          ? pointsUp
+            ? '-translate-y-[14%] z-20'
+            : 'translate-y-[14%] z-20'
+          : perm.tapped
+            ? 'translate-y-0.5'
+            : 'hover:-translate-y-1.5 hover:z-30'
       } ${isFxHighlighted ? 'animate-[perm-hit_420ms_ease-out]' : ''}`}
     >
       {/* Fanned back layers for stacked identical lands (like Floresta x3 in MTG Arena) */}
       {stackCount >= 3 && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -left-2 -top-1 h-full w-full rounded-[8px] border bg-gradient-to-b ${frameCls} opacity-70 shadow`}
+          className={`pointer-events-none absolute -left-2 -top-1 h-full w-full rounded-[10px] border bg-gradient-to-b ${frameCls} opacity-70 shadow`}
         />
       )}
       {stackCount >= 2 && (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -left-1 -top-0.5 h-full w-full rounded-[8px] border bg-gradient-to-b ${frameCls} opacity-85 shadow`}
+          className={`pointer-events-none absolute -left-1 -top-0.5 h-full w-full rounded-[10px] border bg-gradient-to-b ${frameCls} opacity-85 shadow`}
         />
       )}
 
       {/* Main MTG Arena Full-Card Face (vertical 5:7 like the real Arena battlefield) */}
       <div
-        className={`relative z-10 aspect-[5/7] w-full overflow-hidden shadow-[0_8px_18px_rgba(0,0,0,0.82)] transition-shadow duration-200 ${
+        className={`relative z-10 aspect-[5/5.6] w-full overflow-hidden shadow-[0_10px_22px_rgba(0,0,0,0.75)] [container-type:inline-size] transition-shadow duration-200 ${
           faceUrl
             ? 'rounded-[7%] bg-black'
-            : `rounded-[8px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
+            : `rounded-[10px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
         } ${auraClass}`}
       >
         {/* Inner Bezel + Full-Bleed Art */}
         <div
           className={`relative h-full w-full overflow-hidden bg-[#0b0f17] ${
-            faceUrl ? 'rounded-[7%]' : 'rounded-[5px]'
+            faceUrl ? 'rounded-[7%]' : 'rounded-[6px]'
           }`}
         >
           {fullCardUrl ? (
@@ -359,10 +358,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               alt={card.name}
               loading="lazy"
               onError={() => setImgFailed(true)}
-              className={`h-full w-full object-cover transition-opacity duration-200 ${
+              draggable={false}
+              decoding="async"
+              className={`h-full w-full object-cover transition-[filter] duration-300 ${
                 isCreature ? 'object-[center_30%]' : 'object-center'
               } ${
-                perm.tapped ? 'opacity-45 saturate-50' : 'opacity-100'
+                perm.tapped ? 'brightness-[0.64] saturate-[0.75]' : ''
               }`}
             />
           ) : isToken ? (
@@ -399,8 +400,8 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
           {/* Top Crisp Nameplate — fallback tiles only (full card already shows its title) */}
           {!faceUrl && (
-            <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/65 to-transparent px-1.5 pb-2 pt-0.5">
-              <p className="truncate font-display text-[10px] sm:text-[11px] font-bold leading-tight text-white drop-shadow">
+            <div className="pointer-events-none absolute inset-x-0 top-0 bg-gradient-to-b from-black/88 via-black/60 to-transparent px-1.5 pb-2.5 pt-0.5">
+              <p className="truncate font-display text-[clamp(8px,10cqi,13px)] font-bold leading-tight text-white drop-shadow">
                 {card.name}
               </p>
             </div>
@@ -448,10 +449,8 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             if (!tagText) return null;
             return (
               <span
-                className={`pointer-events-none ${
-                  stackCount > 1 ? 'left-5' : 'left-1'
-                } ${
-                  faceUrl ? 'top-1' : 'top-4'
+                className={`pointer-events-none absolute left-1 ${
+                  faceUrl ? 'top-1' : 'top-[19cqi]'
                 } z-10 max-w-[88%] truncate rounded px-1 py-0.5 font-mono text-[7.5px] font-black uppercase shadow ${tagTone}`}
               >
                 {tagText}
@@ -462,8 +461,8 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {/* Authentic MTG Arena Curved Tap Arrow Overlay when Tapped */}
           {perm.tapped && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white/80 backdrop-blur-[1px]">
-                <RotateCw className="h-5 w-5 stroke-[2.6]" />
+              <div className="flex h-[min(34cqi,32px)] w-[min(34cqi,32px)] items-center justify-center rounded-full bg-black/55 text-white/80">
+                <RotateCw className="h-3/5 w-3/5 stroke-[2.6]" />
               </div>
             </div>
           )}
@@ -484,7 +483,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                   title={`${card.name} — adiciona {${sym}}`}
                   className="pointer-events-none absolute bottom-1 right-1 z-10 drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]"
                 >
-                  <MtgManaIcon color={sym} size="lg" />
+                  <MtgManaIcon color={sym} size="md" />
                 </span>
               );
             })()
@@ -494,7 +493,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           {!perm.tapped && perm.summoningSickness && isCreature && (
             <span
               title="Enjoo de invocação: não pode atacar nem ativar {T} neste turno"
-              className="pointer-events-none absolute right-1 top-1 z-20 rounded bg-black/85 px-1 py-0.5 font-mono text-[8px] font-bold text-slate-200 shadow"
+              className="pointer-events-none absolute right-1 top-[18cqi] z-20 rounded-full bg-black/75 px-1.5 py-0.5 font-mono text-[8px] font-bold text-slate-200 shadow"
             >
               ZZZ
             </span>
@@ -537,7 +536,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           ) : (
             isCreature && (
               <div
-                className={`pointer-events-none absolute bottom-0.5 right-0.5 rounded-[4px] border px-1 py-0.5 font-display text-[10px] font-black leading-none shadow-[0_2px_6px_rgba(0,0,0,0.7)] tabular-nums ${
+                className={`pointer-events-none absolute bottom-0 right-0 rounded-tl-[8px] border-l border-t px-[5cqi] py-[3cqi] font-display text-[clamp(11px,16cqi,22px)] font-black leading-none shadow-[0_2px_6px_rgba(0,0,0,0.7)] tabular-nums ${
                   isDamaged
                     ? 'border-rose-300 bg-rose-900/95 text-rose-100'
                     : isBuffed
@@ -552,7 +551,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
           {/* MTG Arena Stack Count Badge (xN, top-left corner of the pile) */}
           {stackCount > 1 && (
-            <span className="pointer-events-none absolute left-0 top-0 z-10 rounded-br-[6px] rounded-tl-[7%] bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-white/95 shadow tabular-nums">
+            <span className="pointer-events-none absolute bottom-0 left-0 z-10 rounded-tr-[8px] bg-black/85 px-1.5 py-1 font-display text-[clamp(10px,18cqi,16px)] font-black leading-none text-white shadow tabular-nums">
               x{stackCount}
             </span>
           )}
@@ -632,14 +631,14 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         <div
           aria-hidden="true"
           className={`pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 ${
-            isEnemy ? '-bottom-2.5' : '-top-2.5'
+            pointsUp ? '-top-2.5' : '-bottom-2.5'
           }`}
         >
           <div
             className={`h-0 w-0 border-x-[8px] border-x-transparent drop-shadow-[0_0_8px_rgba(251,146,60,0.95)] ${
-              isEnemy
-                ? 'border-t-[9px] border-t-orange-400'
-                : 'border-b-[9px] border-b-orange-400'
+              pointsUp
+                ? 'border-b-[9px] border-b-orange-400'
+                : 'border-t-[9px] border-t-orange-400'
             }`}
           />
         </div>
@@ -752,9 +751,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         !canBlockNow &&
         !isAttacking && (
         <span
-          className={`pointer-events-none absolute -bottom-2.5 left-1/2 z-30 flex min-h-[26px] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-2.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 animate-[pill-in_220ms_ease-out] ${abilityPill.tone}`}
+          className={`pointer-events-none absolute -bottom-5 left-1/2 z-30 flex min-h-[26px] max-w-[max(100%,96px)] -translate-x-1/2 items-center justify-center whitespace-nowrap rounded-full border border-white/25 px-2.5 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide shadow-[0_4px_12px_rgba(0,0,0,0.7)] backdrop-blur-sm transition-transform duration-150 animate-[pill-in_220ms_ease-out] ${abilityPill.tone}`}
         >
-          {abilityPill.text}
+          <span className="truncate">{abilityPill.text}</span>
         </span>
       )}
     </div>

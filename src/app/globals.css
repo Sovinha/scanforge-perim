@@ -1035,3 +1035,221 @@
     opacity: 0 !important;
   }
 }
+
+/* ==========================================================================
+   Duel table: full-screen layout, card sizing and motion
+   ========================================================================== */
+/* While a match is live the table owns the screen (set by DuelBoard). */
+html[data-duel-live] {
+  overflow-x: hidden;
+}
+
+html[data-duel-live] body > header {
+  display: none;
+}
+
+html[data-duel-live] .page-enter {
+  max-width: none;
+  padding: 0;
+  animation: none;
+}
+
+/* Rows never wrap: cards shrink together until the whole row fits.
+   --n = cards in the row, --tile = the size each card would like to have. */
+.duel-row {
+  --gap: clamp(6px, 1.1dvh, 14px);
+  --tile-w: min(var(--tile), calc((100cqi - 1px - (var(--n) - 1) * var(--gap)) / var(--n)));
+  container-type: inline-size;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--gap);
+}
+
+.duel-tile {
+  width: var(--tile-w, 104px);
+  transition:
+    translate 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    rotate 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Hand: a fan resting on the bottom edge. Position uses the individual transform
+   properties, leaving `transform` free for the card motion animations. */
+.duel-hand {
+  container-type: inline-size;
+  display: flex;
+  min-width: 0;
+  align-items: flex-end;
+  justify-content: center;
+  height: calc(var(--hand-w) * 1.02);
+}
+
+.duel-hand-card {
+  position: relative;
+  width: var(--hand-w);
+  height: calc(var(--hand-w) * 1.4);
+  margin-bottom: calc(var(--hand-w) * -0.38);
+  transform-origin: 50% 100%;
+  rotate: calc(var(--fan) * 2.6deg);
+  translate: 0 calc(var(--fan) * var(--fan) * 2.2px);
+  transition:
+    translate 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    rotate 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    scale 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.duel-hand-card:not(:first-child) {
+  margin-left: calc(
+    min(var(--hand-w) * 0.8, (100cqi - var(--hand-w)) / max(1, var(--n) - 1)) - var(--hand-w)
+  );
+}
+
+.duel-hand-card.is-playable {
+  translate: 0 calc(var(--fan) * var(--fan) * 2.2px - var(--hand-w) * 0.08);
+}
+
+@media (hover: hover) {
+  .duel-hand-card:hover {
+    z-index: 40;
+    rotate: 0deg;
+    translate: 0 calc(var(--hand-w) * -0.42);
+    scale: 1.28;
+  }
+
+  /* Keeps the pointer "on" the card after it lifts, so it does not flicker. */
+  .duel-hand-card:hover::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 -45% 0;
+  }
+}
+
+.duel-land-ring {
+  border-radius: 12px;
+  border: 2px solid rgba(255, 236, 190, 0.95);
+  box-shadow:
+    0 0 22px rgba(242, 207, 132, 0.8),
+    inset 0 0 18px rgba(242, 207, 132, 0.5);
+}
+
+.duel-impact {
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(255, 190, 110, 0.75) 28%,
+    rgba(244, 63, 94, 0.35) 52%,
+    transparent 72%
+  );
+}
+
+.duel-ember {
+  border-radius: 9999px;
+  background: #ffd9a0;
+  box-shadow: 0 0 10px 2px rgba(251, 146, 60, 0.8);
+}
+
+@keyframes duel-stack-in {
+  from {
+    opacity: 0;
+    transform: translateX(46px) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.duel-stack-in {
+  animation: duel-stack-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.duel-turn-banner {
+  position: absolute;
+  inset: 44% 0 auto;
+  z-index: 45;
+  translate: 0 -50%;
+  padding: 18px 0 16px;
+  text-align: center;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--tone) 28%, var(--tone) 72%, transparent);
+  animation: duel-turn-banner 1500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.duel-turn-banner.is-ally {
+  --tone: rgba(8, 47, 84, 0.92);
+  --glow: rgba(94, 194, 230, 0.85);
+}
+
+.duel-turn-banner.is-enemy {
+  --tone: rgba(76, 12, 28, 0.92);
+  --glow: rgba(244, 63, 94, 0.8);
+}
+
+.duel-turn-banner::before,
+.duel-turn-banner::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent 8%, var(--glow) 50%, transparent 92%);
+}
+
+.duel-turn-banner::before {
+  top: 0;
+}
+
+.duel-turn-banner::after {
+  bottom: 0;
+}
+
+.duel-turn-banner-title {
+  font-size: clamp(24px, 4.6dvh, 44px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+  color: #fff;
+  text-shadow: 0 0 26px var(--glow);
+}
+
+@keyframes duel-turn-banner {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.6);
+  }
+  18%,
+  72% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duel-stack-in {
+    animation: none;
+  }
+
+  .duel-turn-banner {
+    animation: duel-turn-banner-fade 1500ms linear both;
+  }
+
+  .duel-tile,
+  .duel-hand-card {
+    transition: none;
+  }
+}
+
+@keyframes duel-turn-banner-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  10%,
+  85% {
+    opacity: 1;
+  }
+}
