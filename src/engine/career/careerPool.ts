@@ -3,7 +3,19 @@ import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
 import { isBasicLandId } from '../collection';
 import { isCardLegalInFormat, type MtgFormatId } from '../formats';
+import { getDynamicCardRecord } from '../dynamicCards';
 import type { CardDef } from '../types';
+
+/**
+ * Resolves the edition (Scryfall set code, lower case) of a card. Dynamic
+ * Scryfall cards (e.g. registered when opening a remote edition booster like
+ * Fallout/PIP) carry their own setCode, which takes precedence over the static
+ * canonical manifest.
+ */
+export function getCardSetCode(cardId: string): string | undefined {
+  const dynamic = getDynamicCardRecord(cardId);
+  return dynamic?.setCode?.toLowerCase() ?? getCanonicalSetCode(cardId)?.toLowerCase();
+}
 
 /**
  * Every card the career player is allowed to own/play in the chosen format.
@@ -37,7 +49,7 @@ export function getCareerEditionAvailability(
 ): Map<string, number> {
   const counts = new Map<string, number>();
   for (const card of getCareerBoosterPool(formatId)) {
-    const code = getCanonicalSetCode(card.id)?.toLowerCase();
+    const code = getCardSetCode(card.id);
     if (!code) continue;
     counts.set(code, (counts.get(code) ?? 0) + 1);
   }

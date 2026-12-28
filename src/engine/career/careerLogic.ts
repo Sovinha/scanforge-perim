@@ -441,6 +441,8 @@ export interface CareerBoosterOptions {
   /** Edition (Scryfall set code) — pulls are restricted to this set when available. */
   setCode?: string;
   setName?: string;
+  /** Client-fetched edition pool (remote editions with zero local cards). */
+  remotePool?: CardDef[];
 }
 
 /** Opens a career booster and folds recycled duplicates into the career gold. */
@@ -457,6 +459,7 @@ export function applyCareerBooster(
     foilChance: options?.foilChance,
     setCode: options?.setCode,
     setName: options?.setName,
+    remotePool: options?.remotePool,
   });
 
   const nextSave: CareerSave = {

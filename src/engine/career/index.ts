@@ -6,3 +6,4 @@ export * from './careerEvents';
 export * from './careerMarket';
 export * from './careerLogic';
 export * from './careerStorage';
+export * from './careerRemoteBooster';

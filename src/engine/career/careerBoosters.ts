@@ -90,6 +90,13 @@ export interface OpenCareerBoosterParams {
    */
   setCode?: string;
   setName?: string;
+  /**
+   * Client-fetched edition pool (e.g. Fallout/PIP cards resolved via
+   * /api/scryfall-resolve and registered as dynamic cards). Used as the
+   * edition pool when the local catalog has zero cards for the set — the
+   * global circuit fallback is never applied to remote editions.
+   */
+  remotePool?: CardDef[];
 }
 
 /**
@@ -126,6 +133,12 @@ export function openCareerBooster(
       setName = setName ?? getCanonicalSetName(setPool[0].id);
       const setIds = new Set(setPool.map((c) => c.id));
       fillerPool = basePool.filter((c) => !setIds.has(c.id));
+    } else if (params.remotePool && params.remotePool.length > 0) {
+      // Remote edition (e.g. Fallout/PIP fetched via Scryfall): the pack rolls
+      // exclusively from the caller-provided edition pool — the global circuit
+      // fallback is NEVER applied here.
+      pool = params.remotePool;
+      setName = setName ?? requestedSet.toUpperCase();
     }
   }
 

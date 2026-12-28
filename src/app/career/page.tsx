@@ -17,6 +17,7 @@ import {
   type CareerSave,
 } from '@/engine/career';
 import type { MtgFormatId } from '@/engine/formats';
+import type { CardDef } from '@/engine/types';
 import { playSfx } from '@/engine/sfx';
 import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHub } from '@/components/career/CareerHub';
@@ -104,14 +105,15 @@ export default function CareerPage() {
   const handlePurchaseBooster = useCallback(
     (
       setCode: string,
-      setName: string
+      setName: string,
+      remotePool?: CardDef[]
     ): {
       ok: boolean;
       error?: string;
       outcome?: CareerBoosterOutcome;
     } => {
       if (!save) return { ok: false, error: 'Carreira não carregada.' };
-      const res = purchaseCareerBooster(save, { setCode, setName });
+      const res = purchaseCareerBooster(save, { setCode, setName, remotePool });
       if (!res.ok || !res.save || !res.outcome) {
         return { ok: false, error: res.error ?? 'Falha ao abrir booster.' };
       }

@@ -16,6 +16,7 @@ import { SETS_INDEX, type SetIndexEntry } from '@/engine/fullCatalog';
 import {
   CAREER_BOOSTER_COST,
   getCareerEditionAvailability,
+  prepareRemoteCareerBooster,
   type CareerBoosterOutcome,
   type CareerBoosterPull,
   type CareerSave,
@@ -23,12 +24,14 @@ import {
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { GameButton } from '@/components/ui/GameControls';
+import type { CardDef } from '@/engine/types';
 
 interface CareerBoosterModalProps {
   save: CareerSave;
   onPurchase: (
     setCode: string,
-    setName: string
+    setName: string,
+    remotePool?: CardDef[]
   ) => { ok: boolean; error?: string; outcome?: CareerBoosterOutcome };
   onClose: () => void;
 }
@@ -90,6 +93,7 @@ export function CareerBoosterModal({
   const [revealed, setRevealed] = useState<Set<number>>(new Set());
   const [inspectIdx, setInspectIdx] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadingRemote, setLoadingRemote] = useState(false);
 
   useEffect(() => {
     if (stage !== 'RIPPING') return;
@@ -117,13 +121,60 @@ export function CareerBoosterModal({
 
   const selectedAvailable = availability.get(selectedSet.code.toLowerCase()) ?? 0;
   const canAfford = save.gold >= CAREER_BOOSTER_COST;
+  // Editions with zero local cards can still be opened remotely when they
+  // exist in the full Scryfall index (e.g. Fallout/PIP): the pack is fetched,
+  // resolved into playable dynamic cards and registered on the fly.
+  const remoteCandidate = useMemo(
+    () =>
+      selectedAvailable === 0 &&
+      SETS_INDEX.some(
+        (s) => s.code.toLowerCase() === selectedSet.code.toLowerCase()
+      ),
+    [selectedAvailable, selectedSet.code]
+  );
 
-  const handleOpenPack = () => {
+  const handleOpenPack = async () => {
     if (selectedAvailable === 0) {
-      playSfx('SCAN_ALERT');
-      setErrorMsg(
-        `${selectedSet.name} (${selectedSet.code.toUpperCase()}) não tem cartas no pool deste formato — escolha outra edição.`
-      );
+      if (!remoteCandidate) {
+        playSfx('SCAN_ALERT');
+        setErrorMsg(
+          `${selectedSet.name} (${selectedSet.code.toUpperCase()}) não tem cartas no pool deste formato — escolha outra edição.`
+        );
+        return;
+      }
+      if (loadingRemote) return;
+      if (!canAfford) {
+        playSfx('SCAN_ALERT');
+        setErrorMsg(`Gold insuficiente (${CAREER_BOOSTER_COST}G por booster).`);
+        return;
+      }
+      setErrorMsg(null);
+      setLoadingRemote(true);
+      try {
+        const prep = await prepareRemoteCareerBooster(selectedSet.code);
+        if (!prep.ok || prep.pool.length === 0) {
+          playSfx('SCAN_ALERT');
+          setErrorMsg(prep.error ?? 'Falha ao preparar o booster remoto.');
+          return;
+        }
+        playSfx('BOOSTER');
+        const res = onPurchase(
+          selectedSet.code,
+          prep.setName ?? selectedSet.name,
+          prep.pool
+        );
+        if (!res.ok || !res.outcome) {
+          playSfx('SCAN_ALERT');
+          setErrorMsg(res.error ?? 'Falha ao abrir o booster.');
+          return;
+        }
+        setOutcome(res.outcome);
+        setRevealed(new Set());
+        setInspectIdx(null);
+        setStage('RIPPING');
+      } finally {
+        setLoadingRemote(false);
+      }
       return;
     }
     if (!canAfford) {
@@ -449,7 +500,9 @@ export function CareerBoosterModal({
                         ? `${selectedAvailable} carta(s) desta edição disponíveis no formato — o booster sai 100% desta edição.`
                         : selectedAvailable > 0
                           ? `${selectedAvailable} carta(s) desta edição no formato — o booster puxa desta edição (até 4 cópias por carta) e completa o pacote com cartas do circuito.`
-                          : 'Esta edição não tem cartas locais no seu formato; o booster usará o pool do circuito.'}
+                          : remoteCandidate
+                            ? `Sem pool local — o booster será baixado via Scryfall (${selectedSet.cardCount} cartas na edição) e as cartas viram jogáveis na hora.`
+                            : 'Esta edição não tem cartas locais no seu formato; o booster usará o pool do circuito.'}
                     </p>
                     <p className="font-mono text-[11px] text-slate-400">
                       15 cartas por pacote (10 comuns, 3 incomuns, 1 rara/mítica e 1 foil) · banlist e quarentena aplicadas · duplicatas reciclam em Gold
@@ -463,16 +516,24 @@ export function CareerBoosterModal({
                 <GameButton
                   variant="primary"
                   size="lg"
-                  disabled={!canAfford || selectedAvailable === 0}
+                  disabled={
+                    !canAfford ||
+                    (selectedAvailable === 0 && !remoteCandidate) ||
+                    loadingRemote
+                  }
                   onClick={handleOpenPack}
                   className="arena-cta-shimmer"
                 >
                   <Sparkles className="h-4 w-4" />
-                  {selectedAvailable === 0
-                    ? 'Edição sem pool neste formato'
-                    : canAfford
-                      ? `Rasgar Booster (${CAREER_BOOSTER_COST}G)`
-                      : `Gold insuficiente (${CAREER_BOOSTER_COST}G)`}
+                  {loadingRemote
+                    ? 'Baixando edição...'
+                    : selectedAvailable === 0
+                      ? remoteCandidate
+                        ? `Baixar e Abrir (${CAREER_BOOSTER_COST}G)`
+                        : 'Edição sem pool neste formato'
+                      : canAfford
+                        ? `Rasgar Booster (${CAREER_BOOSTER_COST}G)`
+                        : `Gold insuficiente (${CAREER_BOOSTER_COST}G)`}
                 </GameButton>
               </div>
 
