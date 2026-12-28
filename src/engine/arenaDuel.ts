@@ -802,9 +802,34 @@ export interface ArenaCombatState {
   planeswalkerTargets?: Record<string, string>;
 }
 
+/** What a non-mana ability needs to resolve after its cost was paid (CR 602.2, 606). */
+export interface StackAbility {
+  type:
+    | 'ACTIVATED'
+    | 'LOYALTY'
+    | 'EQUIP'
+    | 'TOKEN'
+    | 'FIREBREATHING'
+    | 'CREW'
+    | 'CYCLING'
+    | 'CLASS_LEVEL'
+    | 'STATION'
+    | 'TRANSFORM';
+  sourcePermId?: string;
+  abilityId?: string;
+  loyalty?: { mode: string; delta: number; label: string; text?: string; official: boolean };
+  /** Power, level or cost fixed when the ability was activated. */
+  amount?: number;
+  /** Last known information about a source that may be gone at resolution (CR 608.2h). */
+  chargeCounters?: number;
+  creaturesControlled?: number;
+}
+
 export interface StackItem {
   id: string;
-  kind: 'SPELL' | 'COMMANDER';
+  kind: 'SPELL' | 'COMMANDER' | 'ABILITY';
+  /** Only for kind ABILITY: it is not a card, so it never goes to any zone afterwards. */
+  ability?: StackAbility;
   controller: SeatId;
   cardId: string;
   cardName: string;
@@ -1623,7 +1648,9 @@ function returnCommandersToZone(state: ArenaDuelState): ArenaDuelState {
     if (seat.eliminated || !seat.commanderCardId || seat.commanderInZone) continue;
     if (
       seat.battlefield.some((p) => p.isCommander) ||
-      next.stack.some((s) => s.controller === sid && s.cardId === seat.commanderCardId)
+      next.stack.some(
+        (s) => s.kind !== 'ABILITY' && s.controller === sid && s.cardId === seat.commanderCardId
+      )
     ) {
       continue;
     }
@@ -5968,7 +5995,8 @@ export function findCounterTarget(
   const { filter } = getCounterRestriction(card);
   const teamId = state.seats[seatId]?.teamId;
   const legal = [...state.stack].reverse().filter((s) => {
-    if (s.countered || s.controller === seatId) return false;
+    // "Counter target spell" never reaches an ability.
+    if (s.kind === 'ABILITY' || s.countered || s.controller === seatId) return false;
     if (state.seats[s.controller]?.teamId === teamId) return false;
     const def = CARDS_BY_ID.get(s.cardId);
     if (!def || !filter) return true;
@@ -6278,6 +6306,7 @@ function resolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
   const stack = [...state.stack];
   const item = stack.pop()!;
   let next: ArenaDuelState = { ...state, stack };
+  if (item.kind === 'ABILITY') return resolveStackAbility(next, item);
 
   const seatId = item.controller;
   const seat = next.seats[seatId];
@@ -7198,7 +7227,7 @@ function resolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
           : modes[0];
       if (item.chosenModeIndex === undefined && modes.length >= 2) {
         const hasEnemyOnStack = next.stack.some(
-          (s) => s.controller !== seatId && !s.countered
+          (s) => s.kind !== 'ABILITY' && s.controller !== seatId && !s.countered
         );
         const enemies = getEnemySeatIds(next, seatId);
         const enemyHasArtifact = enemies.some((eid) =>
@@ -7515,22 +7544,20 @@ export function arenaActivateAbility(
     return state;
   }
   return emitEvent(
-    {
+    pushAbility({
       ...state,
       seats: {
         ...state.seats,
         [seatId]: {
           ...seat,
           manaPool: { ...seat.manaPool, R: seat.manaPool.R - 1 },
-          battlefield: seat.battlefield.map((p) =>
-            p.instanceId === permanentInstanceId
-              ? { ...p, tempPowerMod: p.tempPowerMod + 1 }
-              : p
-          ),
         },
       },
-      log: [...state.log, `🔥 ${seat.name} pagou {R}: ${card.name} ganhou +1/+0!`],
+      log: [...state.log, `🔥 ${seat.name} pagou {R}: ${card.name} (+1/+0).`],
     },
+      { controller: seatId, card, label: '+1/+0' },
+      { type: 'FIREBREATHING', sourcePermId: permanentInstanceId }
+    ),
     {
       type: 'ABILITY_ACTIVATED',
       seatId,
@@ -7601,7 +7628,7 @@ export function arenaDeclareAttackers(
   defenderSeatId: SeatId,
   planeswalkerTargets?: Record<string, string>
 ): ArenaDuelState {
-  if (state.winnerTeam) return state;
+  if (state.winnerTeam || state.stack.length > 0) return state;
   let active = state.seats[state.activeSeatId];
   const n03Rank = getSeatModifierRank(
     state.towerModifiers,
@@ -8613,6 +8640,8 @@ function applyEndStepTriggers(
 }
 
 export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
+  // A step only ends with an empty stack (CR 500.2).
+  while (state.stack.length > 0 && !state.winnerTeam) state = arenaResolveTopOfStack(state);
   if (state.winnerTeam) return state;
   const withEndStep = applyEndStepTriggers(state, state.activeSeatId);
   if (withEndStep !== state) {
@@ -9405,7 +9434,11 @@ export function arenaRunAiSeatTurn(state: ArenaDuelState): ArenaDuelState {
   if (next.winnerTeam) return next;
 
   // 4b. Equip artifacts before combat (spend available mana on real Equip costs)
-  next = arenaAiAutoEquip(next, seatId);
+  for (let i = 0; i < 12; i += 1) {
+    const equipped = arenaAiAutoEquip(next, seatId);
+    if (equipped === next) break;
+    next = arenaResolveTopOfStack(equipped);
+  }
 
   // 5. Combat
   const enemiesCombat = getEnemySeatIds(next, seatId);
@@ -10196,6 +10229,110 @@ export function isLegalAbilityTarget(
   return !arenaHasProtectionFromCard(perm, sourceCard);
 }
 
+/** Aether Vial: a creature card with exactly that mana value in hand. */
+function pickVialCreature(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  manaValue: number
+): string | undefined {
+  return state.seats[seatId].hand.find((h) => {
+    const d = CARDS_BY_ID.get(extractCardId(h));
+    return (
+      d?.type === 'CREATURE' &&
+      !isPlaneswalkerCard(d) &&
+      d.cmc === manaValue &&
+      (d.toughness ?? 0) > 0
+    );
+  });
+}
+
+/** Puts a non-mana ability on the stack; its cost must already be paid. */
+function pushAbility(
+  state: ArenaDuelState,
+  info: { controller: SeatId; card: CardDef; target?: ArenaTarget; label: string; name?: string },
+  ability: StackAbility
+): ArenaDuelState {
+  const name = info.name ?? info.card.name;
+  const targetSeat = info.target && state.seats[info.target.seatId];
+  const targetPerm = targetSeat?.battlefield.find(
+    (p) => p.instanceId === info.target?.permanentId
+  );
+  const targetName = targetPerm
+    ? (targetPerm.tokenName ?? getArenaPermanentCardDef(targetPerm)?.name)
+    : targetSeat?.name;
+  return {
+    ...state,
+    nextInstanceSeq: state.nextInstanceSeq + 1,
+    stack: [
+      ...state.stack,
+      {
+        id: `stk_ab_${state.nextInstanceSeq}`,
+        kind: 'ABILITY',
+        ability,
+        controller: info.controller,
+        cardId: info.card.id,
+        cardName: name,
+        target: info.target,
+        description: `Habilidade de ${name}: ${info.label}${targetName ? ` → ${targetName}` : ''}`,
+      },
+    ],
+  };
+}
+
+function fizzleAbility(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  return {
+    ...state,
+    log: [...state.log, `💨 Habilidade de ${item.cardName} fez fizzle: o alvo não é mais legal.`],
+  };
+}
+
+/** Resolves an ability already removed from the stack. It exists independently of its source. */
+function resolveStackAbility(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const seat = state.seats[item.controller];
+  if (!item.ability || !seat || seat.eliminated) return state;
+  if (item.countered) {
+    return { ...state, log: [...state.log, `🚫 Habilidade de ${item.cardName} foi anulada.`] };
+  }
+  switch (item.ability.type) {
+    case 'ACTIVATED':
+      return resolveActivatedAbility(state, item);
+    case 'LOYALTY':
+      return resolveLoyaltyAbility(state, item);
+    case 'EQUIP':
+      return resolveEquip(state, item);
+    case 'TOKEN':
+      return resolveTokenAbility(state, item);
+    case 'FIREBREATHING':
+      return {
+        ...setPermanent(state, item.controller, item.ability.sourcePermId ?? '', (p) => ({
+          ...p,
+          tempPowerMod: p.tempPowerMod + 1,
+        })),
+        log: [...state.log, `🔥 ${item.cardName} ganhou +1/+0!`],
+      };
+    case 'CREW':
+      return {
+        ...setPermanent(state, item.controller, item.ability.sourcePermId ?? '', (p) => ({
+          ...p,
+          isCrewedThisTurn: true,
+        })),
+        log: [...state.log, `🚗 ${item.cardName} é criatura até o fim do turno.`],
+      };
+    case 'CYCLING':
+      return drawCards(
+        { ...state, log: [...state.log, `♻️ ${seat.name} comprou 1 carta (Reciclar ${item.cardName}).`] },
+        item.controller,
+        1
+      );
+    case 'CLASS_LEVEL':
+      return resolveClassLevel(state, item);
+    case 'STATION':
+      return resolveStation(state, item);
+    case 'TRANSFORM':
+      return resolveTransform(state, item);
+  }
+}
+
 export function arenaActivateCardAbility(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -10236,10 +10373,7 @@ export function arenaActivateCardAbility(
   // Aether Vial: needs a creature card with exactly that mana value in hand.
   const vialPick =
     ab.effectKind === 'PUT_CREATURE_FROM_HAND'
-      ? seat.hand.find((h) => {
-          const d = CARDS_BY_ID.get(extractCardId(h));
-          return d?.type === 'CREATURE' && !isPlaneswalkerCard(d) && d.cmc === perm.counters.charge && (d.toughness ?? 0) > 0;
-        })
+      ? pickVialCreature(state, seatId, perm.counters.charge)
       : undefined;
   if (ab.effectKind === 'PUT_CREATURE_FROM_HAND' && !vialPick) return state;
 
@@ -10286,6 +10420,53 @@ export function arenaActivateCardAbility(
   if (ab.lifeCost > 0) {
     next = applyHpDelta(next, seatId, -ab.lifeCost, `${card.name} (custo de vida)`);
   }
+
+  next = pushAbility(
+    next,
+    { controller: seatId, card, target, label: ab.shortLabel },
+    {
+      type: 'ACTIVATED',
+      sourcePermId: permId,
+      abilityId: ab.id,
+      chargeCounters: perm.counters.charge,
+      creaturesControlled: controlledCreaturesBefore,
+    }
+  );
+  next = emitEvent(next, {
+    type: 'ABILITY_ACTIVATED',
+    seatId,
+    sourcePermId: permId,
+    targetSeatId: target?.seatId,
+    targetPermId: target?.permanentId,
+    cardId: card.id,
+    label: `⚡ ${seat.name} ativou ${card.name} (${ab.shortLabel})`,
+    popupText: ab.shortLabel,
+  });
+
+  return checkArenaWinner(next);
+}
+
+function resolveActivatedAbility(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const seatId = item.controller;
+  const permId = item.ability?.sourcePermId ?? '';
+  const target = item.target;
+  const card = CARDS_BY_ID.get(item.cardId);
+  const ab = card && parseCardActivatedAbilities(card).find((x) => x.id === item.ability?.abilityId);
+  if (!card || !ab) return state;
+  if (!isLegalAbilityTarget(state, seatId, card, ab, target)) return fizzleAbility(state, item);
+  const controlledCreaturesBefore = item.ability?.creaturesControlled ?? 0;
+  let next = state;
+  // Aether Vial: the creature is chosen on resolution, using the last known charge counters.
+  const vial = state.seats[seatId].battlefield.find((p) => p.instanceId === permId);
+  const vialPick =
+    ab.effectKind === 'PUT_CREATURE_FROM_HAND'
+      ? pickVialCreature(
+          state,
+          seatId,
+          vial?.counters.charge ?? item.ability?.chargeCounters ?? 0
+        )
+      : undefined;
+  if (ab.effectKind === 'PUT_CREATURE_FROM_HAND' && !vialPick) return state;
 
   const enemies = getEnemySeatIds(next, seatId);
   const defaultEnemyId = target?.seatId ?? enemies[0];
@@ -10583,18 +10764,7 @@ export function arenaActivateCardAbility(
     }
   }
 
-  next = emitEvent(next, {
-    type: 'ABILITY_ACTIVATED',
-    seatId,
-    sourcePermId: permId,
-    targetSeatId: target?.seatId,
-    targetPermId: target?.permanentId,
-    cardId: card.id,
-    label: `⚡ ${seat.name} ativou ${card.name} (${ab.shortLabel})`,
-    popupText: ab.shortLabel,
-  });
-
-  return checkArenaWinner(next);
+  return next;
 }
 
 /**
@@ -12147,16 +12317,13 @@ export function arenaCrewVehicle(
   }
   if (sum < crewNeed) return state;
 
-  return {
+  const crewed: ArenaDuelState = {
     ...state,
     seats: {
       ...state.seats,
       [seatId]: {
         ...seat,
         battlefield: seat.battlefield.map((p) => {
-          if (p.instanceId === vehiclePermId) {
-            return { ...p, isCrewedThisTurn: true };
-          }
           if (chosenIds.has(p.instanceId)) {
             return { ...p, tapped: true };
           }
@@ -12166,9 +12333,14 @@ export function arenaCrewVehicle(
     },
     log: [
       ...state.log,
-      `🚗 ${seat.name} tripulou ${card.name} (Tripular ${crewNeed} · poder ${sum})! Agora é criatura até o fim do turno.`,
+      `🚗 ${seat.name} tripulou ${card.name} (Tripular ${crewNeed} · poder ${sum})!`,
     ],
   };
+  return pushAbility(
+    crewed,
+    { controller: seatId, card, label: `Tripular ${crewNeed}` },
+    { type: 'CREW', sourcePermId: vehiclePermId }
+  );
 }
 
 /**
@@ -12184,6 +12356,7 @@ export function arenaLevelUpClass(
   if (state.winnerTeam) return state;
   if (state.activeSeatId !== seatId) return state;
   if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return state;
+  if (state.stack.length > 0) return state;
 
   const seat = state.seats[seatId];
   if (!seat || seat.eliminated) return state;
@@ -12213,22 +12386,41 @@ export function arenaLevelUpClass(
       [seatId]: {
         ...seat,
         manaPool: paidPool,
-        battlefield: seat.battlefield.map((p) =>
-          p.instanceId === classPermId
-            ? {
-                ...p,
-                counters: normalizeCounters({
-                  ...p.counters,
-                  charge: nextDef.level,
-                }),
-              }
-            : p
-        ),
       },
     },
     log: [
       ...state.log,
-      `🎓 ${seat.name} evoluiu ${card.name} para Nível ${nextDef.level} (${nextDef.manaCost})!`,
+      `🎓 ${seat.name} ativou o Nível ${nextDef.level} de ${card.name} (${nextDef.manaCost}).`,
+    ],
+  };
+  return pushAbility(
+    next,
+    { controller: seatId, card, label: `Nível ${nextDef.level}` },
+    { type: 'CLASS_LEVEL', sourcePermId: classPermId, amount: nextDef.level }
+  );
+}
+
+function resolveClassLevel(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const seatId = item.controller;
+  const card = CARDS_BY_ID.get(item.cardId);
+  const classPermId = item.ability?.sourcePermId ?? '';
+  const nextDef = card && parseClassLevels(card).find((l) => l.level === item.ability?.amount);
+  if (
+    !card ||
+    !nextDef ||
+    !state.seats[seatId].battlefield.some((p) => p.instanceId === classPermId)
+  ) {
+    return state;
+  }
+  let next = setPermanent(state, seatId, classPermId, (p) => ({
+    ...p,
+    counters: normalizeCounters({ ...p.counters, charge: nextDef.level }),
+  }));
+  next = {
+    ...next,
+    log: [
+      ...next.log,
+      `🎓 ${state.seats[seatId].name} evoluiu ${card.name} para Nível ${nextDef.level} (${nextDef.manaCost})!`,
     ],
   };
 
@@ -12276,6 +12468,8 @@ export function arenaEquipArtifact(
   const equipCard = CARDS_BY_ID.get(extractCardId(equip.cardId));
   if (!equipCard || !isEquipmentCard(equipCard)) return state;
   if (!isPermanentCurrentlyCreature(working, target)) return state;
+  // Equip is activated only as a sorcery (702.6a).
+  if (!freeAttach && state.stack.length > 0) return state;
 
   // Official Equip: validate and pay the full parsed cost (reduced by Puresteel/Fervent).
   // freeAttach is used by Sigarda's Aid-style ETB triggers (no Equip cost).
@@ -12316,6 +12510,50 @@ export function arenaEquipArtifact(
     seat = working.seats[seatId];
   }
 
+  if (freeAttach) return attachEquipment(working, seatId, equip, target, " [Sigarda's Aid]");
+  return pushAbility(
+    {
+      ...working,
+      log: [...working.log, `⚔️ ${seat.name} ativou Equipar {${equipCost}} de ${equipCard.name}.`],
+    },
+    {
+      controller: seatId,
+      card: equipCard,
+      target: { seatId, permanentId: targetCreaturePermId },
+      label: `Equipar {${equipCost}}`,
+    },
+    { type: 'EQUIP', sourcePermId: equipmentPermId, amount: equipCost }
+  );
+}
+
+function resolveEquip(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const seatId = item.controller;
+  const board = state.seats[seatId].battlefield;
+  const equip = board.find((p) => p.instanceId === item.ability?.sourcePermId);
+  const target = board.find((p) => p.instanceId === item.target?.permanentId);
+  if (
+    !target ||
+    !isPermanentCurrentlyCreature(state, target) ||
+    arenaHasKeyword(target, 'shroud')
+  ) {
+    return fizzleAbility(state, item);
+  }
+  if (!equip) return state;
+  return attachEquipment(state, seatId, equip, target, ` [Equipar {${item.ability?.amount ?? 0}}]`);
+}
+
+function attachEquipment(
+  working: ArenaDuelState,
+  seatId: SeatId,
+  equip: ArenaPermanent,
+  target: ArenaPermanent,
+  note: string
+): ArenaDuelState {
+  const seat = working.seats[seatId];
+  const equipCard = CARDS_BY_ID.get(extractCardId(equip.cardId));
+  if (!equipCard) return working;
+  const equipmentPermId = equip.instanceId;
+  const targetCreaturePermId = target.instanceId;
   const grant = parseEquipmentGrant(equipCard);
   const artifactCount = arenaCountArtifacts(working, seatId);
   const isPlating = equipCard.rulesId === 'EQUIPPED_PLUS_X_0_PER_ARTIFACT';
@@ -12371,7 +12609,7 @@ export function arenaEquipArtifact(
     },
     log: [
       ...working.log,
-      `⚔️ ${seat.name} equipou ${equipCard.name} em ${targetName} (${bonusLabel})${freeAttach ? " [Sigarda's Aid]" : equipCost > 0 ? ` [Equipar {${equipCost}}]` : ' [Equipar {0}]'}.`,
+      `⚔️ ${seat.name} equipou ${equipCard.name} em ${targetName} (${bonusLabel})${note}.`,
     ],
   };
 }
@@ -12391,7 +12629,10 @@ export function arenaAiAutoEquip(
     const c = getArenaPermanentCardDef(p);
     return Boolean(c && isEquipmentCard(c));
   });
-  const usedTargets = new Set<string>();
+  if (next.stack.length > 0) return next;
+  const alreadyEquipped = new Set(
+    seat.battlefield.map((p) => p.equippedToPermId).filter((id): id is string => Boolean(id))
+  );
   for (const eq of equipments) {
     const eqNow = next.seats[seatId].battlefield.find(
       (p) => p.instanceId === eq.instanceId
@@ -12410,18 +12651,13 @@ export function arenaAiAutoEquip(
     const best = [...candidates].sort((a, b) => {
       const sa = arenaGetEffectiveStats(next, a);
       const sb = arenaGetEffectiveStats(next, b);
-      const ta = usedTargets.has(a.instanceId) ? 1 : 0;
-      const tb = usedTargets.has(b.instanceId) ? 1 : 0;
+      const ta = alreadyEquipped.has(a.instanceId) ? 1 : 0;
+      const tb = alreadyEquipped.has(b.instanceId) ? 1 : 0;
       return ta - tb || sb.power - sa.power || sb.toughness - sa.toughness;
     })[0];
     const after = arenaEquipArtifact(next, seatId, eq.instanceId, best.instanceId);
-    const attached = after.seats[seatId].battlefield.find(
-      (p) => p.instanceId === eq.instanceId
-    )?.equippedToPermId;
-    if (attached === best.instanceId) {
-      usedTargets.add(best.instanceId);
-      next = after;
-    }
+    // The next Equipment waits for this activation to resolve (sorcery timing).
+    if (after.stack.length > next.stack.length) return after;
   }
   return next;
 }
@@ -12788,9 +13024,66 @@ export function getLoyaltyAbilityTargets(
   pwPermId: string,
   abilityText: string
 ): ArenaTarget[] {
+  return loyaltyTargetOptions(state, seatId, pwPermId, abilityText) ?? [];
+}
+
+/** CR 602.2b: an ability that needs a target can't be activated without a legal one. */
+export function loyaltyAbilityHasTarget(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  pwPermId: string,
+  abilityText: string
+): boolean {
+  const options = loyaltyTargetOptions(state, seatId, pwPermId, abilityText);
+  return !options || options.length > 0 || /up to (?:one|two|three) target/i.test(abilityText);
+}
+
+/** Target announced with the ability: the given one when legal, otherwise the best legal choice. */
+function chooseLoyaltyTarget(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  pwPermId: string,
+  abilityText: string | undefined,
+  requested?: ArenaTarget
+): ArenaTarget | undefined | 'NONE_LEGAL' {
+  if (abilityText === undefined) return requested;
+  const options = loyaltyTargetOptions(state, seatId, pwPermId, abilityText);
+  if (!options) return requested;
+  if (!loyaltyAbilityHasTarget(state, seatId, pwPermId, abilityText)) return 'NONE_LEGAL';
+  const given = requested && options.find(
+    (t) => t.seatId === requested.seatId && t.permanentId === requested.permanentId
+  );
+  if (given) return given;
+  if (/fights target creature you don't control/i.test(abilityText)) {
+    const foe = pickFightTarget(
+      state,
+      seatId,
+      strongestCreature(state, seatId, (p) => p.instanceId !== pwPermId)
+    );
+    if (foe) return { seatId: foe.eid, permanentId: foe.perm.instanceId };
+  }
+  const score = (t: ArenaTarget) => {
+    const perm = state.seats[t.seatId].battlefield.find((p) => p.instanceId === t.permanentId);
+    if (!perm) return -1;
+    if (t.seatId === seatId) {
+      return arenaGetEffectiveStats(state, perm).power - (perm.tapped ? 100 : 0) + 100;
+    }
+    return permanentValue(state, perm);
+  };
+  return [...options].sort((x, y) => score(y) - score(x))[0];
+}
+
+/** null = the ability has no target at all; [] = it needs one and none is legal. */
+function loyaltyTargetOptions(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  pwPermId: string,
+  abilityText: string,
+  sourceCard?: CardDef
+): ArenaTarget[] | null {
   const pw = state.seats[seatId]?.battlefield.find((p) => p.instanceId === pwPermId);
-  const source = pw && getArenaPermanentCardDef(pw);
-  if (!pw || !source) return [];
+  const source = (pw && getArenaPermanentCardDef(pw)) ?? sourceCard;
+  if (!source) return null;
   const low = abilityText.toLowerCase();
   const enemySeats = getEnemySeatIds(state, seatId).filter((eid) => !state.seats[eid].eliminated);
   const enemyPermanents = (accepts: (p: ArenaPermanent, def: CardDef) => boolean): ArenaTarget[] =>
@@ -12822,7 +13115,7 @@ export function getLoyaltyAbilityTargets(
   if (/from target player'?s library/.test(low)) return enemyFaces();
 
   const kind = oracleActionTargetKind(parseOracleActionsFromText(abilityText));
-  if (!/\btarget\b/.test(low) || kind === 'NONE') return [];
+  if (!/\btarget\b/.test(low) || kind === 'NONE') return null;
   if (kind === 'FRIENDLY_CREATURE') return ownCreatures();
   if (kind === 'ENEMY_PLAYER') return enemyFaces();
   const permanents = enemyPermanents((p, def) => {
@@ -13107,6 +13400,9 @@ export function arenaActivateLoyalty(
 
     if (delta < 0 && curLoyalty < Math.abs(delta)) return state;
     if (mode === 'MINUS_2' && delta > 0 && parsedLoyalty.length === 0) return state;
+    const picked = chooseLoyaltyTarget(state, seatId, pwPermId, oracleAbilityText, target);
+    if (picked === 'NONE_LEGAL') return state;
+    const chosenTarget = picked;
     const nextLoyalty = curLoyalty + delta;
 
     const updatedBoard =
@@ -13138,10 +13434,123 @@ export function arenaActivateLoyalty(
       ],
     };
 
-    const enemies = getEnemySeatIds(next, seatId);
-    const enemyId = enemies[0];
     if (delta < 0) next = applyLoyaltyRemovedTriggers(next, seatId, pw, -delta);
 
+  next = pushAbility(
+    next,
+    { controller: seatId, card: pwCard ?? EMPTY_CARD, target: chosenTarget, label: label },
+    {
+      type: 'LOYALTY',
+      sourcePermId: pwPermId,
+      loyalty: { mode, delta, label: label, text: oracleAbilityText, official: true },
+    }
+  );
+    next = emitEvent(next, {
+      type: 'ABILITY_ACTIVATED',
+      seatId,
+      sourcePermId: pwPermId,
+      targetSeatId: chosenTarget?.seatId,
+      targetPermId: chosenTarget?.permanentId,
+      cardId: pwCard?.id,
+      label: `🌟 ${seat.name} ativou Lealdade (${label}) de ${pwName}`,
+      popupText: `◈ ${label}`,
+    });
+
+    return checkArenaWinner(next);
+  }
+
+  const parsedCasual = pwCard ? parsePlaneswalkerLoyaltyAbilities(pwCard) : [];
+  let delta = mode === 'PLUS_1' ? 1 : -2;
+  let casualLabel = mode === 'PLUS_1' ? '+1' : '-2';
+  let casualText: string | undefined;
+  if (parsedCasual.length > 0 && mode.startsWith('ABILITY:')) {
+    const ab = parsedCasual[Number.parseInt(mode.slice('ABILITY:'.length), 10)];
+    if (!ab) return state;
+    delta = ab.delta;
+    casualLabel = ab.costLabel;
+    casualText = ab.text;
+    if (delta < 0 && curLoyalty < Math.abs(delta)) return state;
+  } else if (mode === 'MINUS_2' && curLoyalty < 2) {
+    return state;
+  }
+  const picked = chooseLoyaltyTarget(state, seatId, pwPermId, casualText, target);
+  if (picked === 'NONE_LEGAL') return state;
+  const chosenTarget = picked;
+  const nextLoyalty = curLoyalty + delta;
+
+  const updatedBoard =
+    nextLoyalty <= 0
+      ? seat.battlefield.filter((p) => p.instanceId !== pwPermId)
+      : seat.battlefield.map((p) =>
+          p.instanceId === pwPermId
+            ? {
+                ...p,
+                loyaltyActivatedTurn: state.turn,
+                counters: { ...p.counters, loyalty: nextLoyalty },
+              }
+            : p
+        );
+
+  const updatedGraveyard =
+    nextLoyalty <= 0 ? [...seat.graveyard, pw.cardId] : seat.graveyard;
+
+  let next: ArenaDuelState = {
+    ...state,
+    seats: {
+      ...state.seats,
+      [seatId]: {
+        ...seat,
+        battlefield: updatedBoard,
+        graveyard: updatedGraveyard,
+      },
+    },
+    log: [
+      ...state.log,
+      `🌟 ${seat.name} ativou Lealdade (${casualLabel}) de ${pwName} (${nextLoyalty} lealdade).`,
+    ],
+  };
+
+  next = pushAbility(
+    next,
+    { controller: seatId, card: pwCard ?? EMPTY_CARD, target: chosenTarget, label: casualLabel },
+    {
+      type: 'LOYALTY',
+      sourcePermId: pwPermId,
+      loyalty: { mode, delta, label: casualLabel, text: casualText, official: false },
+    }
+  );
+  return next;
+}
+
+/** Loyalty effect at resolution; the cost was paid on activation. */
+function resolveLoyaltyAbility(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const seatId = item.controller;
+  const pwPermId = item.ability?.sourcePermId ?? '';
+  const loyalty = item.ability?.loyalty;
+  const pwCard = CARDS_BY_ID.get(item.cardId);
+  if (!loyalty || !pwCard) return state;
+  const target = item.target;
+  const { mode, delta, label } = loyalty;
+  const cid = pwCard.id;
+  const pwName = pwCard.name;
+  if (loyalty.text !== undefined && target?.permanentId) {
+    const options = loyaltyTargetOptions(state, seatId, pwPermId, loyalty.text, pwCard);
+    if (options && !options.some((t) => t.permanentId === target.permanentId)) {
+      return fizzleAbility(state, item);
+    }
+  }
+  let next = state;
+  const enemies = getEnemySeatIds(next, seatId);
+  const enemyId = enemies[0];
+
+  if (loyalty.official) {
+    const oracleAbilityText = loyalty.text;
+    const lowPwName = pwName.toLowerCase();
+    const isLiliana =
+      cid === 'liliana-dreadhorde-general' ||
+      pwCard.rulesId === 'WOTS_LILIANA_DREADHORDE' ||
+      lowPwName.includes('liliana, dreadhorde') ||
+      lowPwName.includes('liliana, general da horda');
     if (oracleAbilityText !== undefined && pwCard) {
       next = applyLoyaltyOracleEffect(
         next,
@@ -13364,69 +13773,11 @@ export function arenaActivateLoyalty(
         }
       }
     }
-
-    next = emitEvent(next, {
-      type: 'ABILITY_ACTIVATED',
-      seatId,
-      sourcePermId: pwPermId,
-      targetSeatId: target?.seatId,
-      targetPermId: target?.permanentId,
-      cardId: pwCard?.id,
-      label: `🌟 ${seat.name} ativou Lealdade (${label}) de ${pwName}`,
-      popupText: `◈ ${label}`,
-    });
-
-    return checkArenaWinner(next);
+    return next;
   }
 
-  const parsedCasual = pwCard ? parsePlaneswalkerLoyaltyAbilities(pwCard) : [];
-  let delta = mode === 'PLUS_1' ? 1 : -2;
-  let casualLabel = mode === 'PLUS_1' ? '+1' : '-2';
-  let casualText: string | undefined;
-  if (parsedCasual.length > 0 && mode.startsWith('ABILITY:')) {
-    const ab = parsedCasual[Number.parseInt(mode.slice('ABILITY:'.length), 10)];
-    if (!ab) return state;
-    delta = ab.delta;
-    casualLabel = ab.costLabel;
-    casualText = ab.text;
-    if (delta < 0 && curLoyalty < Math.abs(delta)) return state;
-  } else if (mode === 'MINUS_2' && curLoyalty < 2) {
-    return state;
-  }
-  const nextLoyalty = curLoyalty + delta;
-
-  const updatedBoard =
-    nextLoyalty <= 0
-      ? seat.battlefield.filter((p) => p.instanceId !== pwPermId)
-      : seat.battlefield.map((p) =>
-          p.instanceId === pwPermId
-            ? {
-                ...p,
-                loyaltyActivatedTurn: state.turn,
-                counters: { ...p.counters, loyalty: nextLoyalty },
-              }
-            : p
-        );
-
-  const updatedGraveyard =
-    nextLoyalty <= 0 ? [...seat.graveyard, pw.cardId] : seat.graveyard;
-
-  let next: ArenaDuelState = {
-    ...state,
-    seats: {
-      ...state.seats,
-      [seatId]: {
-        ...seat,
-        battlefield: updatedBoard,
-        graveyard: updatedGraveyard,
-      },
-    },
-    log: [
-      ...state.log,
-      `🌟 ${seat.name} ativou Lealdade (${casualLabel}) de ${pwName} (${nextLoyalty} lealdade).`,
-    ],
-  };
-
+  const casualText = loyalty.text;
+  const casualLabel = label;
   if (casualText !== undefined && pwCard) {
     next = applyLoyaltyOracleEffect(
       next,
@@ -13493,7 +13844,7 @@ export function arenaCheckAiStackResponses(
   if (state.winnerTeam || state.stack.length === 0) return state;
   const top = state.stack[state.stack.length - 1];
   const topCard = CARDS_BY_ID.get(top.cardId);
-  if (!topCard || topCard.rulesId === 'COUNTER_TARGET_SPELL') return state;
+  if (top.kind === 'ABILITY' || !topCard || topCard.rulesId === 'COUNTER_TARGET_SPELL') return state;
   if (topCard.cmc < 2 && topCard.type !== 'INSTANT') return state;
 
   for (const sid of state.seatOrder) {
@@ -13632,6 +13983,39 @@ export function arenaActivateToken(
       : state.turnFlags,
   };
 
+  if (spec.requiresSacrifice && spec.cardId === PREDEFINED_TOKEN_SPECS.CLUE.cardId) {
+    next = applyClueSacrificeTriggers(next, seatId);
+  }
+  const item: Omit<StackItem, 'id' | 'description'> = {
+    kind: 'ABILITY',
+    controller: seatId,
+    cardId: perm.cardId,
+    cardName: spec.label,
+    ability: { type: 'TOKEN', sourcePermId: tokenPermId },
+  };
+  // Mana abilities don't use the stack (605.3b).
+  if (spec.activationEffect === 'ADD_ANY_COLOR' || spec.activationEffect === 'ADD_COLORLESS_ARTIFACT') {
+    return checkArenaWinner(resolveTokenAbility(next, item));
+  }
+  return pushAbility(
+    { ...next, log: [...next.log, `⚡ ${seat.name} ativou ${spec.label}.`] },
+    { controller: seatId, card: { ...EMPTY_CARD, id: perm.cardId }, name: spec.label, label: 'ativada' },
+    { type: 'TOKEN', sourcePermId: tokenPermId }
+  );
+}
+
+function resolveTokenAbility(
+  state: ArenaDuelState,
+  item: Omit<StackItem, 'id' | 'description'>
+): ArenaDuelState {
+  const seatId = item.controller;
+  const seat = state.seats[seatId];
+  const tokenPermId = item.ability?.sourcePermId ?? '';
+  const entry = getActivatableTokenSpec(item.cardId);
+  if (!entry) return state;
+  const { spec } = entry;
+  let next = state;
+
   switch (spec.activationEffect) {
     case 'ADD_ANY_COLOR': {
       const col = pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], next.seats[seatId]);
@@ -13668,7 +14052,6 @@ export function arenaActivateToken(
         seatId,
         1
       );
-      if (spec.cardId === PREDEFINED_TOKEN_SPECS.CLUE.cardId) next = applyClueSacrificeTriggers(next, seatId);
       break;
     }
     case 'EXPLORE': {
@@ -13777,7 +14160,7 @@ export function arenaActivateToken(
     }
   }
 
-  return checkArenaWinner(next);
+  return next;
 }
 
 /**
@@ -13799,7 +14182,7 @@ export function arenaCycleCard(
   const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`cyc_${card.id}`, cycleCost), state);
   if (!paid) return state;
 
-  return drawCards(
+  return pushAbility(
     {
       ...state,
       seats: {
@@ -13811,10 +14194,10 @@ export function arenaCycleCard(
           graveyard: [...seat.graveyard, card.id],
         },
       },
-      log: [...state.log, `♻️ ${seat.name} reciclou ${card.name} (${cycleCost}) e comprou 1 carta!`],
+      log: [...state.log, `♻️ ${seat.name} reciclou ${card.name} (${cycleCost}).`],
     },
-    seatId,
-    1
+    { controller: seatId, card, label: 'Reciclar' },
+    { type: 'CYCLING' }
   );
 }
 
@@ -14044,6 +14427,7 @@ export function arenaStationPermanent(
 ): ArenaDuelState {
   if (state.winnerTeam || state.activeSeatId !== seatId) return state;
   if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return state;
+  if (state.stack.length > 0) return state;
   const seat = state.seats[seatId];
   const stPerm = seat.battlefield.find((p) => p.instanceId === stationPermId);
   if (!stPerm) return state;
@@ -14059,30 +14443,46 @@ export function arenaStationPermanent(
   );
   if (!pilot) return state;
   const pwr = arenaGetEffectiveStats(state, pilot).power;
-  const threshold = getStationThreshold(card) ?? 8;
-  const nextCharge = (stPerm.counters?.charge ?? 0) + pwr;
 
-  return {
+  const tapped: ArenaDuelState = {
     ...state,
     seats: {
       ...state.seats,
       [seatId]: {
         ...seat,
         battlefield: seat.battlefield.map((p) => {
-          if (p.instanceId === pilot.instanceId) return { ...p, tapped: true };
-          if (p.instanceId === stationPermId) {
-            return {
-              ...p,
-              counters: normalizeCounters({ ...p.counters, charge: nextCharge }),
-            };
-          }
-          return p;
+          return p.instanceId === pilot.instanceId ? { ...p, tapped: true } : p;
         }),
       },
     },
     log: [
       ...state.log,
-      `🛸 [Station] ${seat.name} virou criatura de poder ${pwr}: ${card.name} agora tem ${nextCharge}/${threshold} cargas!`,
+      `🛸 [Station] ${seat.name} virou criatura de poder ${pwr} para ${card.name}.`,
+    ],
+  };
+  return pushAbility(
+    tapped,
+    { controller: seatId, card, label: `Station ${pwr}` },
+    { type: 'STATION', sourcePermId: stationPermId, amount: pwr }
+  );
+}
+
+function resolveStation(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const card = CARDS_BY_ID.get(item.cardId);
+  const station = state.seats[item.controller].battlefield.find(
+    (p) => p.instanceId === item.ability?.sourcePermId
+  );
+  if (!card || !station) return state;
+  const charge = station.counters.charge + (item.ability?.amount ?? 0);
+  const next = setPermanent(state, item.controller, station.instanceId, (p) => ({
+    ...p,
+    counters: normalizeCounters({ ...p.counters, charge }),
+  }));
+  return {
+    ...next,
+    log: [
+      ...next.log,
+      `🛸 [Station] ${card.name} agora tem ${charge}/${getStationThreshold(card) ?? 8} cargas!`,
     ],
   };
 }
@@ -14146,6 +14546,24 @@ export function arenaTransformPermanent(
 
   const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`trf_${card.id}`, costStr), state);
   if (!paid) return state;
+  return pushAbility(
+    {
+      ...state,
+      seats: { ...state.seats, [seatId]: { ...seat, manaPool: paid } },
+      log: [...state.log, `🔄 ${seat.name} pagou ${costStr} para transformar ${card.name}.`],
+    },
+    { controller: seatId, card, label: 'Transformar' },
+    { type: 'TRANSFORM', sourcePermId: permId }
+  );
+}
+
+function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const seatId = item.controller;
+  const seat = state.seats[seatId];
+  const permId = item.ability?.sourcePermId ?? '';
+  const card = CARDS_BY_ID.get(item.cardId);
+  const perm = seat.battlefield.find((p) => p.instanceId === permId);
+  if (!card || !perm || perm.isTransformed) return state;
 
   if (isVorinclexTransformCard(card)) {
     // Mill 10 cards -> put up to 2 creature cards from among the milled cards onto the battlefield!
@@ -14186,7 +14604,6 @@ export function arenaTransformPermanent(
         ...state.seats,
         [seatId]: {
           ...seat,
-          manaPool: paid,
           deck: remainingDeck,
           graveyard: [...seat.graveyard, ...stayInGy],
           battlefield: [
@@ -14218,7 +14635,6 @@ export function arenaTransformPermanent(
       ...state.seats,
       [seatId]: {
         ...seat,
-        manaPool: paid,
         battlefield: seat.battlefield.map((p) =>
           p.instanceId === permId
             ? { ...p, isTransformed: true, counters: normalizeCounters({ ...p.counters, charge: 1 }) }
@@ -14226,6 +14642,6 @@ export function arenaTransformPermanent(
         ),
       },
     },
-    log: [...state.log, `🔄 ${seat.name} transformou ${card.name} (${costStr})!`],
+    log: [...state.log, `🔄 ${seat.name} transformou ${card.name}!`],
   };
 }

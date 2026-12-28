@@ -60,6 +60,7 @@ import {
   makeCostStub,
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
+  loyaltyAbilityHasTarget,
   type ArenaTarget,
 } from './arenaDuel';
 import { isPlaneswalkerCard } from './officialMtgRules';
@@ -669,7 +670,9 @@ export function arenaExecuteSingleAiStep(
         : [];
       const loyaltyNow = readyPw.counters?.loyalty ?? 0;
       const affordableAbilities = abilities.filter(
-        (ab) => ab.costDelta >= 0 || loyaltyNow >= Math.abs(ab.costDelta)
+        (ab) =>
+          (ab.costDelta >= 0 || loyaltyNow >= Math.abs(ab.costDelta)) &&
+          loyaltyAbilityHasTarget(state, seatId, readyPw.instanceId, ab.description)
       );
       const foes = getEnemySeatIds(state, seatId);
       const foeThreats = foes
@@ -861,12 +864,28 @@ export function arenaExecuteSingleAiStep(
         preCombatState = arenaLevelUpClassSmart(preCombatState, seatId, perm.instanceId);
       }
     }
-    for (const perm of preCombatState.seats[seatId].battlefield) {
-      if (arenaCanCrewVehicle(preCombatState, seatId, perm)) {
-        preCombatState = arenaCrewVehicle(preCombatState, seatId, perm.instanceId);
+    if (preCombatState.stack.length === 0) {
+      const vehicle = preCombatState.seats[seatId].battlefield.find((perm) =>
+        arenaCanCrewVehicle(preCombatState, seatId, perm)
+      );
+      if (vehicle) {
+        preCombatState = arenaCrewVehicle(preCombatState, seatId, vehicle.instanceId);
       }
     }
     preCombatState = arenaAiAutoEquip(preCombatState, seatId);
+    if (preCombatState.stack.length > 0) {
+      const top = preCombatState.stack[preCombatState.stack.length - 1];
+      return {
+        nextState: preCombatState,
+        nextStage: 'DECLARE_ATTACK',
+        castsDone,
+        acted: true,
+        actionLabel: `⚡ ${seat.name}: ${top.description}`,
+        spotlightCardId: top.cardId,
+        actorSeatId: seatId,
+        delayMs: getAiStepDelayMs('MUGIC', speed),
+      };
+    }
     state = preCombatState;
     const activeSeatNow = state.seats[seatId];
     const enemiesCombat = getEnemySeatIds(state, seatId);
@@ -1703,7 +1722,7 @@ export function playerHasCastableInstant(state: ArenaDuelState): boolean {
   if (!p || p.eliminated) return false;
 
   const hasEnemySpellOnStack = state.stack.some(
-    (s) => s.controller !== 'PLAYER' && !s.countered
+    (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
   );
 
   for (const hid of p.hand) {
@@ -2195,6 +2214,8 @@ export function arenaSmartAutoStep(
 
   while (guard < 6 && !next.winnerTeam && next.activeSeatId === 'PLAYER') {
     guard += 1;
+    // Whatever is on the stack resolves before anything else is automated.
+    if (next.stack.length > 0) break;
 
     // 0. Auto-Habilidades: fire safe non-targeted activated abilities (bounded to 2 per settle)
     if (prefs.autoAbilities && autoAbilityUses < 2) {

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
+import * as duel from '../arenaDuel';
 import {
-  arenaActivateCardAbility,
-  arenaActivateLoyalty,
   arenaAssignBlockers,
   arenaCanAttack,
   arenaCanBlock,
@@ -34,11 +33,16 @@ import {
   arenaExecuteSingleAiStep,
   arenaFastForwardAiTurns,
   arenaPushSpellToStackSmart,
+  playerHasInstantResponse,
   planSmartAutoTap,
   previewCombatMatchups,
 } from '../arenaAutomation';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { CARDS_BY_ID, LOCATIONS_BY_ID, SEED_NPCS } from '../catalog';
+import {
+  arenaActivateCardAbility,
+  arenaActivateLoyalty,
+} from './helpers/settled';
 
 /** Battlefield behaviour of printed cards: mana, lands, stack, combat, loyalty and commander. */
 const NO_MANA = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
@@ -406,6 +410,85 @@ test('Domri: criaturas não podem ser anuladas depois do +1', () => {
   s = cast(loyal(s, 0), 'PLAYER', 'goblin-guide#1');
   s = resolveAll(cast(s, 'AI_1', 'counterspell#1'));
   assert.ok(find(s, 'PLAYER', 'goblin-guide'));
+});
+
+// ---------------------------------------------------------------- abilities on the stack
+const abilityOf = (cardId: string) => parseCardActivatedAbilities(CARDS_BY_ID.get(cardId)!)[0].id;
+test('Pilha: habilidade ativada paga o custo e espera; a fonte morrer não a cancela', () => {
+  let s = board({ battlefield: [mk('sail', 'spectral-sailor', 'PLAYER')], deck: ['plains', 'plains'], manaPool: LOTS }, { hand: ['murder#1'], manaPool: LOTS });
+  s = duel.arenaActivateCardAbility(s, 'PLAYER', 'sail', abilityOf('spectral-sailor'));
+  assert.equal(s.stack[0].kind, 'ABILITY');
+  assert.equal(s.seats.PLAYER.hand.length, 0);
+  assert.equal(s.seats.PLAYER.manaPool.U < 9, true);
+  s = cast(s, 'AI_1', 'murder#1', { seatId: 'PLAYER', permanentId: 'sail' });
+  s = arenaResolveTopOfStack(s);
+  assert.equal(find(s, 'PLAYER', 'spectral-sailor'), undefined);
+  assert.equal(s.seats.PLAYER.hand.length, 0);
+  s = arenaResolveTopOfStack(s);
+  assert.equal(s.seats.PLAYER.hand.length, 1);
+  assert.deepEqual(s.seats.PLAYER.graveyard, ['spectral-sailor']);
+});
+test('Pilha: mágica de anular não alcança habilidade', () => {
+  let s = board({ battlefield: [mk('sail', 'spectral-sailor', 'PLAYER')], deck: ['plains'], manaPool: LOTS }, { hand: ['counterspell#1'], manaPool: LOTS });
+  s = duel.arenaActivateCardAbility(s, 'PLAYER', 'sail', abilityOf('spectral-sailor'));
+  s = cast(s, 'AI_1', 'counterspell#1');
+  assert.equal(s.stack.length, 1);
+  assert.equal(s.seats.AI_1.hand.length, 1);
+});
+test('Pilha: +1/+0 em resposta à mágica resolve antes dela', () => {
+  let s = board({ battlefield: [mk('dr', 'shivan-dragon', 'PLAYER')], manaPool: LOTS }, { hand: ['murder#1'], manaPool: LOTS });
+  s = cast(s, 'AI_1', 'murder#1', { seatId: 'PLAYER', permanentId: 'dr' });
+  s = duel.arenaActivateCardAbility(s, 'PLAYER', 'dr', abilityOf('shivan-dragon'));
+  assert.equal(s.stack.length, 2);
+  s = arenaResolveTopOfStack(s);
+  assert.equal(find(s, 'PLAYER', 'shivan-dragon')!.tempPowerMod, 1);
+  assert.equal(s.stack.length, 1);
+});
+test('Pilha: lealdade paga na hora, o jogador pode responder, e o alvo removido causa fizzle', () => {
+  let s: ArenaDuelState = {
+    ...board({ hand: ['swords-to-plowshares#1'], battlefield: [mk('ang', 'serra-angel', 'PLAYER')], manaPool: LOTS }, { battlefield: [mk('bol', 'nicol-bolas-dragon-god', 'AI_1', { counters: { ...emptyCounters(), loyalty: 5 } })] }),
+    activeSeatId: 'AI_1' as SeatId,
+  };
+  s = duel.arenaActivateLoyalty(s, 'AI_1', 'bol', 'ABILITY:1');
+  assert.equal(find(s, 'AI_1', 'nicol-bolas-dragon-god')!.counters.loyalty, 2);
+  assert.equal(s.stack[0].target?.permanentId, 'ang');
+  assert.ok(find(s, 'PLAYER', 'serra-angel'));
+  const gone = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: [mk('gob', 'goblin-guide', 'PLAYER')] } } };
+  const after = arenaResolveTopOfStack(gone);
+  assert.ok(find(after, 'PLAYER', 'goblin-guide'), 'não pode trocar de alvo ao resolver');
+  assert.equal(find(arenaResolveTopOfStack(s), 'PLAYER', 'serra-angel'), undefined);
+});
+test('Pilha: habilidade com alvo obrigatório não ativa sem alvo legal', () => {
+  const s = board({ battlefield: [pw('nicol-bolas-dragon-god', 5)] });
+  assert.equal(duel.arenaActivateLoyalty(s, 'PLAYER', 'pw', 'ABILITY:1'), s);
+});
+test('Pilha: Equipar falha se a criatura some em resposta', () => {
+  let s = board({ battlefield: [mk('pl', 'cranial-plating', 'PLAYER'), mk('gob', 'goblin-guide', 'PLAYER')], manaPool: LOTS }, { hand: ['murder#1'], manaPool: LOTS });
+  s = duel.arenaEquipArtifact(s, 'PLAYER', 'pl', 'gob');
+  assert.equal(find(s, 'PLAYER', 'cranial-plating')!.equippedToPermId, undefined);
+  s = resolveAll(cast(s, 'AI_1', 'murder#1', { seatId: 'PLAYER', permanentId: 'gob' }));
+  assert.equal(find(s, 'PLAYER', 'cranial-plating')!.equippedToPermId, undefined);
+  assert.equal(s.stack.length, 0);
+});
+test('Pilha: Comida usa a pilha, Tesouro (mana) não', () => {
+  let s = duel.arenaCreateToken(duel.arenaCreateToken(board({ manaPool: LOTS }), 'PLAYER', 'FOOD'), 'PLAYER', 'TREASURE');
+  const [food, treasure] = s.seats.PLAYER.battlefield;
+  const life = s.seats.PLAYER.life;
+  assert.equal(duel.arenaActivateToken(s, 'PLAYER', treasure.instanceId).stack.length, 0);
+  s = duel.arenaActivateToken(s, 'PLAYER', food.instanceId);
+  assert.equal(s.stack.length, 1);
+  assert.equal(s.seats.PLAYER.life, life);
+  assert.equal(arenaResolveTopOfStack(s).seats.PLAYER.life, life + 3);
+});
+test('Pilha: abre janela de resposta para habilidade da IA e trava o ataque até resolver', () => {
+  let s: ArenaDuelState = {
+    ...board({ hand: ['lightning-bolt#1'], manaPool: LOTS }, { battlefield: [mk('dr', 'shivan-dragon', 'AI_1')], manaPool: LOTS }),
+    activeSeatId: 'AI_1' as SeatId,
+  };
+  s = duel.arenaActivateCardAbility(s, 'AI_1', 'dr', abilityOf('shivan-dragon'));
+  assert.equal(playerHasInstantResponse(s), true);
+  assert.equal(arenaDeclareAttackers(s, ['dr'], 'PLAYER'), s);
+  assert.equal(arenaPassTurn(s).stack.length, 0);
 });
 
 // ---------------------------------------------------------------- choices offered by the board

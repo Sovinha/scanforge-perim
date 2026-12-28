@@ -872,10 +872,12 @@ function runArenaAutomationTests(): void {
   );
 
   // 7b. Enabled: fires the beneficial non-targeted ability (+1/+0) and emits ABILITY_ACTIVATED FX event
-  const autoOn = arenaSmartAutoStep(mkAutoState([]), {
+  const autoPushed = arenaSmartAutoStep(mkAutoState([]), {
     ...DEFAULT_AUTOMATION_PREFS,
     autoAbilities: true,
   });
+  assert.equal(autoPushed.stack.length, 1, 'A habilidade automática espera na pilha');
+  const autoOn = arenaResolveTopOfStack(autoPushed);
   assert.equal(
     autoOn.seats.PLAYER.battlefield.find((p) => p.instanceId === 'p_mountain')?.tapped,
     true,

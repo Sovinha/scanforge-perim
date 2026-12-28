@@ -107,6 +107,7 @@ import {
   canCastSpellAtTarget,
   getFlashbackCost,
   getLoyaltyAbilityTargets,
+  loyaltyAbilityHasTarget,
   arenaChooseSmartBlockers,
   arenaChooseStartingOrder,
   arenaCrewVehicle,
@@ -1816,6 +1817,7 @@ export function DuelBoard() {
   const handlePassFullTurn = () => {
     if (!arena || arena.winnerTeam || isPreGamePending || arena.activeSeatId !== 'PLAYER')
       return;
+    if (arena.stack.length > 0) return;
     setSelectedAttackers([]);
     setPendingTarget(null);
     setAiStage('LAND');
@@ -2739,8 +2741,9 @@ export function DuelBoard() {
             costLabel: ab.costLabel,
             title: `${ab.costLabel}: ${ab.title} — ${ab.description}`,
             canPay:
-              ab.costDelta >= 0 ||
-              (perm.counters?.loyalty ?? 0) >= Math.abs(ab.costDelta),
+              (ab.costDelta >= 0 ||
+                (perm.counters?.loyalty ?? 0) >= Math.abs(ab.costDelta)) &&
+              loyaltyAbilityHasTarget(arena, 'PLAYER', perm.instanceId, ab.description),
             onActivate: () => activateLoyaltyAbility(perm.instanceId, card, ab),
           }))
         : undefined;
@@ -3384,7 +3387,7 @@ export function DuelBoard() {
                       seat.landsPlayedThisTurn < 1;
                     const isCounterspellCard = isPureCounterspell(card);
                     const hasEnemyOnStack = arena.stack.some(
-                      (s) => s.controller !== 'PLAYER' && !s.countered
+                      (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
                     );
                     const canCast =
                       !arena.winnerTeam &&
@@ -6520,7 +6523,7 @@ export function DuelBoard() {
               {pendingModalSpell.modes.map((m, idx) => {
                 const isCounter = m.actions.some((a) => a.kind === 'COUNTER_SPELL');
                 const hasEnemyOnStack = arena.stack.some(
-                  (s) => s.controller !== 'PLAYER' && !s.countered
+                  (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
                 );
                 const disabled = isCounter && !hasEnemyOnStack;
                 return (

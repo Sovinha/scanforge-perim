@@ -11,13 +11,15 @@ import {
   type ArenaPermanent,
 } from '../arenaDuel';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
-import { arenaActivateCardAbilitySmart } from '../arenaAutomation';
 import { CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import {
   registerDynamicCards,
   unregisterDynamicCards,
   type DynamicMtgCardRecord,
 } from '../dynamicCards';
+import {
+  arenaActivateCardAbilitySmart,
+} from './helpers/settled';
 
 function makePerm(
   id: string,

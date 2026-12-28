@@ -18,12 +18,8 @@ import {
 import { getTokenArtUrl } from '../tokenArt';
 import { getCardRulesText } from '../cardRules';
 import {
-  arenaActivateCardAbility,
-  arenaActivateLoyalty,
-  arenaAiAutoEquip,
   arenaAssignBlockers,
   arenaDeclareAttackers,
-  arenaEquipArtifact,
   arenaGetEffectiveStats,
   arenaHasKeyword,
   arenaPassTurn,
@@ -41,6 +37,12 @@ import {
   type ArenaPermanent,
 } from '../arenaDuel';
 import { getFullOracleText, parseOracleActionsFromText } from '../oracleEffects';
+import {
+  arenaActivateCardAbility,
+  arenaActivateLoyalty,
+  arenaEquipArtifact,
+  arenaAiAutoEquip,
+} from './helpers/settled';
 
 function makePerm(
   id: string,
@@ -2103,7 +2105,8 @@ function runCardEffectsAudit(): void {
           ...base.seats.PLAYER,
           battlefield: [
             makePerm('s1', 'sf_sram', 'PLAYER'),
-            makePerm('s2', 'sf_sram', 'PLAYER'),
+            // Copy that is not legendary, or the legend rule would remove one of them.
+            { ...makePerm('s2', 'sf_sram', 'PLAYER'), notLegendary: true },
             makePerm('ham', 'sf_colossus-hammer', 'PLAYER'),
           ],
           manaPool: { W: 0, U: 0, B: 0, R: 0, G: 0, C: 24 },

@@ -2,16 +2,12 @@ import assert from 'node:assert/strict';
 import { CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import {
   applyHpDelta,
-  arenaActivateLoyalty,
-  arenaActivateToken,
   arenaAssignBlockers,
   arenaCanAttack,
   arenaCanBlock,
   arenaCastCommander,
   arenaCastFromGraveyard,
   arenaCreateToken,
-  arenaCrewVehicle,
-  arenaCycleCard,
   arenaDeclareAttackers,
   arenaGetEffectiveStats,
   arenaHasKeyword,
@@ -22,9 +18,7 @@ import {
   arenaResolveHandReveal,
   arenaResolveScry,
   arenaResolveTopOfStack,
-  arenaStationPermanent,
   arenaTapMana,
-  arenaTransformPermanent,
   arenaUnlockRoom,
   canCastSpellAtTarget,
   createArenaDuel,
@@ -38,11 +32,9 @@ import {
   type ArenaPermanent,
 } from '../arenaDuel';
 import {
-  arenaActivateCardAbilitySmart,
   arenaCanAffordActivatedAbility,
   arenaCanCrewVehicle,
   arenaGetNextClassLevel,
-  arenaLevelUpClassSmart,
   planSmartAutoTap,
 } from '../arenaAutomation';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
@@ -63,6 +55,16 @@ import {
   isPlaneswalkerCard,
   validateCommanderDeckOfficial,
 } from '../officialMtgRules';
+import {
+  arenaActivateLoyalty,
+  arenaActivateToken,
+  arenaCrewVehicle,
+  arenaCycleCard,
+  arenaStationPermanent,
+  arenaTransformPermanent,
+  arenaActivateCardAbilitySmart,
+  arenaLevelUpClassSmart,
+} from './helpers/settled';
 
 function makePerm(
   id: string,
