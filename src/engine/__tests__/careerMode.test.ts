@@ -8,6 +8,8 @@ import {
   getCareerBoosterPool,
   getCareerDayKey,
   getCareerEditionAvailability,
+  buyCareerBoosterOffer,
+  getCareerBoosterOffers,
   buyCareerMarketOffer,
   getCareerMarketOffers,
   refreshCareerMarket,
@@ -601,6 +603,37 @@ console.log('\n[6c] Temporada / contrato / fas');
   }
 }
 
+
+// 6f. Balcao de Boosters (5 ofertas com desconto, credito por edicao)
+console.log('\n[6f] Balcao de Boosters');
+{
+  const base = createCareerSave({
+    formatId: 'STANDARD',
+    basicDeckId: 'AGGRO',
+    seed: 4242,
+    now: new Date('2026-12-28T12:00:00Z'),
+  });
+  const offers = getCareerBoosterOffers(base);
+  check(
+    'balcao gera 5 ofertas com desconto de 10-30%',
+    offers.length === 5 &&
+    offers.every((o) => o.discountPct >= 10 && o.discountPct <= 30 && o.price < o.basePrice),
+  );
+  const offer = offers[0];
+  const bought = buyCareerBoosterOffer({ ...base, gold: 500 }, offer.offerId);
+  check(
+    'compra credita abertura gratis da edicao',
+    bought.ok &&
+    bought.save?.gold === 500 - offer.price &&
+    (bought.save?.editionBoosterCredits?.[offer.setCode] ?? 0) === 1,
+  );
+  const opened = purchaseCareerBooster(bought.save!, { setCode: offer.setCode });
+  check(
+    'abertura com credito nao debita gold e consome credito',
+    opened.ok && opened.save?.gold === bought.save!.gold &&
+    (opened.save?.editionBoosterCredits?.[offer.setCode] ?? 0) === 0,
+  );
+}
 
 console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
 {

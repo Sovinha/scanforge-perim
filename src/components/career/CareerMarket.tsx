@@ -20,6 +20,9 @@ import {
   CAREER_MARKET_REFRESH_COST,
   getCareerEditionAvailability,
   getCareerMarketOffers,
+  getCareerBoosterOffers,
+  buyCareerBoosterOffer,
+  type CareerBoosterOffer,
   getMaxCopiesForCard,
   refreshCareerMarket,
   type CareerMarketOffer,
@@ -61,7 +64,7 @@ export function CareerMarket({
   const [busyOfferId, setBusyOfferId] = useState<string | null>(null);
   const format = MTG_FORMATS_BY_ID.get(save.formatId);
   const maxCopies = format?.maxCopies ?? 4;
-  const offers = useMemo(() => getCareerMarketOffers(save), [save]);
+  const boosterOffers = useMemo(() => getCareerBoosterOffers(save), [save]);
   const editionsInFormat = useMemo(
     () => getCareerEditionAvailability(save.formatId).size,
     [save.formatId]
@@ -83,6 +86,19 @@ export function CareerMarket({
     notify(`Compraste ${offer.name}!`);
   };
 
+  const handleBuyBooster = (offer: CareerBoosterOffer) => {
+    const res = buyCareerBoosterOffer(save, offer.offerId);
+    if (!res.ok || !res.save) {
+      playSfx('SCAN_ALERT');
+      notify(res.error ?? 'Falha na compra.');
+      return;
+    }
+    playSfx('QUEST_CLAIM');
+    onSave(res.save);
+    notify(`Booster de ${offer.setName} creditado! Abra em Boosters.`);
+    onOpenBooster();
+  };
+
   const handleRefresh = () => {
     const res = refreshCareerMarket(save);
     if (!res.ok || !res.save) {
@@ -93,85 +109,6 @@ export function CareerMarket({
     playSfx('SCAN_SWEEP');
     onSave(res.save);
     notify('Ofertas renovadas! Confira o novo balcão.');
-  };
-
-  const renderOffer = (offer: CareerMarketOffer) => {
-    const card = CARDS_BY_ID.get(offer.cardId);
-    const owned = save.collection[offer.cardId] ?? 0;
-    const maxCopiesForCard = getMaxCopiesForCard(offer.cardId, save.formatId);
-    const atMax = owned >= maxCopiesForCard;
-    const affordable = save.gold >= offer.price;
-    const canBuy = !atMax && affordable;
-
-    return (
-      <div
-        key={offer.offerId}
-        className="flex flex-col gap-2 rounded-[8px] border border-[#6f5322]/55 bg-gradient-to-b from-[#141a26] to-[#0a0d13] p-2.5 shadow-[0_8px_18px_rgba(0,0,0,0.45)]"
-      >
-        <div className="relative overflow-hidden rounded-[6px] border border-white/10 bg-black/40">
-          {card ? (
-            <RealMtgCard card={card} size="small" />
-          ) : (
-            <div className="flex aspect-[5/7] items-center justify-center p-2 text-center font-display text-xs font-bold text-slate-200">
-              {offer.name}
-            </div>
-          )}
-          <span
-            className={`absolute left-1.5 top-1.5 rounded border px-1.5 py-0.5 font-mono text-[8.5px] font-bold uppercase ${
-              RARITY_STYLE[offer.rarity] ?? RARITY_STYLE.COMMON
-            }`}
-          >
-            {RARITY_LABEL[offer.rarity] ?? offer.rarity}
-          </span>
-          <span className="absolute right-1.5 top-1.5 rounded bg-black/85 px-1.5 py-0.5 font-mono text-[9px] font-bold text-slate-200">
-            Você tem {owned}/{maxCopiesForCard}
-          </span>
-        </div>
-
-        <div className="min-w-0">
-          <p className="truncate font-display text-[12px] font-bold text-[#f6e4ba]">
-            {offer.name}
-          </p>
-          <p className="font-mono text-[10px] text-slate-400">
-            Custo no mercado
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1 font-mono text-sm font-black text-[#f2cf84]">
-            <Coins className="h-3.5 w-3.5" />
-            {offer.price}G
-          </span>
-          <GameButton
-            variant={canBuy ? 'primary' : 'secondary'}
-            size="sm"
-            disabled={!canBuy || busyOfferId === offer.offerId}
-            onClick={() => handleBuy(offer)}
-            title={
-              atMax
-                ? `Limite de ${maxCopiesForCard} cópia(s) atingido`
-                : !affordable
-                  ? `Você precisa de ${offer.price - save.gold}G a mais`
-                  : `Comprar ${offer.name}`
-            }
-          >
-            {atMax ? (
-              <>
-                <Check className="h-3 w-3" /> Máx.
-              </>
-            ) : !affordable ? (
-              <>
-                <Lock className="h-3 w-3" /> Sem Gold
-              </>
-            ) : (
-              <>
-                <ShoppingCart className="h-3 w-3" /> Comprar
-              </>
-            )}
-          </GameButton>
-        </div>
-      </div>
-    );
   };
 
   return (
@@ -287,7 +224,7 @@ export function CareerMarket({
           <ul className="space-y-1.5 text-[11px] leading-snug text-slate-300">
             <li className="flex gap-2">
               <Sparkles className="mt-0.5 h-3 w-3 shrink-0 text-[#f2cf84]" />
-              O balcão oferece <strong>6 cartas</strong> legais no formato e
+              O balcão oferece <strong>5 boosters</strong> de edições aleatórias com promoções de 10 a 30% e
               renova a cada semana ou quando você paga a renovação.
             </li>
             <li className="flex gap-2">
@@ -310,7 +247,7 @@ export function CareerMarket({
           <div className="flex items-center gap-2">
             <ShoppingCart className="h-4 w-4 text-[#f2cf84]" />
             <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba]">
-              Balcão de Cartas
+              Balcão de Boosters
             </h2>
             <span className="font-mono text-[10px] text-slate-400">
               Semana {save.weekKey} · rotação {save.marketRotation ?? 0}
@@ -321,26 +258,44 @@ export function CareerMarket({
             size="sm"
             disabled={save.gold < CAREER_MARKET_REFRESH_COST}
             onClick={handleRefresh}
-            title={`Renovar as 6 ofertas por ${CAREER_MARKET_REFRESH_COST}G`}
+            title={`Renovar as 5 ofertas por ${CAREER_MARKET_REFRESH_COST}G`}
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Renovar ofertas ({CAREER_MARKET_REFRESH_COST}G)
+            Renovar ({CAREER_MARKET_REFRESH_COST}G)
           </GameButton>
         </div>
 
-        {offers.length === 0 ? (
+        {boosterOffers.length === 0 ? (
           <p className="rounded border border-dashed border-white/15 py-8 text-center text-xs text-slate-400">
-            Nenhuma carta disponível no balcão para este formato.
+            Nenhuma edição disponível no balcão.
           </p>
         ) : (
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {offers.map(renderOffer)}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+            {boosterOffers.map((offer) => (
+              <div key={offer.offerId} className="flex flex-col justify-between rounded-[8px] border border-[#c99a45]/40 bg-[#141008]/85 p-3">
+                <div>
+                  <p className="font-display text-[12px] font-bold text-[#f6e4ba]">{offer.setName}</p>
+                  <p className="font-mono text-[10px] uppercase text-slate-400">{offer.setCode} - {offer.discountPct}% OFF</p>
+                </div>
+                <div className="mt-2">
+                  <p className="font-mono text-[10px] text-slate-500 line-through">{offer.basePrice}G</p>
+                  <p className="font-display text-lg font-black text-[#f2cf84]">{offer.price}G</p>
+                </div>
+                <GameButton
+                  variant={save.gold >= offer.price ? 'primary' : 'ghost'}
+                  size="sm"
+                  disabled={save.gold < offer.price}
+                  onClick={() => handleBuyBooster(offer)}
+                >
+                  Comprar booster
+                </GameButton>
+              </div>
+            ))}
           </div>
         )}
 
         <p className="font-mono text-[10px] text-slate-500">
-          Cartas banidas do formato ou em quarentena nunca aparecem aqui nem nos
-          boosters.
+          Edições pequenas resolvem as cartas via Scryfall - sempre 100% da coleção escolhida.
         </p>
       </GamePanel>
     </div>

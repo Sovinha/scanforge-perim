@@ -274,6 +274,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     freeBoosterCredits: 0,
     bonusNextWinGold: 0,
     fans: 20,
+    editionBoosterCredits: {},
     season: {
       index: 1,
       rivals: RIVAL_NAMES.map((name) => ({ name, points: 0 })),
@@ -702,8 +703,12 @@ export function purchaseCareerBooster(
   save: CareerSave,
   options?: CareerBoosterOptions
 ): CareerBoosterPurchaseResult {
-  const freeCredit = (save.freeBoosterCredits ?? 0) > 0;
-  if (!freeCredit && save.gold < CAREER_BOOSTER_COST) {
+  const setKey = options?.setCode?.trim().toLowerCase();
+  const editionCredit = setKey
+    ? (save.editionBoosterCredits?.[setKey] ?? 0) > 0
+    : false;
+  const freeCredit = !editionCredit && (save.freeBoosterCredits ?? 0) > 0;
+  if (!freeCredit && !editionCredit && save.gold < CAREER_BOOSTER_COST) {
     return {
       ok: false,
       error: `Gold insuficiente (${CAREER_BOOSTER_COST}G por booster).`,
@@ -712,12 +717,16 @@ export function purchaseCareerBooster(
   const { save: afterPull, outcome } = applyCareerBooster(save, options);
   const nextSave: CareerSave = {
     ...afterPull,
-    gold: freeCredit
+    gold: freeCredit || editionCredit
       ? afterPull.gold
       : afterPull.gold - CAREER_BOOSTER_COST,
     freeBoosterCredits: freeCredit
       ? Math.max(0, (afterPull.freeBoosterCredits ?? 0) - 1)
       : afterPull.freeBoosterCredits,
+    editionBoosterCredits:
+      editionCredit && setKey
+        ? { ...afterPull.editionBoosterCredits, [setKey]: Math.max(0, (afterPull.editionBoosterCredits?.[setKey] ?? 0) - 1) }
+        : afterPull.editionBoosterCredits,
   };
   return { ok: true, save: nextSave, outcome };
 }

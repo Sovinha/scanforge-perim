@@ -117,6 +117,10 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     season: input.season ?? undefined,
     contract: input.contract ?? undefined,
     inbox: Array.isArray(input.inbox) ? input.inbox.slice(0, 30) : [],
+    editionBoosterCredits:
+      input.editionBoosterCredits && typeof input.editionBoosterCredits === 'object'
+        ? input.editionBoosterCredits
+        : {},
   };
 }
 

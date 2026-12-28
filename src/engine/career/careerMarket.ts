@@ -2,10 +2,11 @@ import type { CardTierCap } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
 import { getCareerCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
+import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
 import type { CareerSave } from './careerTypes';
 
 export const CAREER_MARKET_OFFER_COUNT = 6;
-export const CAREER_MARKET_REFRESH_COST = 15;
+export const CAREER_MARKET_REFRESH_COST = 100;
 
 /** Gold price of a card in the career market, by rarity tier. */
 const PRICE_BY_TIER: Record<CardTierCap, number> = {
@@ -136,5 +137,83 @@ export function refreshCareerMarket(save: CareerSave): CareerMarketRefreshResult
       gold: save.gold - CAREER_MARKET_REFRESH_COST,
       marketRotation: (save.marketRotation ?? 0) + 1,
     },
+  };
+}
+
+export const CAREER_BOOSTER_OFFER_COUNT = 5;
+
+export interface CareerBoosterOffer {
+  offerId: string;
+  setCode: string;
+  setName: string;
+  basePrice: number;
+  discountPct: number;
+  price: number;
+}
+
+function boosterBasePrice(entry: SetIndexEntry): number {
+  if (entry.setType === 'masters' || entry.setType === 'draft_innovation') return 75;
+  if (entry.year <= 1995) return 90;
+  if (entry.setType === 'commander') return 65;
+  return 45;
+}
+
+/**
+ * Balc?o de Boosters: 5 edi??es aleat?rias (determin?sticas por semana/
+ * rota??o) com promo??es de 10?30% sobre o pre?o base do booster.
+ */
+export function getCareerBoosterOffers(save: CareerSave): CareerBoosterOffer[] {
+  const pool = SETS_INDEX.filter((s) => s.isMainOrUb && s.cardCount >= 40);
+  if (pool.length === 0) return [];
+  const rotation = save.marketRotation ?? 0;
+  const seed =
+    (save.rngSeed ^ hashString(save.weekKey + ':boosters') ^ Math.imul(rotation + 1, 0x85ebca6b)) >>> 0;
+  const picked: SetIndexEntry[] = [];
+  const usedCodes = new Set<string>();
+  let cursor = 0;
+  while (picked.length < CAREER_BOOSTER_OFFER_COUNT && cursor < pool.length * 4) {
+    const roll = careerRandom(seed, cursor++);
+    const entry = pool[Math.floor(roll * pool.length) % pool.length];
+    if (usedCodes.has(entry.code)) continue;
+    usedCodes.add(entry.code);
+    picked.push(entry);
+  }
+  return picked.map((entry, index) => {
+    const basePrice = boosterBasePrice(entry);
+    const discountPct = 10 + Math.floor(careerRandom(seed, 2000 + index) * 21);
+    const price = Math.max(10, Math.round(basePrice * (1 - discountPct / 100)));
+    return {
+      offerId: `bmarket-${save.weekKey}-${rotation}-${entry.code}`,
+      setCode: entry.code,
+      setName: entry.name,
+      basePrice,
+      discountPct,
+      price,
+    };
+  });
+}
+
+export interface CareerBoosterOfferBuyResult {
+  ok: boolean;
+  error?: string;
+  save?: CareerSave;
+  setCode?: string;
+  setName?: string;
+}
+
+/** Compra um booster do balc?o e credita 1 abertura gr?tis daquela edi??o. */
+export function buyCareerBoosterOffer(save: CareerSave, offerId: string): CareerBoosterOfferBuyResult {
+  const offer = getCareerBoosterOffers(save).find((o) => o.offerId === offerId);
+  if (!offer) return { ok: false, error: 'Oferta n?o dispon?vel.' };
+  if (save.gold < offer.price) {
+    return { ok: false, error: `Gold insuficiente (${offer.price}G).` };
+  }
+  const credits = { ...(save.editionBoosterCredits ?? {}) };
+  credits[offer.setCode] = (credits[offer.setCode] ?? 0) + 1;
+  return {
+    ok: true,
+    setCode: offer.setCode,
+    setName: offer.setName,
+    save: { ...save, gold: save.gold - offer.price, editionBoosterCredits: credits },
   };
 }

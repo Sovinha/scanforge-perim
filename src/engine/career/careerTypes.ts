@@ -133,6 +133,8 @@ export interface CareerSave {
   };
   /** Fan reputation 0-100 (50+ activates the sponsor bonus). */
   fans?: number;
+  /** Free booster openings per edition (from the booster counter). */
+  editionBoosterCredits?: Record<string, number>;
   /** Sponsor / league inbox. */
   inbox?: Array<{
     id: string;
