@@ -21,6 +21,30 @@ const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
 const dynamicById = new Map<string, DynamicMtgCardRecord>();
 const dynamicAliasToCardId = new Map<string, string>();
 let hydrated = false;
+let persistFailureNotified = false;
+let persistWarnedOnce = false;
+let lastPersistedApproxBytes = 0;
+// Soft cap: acima disso, para de crescer o localStorage (cartas ficam so em
+// memoria na sessao) em vez de falhar silenciosamente com QuotaExceededError.
+const DYNAMIC_STORAGE_SOFT_CAP_BYTES = 4 * 1024 * 1024;
+
+/** True when the last dynamic-cards save failed (quota/cap) — UI can surface it. */
+export function dynamicPersistFailed(): boolean {
+  return persistFailureNotified;
+}
+
+/** Lightweight diagnostics: count + approx persisted payload size. */
+export function getDynamicStorageStats(): {
+  count: number;
+  approxBytes: number;
+  softCapBytes: number;
+} {
+  return {
+    count: dynamicById.size,
+    approxBytes: lastPersistedApproxBytes,
+    softCapBytes: DYNAMIC_STORAGE_SOFT_CAP_BYTES,
+  };
+}
 
 function normalizeAliasKey(name: string): string {
   return name
@@ -83,11 +107,24 @@ export function registerDynamicCards(
   }
 
   if (persist && changed && typeof window !== 'undefined') {
+    const serialized = JSON.stringify(Array.from(dynamicById.values()));
+    const approxBytes = serialized.length;
+    if (approxBytes > DYNAMIC_STORAGE_SOFT_CAP_BYTES && approxBytes > lastPersistedApproxBytes) {
+      // Soft cap: keep this session's cards in memory instead of silently
+      // failing to persist anything new.
+      persistFailureNotified = true;
+      return;
+    }
     try {
-      const payload = Array.from(dynamicById.values());
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors gracefully
+      window.localStorage.setItem(STORAGE_KEY, serialized);
+      lastPersistedApproxBytes = approxBytes;
+      persistFailureNotified = false;
+    } catch (err) {
+      persistFailureNotified = true;
+      if (!persistWarnedOnce) {
+        persistWarnedOnce = true;
+        console.warn('[ScanForge] localStorage quota atingida - colecao dinamica nao salva.', err);
+      }
     }
   }
 }

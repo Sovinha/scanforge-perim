@@ -16,11 +16,13 @@ import { SETS_INDEX, type SetIndexEntry } from '@/engine/fullCatalog';
 import {
   CAREER_BOOSTER_COST,
   getCareerEditionAvailability,
+
   prepareRemoteCareerBooster,
   type CareerBoosterOutcome,
   type CareerBoosterPull,
   type CareerSave,
 } from '@/engine/career';
+import { dynamicPersistFailed } from '@/engine/dynamicCards';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { GameButton } from '@/components/ui/GameControls';
@@ -510,6 +512,11 @@ export function CareerBoosterModal({
                     <p className="font-mono text-[11px] text-[#f2cf84]">
                       Saldo da carreira: <strong>{save.gold}G</strong>
                     </p>
+                    {dynamicPersistFailed() && (
+                      <p className='font-mono text-[11px] text-amber-300'>
+                        Atencao: cota do navegador cheia — cartas dinamicas novas nao estao sendo salvas.
+                      </p>
+                    )}
                   </div>
                 </div>
 
