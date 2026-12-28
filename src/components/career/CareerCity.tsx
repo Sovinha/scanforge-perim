@@ -157,7 +157,7 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
           </span>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <span className="flex h-11 items-center gap-3 rounded-lg bg-[#10141d] px-4 text-lg ring-1 ring-white/10">
+          <span className="flex h-11 items-center gap-3 rounded-lg bg-panel px-4 text-lg ring-1 ring-white/10">
             <Gold value={save.gold} />
             {save.streak > 1 && (
               <span className="inline-flex items-center gap-1 font-display font-bold text-orange-300">
@@ -171,14 +171,14 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
             type="button"
             onClick={onOpenInbox}
             aria-label={mail > 0 ? `Mensagens, ${mail} pendentes` : 'Mensagens'}
-            className={`relative flex h-11 w-11 items-center justify-center rounded-lg bg-[#10141d] text-slate-100 ring-1 ring-white/10 transition hover:text-[#f2cf84] ${mail > 0 ? 'claim-glow' : ''}`}
+            className={`relative flex h-11 w-11 items-center justify-center rounded-lg bg-panel text-slate-100 ring-1 ring-white/10 transition hover:text-[#f2cf84] ${mail > 0 ? 'claim-glow' : ''}`}
           >
             <Mail className="h-5 w-5" />
             {mail > 0 && (
               <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f2cf84] px-1 font-display text-xs font-extrabold text-[#140e04]">{mail}</span>
             )}
           </button>
-          <button type="button" onClick={onOpenSettings} aria-label="Opções da carreira" className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#10141d] text-slate-300 ring-1 ring-white/10 transition hover:text-[#f2cf84]">
+          <button type="button" onClick={onOpenSettings} aria-label="Opções da carreira" className="flex h-11 w-11 items-center justify-center rounded-lg bg-panel text-slate-300 ring-1 ring-white/10 transition hover:text-[#f2cf84]">
             <Settings className="h-5 w-5" />
           </button>
         </div>

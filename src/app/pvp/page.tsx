@@ -27,6 +27,7 @@ import {
 } from '@/engine/arenaDuel';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { SideboardModal } from '@/components/duel/SideboardModal';
+import { NamePlate } from '@/components/ui/ManaPentagon';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 import {
   expandSideboardEntries,
@@ -195,55 +196,54 @@ function PvpArenaContent() {
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <GamePanel className="space-y-3 p-5">
-            <h2 className="font-display text-base font-bold text-white">
-              Criar Nova Sala Online
-            </h2>
+            <NamePlate>Criar uma sala</NamePlate>
             <input
               type="text"
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
               placeholder="Seu nome de Planeswalker"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+              aria-label="Seu nome"
+              className="h-12 w-full rounded-lg border border-white/15 bg-black/50 px-3.5 text-base text-white"
             />
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setStartingLife(20)}
-                className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${
                   startingLife === 20
                     ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
                     : 'border-white/15 bg-black/40 text-slate-300'
                 }`}
               >
-                Padrão (20 HP)
+                20 de vida
               </button>
               <button
                 type="button"
                 onClick={() => setStartingLife(40)}
-                className={`rounded-lg border px-3 py-2 text-xs font-bold ${
+                className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${
                   startingLife === 40
                     ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
                     : 'border-white/15 bg-black/40 text-slate-300'
                 }`}
               >
-                Commander (40 HP)
+                Commander, 40 de vida
               </button>
             </div>
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { id: 'BO1' as MatchSeriesFormat, label: 'MD1' },
-                  { id: 'BO3' as MatchSeriesFormat, label: 'MD3 (Sideboard)' },
-                  { id: 'BO5' as MatchSeriesFormat, label: 'MD5 (Sideboard)' },
+                  { id: 'BO1' as MatchSeriesFormat, label: 'Uma partida' },
+                  { id: 'BO3' as MatchSeriesFormat, label: 'Melhor de 3' },
+                  { id: 'BO5' as MatchSeriesFormat, label: 'Melhor de 5' },
                 ] as const
               ).map((sf) => (
                 <button
                   key={sf.id}
                   type="button"
                   onClick={() => setSeriesFormat(sf.id)}
-                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold ${
+                  className={`min-h-11 rounded-lg border px-2 text-sm font-bold ${
                     seriesFormat === sf.id
-                      ? 'border-cyan-400 bg-cyan-950/60 text-cyan-200'
+                      ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
                       : 'border-white/15 bg-black/40 text-slate-300'
                   }`}
                 >
@@ -266,20 +266,19 @@ function PvpArenaContent() {
               }
               className="w-full justify-center"
             >
-              <Swords className="h-4 w-4" /> Criar Sala & Gerar Link
+              <Swords className="h-4 w-4" /> Criar sala
             </GameButton>
           </GamePanel>
 
           <GamePanel className="space-y-3 p-5">
-            <h2 className="font-display text-base font-bold text-white">
-              Entrar em Sala Existente
-            </h2>
+            <NamePlate>Entrar com um código</NamePlate>
             <input
               type="text"
               value={playerName}
               onChange={(e) => setPlayerName(e.target.value)}
               placeholder="Seu nome de Planeswalker"
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-sm text-white"
+              aria-label="Seu nome"
+              className="h-12 w-full rounded-lg border border-white/15 bg-black/50 px-3.5 text-base text-white"
             />
             <input
               type="text"
@@ -287,7 +286,7 @@ function PvpArenaContent() {
               onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
               placeholder="Código da sala (ex: X7K2PQ)"
               maxLength={8}
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 font-mono text-sm uppercase tracking-widest text-white"
+              className="w-full rounded-lg border border-white/15 bg-black/50 px-3.5 py-2.5 text-base uppercase tracking-widest text-white"
             />
             <GameButton
               variant="secondary"
@@ -303,7 +302,7 @@ function PvpArenaContent() {
               }
               className="w-full justify-center"
             >
-              <Link2 className="h-4 w-4" /> Entrar na Mesa
+              <Link2 className="h-4 w-4" /> Entrar na mesa
             </GameButton>
           </GamePanel>
         </div>

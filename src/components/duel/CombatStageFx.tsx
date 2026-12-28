@@ -613,7 +613,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
       {/* NPC Action Spotlight Card (Right side, shown only when Stack is empty!) */}
       {stack.length === 0 && aiSpotlight && spotlightCard && (
-        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-[#0a0d13]/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex short:hidden">
+        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-well/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex short:hidden">
           <span className="truncate font-mono text-[9px] font-bold uppercase text-[#f0cb7f]">
             {aiSpotlight.actorName}
           </span>

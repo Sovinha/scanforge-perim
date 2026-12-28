@@ -290,7 +290,7 @@ export function DeckImportExportModal({
                     value={deckName}
                     onChange={(e) => setDeckName(e.target.value)}
                     placeholder="Nome do novo deck..."
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#c99a45] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-[#c99a45] focus:outline-none"
                   />
                 )}
 

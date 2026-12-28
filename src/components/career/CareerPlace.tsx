@@ -1,5 +1,6 @@
 'use client';
 
+import { getColorsMana } from '@/components/ui/manaTheme';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Gift, Heart, Lock, MessageCircle, PackageOpen, Swords, UserPlus, X } from 'lucide-react';
 import {
@@ -174,8 +175,8 @@ function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTab }: Career
         <article className="art-tile is-live flex min-h-[330px] flex-col justify-end p-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={getScryfallArtCropByExactName('Bazaar of Baghdad')} alt="" loading="lazy" decoding="async" className="art-tile-img" />
-          <h3 className="font-display text-lg font-bold text-[#fbeecb]">Balcão de boosters</h3>
-          <p className="mb-4 mt-1 text-[13px] leading-snug text-slate-300">Escolha a edição, abra os grátis e troque vitórias da história por pacotes.</p>
+          <h3 className="mtg-plate font-display text-lg font-bold">Balcão de boosters</h3>
+          <p className="mb-4 mt-2 text-[13px] leading-snug text-slate-300">Escolha a edição, abra os grátis e troque vitórias da história por pacotes.</p>
           <GameButton variant="arcane" onClick={() => onOpenTab('market')}>
             <PackageOpen className="h-4 w-4" /> Ver boosters
           </GameButton>
@@ -219,7 +220,10 @@ function StoryBossPoster({ save, boss, onStart }: { save: CareerSave; boss: Care
   const terms = getCareerEventTerms(save, boss.event);
   const poor = save.gold < terms.entryCost;
   return (
-    <article className="art-tile is-live flex min-h-[340px] flex-col justify-end p-4">
+    <article
+      data-mana={getColorsMana(rateCareerOpponent(foe, save.formatId).shape.colors)}
+      className="art-tile is-live flex min-h-[340px] flex-col justify-end p-3.5"
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={getCharacterPortraitUrl(foe.id, foe.portrait)} alt="" loading="lazy" decoding="async" className="art-tile-img" style={{ objectPosition: '50% 12%' }} />
       <div className="absolute inset-x-3 top-3 flex justify-between gap-2 text-sm">
@@ -230,8 +234,8 @@ function StoryBossPoster({ save, boss, onStart }: { save: CareerSave; boss: Care
           <Gold value={terms.rewardGold} />
         </span>
       </div>
-      <h3 className="font-display text-xl font-extrabold leading-tight text-[#fbeecb]">{foe.name}</h3>
-      <p className="text-[13px] text-slate-300">{boss.chapter.title}</p>
+      <h3 className="mtg-plate font-display text-lg font-bold">{foe.name}</h3>
+      <p className="mt-2 text-[13px] text-slate-300">{boss.chapter.title}</p>
       <div className="my-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-200">
         <PowerBadge size="sm" value={rateCareerOpponent(foe, save.formatId).overall} />
         <span>+{boss.extraLife} de vida</span>
@@ -366,7 +370,7 @@ function GiftDialog({ save, person, onGive, onClose }: { save: CareerSave; perso
       ) : (
         <ul className="mt-4 space-y-2">
           {cards.slice(0, 30).map((card) => (
-            <li key={card.id} className="flex items-center gap-3 rounded-xl bg-[#171c27] p-2 pr-3">
+            <li key={card.id} className="flex items-center gap-3 rounded-xl bg-panel-2 p-2 pr-3">
               <CardArt card={card} className="h-12 w-[68px] shrink-0 rounded-lg" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-white">{card.name}</p>

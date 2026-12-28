@@ -142,7 +142,7 @@ function TradeDialog({ save, trade, onClose, onConfirm }: { save: CareerSave; tr
         {rows.map(({ card, spare }) => {
           const qty = picked[card.id] ?? 0;
           return (
-            <li key={card.id} className={`flex items-center gap-3 rounded-xl p-2 pr-3 ${qty > 0 ? 'bg-[#2a2112] ring-1 ring-[#f2cf84]/60' : 'bg-[#171c27]'}`}>
+            <li key={card.id} className={`flex items-center gap-3 rounded-xl p-2 pr-3 ${qty > 0 ? 'bg-[#2a2112] ring-1 ring-[#f2cf84]/60' : 'bg-panel-2'}`}>
               <CardArt card={card} className="h-12 w-[68px] shrink-0 rounded-lg" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-white">{card.name}</p>
@@ -163,7 +163,7 @@ function TradeDialog({ save, trade, onClose, onConfirm }: { save: CareerSave; tr
           );
         })}
       </ul>
-      <div className="sticky bottom-0 -mx-5 -mb-6 mt-5 flex items-center justify-between gap-4 bg-[#10141d] px-5 py-4 shadow-[0_-6px_10px_#10141d]">
+      <div className="sticky bottom-0 -mx-5 -mb-6 mt-5 flex items-center justify-between gap-4 bg-panel px-5 py-4 shadow-[0_-6px_10px_var(--panel)]">
         <span className="font-display font-bold tabular-nums text-white">
           {total} de {trade.count}
         </span>

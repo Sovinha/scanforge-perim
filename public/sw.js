@@ -1,4 +1,4 @@
-const CACHE_NAME = 'scanforge-perim-pwa-v3';
+const CACHE_NAME = 'scanforge-perim-pwa-v4';
 const STATIC_ASSETS = ['/manifest.json', '/icon-perim.svg'];
 
 self.addEventListener('install', (event) => {

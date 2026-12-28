@@ -578,7 +578,7 @@ export default function DeckbuilderPage() {
           emptyText="Sua coleção está vazia. Abra boosters ou libere todas as cartas para montar à vontade."
           warningOf={(id) => problems.get(id)}
           toolbar={
-            <div role="group" aria-label="Cartas liberadas" className="flex rounded-lg bg-[#171c27] p-0.5 ring-1 ring-white/10">
+            <div role="group" aria-label="Cartas liberadas" className="flex rounded-lg bg-panel-2 p-0.5 ring-1 ring-white/10">
               {(
                 [
                   { id: 'CAREER', label: 'Minha coleção' },
@@ -636,12 +636,12 @@ export default function DeckbuilderPage() {
                 />
               </label>
               <div className="flex flex-wrap gap-2">
-                <select aria-label="Trocar de deck" value={activeDeck.id} onChange={(e) => selectActiveDeck(e.target.value)} className="h-9 min-w-0 max-w-[170px] flex-1 rounded-md bg-[#171c27] px-2 text-sm text-slate-100 ring-1 ring-white/10">
+                <select aria-label="Trocar de deck" value={activeDeck.id} onChange={(e) => selectActiveDeck(e.target.value)} className="h-9 min-w-0 max-w-[170px] flex-1 rounded-md bg-panel-2 px-2 text-sm text-slate-100 ring-1 ring-white/10">
                   {decks.map((d) => (
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>
-                <select aria-label="Formato" value={selectedFormat} onChange={(e) => setSelectedFormat(e.target.value as MtgFormatId)} className="h-9 rounded-md bg-[#171c27] px-2 text-sm text-slate-100 ring-1 ring-white/10">
+                <select aria-label="Formato" value={selectedFormat} onChange={(e) => setSelectedFormat(e.target.value as MtgFormatId)} className="h-9 rounded-md bg-panel-2 px-2 text-sm text-slate-100 ring-1 ring-white/10">
                   {MTG_FORMATS.map((f) => (
                     <option key={f.id} value={f.id}>{f.shortLabel}</option>
                   ))}
@@ -743,13 +743,13 @@ export default function DeckbuilderPage() {
             onChange={(e) => setArchSearch(e.target.value)}
             placeholder="Buscar deck por nome ou formato"
             aria-label="Buscar deck pronto"
-            className="h-11 w-full max-w-md rounded-lg bg-[#171c27] px-4 text-[15px] text-white ring-1 ring-white/10 outline-none placeholder:text-slate-500 focus:ring-[#f2cf84]"
+            className="h-11 w-full max-w-md rounded-lg bg-panel-2 px-4 text-[15px] text-white ring-1 ring-white/10 outline-none placeholder:text-slate-500 focus:ring-[#f2cf84]"
           />
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredArchetypes.map((arch) => {
               const rating = rateDeck(arch.entries);
               return (
-                <li key={arch.id} className="flex items-center gap-4 rounded-xl bg-[#10141d] p-4 ring-1 ring-white/[0.07]">
+                <li key={arch.id} className="flex items-center gap-4 mtg-frame p-4">
                   <span className="w-9 text-center font-display text-2xl font-extrabold tabular-nums text-[#f2cf84]" title="Força do deck">{rating.overall}</span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-display text-base font-bold text-white">{arch.name}</p>
@@ -780,7 +780,7 @@ export default function DeckbuilderPage() {
       )}
 
       {statusMsg && (
-        <div role="status" className="reward-pop fixed bottom-5 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-xl bg-[#171c27] px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#f2cf84]/50">
+        <div role="status" className="reward-pop fixed bottom-5 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-2 rounded-xl bg-panel-2 px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#f2cf84]/50">
           <Check className="h-4 w-4 text-emerald-400" />
           {statusMsg}
         </div>
@@ -867,7 +867,7 @@ export default function DeckbuilderPage() {
 
 function NameRow({ name, qty, onRemove }: { name: string; qty: number; onRemove: () => void }) {
   return (
-    <li className="flex h-10 items-center gap-2.5 rounded-md bg-[#171c27] pl-2.5 pr-1 text-sm">
+    <li className="flex h-10 items-center gap-2.5 rounded-md bg-panel-2 pl-2.5 pr-1 text-sm">
       <span className="w-5 text-center font-display font-bold text-slate-300">{qty}</span>
       <span className="min-w-0 flex-1 truncate text-slate-200">{name}</span>
       <StepButton label={`Tirar ${name}`} onClick={onRemove}>

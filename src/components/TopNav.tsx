@@ -3,13 +3,16 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Coins, Menu, Music, ScanLine, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { Coins, Menu, Music, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { getPlaneswalkerLevel } from '@/engine/quests';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx, setAmbientEnabled, setSfxEnabled } from '@/engine/sfx';
 import { useGameStore } from '@/store/useGameStore';
+import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
+import { ManaPentagon } from '@/components/ui/ManaPentagon';
+import { getLandArtUrl, getRouteMana } from '@/components/ui/manaTheme';
 
 /** `art` is the painting each place gets in the phone menu. */
 const NAV_ITEMS = [
@@ -26,6 +29,17 @@ const NAV_ITEMS = [
 const ICON_BUTTON =
   'flex h-10 w-10 items-center justify-center rounded-lg text-slate-300 transition-colors hover:bg-white/10 hover:text-white';
 
+function RouteSymbol({ href, className }: { href: string; className: string }) {
+  const mana = getRouteMana(href);
+  return mana === 'M' ? (
+    <ManaPentagon className={className} />
+  ) : (
+    <span aria-hidden="true" className="contents">
+      <MtgManaIcon color={mana} className={className} />
+    </span>
+  );
+}
+
 export function TopNav() {
   const pathname = usePathname();
   const gold = useGameStore((state) => state.gold);
@@ -39,6 +53,7 @@ export function TopNav() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const level = getPlaneswalkerLevel(xp);
+  const mana = getRouteMana(pathname);
 
   useEffect(() => {
     setSfxEnabled(soundEnabled);
@@ -97,13 +112,17 @@ export function TopNav() {
   );
 
   return (
-    <header className="sticky top-0 z-40 h-14 border-b border-[#c99a45]/30 bg-[#0b0e15]">
+    <>
+    <div aria-hidden="true" className="land-backdrop">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img key={mana} src={getLandArtUrl(mana)} alt="" decoding="async" />
+    </div>
+    {/* The colour of the page is read from here by the stylesheet. */}
+    <header data-mana={mana} className="site-nav sticky top-0 z-40 h-14">
       <div className="mx-auto flex h-full max-w-[1680px] items-stretch gap-4 px-3 sm:px-4 xl:gap-8">
         <Link href="/" onClick={() => playSfx('CLICK')} aria-label="ScanForge, início" className="flex shrink-0 items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-b from-[#f2cf84] to-[#b98b38] text-[#140e04]">
-            <ScanLine className="h-5 w-5" strokeWidth={2.5} />
-          </span>
-          <span className="font-display text-lg font-extrabold text-[#fbeecb] lg:hidden xl:inline">ScanForge</span>
+          <ManaPentagon className="h-10 w-10" />
+          <span className="font-display text-xl font-extrabold text-[#fbeecb] lg:hidden xl:inline">ScanForge</span>
         </Link>
 
         <nav aria-label="Navegação principal" className="hidden items-stretch lg:flex">
@@ -115,12 +134,12 @@ export function TopNav() {
                 href={href}
                 aria-current={active ? 'page' : undefined}
                 onClick={() => playSfx('CLICK')}
-                className={`relative flex items-center px-3 font-display text-[15px] font-bold transition-colors xl:px-4 ${
-                  active ? 'bg-gradient-to-t from-[#f2cf84]/16 to-transparent text-[#fbeecb]' : 'text-slate-400 hover:text-white'
+                className={`site-nav-link relative flex items-center gap-1.5 px-2.5 font-display text-base font-bold transition-colors xl:px-3.5 ${
+                  active ? 'is-active text-[#17120a]' : 'text-slate-300 hover:text-white'
                 }`}
               >
+                <RouteSymbol href={href} className="!h-[18px] !w-[18px]" />
                 {label}
-                {active && <span aria-hidden="true" className="absolute inset-x-0 -bottom-px h-[3px] bg-[#f2cf84]" />}
               </Link>
             );
           })}
@@ -177,24 +196,26 @@ export function TopNav() {
       </div>
 
       {menuOpen && (
-        <div className="fixed inset-x-0 bottom-0 top-14 z-50 overflow-y-auto bg-[#0b0e15] p-3 lg:hidden">
+        <div className="fixed inset-x-0 bottom-0 top-14 z-50 overflow-y-auto bg-canvas p-3 lg:hidden">
           <nav aria-label="Menu" className="grid grid-cols-2 gap-2.5">
             {NAV_ITEMS.map(({ href, label, art }) => (
               <Link
                 key={href}
                 href={href}
+                data-mana={getRouteMana(href)}
                 aria-current={pathname === href ? 'page' : undefined}
                 onClick={() => {
                   playSfx('CLICK');
                   setMenuOpen(false);
                 }}
-                className={`art-tile flex h-28 items-end p-3 font-display text-lg font-bold ${
-                  pathname === href ? 'text-[#f2cf84] outline-2 outline-[#f2cf84]' : 'text-white'
-                }`}
+                className={`art-tile flex h-28 flex-col justify-end p-2 ${pathname === href ? 'outline-2 outline-[#f2cf84]' : ''}`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={getScryfallArtCropByExactName(art)} alt="" className="art-tile-img" />
-                {label}
+                <span className="mtg-plate font-display text-lg font-bold">
+                  {label}
+                  <RouteSymbol href={href} className="!h-5 !w-5" />
+                </span>
               </Link>
             ))}
           </nav>
@@ -208,5 +229,6 @@ export function TopNav() {
         </div>
       )}
     </header>
+    </>
   );
 }

@@ -53,7 +53,7 @@ export function PixelFrame({
 }: PixelFrameProps) {
   return (
     <div
-      className={`relative flex flex-col overflow-hidden rounded-xl border bg-[#111620] pixel-shadow transition-colors duration-150 ${BORDER_ACCENT[variant]} ${
+      className={`relative flex flex-col overflow-hidden rounded-xl border bg-panel pixel-shadow transition-colors duration-150 ${BORDER_ACCENT[variant]} ${
         interactive ? 'hover:border-white/25 hover:bg-[#151c29]' : ''
       } ${className}`}
     >

@@ -182,11 +182,11 @@ export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
       <section>
         <SectionTitle aside="O que está no deck não aparece aqui">Vender cartas do banco</SectionTitle>
         {spares.length === 0 ? (
-          <p className="rounded-xl bg-[#10141d] px-6 py-10 text-center text-[15px] text-slate-300">Nada sobrando. Toda a sua coleção está no deck.</p>
+          <p className="rounded-xl bg-panel px-6 py-10 text-center text-[15px] text-slate-300">Nada sobrando. Toda a sua coleção está no deck.</p>
         ) : (
           <ul className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
             {spares.slice(0, limit).map(({ card, spare, price }) => (
-              <li key={card.id} className="flex items-center gap-3 rounded-xl bg-[#10141d] p-2 pr-3 ring-1 ring-white/[0.07]">
+              <li key={card.id} className="flex items-center gap-3 mtg-frame p-2 pr-3">
                 <button type="button" onClick={() => setInspected(card)} aria-label={`Ler ${card.name}`} className="h-14 w-20 shrink-0 overflow-hidden rounded-lg">
                   <CardArt card={card} className="h-full w-full" />
                 </button>

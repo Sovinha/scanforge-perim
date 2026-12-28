@@ -36,7 +36,7 @@ export function CareerDialog({
         aria-label={title}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className={`modal-pop flex max-h-[88dvh] w-full flex-col rounded-t-2xl bg-[#10141d] outline-none ring-1 ring-[#f2cf84]/30 sm:rounded-2xl ${
+        className={`modal-pop flex max-h-[88dvh] w-full flex-col rounded-t-2xl bg-panel outline-none ring-1 ring-[#f2cf84]/30 sm:rounded-2xl ${
           wide ? 'max-w-5xl' : 'max-w-xl'
         }`}
       >

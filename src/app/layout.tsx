@@ -1,12 +1,13 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Oxanium } from 'next/font/google';
+import { Alegreya, Inter } from 'next/font/google';
 import { TopNav } from '@/components/TopNav';
 import { GlobalCardHoverZoom } from '@/components/ui/GlobalCardHoverZoom';
 import './globals.css';
 
-const oxanium = Oxanium({
+/** Closest free relative of the lettering on card names. */
+const alegreya = Alegreya({
   subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
+  style: ['normal', 'italic'],
   variable: '--font-display',
   display: 'swap',
 });
@@ -35,7 +36,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0a0d13',
+  themeColor: '#100c07',
   width: 'device-width',
   initialScale: 1,
 };
@@ -46,12 +47,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="pt-BR" className={`${oxanium.variable} ${inter.variable}`}>
+    <html lang="pt-BR" className={`${alegreya.variable} ${inter.variable}`}>
       <head>
         <link rel="preconnect" href="https://cards.scryfall.io" />
         <link rel="dns-prefetch" href="https://svgs.scryfall.io" />
       </head>
-      <body className="min-h-dvh bg-[#0a0d13] text-[#eef2f6] antialiased selection:bg-[#d6a954]/30 selection:text-amber-50">
+      <body className="min-h-dvh text-[#f1ece2] antialiased selection:bg-[#d6a954]/30 selection:text-amber-50">
         <TopNav />
         <main className="mx-auto w-full max-w-[1680px] px-2.5 py-3 sm:px-4 sm:py-4">
           {children}

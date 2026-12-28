@@ -68,7 +68,7 @@ export function StoryDialogueModal({ expansion, chapter, mode, onClose, onStartD
       role="dialog"
       aria-modal="true"
       aria-label={chapter.title}
-      className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-[#07090e]"
+      className="fixed inset-0 z-[60] flex flex-col overflow-y-auto bg-canvas"
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -76,7 +76,7 @@ export function StoryDialogueModal({ expansion, chapter, mode, onClose, onStartD
         alt=""
         className="pointer-events-none fixed inset-0 h-full w-full object-cover opacity-45"
       />
-      <div className="pointer-events-none fixed inset-0 bg-gradient-to-t from-[#07090e] via-[#07090e]/70 to-[#07090e]/40" />
+      <div className="pointer-events-none fixed inset-0 bg-gradient-to-t from-canvas via-canvas/70 to-canvas/40" />
 
       <header className="relative flex items-start justify-between gap-4 p-4 sm:p-6">
         <div>
@@ -112,7 +112,7 @@ export function StoryDialogueModal({ expansion, chapter, mode, onClose, onStartD
                 className={`h-44 w-44 shrink-0 rounded-xl shadow-2xl ring-2 sm:h-64 sm:w-56 ${line.side === 'LEFT' ? 'ring-[#f2cf84]' : 'ring-sky-400'}`}
               />
             )}
-            <div className="min-h-40 w-full flex-1 rounded-xl bg-[#0c1018]/92 p-5 ring-1 ring-white/10 sm:p-6" aria-live="polite">
+            <div className="min-h-40 w-full flex-1 mtg-frame p-5 sm:p-6" aria-live="polite">
               {line.side === 'NARRATOR' ? null : (
                 <p className={`mb-2 font-display text-lg font-bold ${line.side === 'LEFT' ? 'text-[#f2cf84]' : 'text-sky-300'}`}>
                   {line.speakerName}
@@ -125,7 +125,7 @@ export function StoryDialogueModal({ expansion, chapter, mode, onClose, onStartD
             </div>
           </div>
         ) : (
-          <div className="modal-pop rounded-xl bg-[#0c1018]/94 p-5 ring-1 ring-white/10 sm:p-7">
+          <div className="modal-pop mtg-frame p-5 sm:p-7">
             <h3 className="font-display text-lg font-bold text-[#f2cf84]">
               {before ? 'O que está acontecendo' : 'O que aconteceu depois'}
             </h3>

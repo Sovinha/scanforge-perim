@@ -107,7 +107,7 @@ export const RealMtgCard = memo(function RealMtgCard({
         {/* Readable obsidian placeholder frame while loading (never blank!) */}
         <div
           aria-hidden
-          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[4.8%] bg-gradient-to-b from-[#1e222b] via-[#11141a] to-[#080a0f] p-[7%] transition-opacity duration-200 ease-out ${
+          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[4.8%] bg-gradient-to-b from-[#1e222b] via-[#11141a] to-well p-[7%] transition-opacity duration-200 ease-out ${
             imageLoaded ? 'pointer-events-none opacity-0' : 'opacity-100'
           }`}
         >

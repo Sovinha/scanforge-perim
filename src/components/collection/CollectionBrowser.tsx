@@ -445,7 +445,7 @@ export function CollectionBrowser() {
                 className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2.5 py-1.5 text-left text-xs transition ${
                   active
                     ? 'border-[#e8be6c] bg-[#2a2112] text-[#f6e4ba] shadow-inner'
-                    : 'border-[#6f5322]/45 bg-[#0c1018]/85 text-slate-300 hover:border-[#c99a45]/75'
+                    : 'border-[#6f5322]/45 bg-well/85 text-slate-300 hover:border-[#c99a45]/75'
                 }`}
               >
                 {setEntry.iconUri && (
@@ -493,7 +493,7 @@ export function CollectionBrowser() {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar carta por nome ou tipo..."
-            className="w-full rounded-[5px] border border-[#6f5322]/60 bg-[#090c12] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-[#c99a45] focus:outline-none"
+            className="w-full rounded-[5px] border border-[#6f5322]/60 bg-well py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder:text-slate-500 focus:border-[#c99a45] focus:outline-none"
           />
         </div>
 
@@ -524,7 +524,7 @@ export function CollectionBrowser() {
           onChange={(e) =>
             setTypeFilter(e.target.value as 'ALL' | CatalogCardView['primaryType'])
           }
-          className="rounded-[5px] border border-[#6f5322]/60 bg-[#090c12] px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#c99a45] focus:outline-none"
+          className="rounded-[5px] border border-[#6f5322]/60 bg-well px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#c99a45] focus:outline-none"
         >
           {TYPE_OPTIONS.map((opt) => (
             <option key={opt.value} value={opt.value}>
@@ -536,7 +536,7 @@ export function CollectionBrowser() {
         <select
           value={rarityFilter}
           onChange={(e) => setRarityFilter(e.target.value)}
-          className="rounded-[5px] border border-[#6f5322]/60 bg-[#090c12] px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#c99a45] focus:outline-none"
+          className="rounded-[5px] border border-[#6f5322]/60 bg-well px-2.5 py-1.5 text-xs text-slate-200 focus:border-[#c99a45] focus:outline-none"
         >
           <option value="ALL">Todas Raridades</option>
           <option value="common">Comum</option>
@@ -554,7 +554,7 @@ export function CollectionBrowser() {
               className={`px-2.5 py-1.5 font-display text-[11px] font-bold ${
                 ownershipFilter === 'ALL'
                   ? 'bg-[#c99a45] text-[#140e04]'
-                  : 'bg-[#090c12] text-slate-300 hover:bg-[#171d29]'
+                  : 'bg-well text-slate-300 hover:bg-panel-2'
               }`}
             >
               Todas
@@ -566,7 +566,7 @@ export function CollectionBrowser() {
             className={`px-2.5 py-1.5 font-display text-[11px] font-bold ${
               ownershipFilter === 'OWNED' || careerMode
                 ? 'bg-[#c99a45] text-[#140e04]'
-                : 'bg-[#090c12] text-slate-300 hover:bg-[#171d29]'
+                : 'bg-well text-slate-300 hover:bg-panel-2'
             }`}
           >
             Minhas ({ownedCardIds.size})
@@ -631,7 +631,7 @@ export function CollectionBrowser() {
                 }}
                 className="game-surface group flex flex-col overflow-hidden rounded-[7px] text-left transition hover:-translate-y-1 hover:border-[#e8be6c]"
               >
-                <div className="relative aspect-[5/7] w-full overflow-hidden bg-[#0a0d13]">
+                <div className="relative aspect-[5/7] w-full overflow-hidden bg-well">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={card.imageUrl}
@@ -656,7 +656,7 @@ export function CollectionBrowser() {
                   )}
 
                   {(owned || albumMap.has(card.id)) && (
-                    <span className="absolute bottom-1.5 left-1.5 rounded bg-[#0c1018]/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#f2cf84] border border-[#c99a45]/60">
+                    <span className="absolute bottom-1.5 left-1.5 rounded bg-well/90 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#f2cf84] border border-[#c99a45]/60">
                       {albumMap.has(card.id)
                         ? `Álbum ×${albumMap.get(card.id)!.qty}${
                             albumMap.get(card.id)!.foilQty > 0 ? ' ✦' : ''
@@ -774,7 +774,7 @@ export function CollectionBrowser() {
                       aria-label="Deck de destino"
                       value={activeDeck?.id ?? ''}
                       onChange={(e) => selectActiveDeck(e.target.value)}
-                      className="flex-1 rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-[#f4e8ca] focus:border-[#e8be6c] focus:outline-none"
+                      className="flex-1 rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-[#f4e8ca] focus:border-[#e8be6c] focus:outline-none"
                     >
                       {decks.map((d) => (
                         <option key={d.id} value={d.id}>

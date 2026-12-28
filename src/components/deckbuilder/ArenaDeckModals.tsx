@@ -118,7 +118,7 @@ export function ArenaCardPreviewModal({
           {matchedKeywords.map((kw) => (
             <div
               key={kw.label}
-              className="rounded-lg border border-white/15 bg-[#0b0f17]/95 p-3 shadow-xl"
+              className="rounded-lg border border-white/15 bg-well/95 p-3 shadow-xl"
             >
               <p className="flex items-center gap-1.5 font-display text-sm font-bold text-white">
                 <Sparkles className="h-3.5 w-3.5 text-[#f2cf84]" />
@@ -130,7 +130,7 @@ export function ArenaCardPreviewModal({
             </div>
           ))}
 
-          <div className="rounded-lg border border-[#c99a45]/35 bg-[#0b0f17]/95 p-3 shadow-xl">
+          <div className="rounded-lg border border-[#c99a45]/35 bg-well/95 p-3 shadow-xl">
             <p className="font-display text-xs font-bold uppercase tracking-wider text-[#f2cf84]">
               Texto de Regras
             </p>
@@ -175,7 +175,7 @@ export function ArenaCardPreviewModal({
             type="button"
             onClick={onClose}
             aria-label="Fechar visualização"
-            className="absolute -right-2 -top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-[#0b0f17] text-slate-200 shadow-lg hover:border-[#f2cf84] hover:text-white"
+            className="absolute -right-2 -top-2 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-well text-slate-200 shadow-lg hover:border-[#f2cf84] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -300,7 +300,7 @@ export function ArenaAdvancedFiltersModal({
                     className={`flex h-8 w-8 items-center justify-center rounded-full border font-mono text-xs font-extrabold transition ${
                       active
                         ? 'border-[#f2cf84] bg-gradient-to-b from-[#d97706] to-[#9a3412] text-white shadow-[0_0_12px_rgba(245,158,11,0.5)]'
-                        : 'border-white/15 bg-[#1b2230] text-slate-300 hover:border-white/40'
+                        : 'border-white/15 bg-panel-2 text-slate-300 hover:border-white/40'
                     }`}
                   >
                     {cmc === 7 ? '7+' : cmc}

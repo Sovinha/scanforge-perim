@@ -5,19 +5,23 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import {
   Award,
+  BookOpen,
   CheckCircle2,
   Coins,
-  Crown,
+  Flame,
+  Gem,
   Lock,
+  Moon,
   PackageOpen,
   Shield,
   Sparkles,
   Swords,
   Trophy,
+  type LucideIcon,
 } from 'lucide-react';
 import { getPlaneswalkerLevel } from '@/engine/quests';
 import { getRankedStatus } from '@/engine/ranked';
-import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
+import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { ALL_STORY_CHAPTERS, STORY_EXPANSIONS } from '@/engine/storyCampaign';
 import {
   MASTERY_TRACK,
@@ -29,9 +33,22 @@ import { loadTowerState } from '@/engine/roguelikeTower';
 import { loadDraftState } from '@/engine/boosterDraft';
 import { PLAYER_AVATAR_CARDS } from '@/engine/playerAvatar';
 import { playSfx } from '@/engine/sfx';
-import { GameButton, GamePanel } from '@/components/ui/GameControls';
+import { ProgressBar } from '@/components/career/careerUi';
+import { NamePlate } from '@/components/ui/ManaPentagon';
+import { GameButton } from '@/components/ui/GameControls';
 import { CloudAccountPanel } from '@/components/profile/CloudAccountPanel';
 import { useGameStore } from '@/store/useGameStore';
+
+const ACHIEVEMENT_ICON: Record<string, LucideIcon> = {
+  'ach-first-blood': Swords,
+  'ach-story-scholar': BookOpen,
+  'ach-tower-climber': Flame,
+  'ach-limited-pro': PackageOpen,
+  'ach-draft-trophy': Trophy,
+  'ach-collector': Gem,
+  'ach-ranked-climber': Shield,
+  'ach-omega-slayer': Moon,
+};
 
 export default function ProfilePage() {
   const gold = useGameStore((s) => s.gold);
@@ -103,7 +120,7 @@ export default function ProfilePage() {
       : 0;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5 pb-8">
       {/* HERO PROFILE HEADER */}
       <PageHero art="Omniscience" title={equippedTitle ?? levelInfo.rankTitle} description={`Nível ${levelInfo.level}, ${totalDuelWins} vitórias em duelos.`}>
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
@@ -122,15 +139,15 @@ export default function ProfilePage() {
               <div className="flex flex-wrap items-center gap-3 text-sm font-semibold text-slate-300">
                 <span className="inline-flex items-center gap-1 text-[#f2cf84]">
                   <Coins className="h-3.5 w-3.5" />
-                  {gold}G
+                  {gold} Gold
                 </span>
                 <span className="inline-flex items-center gap-1 text-sky-300">
                   <Sparkles className="h-3.5 w-3.5" />
-                  {scanShards} Shards
+                  {scanShards} fragmentos
                 </span>
                 <span className="inline-flex items-center gap-1 text-emerald-300">
                   <PackageOpen className="h-3.5 w-3.5" />
-                  {boosterTokens} Ticket(s)
+                  {boosterTokens} {boosterTokens === 1 ? 'booster' : 'boosters'}
                 </span>
               </div>
             </div>
@@ -140,370 +157,184 @@ export default function ProfilePage() {
             <Link href="/duel?ranked=1">
               <GameButton variant="primary" size="md">
                 <Swords className="h-4 w-4" />
-                Jogar Ranked
+                Jogar ranqueada
               </GameButton>
             </Link>
             <Link href="/story">
               <GameButton variant="secondary" size="md">
                 <Trophy className="h-4 w-4" />
-                Modo História
+                Modo história
               </GameButton>
             </Link>
           </div>
         </div>
       </PageHero>
 
-      {/* MTG ARENA RANKED CARD */}
-      <GamePanel tone="obsidian" className="p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div
-              className="flex h-14 w-14 items-center justify-center rounded-full border-2 bg-black/50 shadow-xl"
+      <section className="mtg-frame p-4 sm:p-5">
+        <NamePlate className="mb-4" aside={rank.tierId === 'MYTHIC' ? 'Topo da escada' : `${rank.pipsInDivision} de ${rank.pipsPerDivision} pontos`}>
+          Temporada ranqueada
+        </NamePlate>
+        <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
+          <div className="flex items-center gap-4">
+            <span
+              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-[3px] bg-black/50"
               style={{ borderColor: rank.accentColor, color: rank.accentColor }}
             >
-              <Shield className="h-7 w-7" />
-            </div>
-            <div>
-              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-slate-400">
-                Temporada Ranked (Estilo MTG Arena)
-              </p>
-              <h2 className="font-display text-2xl font-extrabold text-white">
-                {rank.displayName}
-              </h2>
-              <p className="text-xs text-slate-300">
-                IA dos NPCs neste rank:{' '}
-                <strong className="text-[#f2cf84]">
-                  {rank.aiDifficultyStars}★
-                </strong>{' '}
-                {rank.aiDifficultyStars === 6 && '(Chefe Ω / Gemini)'}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-3 text-center font-mono">
-            <div className="rounded-[6px] border border-emerald-500/35 bg-emerald-950/30 px-3 py-2">
-              <p className="text-[9.5px] text-emerald-300">Vitórias</p>
-              <p className="font-display text-lg font-extrabold text-white">
-                {rankedWins}
-              </p>
-            </div>
-            <div className="rounded-[6px] border border-rose-500/35 bg-rose-950/30 px-3 py-2">
-              <p className="text-[9.5px] text-rose-300">Derrotas</p>
-              <p className="font-display text-lg font-extrabold text-white">
-                {rankedLosses}
-              </p>
-            </div>
-            <div className="rounded-[6px] border border-[#c99a45]/40 bg-black/40 px-3 py-2">
-              <p className="text-[9.5px] text-[#f2cf84]">Winrate</p>
-              <p className="font-display text-lg font-extrabold text-white">
-                {rankedWins + rankedLosses > 0
-                  ? `${Math.round((rankedWins / (rankedWins + rankedLosses)) * 100)}%`
-                  : '—'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Pip Bar */}
-        <div className="space-y-1.5">
-          <div className="flex justify-between font-mono text-[11px] text-slate-400">
-            <span>Progresso na divisão</span>
-            <span>
-              {rank.tierId === 'MYTHIC'
-                ? 'Rank Máximo Alcançado'
-                : `${rank.pipsInDivision}/${rank.pipsPerDivision} pontos`}
+              <Shield className="h-8 w-8" />
             </span>
+            <div>
+              <p className="font-display text-3xl font-extrabold leading-none text-white">{rank.displayName}</p>
+              <p className="mt-1.5 text-sm text-slate-300">Rivais de {rank.aiDifficultyStars} de 6 estrelas</p>
+            </div>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-[4px] border border-[#6f5322]/60 bg-black/60">
-            <div
-              className="h-full transition-all duration-300"
-              style={{
-                width: `${rankProgressPct}%`,
-                backgroundColor: rank.accentColor,
-              }}
-            />
-          </div>
-          <p className="text-[11px] text-slate-400">
-            Escada: <strong>Bronze (1★)</strong> → <strong>Prata (2★)</strong> →{' '}
-            <strong>Ouro (3★)</strong> → <strong>Platina (4★)</strong> →{' '}
-            <strong>Diamante (5★)</strong> → <strong>Mítico Ω (6★)</strong>.
-          </p>
+          <dl className="flex gap-8 sm:ml-auto">
+            {[
+              ['Vitórias', rankedWins],
+              ['Derrotas', rankedLosses],
+              ['Aproveitamento', rankedTotal > 0 ? `${rankedWinrate}%` : '0%'],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-sm text-slate-400">{label}</dt>
+                <dd className="font-display text-2xl font-extrabold text-white">{value}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
-      </GamePanel>
+        <ProgressBar value={rankProgressPct} max={100} label="Progresso na divisão" color={rank.accentColor} className="mt-5 h-2.5" />
+        <p className="mt-2.5 text-sm text-slate-400">Bronze, Prata, Ouro, Platina, Diamante e Mítico: cada degrau traz rivais uma estrela mais fortes.</p>
+      </section>
 
-      {/* STORY COMPLETION MEDALS (9 ERAS) */}
-      <GamePanel tone="obsidian" className="p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-base font-extrabold text-[#f6e4ba]">
-              Medalhas do Modo História ({completedErasCount}/{STORY_EXPANSIONS.length} Eras)
-            </h2>
-            <p className="text-xs text-slate-400">
-              {completedStoryChapterIds.length}/{ALL_STORY_CHAPTERS.length}{' '}
-              capítulos concluídos · Clique em uma medalha desbloqueada para equipar o título
-            </p>
-          </div>
+      <section className="mtg-frame p-4 sm:p-5">
+        <NamePlate className="mb-3" aside={`${completedErasCount} de ${STORY_EXPANSIONS.length} eras`}>
+          Medalhas da história
+        </NamePlate>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-300">
+          <p>
+            {completedStoryChapterIds.length} de {ALL_STORY_CHAPTERS.length} capítulos vencidos. Toque em uma medalha ganha para usar o título.
+          </p>
           {equippedTitle && (
-            <GameButton
-              variant="ghost"
-              size="sm"
-              onClick={() => setEquippedTitle(null)}
-            >
-              Remover Título
+            <GameButton variant="ghost" size="sm" onClick={() => setEquippedTitle(null)}>
+              Remover título
             </GameButton>
           )}
         </div>
-
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {STORY_EXPANSIONS.map((exp) => {
-            const doneCount = exp.chapters.filter((ch) =>
-              completedStoryChapterIds.includes(ch.id)
-            ).length;
-            const completed =
-              exp.chapters.length > 0 && doneCount === exp.chapters.length;
+            const doneCount = exp.chapters.filter((ch) => completedStoryChapterIds.includes(ch.id)).length;
+            const completed = exp.chapters.length > 0 && doneCount === exp.chapters.length;
             const medalTitle = exp.expansionMasteryReward?.title ?? exp.name;
             const isEquipped = equippedTitle === medalTitle;
-
-            const rankedTotal = rankedWins + rankedLosses;
-  const rankedWinrate =
-    rankedTotal > 0 ? Math.round((rankedWins / rankedTotal) * 100) : 0;
-  const historyWins = duelHistory.filter((h) => h.won).length;
-  const historyWinrate =
-    duelHistory.length > 0
-      ? Math.round((historyWins / duelHistory.length) * 100)
-      : 0;
-
-  return (
+            return (
               <button
                 key={exp.id}
                 type="button"
                 disabled={!completed}
+                aria-pressed={isEquipped}
                 onClick={() => {
-                  if (!completed) return;
                   playSfx('QUEST_CLAIM');
                   setEquippedTitle(isEquipped ? null : medalTitle);
                 }}
-                className={`flex items-center gap-3 rounded-[8px] border p-3.5 text-left transition ${
-                  isEquipped
-                    ? 'border-[#f2cf84] bg-[#332712]/85 shadow-[0_0_18px_rgba(242,207,132,0.3)]'
-                    : completed
-                      ? 'border-emerald-400/55 bg-emerald-950/25 hover:border-[#f2cf84] cursor-pointer'
-                      : 'border-white/[0.07] bg-black/35 opacity-75 cursor-default'
-                }`}
+                className={`art-tile flex min-h-[128px] flex-col justify-end p-3.5 text-left ${completed ? '' : 'is-locked'} ${isEquipped ? 'outline-2 outline-[#f2cf84]' : ''}`}
               >
-                <div
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-2 ${
-                    completed
-                      ? 'border-[#f2cf84] bg-[#3b2c12] text-[#f2cf84]'
-                      : 'border-slate-700 bg-black/60 text-slate-500'
-                  }`}
-                >
-                  {completed ? (
-                    <Award className="h-6 w-6" />
-                  ) : (
-                    <Lock className="h-5 w-5" />
-                  )}
-                </div>
-
-                <div className="min-w-0 flex-1 leading-tight">
-                  <p className="truncate font-display text-xs font-extrabold text-[#f6e4ba]">
-                    Era {exp.eraOrder} · {exp.name}
-                  </p>
-                  <p className="truncate text-[11px] text-slate-300">
-                    {medalTitle}
-                  </p>
-                  <p className="mt-1 flex items-center gap-1.5 font-mono text-[10px] text-slate-400">
-                    {completed ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-300">
-                        <CheckCircle2 className="h-3 w-3" />
-                        {isEquipped ? 'Título Equipado' : 'Concluída'}
-                      </span>
-                    ) : (
-                      <span>
-                        {doneCount}/{exp.chapters.length} capítulos
-                      </span>
-                    )}
-                    {isEquipped && <Crown className="h-3 w-3 text-[#f2cf84]" />}
-                  </p>
-                </div>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={getScryfallArtCropByExactName(exp.bannerScryfallArt)} alt="" loading="lazy" decoding="async" className="art-tile-img" />
+                <span className="font-display text-lg font-bold leading-tight text-[#fbeecb]">{medalTitle}</span>
+                <span className="mt-0.5 flex items-center justify-between gap-3 text-[13px] text-slate-200">
+                  {exp.name}
+                  <span className="inline-flex shrink-0 items-center gap-1.5 tabular-nums">
+                    {completed ? <Award className="h-4 w-4 text-[#f2cf84]" /> : <Lock className="h-3.5 w-3.5" />}
+                    {isEquipped ? 'Em uso' : `${doneCount}/${exp.chapters.length}`}
+                  </span>
+                </span>
               </button>
             );
           })}
         </div>
-      </GamePanel>
+      </section>
 
-      {/* MASTERY PASS TRACK (MTG ARENA STYLE) */}
-      <GamePanel className="game-surface-gold space-y-3 p-4">
-        <div>
-          <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba]">
-            Passe de Maestria de Perim (10 Níveis)
-          </h2>
-          <p className="text-xs text-slate-300">
-            Seu XP Atual: {xp} XP · Resgate Gold, Shards, Tickets de Booster e
-            Títulos
-          </p>
-        </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+      <section className="mtg-frame p-4 sm:p-5">
+        <NamePlate className="mb-3.5" aside={`${xp} XP`}>
+          Passe de maestria
+        </NamePlate>
+        <ol className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
           {MASTERY_TRACK.map((tier) => {
             const unlocked = xp >= tier.requiredXp;
             const claimed = claimedMastery.includes(tier.level);
-            const rankedTotal = rankedWins + rankedLosses;
-  const rankedWinrate =
-    rankedTotal > 0 ? Math.round((rankedWins / rankedTotal) * 100) : 0;
-  const historyWins = duelHistory.filter((h) => h.won).length;
-  const historyWinrate =
-    duelHistory.length > 0
-      ? Math.round((historyWins / duelHistory.length) * 100)
-      : 0;
-
-  return (
-              <div
+            return (
+              <li
                 key={tier.level}
-                className={`flex flex-col justify-between gap-2 rounded-lg border p-3 ${
-                  claimed
-                    ? 'border-emerald-500/40 bg-emerald-950/25'
-                    : unlocked
-                      ? 'border-[#f2cf84] bg-[#2e2310]/80 shadow-[0_0_16px_rgba(242,207,132,0.25)]'
-                      : 'border-white/10 bg-black/45 opacity-70'
-                }`}
+                className={`flex flex-col rounded-lg p-3.5 ${unlocked && !claimed ? 'claim-glow bg-[#3b2c12]' : 'bg-black/35'} ${unlocked ? '' : 'text-slate-400'}`}
               >
-                <div className="space-y-1">
-                  <div className="flex items-center justify-between font-mono text-[10px]">
-                    <span className="font-bold text-[#f2cf84]">
-                      NV.{tier.level}
-                    </span>
-                    <span className="text-slate-400">{tier.requiredXp} XP</span>
-                  </div>
-                  <p className="font-display text-xs font-bold text-white">
-                    {tier.label}
-                  </p>
-                  <p className="font-mono text-[10px] text-slate-300">
-                    +{tier.rewardGold}G · +{tier.rewardShards}SH · +
-                    {tier.rewardBoosterTokens} Ticket
-                    {tier.rewardBoosterTokens > 1 ? 's' : ''}
-                  </p>
-                  {tier.unlockTitle && (
-                    <p className="font-mono text-[9.5px] text-amber-300">
-                      Título: {tier.unlockTitle}
+                <p className="flex items-baseline justify-between text-sm">
+                  <span className="font-display text-base font-bold text-[#f2cf84]">Nível {tier.level}</span>
+                  <span className="tabular-nums">{tier.requiredXp} XP</span>
+                </p>
+                <p className={`mt-0.5 font-display text-base font-bold ${unlocked ? 'text-white' : 'text-slate-300'}`}>{tier.label}</p>
+                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
+                  <span className="inline-flex items-center gap-1" title="Gold"><Coins className="h-4 w-4 text-[#f2cf84]" />{tier.rewardGold}</span>
+                  <span className="inline-flex items-center gap-1" title="Fragmentos"><Sparkles className="h-4 w-4 text-sky-300" />{tier.rewardShards}</span>
+                  <span className="inline-flex items-center gap-1" title="Boosters"><PackageOpen className="h-4 w-4 text-emerald-300" />{tier.rewardBoosterTokens}</span>
+                </p>
+                {tier.unlockTitle && <p className="mt-1.5 text-sm text-[#f2cf84]">Título: {tier.unlockTitle}</p>}
+                <div className="mt-auto pt-3">
+                  {claimed ? (
+                    <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-4 w-4" /> Recebido
                     </p>
+                  ) : unlocked ? (
+                    <GameButton
+                      variant="primary"
+                      size="sm"
+                      className="w-full"
+                      onClick={() => {
+                        playSfx('VICTORY');
+                        recordDuelVictory(`mastery-lv-${tier.level}`, tier.rewardGold, undefined, false);
+                        addScanShards(tier.rewardShards);
+                        addBoosterTokens(tier.rewardBoosterTokens);
+                        if (tier.unlockTitle) setEquippedTitle(tier.unlockTitle);
+                        setClaimedMastery(markMasteryLevelClaimed(tier.level));
+                      }}
+                    >
+                      Receber
+                    </GameButton>
+                  ) : (
+                    <ProgressBar value={xp} max={tier.requiredXp} label={`Nível ${tier.level}`} className="h-1.5" />
                   )}
                 </div>
-
-                {claimed ? (
-                  <span className="inline-flex items-center justify-center gap-1 rounded bg-emerald-950/70 py-1 font-mono text-[10px] font-bold text-emerald-300">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Resgatado
-                  </span>
-                ) : unlocked ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('VICTORY');
-                      recordDuelVictory(
-                        `mastery-lv-${tier.level}`,
-                        tier.rewardGold,
-                        undefined,
-                        false
-                      );
-                      addScanShards(tier.rewardShards);
-                      addBoosterTokens(tier.rewardBoosterTokens);
-                      if (tier.unlockTitle) setEquippedTitle(tier.unlockTitle);
-                      setClaimedMastery(markMasteryLevelClaimed(tier.level));
-                    }}
-                    className="rounded-md border-b-2 border-[#9a3412] bg-gradient-to-b from-[#fb923c] to-[#c2410c] py-1.5 font-display text-[11px] font-extrabold text-white hover:brightness-110"
-                  >
-                    Resgatar
-                  </button>
-                ) : (
-                  <span className="inline-flex items-center justify-center gap-1 rounded bg-black/50 py-1 font-mono text-[10px] text-slate-500">
-                    <Lock className="h-3 w-3" />
-                    Bloqueado
-                  </span>
-                )}
-              </div>
+              </li>
             );
           })}
-        </div>
-      </GamePanel>
+        </ol>
+      </section>
 
-      {/* ACHIEVEMENTS GRID */}
-      <GamePanel className="space-y-3 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-sm font-extrabold uppercase tracking-wider text-[#f6e4ba]">
-              Conquistas & Winrate do Multiverso
-            </h2>
-            <p className="text-xs text-slate-300">
-              {achievements.filter((a) => a.current >= a.target).length}/
-              {achievements.length} desbloqueadas
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2 font-mono text-[10.5px]">
-            <span className="rounded border border-sky-400/40 bg-sky-950/50 px-2.5 py-1 text-sky-200">
-              Ranked WR: {rankedWinrate}% ({rankedWins}V/{rankedLosses}D)
-            </span>
-            <span className="rounded border border-emerald-400/40 bg-emerald-950/50 px-2.5 py-1 text-emerald-200">
-              Arena WR: {historyWinrate}% ({historyWins}/{duelHistory.length})
-            </span>
-            <span className="rounded border border-orange-400/40 bg-orange-950/50 px-2.5 py-1 text-orange-200">
-              Torre: Andar {towerBestFloor}/100
-            </span>
-            <span className="rounded border border-[#f2cf84]/40 bg-[#2e2310]/60 px-2.5 py-1 text-[#f6dc9c]">
-              Draft: {draftTrophies} Troféu(s)
-            </span>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="mtg-frame p-4 sm:p-5">
+        <NamePlate className="mb-3" aside={`${achievements.filter((a) => a.current >= a.target).length} de ${achievements.length}`}>
+          Conquistas
+        </NamePlate>
+        <p className="mb-4 text-sm text-slate-300">
+          {duelHistory.length > 0 ? `${historyWinrate}% de vitórias nos últimos ${duelHistory.length} duelos. ` : ''}
+          Melhor andar da torre: {towerBestFloor} de 100. Troféus de draft: {draftTrophies}.
+        </p>
+        <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {achievements.map((ach) => {
             const done = ach.current >= ach.target;
-            const pct = Math.round((ach.current / ach.target) * 100);
-            const rankedTotal = rankedWins + rankedLosses;
-  const rankedWinrate =
-    rankedTotal > 0 ? Math.round((rankedWins / rankedTotal) * 100) : 0;
-  const historyWins = duelHistory.filter((h) => h.won).length;
-  const historyWinrate =
-    duelHistory.length > 0
-      ? Math.round((historyWins / duelHistory.length) * 100)
-      : 0;
-
-  return (
-              <div
-                key={ach.id}
-                className={`rounded-lg border p-3 ${
-                  done
-                    ? 'border-emerald-400/50 bg-emerald-950/25'
-                    : 'border-white/10 bg-black/45'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="text-xl">{ach.icon}</span>
-                  <span
-                    className={`font-mono text-[10px] font-bold ${
-                      done ? 'text-emerald-300' : 'text-slate-400'
-                    }`}
-                  >
-                    {ach.current}/{ach.target}
-                  </span>
+            const Icon = ACHIEVEMENT_ICON[ach.id] ?? Trophy;
+            return (
+              <li key={ach.id} className="flex gap-3 rounded-lg bg-black/35 p-3.5">
+                <Icon className={`mt-0.5 h-7 w-7 shrink-0 ${done ? 'text-[#f2cf84]' : 'text-slate-500'}`} aria-hidden="true" />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <p className="font-display text-base font-bold leading-tight text-white">{ach.title}</p>
+                  <p className="mb-2.5 mt-1 text-sm leading-snug text-slate-300">{ach.description}</p>
+                  <div className="mt-auto flex items-center gap-2.5 text-[13px] tabular-nums text-slate-300">
+                    <ProgressBar value={ach.current} max={ach.target} label={ach.title} className="h-1.5 flex-1" />
+                    {Math.min(ach.current, ach.target)}/{ach.target}
+                  </div>
                 </div>
-                <p className="mt-1 font-display text-xs font-bold text-white">
-                  {ach.title}
-                </p>
-                <p className="mt-0.5 text-[11px] text-slate-400">
-                  {ach.description}
-                </p>
-                <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className={`h-full rounded-full ${
-                      done ? 'bg-emerald-400' : 'bg-[#d6a954]'
-                    }`}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </div>
+              </li>
             );
           })}
-        </div>
-      </GamePanel>
+        </ul>
+      </section>
 
       <CloudAccountPanel />
     </div>

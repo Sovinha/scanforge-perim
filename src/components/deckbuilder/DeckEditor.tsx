@@ -77,7 +77,7 @@ const toggle = <T,>(list: T[], item: T): T[] =>
   list.includes(item) ? list.filter((x) => x !== item) : [...list, item];
 
 const SELECT =
-  'h-10 min-w-0 flex-1 basis-[104px] sm:flex-none sm:w-[138px] rounded-lg bg-[#171c27] px-2.5 text-sm text-slate-100 ring-1 ring-white/10 outline-none focus:ring-[#f2cf84]';
+  'h-10 min-w-0 flex-1 basis-[104px] sm:flex-none sm:w-[138px] rounded-lg bg-panel-2 px-2.5 text-sm text-slate-100 ring-1 ring-white/10 outline-none focus:ring-[#f2cf84]';
 
 export interface DeckEditorProps {
   /** Cards that can be picked. Basic lands have their own row and are ignored here. */
@@ -190,7 +190,7 @@ export function DeckEditor(props: DeckEditorProps) {
 
   return (
     <div ref={root} data-card-peek="true" className="space-y-3">
-      <div role="tablist" aria-label="Partes do editor" className="grid grid-cols-2 gap-1 rounded-xl bg-[#10141d] p-1 lg:hidden">
+      <div role="tablist" aria-label="Partes do editor" className="grid grid-cols-2 gap-1 rounded-xl bg-panel p-1 lg:hidden">
         {(['POOL', 'DECK'] as const).map((id) => (
           <button
             key={id}
@@ -207,7 +207,7 @@ export function DeckEditor(props: DeckEditorProps) {
 
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
         <section aria-label="Cartas disponíveis" className={`min-w-0 ${pane === 'POOL' ? '' : 'hidden lg:block'}`}>
-          <div className="z-20 -mx-1 space-y-2.5 bg-[#080a0f]/95 px-1 pb-3 pt-1 lg:sticky lg:top-14">
+          <div className="z-20 -mx-1 space-y-2.5 bg-well/95 px-1 pb-3 pt-1 lg:sticky lg:top-14">
             <div className="flex flex-wrap items-center gap-2.5">
               <label className="relative min-w-[210px] flex-1">
                 <span className="sr-only">Buscar por nome ou texto</span>
@@ -222,7 +222,7 @@ export function DeckEditor(props: DeckEditorProps) {
                   }}
                   onKeyDown={(e) => e.key === 'Enter' && props.onSearchEnter?.(query.trim())}
                   placeholder="Nome ou texto da carta"
-                  className="h-10 w-full rounded-lg bg-[#171c27] pl-9 pr-3 text-[15px] text-white ring-1 ring-white/10 outline-none placeholder:text-slate-500 focus:ring-[#f2cf84]"
+                  className="h-10 w-full rounded-lg bg-panel-2 pl-9 pr-3 text-[15px] text-white ring-1 ring-white/10 outline-none placeholder:text-slate-500 focus:ring-[#f2cf84]"
                 />
               </label>
               <div role="group" aria-label="Cores" className="flex items-center gap-1">
@@ -299,7 +299,7 @@ export function DeckEditor(props: DeckEditorProps) {
                     className="hidden w-24 accent-[#f2cf84] md:block"
                   />
                 )}
-                <div role="group" aria-label="Modo de exibição" className="flex rounded-lg bg-[#171c27] p-0.5 ring-1 ring-white/10">
+                <div role="group" aria-label="Modo de exibição" className="flex rounded-lg bg-panel-2 p-0.5 ring-1 ring-white/10">
                   {([['CARDS', LayoutGrid, 'Ver cartas'], ['LIST', List, 'Ver em lista, com texto']] as const).map(([id, Icon, label]) => (
                     <button
                       key={id}
@@ -322,7 +322,12 @@ export function DeckEditor(props: DeckEditorProps) {
           {props.poolExtras}
 
           {cards.length === 0 ? (
-            <div className="rounded-xl bg-[#10141d] px-6 py-14 text-center text-[15px] text-slate-300">
+            <div className="mtg-frame px-6 py-12 text-center text-base text-slate-200">
+              <div aria-hidden="true" className="card-back-fan">
+                <span />
+                <span />
+                <span />
+              </div>
               {filtering ? 'Nenhuma carta com esses filtros.' : props.emptyText ?? 'Nenhuma carta por aqui ainda.'}
             </div>
           ) : view === 'CARDS' ? (
@@ -339,7 +344,7 @@ export function DeckEditor(props: DeckEditorProps) {
             </ul>
           )}
           {cards.length > shown && (
-            <button type="button" onClick={() => setShown(shown + PAGE)} className="mt-5 h-12 w-full rounded-xl bg-[#10141d] font-display text-[15px] font-bold text-[#f2cf84] ring-1 ring-white/10 hover:bg-[#171c27]">
+            <button type="button" onClick={() => setShown(shown + PAGE)} className="mt-5 h-12 w-full rounded-xl bg-panel font-display text-[15px] font-bold text-[#f2cf84] ring-1 ring-white/10 hover:bg-panel-2">
               Mostrar mais {Math.min(PAGE, cards.length - shown)}
             </button>
           )}
@@ -358,8 +363,8 @@ export function DeckEditor(props: DeckEditorProps) {
             const id = e.dataTransfer.getData('text/plain');
             if (CARDS_BY_ID.has(id)) add(id);
           }}
-          className={`min-w-0 rounded-xl bg-[#10141d] ring-1 transition lg:sticky lg:top-16 lg:flex lg:max-h-[calc(100dvh-72px)] lg:flex-col ${
-            dropping ? 'ring-2 ring-[#f2cf84]' : 'ring-white/[0.07]'
+          className={`mtg-frame min-w-0 transition lg:sticky lg:top-16 lg:flex lg:max-h-[calc(100dvh-72px)] lg:flex-col ${
+            dropping ? 'outline-2 outline-[#f2cf84]' : ''
           } ${pane === 'DECK' ? '' : 'hidden lg:flex'}`}
         >
           <div className="space-y-4 p-4">
@@ -444,7 +449,7 @@ export function DeckEditor(props: DeckEditorProps) {
                   const qty = inDeck.get(id) ?? 0;
                   const wanted = shape.pips[color as ColorKey] > 0;
                   return (
-                    <li key={id} className={`flex h-10 items-center gap-2.5 rounded-md bg-[#171c27] pl-3 pr-1 ${qty === 0 && !wanted ? 'opacity-55' : ''}`}>
+                    <li key={id} className={`flex h-10 items-center gap-2.5 rounded-md bg-panel-2 pl-3 pr-1 ${qty === 0 && !wanted ? 'opacity-55' : ''}`}>
                       <MtgManaIcon color={color} size="md" />
                       <span className="flex-1 text-sm text-slate-100">{label}</span>
                       <StepButton label={`Tirar ${label}`} disabled={qty === 0} onClick={() => remove(id)}>
@@ -543,7 +548,7 @@ function PoolCard({ card, inDeck, limit, owned, onAdd, onInspect }: PoolItemProp
 
 function PoolRow({ card, inDeck, limit, owned, onAdd, onRemove, onInspect }: PoolItemProps) {
   return (
-    <li data-peek-id={card.id} className={`flex gap-3.5 rounded-xl bg-[#10141d] p-2.5 ring-1 [content-visibility:auto] [contain-intrinsic-size:auto_104px] ${inDeck > 0 ? 'ring-[#f2cf84]/60' : 'ring-white/[0.07]'}`}>
+    <li data-peek-id={card.id} className={`flex gap-3.5 rounded-xl bg-panel p-2.5 ring-1 [content-visibility:auto] [contain-intrinsic-size:auto_104px] ${inDeck > 0 ? 'ring-[#f2cf84]/60' : 'ring-white/[0.07]'}`}>
       <button type="button" onClick={onInspect} aria-label={`Ler ${card.name}`} className="h-[84px] w-[112px] shrink-0 overflow-hidden rounded-lg">
         <CardArt card={card} className="h-full w-full" />
       </button>

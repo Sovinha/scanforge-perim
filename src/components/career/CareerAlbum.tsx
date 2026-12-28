@@ -92,7 +92,7 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
               const qty = save.collection[id] ?? 0;
               return (
                 <li key={id}>
-                  <div className="aspect-[5/7] overflow-hidden rounded-[5%] bg-[#1a202c]">
+                  <div className="aspect-[5/7] overflow-hidden rounded-[5%] bg-panel-2">
                     {url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={url} alt={name} loading="lazy" decoding="async" className="h-full w-full object-cover" />

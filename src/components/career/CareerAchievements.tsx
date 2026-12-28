@@ -55,7 +55,7 @@ export function CareerAchievements({ save, onClaim }: { save: CareerSave; onClai
         ) : (
           <ul className="flex flex-wrap gap-3">
             {[...shelf].sort((a, b) => Number(b[1].season) - Number(a[1].season) || b[1].count - a[1].count).map(([label, item]) => (
-              <li key={label} className={`flex items-center gap-3 rounded-xl px-4 py-3 ring-1 ${item.season ? 'bg-[#2a2112] ring-[#f2cf84]/60' : 'bg-[#10141d] ring-white/10'}`}>
+              <li key={label} className={`flex items-center gap-3 rounded-xl px-4 py-3 ring-1 ${item.season ? 'bg-[#2a2112] ring-[#f2cf84]/60' : 'bg-panel ring-white/10'}`}>
                 <Trophy className={`h-6 w-6 ${item.season ? 'fill-[#f2cf84]/40 text-[#f2cf84]' : 'text-[#c99a45]'}`} aria-hidden="true" />
                 <span>
                   <span className="block text-sm font-semibold text-white">{label}</span>

@@ -36,7 +36,7 @@ export function StoryCast({ era, done }: { era: StoryExpansionDef; done: Readonl
       <SectionTitle aside={`${met} de ${cast.length} encontrados`}>Personagens desta era</SectionTitle>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {cast.map(({ character, firstChapter, chapters, met: known }) => (
-          <article key={character.id} className="flex gap-4 rounded-xl bg-[#10141d] p-3 ring-1 ring-white/[0.07]">
+          <article key={character.id} className="flex gap-4 mtg-frame p-3">
             <Portrait
               id={character.id}
               name={character.name}

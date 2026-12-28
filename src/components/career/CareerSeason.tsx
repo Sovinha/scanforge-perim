@@ -278,7 +278,7 @@ export function SeasonRecapDialog({ recaps, onClose }: { recaps: ReadonlyArray<C
         {recaps.length > 1 && (
           <label className="flex items-center gap-2 text-sm text-slate-300">
             Ver outra
-            <select value={at} onChange={(e) => setAt(Number(e.target.value))} className="h-10 rounded-lg bg-[#171c27] px-3 text-slate-100 ring-1 ring-white/10">
+            <select value={at} onChange={(e) => setAt(Number(e.target.value))} className="h-10 rounded-lg bg-panel-2 px-3 text-slate-100 ring-1 ring-white/10">
               {recaps.map((r, i) => (
                 <option key={r.index} value={i}>Temporada {r.index}</option>
               ))}

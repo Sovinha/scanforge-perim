@@ -111,7 +111,7 @@ export function ArenaInspectOverlay({
         {/* Stacked MTG Arena Dark Keyword & Rules Cards */}
         <div className="flex w-[258px] flex-col gap-2">
           {/* Card Context / Effective P/T Header */}
-          <div className="relative overflow-hidden rounded-xl border border-white/12 bg-[#0a0e16]/95 shadow-[0_18px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
+          <div className="relative overflow-hidden rounded-xl border border-white/12 bg-panel/95 shadow-[0_18px_40px_rgba(0,0,0,0.85)] backdrop-blur-md">
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#e8c37a]/70 to-transparent" />
             <div className="px-3 py-2.5">
               <div className="flex items-start justify-between gap-2">
@@ -170,7 +170,7 @@ export function ArenaInspectOverlay({
           {kwEntries.slice(0, 4).map((kw) => (
             <div
               key={kw.id}
-              className="relative flex items-start gap-2.5 overflow-hidden rounded-xl border border-white/12 bg-[#0c111a]/95 px-3 py-2 shadow-[0_14px_32px_rgba(0,0,0,0.8)] backdrop-blur-md"
+              className="relative flex items-start gap-2.5 overflow-hidden rounded-xl border border-white/12 bg-panel/95 px-3 py-2 shadow-[0_14px_32px_rgba(0,0,0,0.8)] backdrop-blur-md"
             >
               <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/25 to-transparent" />
               <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-white/15 bg-gradient-to-b from-white/15 to-white/[0.04] text-white shadow-inner">
@@ -199,7 +199,7 @@ export function ArenaInspectOverlay({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="arena-safe-bottom relative flex max-h-[86dvh] w-full max-w-2xl flex-col short:max-h-[96dvh] overflow-hidden rounded-t-2xl border-t lg:max-w-3xl lg:rounded-2xl lg:border border-[#e8c37a]/60 bg-[#0a0e16]/98 shadow-[0_-24px_60px_rgba(0,0,0,0.9)] backdrop-blur-md"
+          className="arena-safe-bottom relative flex max-h-[86dvh] w-full max-w-2xl flex-col short:max-h-[96dvh] overflow-hidden rounded-t-2xl border-t lg:max-w-3xl lg:rounded-2xl lg:border border-[#e8c37a]/60 bg-panel/98 shadow-[0_-24px_60px_rgba(0,0,0,0.9)] backdrop-blur-md"
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#e8c37a]/80 to-transparent" />
 
@@ -219,7 +219,7 @@ export function ArenaInspectOverlay({
               </div>
             </div>
 
-            <div className="mt-4 min-w-0 flex-1 space-y-3 rounded-xl short:mt-0 lg:mt-0 border border-white/12 bg-[#0c111a]/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.7)]">
+            <div className="mt-4 min-w-0 flex-1 space-y-3 rounded-xl short:mt-0 lg:mt-0 border border-white/12 bg-panel/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.7)]">
               {/* Header row */}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -302,7 +302,7 @@ export function ArenaInspectOverlay({
             </div>
           </div>
           {action && (
-            <div className="shrink-0 border-t border-white/12 bg-[#0c111a] px-4 py-3 short:py-2">
+            <div className="shrink-0 border-t border-white/12 bg-panel px-4 py-3 short:py-2">
               {action.reason && <p className="mb-2 text-center text-sm text-rose-200">{action.reason}</p>}
               <button
                 type="button"

@@ -2,20 +2,18 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Cloud,
   CloudDownload,
   CloudUpload,
   LogIn,
   LogOut,
   RefreshCw,
-  ShieldCheck,
-  Trophy,
   UserPlus,
 } from 'lucide-react';
 import { STORAGE_KEY, useGameStore } from '@/store/useGameStore';
 import { getRankedStatus } from '@/engine/ranked';
 import { loadTowerState, saveTowerState, type TowerPersistedPayload } from '@/engine/roguelikeTower';
 import { loadCareerSave, normalizeCareerSave, saveCareerSave } from '@/engine/career';
+import { NamePlate } from '@/components/ui/ManaPentagon';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 
 interface CloudUser {
@@ -133,13 +131,13 @@ export function CloudAccountPanel() {
         setPasswordInput('');
         setNotice(
           authMode === 'register'
-            ? `Conta ${data.user.displayName} criada! Clique em "Salvar na Nuvem" para sincronizar seu progresso.`
+            ? `Conta ${data.user.displayName} criada! Clique em "Salvar na nuvem" para sincronizar seu progresso.`
             : `Bem-vindo de volta, ${data.user.displayName}!`
         );
         void fetchSessionAndBoard();
       }
     } catch {
-      setErrorMsg('Erro de conexão com a VPS.');
+      setErrorMsg('Erro de conexão com a nuvem.');
     } finally {
       setBusy(false);
     }
@@ -236,7 +234,7 @@ export function CloudAccountPanel() {
         const career = normalizeCareerSave(stored.careerSave);
         if (career) saveCareerSave(career);
         if (stored.towerSave) saveTowerState(stored.towerSave as TowerPersistedPayload);
-        setNotice('Save baixado da VPS! Recarregando seu perfil...');
+        setNotice('Save baixado da nuvem! Recarregando seu perfil...');
         setTimeout(() => window.location.reload(), 650);
       }
     } catch {
@@ -250,29 +248,19 @@ export function CloudAccountPanel() {
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
       {/* Cloud Account & Sync */}
       <GamePanel className="lg:col-span-5 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Cloud className="h-4 w-4 text-cyan-300" />
-            <h2 className="font-display text-sm font-bold uppercase tracking-wider text-white">
-              Conta & Save na Nuvem
-            </h2>
-          </div>
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-300">
-            <ShieldCheck className="h-3 w-3" /> VPS HTTPS
-          </span>
-        </div>
+        <NamePlate>Conta e save na nuvem</NamePlate>
 
         {user ? (
           <div className="mt-3 space-y-3">
             <div className="rounded-lg border border-cyan-400/30 bg-cyan-950/25 p-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[11px] text-cyan-200/80">
+                  <p className="text-sm text-cyan-200/80">
                     Conectado como Planeswalker
                   </p>
                   <p className="font-display text-base font-bold text-white">
                     {user.displayName}{' '}
-                    <span className="font-mono text-xs text-slate-400">
+                    <span className="tabular-nums text-xs text-slate-400">
                       @{user.username}
                     </span>
                   </p>
@@ -286,7 +274,7 @@ export function CloudAccountPanel() {
                   <LogOut className="h-3.5 w-3.5" /> Sair
                 </button>
               </div>
-              <p className="mt-1.5 text-[11px] text-slate-400">
+              <p className="mt-1.5 text-sm text-slate-400">
                 Última sincronização:{' '}
                 {new Date(user.updatedAt).toLocaleString('pt-BR')}
               </p>
@@ -297,17 +285,17 @@ export function CloudAccountPanel() {
                 variant="primary"
                 onClick={handleCloudUpload}
                 disabled={busy}
-                className="justify-center text-xs"
+                className="justify-center"
               >
-                <CloudUpload className="h-4 w-4" /> Salvar na Nuvem
+                <CloudUpload className="h-4 w-4" /> Salvar na nuvem
               </GameButton>
               <GameButton
                 variant="secondary"
                 onClick={handleCloudDownload}
                 disabled={busy}
-                className="justify-center text-xs"
+                className="justify-center"
               >
-                <CloudDownload className="h-4 w-4" /> Carregar da Nuvem
+                <CloudDownload className="h-4 w-4" /> Carregar da nuvem
               </GameButton>
             </div>
           </div>
@@ -317,7 +305,7 @@ export function CloudAccountPanel() {
               <button
                 type="button"
                 onClick={() => setAuthMode('login')}
-                className={`rounded-md py-1.5 text-xs font-bold transition ${
+                className={`rounded-md h-10 text-sm font-bold transition ${
                   authMode === 'login'
                     ? 'bg-[#d6a954] text-slate-950'
                     : 'text-slate-300 hover:text-white'
@@ -328,13 +316,13 @@ export function CloudAccountPanel() {
               <button
                 type="button"
                 onClick={() => setAuthMode('register')}
-                className={`rounded-md py-1.5 text-xs font-bold transition ${
+                className={`rounded-md h-10 text-sm font-bold transition ${
                   authMode === 'register'
                     ? 'bg-[#d6a954] text-slate-950'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
-                Criar Conta
+                Criar conta
               </button>
             </div>
 
@@ -346,7 +334,7 @@ export function CloudAccountPanel() {
               required
               minLength={3}
               maxLength={20}
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#d6a954] focus:outline-none"
+              className="w-full rounded-lg border border-white/15 bg-black/50 h-12 px-3.5 text-base text-white placeholder:text-slate-500 focus:border-[#d6a954] focus:outline-none"
             />
             <input
               type="password"
@@ -357,22 +345,22 @@ export function CloudAccountPanel() {
               required
               minLength={authMode === 'register' ? 8 : 4}
               maxLength={64}
-              className="w-full rounded-lg border border-white/15 bg-black/50 px-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-[#d6a954] focus:outline-none"
+              className="w-full rounded-lg border border-white/15 bg-black/50 h-12 px-3.5 text-base text-white placeholder:text-slate-500 focus:border-[#d6a954] focus:outline-none"
             />
 
             <GameButton
               type="submit"
               variant="primary"
               disabled={busy}
-              className="w-full justify-center text-xs"
+              className="w-full justify-center"
             >
               {authMode === 'register' ? (
                 <>
-                  <UserPlus className="h-4 w-4" /> Criar Conta na VPS
+                  <UserPlus className="h-4 w-4" /> Criar conta
                 </>
               ) : (
                 <>
-                  <LogIn className="h-4 w-4" /> Entrar na Conta
+                  <LogIn className="h-4 w-4" /> Entrar na conta
                 </>
               )}
             </GameButton>
@@ -380,12 +368,12 @@ export function CloudAccountPanel() {
         )}
 
         {notice && (
-          <p className="mt-2.5 rounded-md border border-emerald-400/40 bg-emerald-950/40 px-2.5 py-1.5 text-[11px] text-emerald-200">
+          <p className="mt-2.5 rounded-md border border-emerald-400/40 bg-emerald-950/40 px-2.5 py-1.5 text-sm text-emerald-200">
             {notice}
           </p>
         )}
         {errorMsg && (
-          <p className="mt-2.5 rounded-md border border-rose-400/40 bg-rose-950/40 px-2.5 py-1.5 text-[11px] text-rose-200">
+          <p className="mt-2.5 rounded-md border border-rose-400/40 bg-rose-950/40 px-2.5 py-1.5 text-sm text-rose-200">
             {errorMsg}
           </p>
         )}
@@ -393,36 +381,34 @@ export function CloudAccountPanel() {
 
       {/* Global Ranked Leaderboard */}
       <GamePanel className="lg:col-span-7 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Trophy className="h-4 w-4 text-[#f0c76b]" />
-            <h2 className="font-display text-sm font-bold uppercase tracking-wider text-white">
-              Placar Ranked Global (VPS)
-            </h2>
-          </div>
+        <NamePlate
+          aside={
           <button
             type="button"
             onClick={() => void fetchSessionAndBoard()}
             disabled={loadingBoard}
-            className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-white/10"
+            className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-sm text-slate-300 hover:bg-white/10"
           >
             <RefreshCw
               className={`h-3 w-3 ${loadingBoard ? 'animate-spin' : ''}`}
             />{' '}
             Atualizar
           </button>
-        </div>
+          }
+        >
+          Placar ranqueado
+        </NamePlate>
 
         {leaderboard.length === 0 ? (
-          <div className="mt-4 rounded-lg border border-dashed border-white/15 bg-black/30 p-6 text-center text-xs text-slate-400">
+          <div className="mt-4 rounded-lg border border-dashed border-white/15 bg-black/30 p-6 text-center text-sm text-slate-400">
             Nenhum Planeswalker sincronizado ainda. Crie sua conta ao lado e
-            clique em <strong>Salvar na Nuvem</strong> para inaugurar o Top 1
+            clique em <strong>Salvar na nuvem</strong> para inaugurar o Top 1
             Global!
           </div>
         ) : (
           <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border border-white/10 bg-black/40">
             <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-[#101522] text-[10px] uppercase tracking-wider text-slate-400">
+              <thead className="sticky top-0 bg-[#101522] text-xs uppercase tracking-wider text-slate-400">
                 <tr>
                   <th className="px-3 py-2">#</th>
                   <th className="px-3 py-2">Planeswalker</th>
@@ -442,7 +428,7 @@ export function CloudAccountPanel() {
                         : 'text-slate-200 hover:bg-white/5'
                     }
                   >
-                    <td className="px-3 py-2 font-mono font-bold text-[#f0c76b]">
+                    <td className="px-3 py-2 tabular-nums font-bold text-[#f0c76b]">
                       #{row.rank}
                     </td>
                     <td className="px-3 py-2 font-semibold">
@@ -450,20 +436,20 @@ export function CloudAccountPanel() {
                     </td>
                     <td className="px-3 py-2">
                       <span
-                        className={`inline-flex rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold ${
+                        className={`inline-flex rounded border px-1.5 py-0.5 tabular-nums text-xs font-bold ${
                           TIER_BADGE[row.stats.rankTier] ?? TIER_BADGE.BRONZE
                         }`}
                       >
                         {row.stats.rankTier} {row.stats.rankDivision}
                       </span>
                     </td>
-                    <td className="px-3 py-2 text-right font-mono text-emerald-300">
+                    <td className="px-3 py-2 text-right tabular-nums text-emerald-300">
                       {row.winrate}%
                     </td>
-                    <td className="px-3 py-2 text-right font-mono text-slate-300">
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-300">
                       {row.stats.storyCompletedCount}/46
                     </td>
-                    <td className="px-3 py-2 text-right font-mono text-amber-300">
+                    <td className="px-3 py-2 text-right tabular-nums text-amber-300">
                       A{row.stats.bestTowerFloor}
                     </td>
                   </tr>

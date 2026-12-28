@@ -323,7 +323,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       >
         {/* Inner Bezel + Full-Bleed Art */}
         <div
-          className={`relative h-full w-full overflow-hidden bg-[#0b0f17] ${
+          className={`relative h-full w-full overflow-hidden bg-well ${
             faceUrl ? 'rounded-[7%]' : 'rounded-[6px]'
           }`}
         >
@@ -382,7 +382,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               </span>
             </div>
           ) : (
-            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1b2333] to-[#0a0d13] px-1 text-center font-display text-[10px] font-bold text-slate-300">
+            <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1b2333] to-well px-1 text-center font-display text-[10px] font-bold text-slate-300">
               {card.name}
             </div>
           )}

@@ -63,7 +63,7 @@ const choiceTone = (on: boolean) =>
     : 'bg-white/[0.05] text-slate-100 ring-white/10 enabled:hover:bg-white/[0.1] enabled:hover:ring-white/30';
 
 const SELECT =
-  'mt-1.5 h-11 w-full rounded-lg bg-[#1a202c] px-3 text-sm text-white ring-1 ring-white/15 focus-visible:outline-2 focus-visible:outline-[#f2cf84]';
+  'mt-1.5 h-11 w-full rounded-lg bg-panel-2 px-3 text-sm text-white ring-1 ring-white/15 focus-visible:outline-2 focus-visible:outline-[#f2cf84]';
 
 function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
@@ -462,7 +462,7 @@ export function DuelLobby(p: DuelLobbyProps) {
         </section>
       </div>
 
-      <aside aria-label="Resumo do duelo" className="overflow-hidden rounded-xl bg-[#10141d] ring-1 ring-[#f2cf84]/30 lg:sticky lg:top-[72px]">
+      <aside aria-label="Resumo do duelo" className="overflow-hidden rounded-xl bg-panel ring-1 ring-[#f2cf84]/30 lg:sticky lg:top-[72px]">
         <div className="relative">
           <div className="grid grid-cols-2">
             {[
@@ -472,12 +472,12 @@ export function DuelLobby(p: DuelLobbyProps) {
               <div key={i} className="relative h-48">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={side.src} alt="" className="h-full w-full object-cover object-top" />
-                <span className="absolute inset-0 bg-gradient-to-t from-[#10141d] via-[#10141d]/35 to-transparent" />
+                <span className="absolute inset-0 bg-gradient-to-t from-panel via-panel/35 to-transparent" />
                 <span className={`absolute inset-x-3 bottom-2 font-display text-base font-bold leading-tight text-white ${i ? 'text-right' : ''}`}>{side.name}</span>
               </div>
             ))}
           </div>
-          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#10141d] p-3 text-[#f2cf84] ring-1 ring-[#f2cf84]/70">
+          <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-panel p-3 text-[#f2cf84] ring-1 ring-[#f2cf84]/70">
             <Swords className="h-6 w-6" aria-label="contra" />
           </span>
         </div>
@@ -506,7 +506,7 @@ export function DuelLobby(p: DuelLobbyProps) {
         </div>
       </aside>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#f2cf84]/30 bg-[#0b0e15] p-3 lg:hidden">{startButton}</div>
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#f2cf84]/30 bg-well p-3 lg:hidden">{startButton}</div>
     </div>
   );
 }

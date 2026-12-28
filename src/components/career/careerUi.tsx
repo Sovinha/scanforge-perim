@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Coins, PackageOpen, Star } from 'lucide-react';
+import { NamePlate } from '@/components/ui/ManaPentagon';
 import { CAREER_LEAGUES, type CareerReward } from '@/engine/career/careerProgress';
 
 export const RARITY_LABEL: Record<string, string> = {
@@ -110,12 +111,11 @@ export function Stars({ value }: { value: number }) {
 
 export function SectionTitle({ children, aside }: { children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-      <h2 className="font-display text-lg font-bold text-[#f6e4ba]">{children}</h2>
-      {aside && <div className="text-[13px] text-slate-400">{aside}</div>}
-    </div>
+    <NamePlate aside={aside} className="mb-3.5">
+      {children}
+    </NamePlate>
   );
 }
 
 /** Quiet surface for career panels: no nested boxes inside. */
-export const PANEL = 'rounded-xl bg-[#10141d] p-4 ring-1 ring-white/[0.07] sm:p-5';
+export const PANEL = 'mtg-frame p-4 sm:p-5';

@@ -230,7 +230,7 @@ export function DraftPicks({
         </aside>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#0a0d13]/95">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-well/95">
         <div className="mx-auto flex max-w-[1680px] items-center justify-between gap-4 px-4 py-3">
           <p className="min-w-0 truncate text-sm text-slate-300">
             {chosenCard ? <strong className="font-display text-base text-white">{chosenCard.name}</strong> : 'Toque numa carta para marcar'}

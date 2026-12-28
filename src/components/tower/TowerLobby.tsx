@@ -23,6 +23,7 @@ import type { DeckEntry } from '@/engine/types';
 import { CareerDialog } from '@/components/career/CareerDialog';
 import { SectionTitle } from '@/components/career/careerUi';
 import { DeckRow, ManaCurve, PowerBadge } from '@/components/deckbuilder/deckUi';
+import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { PageHero } from '@/components/ui/PageHero';
@@ -107,18 +108,26 @@ export function TowerLobby({ meta, onStart }: { meta: TowerMetaRecord; onStart: 
               key={item.id}
               type="button"
               onClick={() => open({ kind: 'STARTER', id: item.id })}
-              className="art-tile flex h-52 flex-col justify-end p-3 text-left sm:h-56 sm:p-4"
+              data-mana={getColorsMana(item.colors)}
+              className="art-tile flex h-60 flex-col justify-end p-2.5 text-left"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={getScryfallCardImageUrl(item.signatureCardId, 'art_crop') ?? undefined} alt="" loading="lazy" decoding="async" className="art-tile-img" />
-              <span className="flex gap-1">
+              <span className="mb-1.5 flex gap-1 px-1 sm:hidden">
                 {item.colors.map((color) => (
                   <MtgManaIcon key={color} color={color} size="md" />
                 ))}
               </span>
-              <span className="mt-1.5 font-display text-base font-bold leading-tight text-white sm:text-lg">{item.name}</span>
-              <span className="mt-1 text-[13px] leading-snug text-slate-200">{item.subtitle}</span>
-              <span className="mt-1.5 text-[13px] text-[#f2cf84]">{item.difficultyLabel}</span>
+              <span className="mtg-plate font-display text-base font-bold sm:text-lg">
+                {item.name}
+                <span className="hidden shrink-0 gap-0.5 sm:flex">
+                  {item.colors.map((color) => (
+                    <MtgManaIcon key={color} color={color} size="md" />
+                  ))}
+                </span>
+              </span>
+              <span className="mt-2 px-1 text-[13px] leading-snug text-slate-200 sm:min-h-9">{item.subtitle}</span>
+              <span className="mt-1 px-1 text-[13px] text-[#f2cf84]">{item.difficultyLabel}</span>
             </button>
           ))}
         </div>
@@ -136,7 +145,7 @@ export function TowerLobby({ meta, onStart }: { meta: TowerMetaRecord; onStart: 
                   key={deck.id}
                   type="button"
                   onClick={() => open({ kind: 'OWN', id: deck.id })}
-                  className="flex items-center gap-3 rounded-xl bg-[#10141d] p-2.5 text-left ring-1 ring-white/[0.07] hover:ring-[#f2cf84]/70"
+                  className="flex items-center gap-3 mtg-frame p-2.5 text-left hover:brightness-125"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={(cover && getScryfallCardImageUrl(cover, 'art_crop')) || '/mtg-card-back.webp'} alt="" loading="lazy" className="h-14 w-20 shrink-0 rounded-md object-cover" />

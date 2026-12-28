@@ -84,7 +84,7 @@ export function StoryMap({ era, chapter: selected, done, onSelect }: JourneyProp
                 </span>
               )}
             </span>
-            <span className={`rounded-md px-2 py-1 text-center font-display text-[13px] font-bold leading-tight ${active ? 'bg-[#f2cf84] text-[#140e04]' : 'bg-[#0a0d13]/90 text-white'}`}>
+            <span className={`rounded-md px-2 py-1 text-center font-display text-[13px] font-bold leading-tight ${active ? 'bg-[#f2cf84] text-[#140e04]' : 'bg-well/90 text-white'}`}>
               {chapter.title}
             </span>
           </button>
@@ -108,7 +108,7 @@ export function StoryChapterList({ era, chapter: selected, done, onSelect }: Jou
               type="button"
               aria-pressed={active}
               onClick={() => onSelect(chapter.id)}
-              className={`flex w-full items-center gap-3 rounded-lg p-2 text-left ring-1 ${active ? 'bg-[#f2cf84]/12 ring-[#f2cf84]/70' : 'bg-[#10141d] ring-white/[0.07]'}`}
+              className={`flex w-full items-center gap-3 rounded-lg p-2 text-left ring-1 ${active ? 'bg-[#f2cf84]/12 ring-[#f2cf84]/70' : 'bg-panel ring-white/[0.07]'}`}
             >
               <Portrait
                 id={chapter.opponents[0].id}

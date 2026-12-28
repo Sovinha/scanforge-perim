@@ -18,6 +18,9 @@ import { playSfx } from '@/engine/sfx';
 import { CUPS_BY_ID, PERIM_CUPS } from '@/engine/tournament';
 import { useGameStore } from '@/store/useGameStore';
 import { getRegionMapArtUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
+import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
+import { ManaPentagon, NamePlate } from '@/components/ui/ManaPentagon';
+import { REGION_MANA, getRouteMana } from '@/components/ui/manaTheme';
 import { PageHero } from '@/components/ui/PageHero';
 import { LeagueEmblem, ProgressBar } from '@/components/career/careerUi';
 
@@ -31,11 +34,23 @@ const MODES = [
   { href: '/deckbuilder', title: 'Decks', description: `${TOP200_ARCHETYPES.length} arquétipos prontos para copiar.`, art: 'Open the Armory' },
 ];
 
+/** Name bar with the mana of the place, as on a card. */
+function ModeName({ href, children, big }: { href: string; children: string; big?: boolean }) {
+  const mana = getRouteMana(href);
+  return (
+    <span className={`mtg-plate font-display font-bold ${big ? 'text-2xl sm:text-3xl' : 'text-lg'}`}>
+      {children}
+      {mana === 'M' ? <ManaPentagon className="h-6 w-6" /> : <MtgManaIcon color={mana} size="lg" className={big ? '!h-8 !w-8' : ''} />}
+    </span>
+  );
+}
+
+
 const SAVE_BUTTON =
   'inline-flex h-10 items-center gap-2 rounded-lg px-3.5 font-semibold text-slate-200 ring-1 ring-white/15 transition hover:text-white hover:ring-white/40';
 const CTA_CLASS =
   'arena-cta-shimmer inline-flex h-12 items-center rounded-lg bg-gradient-to-b from-[#f2cf84] to-[#b8862f] px-7 font-display text-lg font-bold text-[#140e04] shadow-[0_4px_0_#4a3512] transition hover:brightness-110 active:translate-y-0.5 active:shadow-[0_2px_0_#4a3512]';
-const PANEL = 'rounded-xl bg-[#10141d] p-4 ring-1 ring-white/[0.07] sm:p-5';
+const PANEL = 'mtg-frame p-4 sm:p-5';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -170,17 +185,19 @@ export default function DashboardPage() {
       )}
 
       <section aria-label="Modos de jogo" className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4 lg:grid-rows-[repeat(3,190px)]">
-        <Link href="/career" onClick={() => playSfx('CLICK')} className="art-tile col-span-2 row-span-2 flex min-h-[260px] flex-col justify-end p-5 sm:p-6">
+        <Link href="/career" data-mana={getRouteMana('/career')} onClick={() => playSfx('CLICK')} className="art-tile col-span-2 row-span-2 flex min-h-[280px] flex-col justify-end p-3 sm:p-4">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={getScryfallArtCropByExactName('Arena of Glory')} alt="" className="art-tile-img" />
-          <span className="font-display text-3xl font-extrabold text-[#fbeecb]">Carreira</span>
-          <span className="mt-1 max-w-md text-sm leading-relaxed text-slate-200">
+          <ModeName href="/career" big>
+            Carreira
+          </ModeName>
+          <span className="mt-2.5 max-w-lg px-1.5 text-[15px] leading-relaxed text-slate-200">
             {career
               ? `Você está em ${career.place}º lugar na temporada, com ${career.gold} Gold na banca.`
               : 'Comece com um deck simples, abra boosters de todas as edições e suba da Liga Bronze à Mítica.'}
           </span>
           {career && (
-            <span className="mt-4 flex items-center gap-3">
+            <span className="mt-3 flex items-center gap-3 px-1.5">
               <LeagueEmblem league={career.league} size={48} />
               <span className="font-display text-lg font-bold text-white">Liga {career.leagueName}</span>
             </span>
@@ -190,13 +207,14 @@ export default function DashboardPage() {
           <Link
             key={mode.href}
             href={mode.href}
+            data-mana={getRouteMana(mode.href)}
             onClick={() => playSfx('CLICK')}
-            className={`art-tile flex min-h-[170px] flex-col justify-end p-4 ${mode.wide ? 'col-span-2' : ''}`}
+            className={`art-tile flex min-h-[190px] flex-col justify-end p-2.5 ${mode.wide ? 'col-span-2' : ''}`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={getScryfallArtCropByExactName(mode.art)} alt="" loading="lazy" decoding="async" className="art-tile-img" />
-            <span className="font-display text-lg font-bold text-[#fbeecb]">{mode.title}</span>
-            <span className="mt-0.5 text-[13px] leading-snug text-slate-200">{mode.description}</span>
+            <ModeName href={mode.href}>{mode.title}</ModeName>
+            <span className="mt-2 min-h-9 px-1.5 text-[13px] leading-snug text-slate-200">{mode.description}</span>
           </Link>
         ))}
       </section>
@@ -205,14 +223,9 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
         {/* Fast-Travel Regions */}
         <section className={`${PANEL} xl:col-span-7`}>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[#f6e4ba]">
-              Portais
-            </h2>
-            <span className="text-[13px] text-slate-400">
-              {unlockedRegionIds.length}/{ALL_REGIONS.length} liberadas
-            </span>
-          </div>
+          <NamePlate className="mb-3.5" aside={`${unlockedRegionIds.length} de ${ALL_REGIONS.length} abertos`}>
+            Portais
+          </NamePlate>
 
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
             {ALL_REGIONS.map((reg) => {
@@ -221,6 +234,7 @@ export default function DashboardPage() {
                 <button
                   key={reg.id}
                   type="button"
+                  data-mana={REGION_MANA[reg.id] ?? 'M'}
                   disabled={!unlocked}
                   onClick={() => jumpToRegion(reg.id, reg.unlockWinsRequired)}
                   className={`art-tile flex min-h-[92px] flex-col justify-end p-3 text-left ${unlocked ? '' : 'is-locked cursor-not-allowed'}`}
@@ -242,17 +256,12 @@ export default function DashboardPage() {
 
         {/* Perim Cups */}
         <section className={`${PANEL} xl:col-span-5`}>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="font-display text-lg font-bold text-[#f6e4ba]">
-              Copas de Perim
-            </h2>
-            <span className="text-[13px] text-[#d6a954]">
-              Troféus:{' '}
-              {(tournamentsWon.CUP_COLORS ?? 0) +
-                (tournamentsWon.CUP_GUILDS ?? 0) +
-                (tournamentsWon.CUP_RIFTS ?? 0)}
-            </span>
-          </div>
+          <NamePlate
+            className="mb-3.5"
+            aside={`Troféus: ${(tournamentsWon.CUP_COLORS ?? 0) + (tournamentsWon.CUP_GUILDS ?? 0) + (tournamentsWon.CUP_RIFTS ?? 0)}`}
+          >
+            Copas de Perim
+          </NamePlate>
 
           {activeTournament && activeCup ? (
             <div className="space-y-3">
@@ -288,7 +297,7 @@ export default function DashboardPage() {
                           ? 'border-emerald-500/30 bg-emerald-950/20'
                           : current
                             ? 'border-[#d6a954]/50 bg-[#d6a954]/10'
-                            : 'border-white/[0.05] bg-[#0c1018] opacity-60'
+                            : 'border-white/[0.05] bg-well opacity-60'
                       }`}
                     >
                       <div>
@@ -349,7 +358,7 @@ export default function DashboardPage() {
                 return (
                   <div
                     key={cup.id}
-                    className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-[#0c1018] p-3"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.06] bg-well p-3"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -390,14 +399,9 @@ export default function DashboardPage() {
 
       {/* Compact Quests Grid */}
       <section className={PANEL}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold text-[#f6e4ba]">
-            Missões de Perim
-          </h2>
-          <span className="text-[13px] text-slate-400">
-            {claimedQuestIds.length}/{PERIM_QUESTS.length} concluídas
-          </span>
-        </div>
+        <NamePlate className="mb-3.5" aside={`${claimedQuestIds.length} de ${PERIM_QUESTS.length} concluídas`}>
+          Missões de Perim
+        </NamePlate>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {PERIM_QUESTS.map((quest) => {
@@ -412,10 +416,10 @@ export default function DashboardPage() {
                 key={quest.id}
                 className={`flex flex-col justify-between gap-2.5 rounded-lg border p-3 ${
                   claimed
-                    ? 'border-white/[0.04] bg-[#0a0d13] opacity-65'
+                    ? 'border-white/[0.04] bg-well opacity-65'
                     : ready
                       ? 'border-[#d6a954]/50 bg-[#d6a954]/10'
-                      : 'border-white/[0.06] bg-[#0c1018]'
+                      : 'border-white/[0.06] bg-well'
                 }`}
               >
                 <div className="space-y-1.5">

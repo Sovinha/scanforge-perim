@@ -38,7 +38,7 @@ export function RelicPlate({ relicId, children }: { relicId: string; children?: 
   if (!relic) return null;
   const rarity = RELIC_RARITY[relic.rarity];
   return (
-    <article className="flex h-full flex-col overflow-hidden rounded-xl bg-[#10141d] ring-1 ring-white/10">
+    <article className="flex h-full flex-col overflow-hidden mtg-frame">
       <RelicArt relicId={relicId} className="h-32 w-full" />
       <div className="flex flex-1 flex-col p-4">
         <p className="text-[13px]" style={{ color: rarity.color }}>

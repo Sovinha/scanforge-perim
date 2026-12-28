@@ -43,7 +43,7 @@ export function TowerFloor({ run }: { run: TowerRunState }) {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={getCharacterPortraitUrl(`tower-${enemy.floor}`, enemy.enemyPortraitScryfall)} alt="" className="art-tile-img" />
         {run.lastEventMessage && (
-          <p role="status" className="mb-auto max-w-xl self-start rounded-lg bg-[#0a0d13]/90 px-4 py-2.5 text-sm text-[#f6e4ba]">
+          <p role="status" className="mb-auto max-w-xl self-start rounded-lg bg-well/90 px-4 py-2.5 text-sm text-[#f6e4ba]">
             {run.lastEventMessage}
           </p>
         )}
@@ -150,7 +150,7 @@ export function TowerEvent({ run, onChoose }: { run: TowerRunState; onChoose: (c
                 playSfx('QUEST_CLAIM');
                 onChoose(id);
               }}
-              className="rounded-xl bg-[#0c1018]/92 p-4 text-left ring-1 ring-[#f2cf84]/40 transition enabled:hover:bg-[#1b1710] enabled:hover:ring-[#f2cf84] disabled:ring-white/10"
+              className="rounded-xl bg-well/92 p-4 text-left ring-1 ring-[#f2cf84]/40 transition enabled:hover:bg-[#1b1710] enabled:hover:ring-[#f2cf84] disabled:ring-white/10"
             >
               <strong className={`block font-display text-lg ${option.blocked ? 'text-slate-400' : 'text-[#f6e4ba]'}`}>{option.label}</strong>
               <span className="mt-1 block text-sm leading-relaxed text-slate-200">{option.detail}</span>

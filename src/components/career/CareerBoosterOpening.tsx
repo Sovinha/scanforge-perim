@@ -178,7 +178,7 @@ export function CareerBoosterOpening({ save, setCode, onOpenPack, onClose }: Car
                     <span className={`booster-flip-inner block ${isOpen ? 'is-open' : ''}`}>
                       <span className="booster-flip-face !rounded-[5%] bg-[#2a1c10] bg-[url(/mtg-card-back.webp)] bg-cover bg-center" />
                       <span
-                        className="booster-flip-face booster-flip-front !rounded-[5%] bg-[#10141d]"
+                        className="booster-flip-face booster-flip-front !rounded-[5%] bg-panel"
                         style={big ? { boxShadow: `0 0 26px ${RARITY_COLOR[pull.rarity]}` } : undefined}
                       >
                         {cardImage(pull) ? (

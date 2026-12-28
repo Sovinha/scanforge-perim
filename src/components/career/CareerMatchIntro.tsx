@@ -51,12 +51,12 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
   const gap = theirs ? mine - theirs.overall : 0;
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`Duelo: ${pending.label}`} className="fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-[#080a0f]">
+    <div role="dialog" aria-modal="true" aria-label={`Duelo: ${pending.label}`} className="fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-well">
       <div className="relative grid min-h-[52dvh] flex-1 grid-cols-2 overflow-hidden">
         <div className="vs-left relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={getCharacterPortraitUrl(avatarId, 'Jace, the Mind Sculptor')} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#080a0f] via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-well via-transparent to-transparent" />
           <div className="absolute inset-x-0 bottom-5 px-5 sm:px-10">
             <p className="font-display text-xl font-extrabold text-white sm:text-4xl">Você</p>
             <p className="text-sm text-slate-200">
@@ -68,7 +68,7 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
         <div className="vs-right relative">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={getCharacterPortraitUrl(pending.opponent?.id ?? '', pending.opponent?.portrait)} alt="" className="absolute inset-0 h-full w-full object-cover object-top" />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#080a0f] via-transparent to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-well via-transparent to-transparent" />
           <div className="absolute inset-x-0 bottom-5 px-5 text-right sm:px-10">
             <p className="font-display text-xl font-extrabold text-white sm:text-4xl">{pending.opponent?.name ?? 'Adversário'}</p>
             <p className="text-sm text-slate-200">{pending.opponent?.title}</p>
@@ -125,7 +125,7 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
         )}
 
         {pre && (
-          <div className="mx-auto mt-5 max-w-xl rounded-xl bg-[#171c27] px-5 py-4 ring-1 ring-white/10">
+          <div className="mx-auto mt-5 max-w-xl rounded-xl bg-panel-2 px-5 py-4 ring-1 ring-white/10">
             <p className="font-display font-bold text-white">{pre.label}</p>
             <p className="mt-1 text-sm leading-relaxed text-slate-300">{pre.description}</p>
             {pre.kind === 'GOLD_GIFT' && Boolean(pre.goldDelta) && (

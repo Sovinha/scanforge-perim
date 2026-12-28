@@ -74,7 +74,7 @@ export function CareerSetup({ onStart }: CareerSetupProps) {
                   setFormatId(format.id);
                 }}
                 className={`rounded-xl p-4 text-left transition ${
-                  active ? 'bg-[#2a2112] outline outline-2 outline-[#f2cf84]' : 'bg-[#10141d] ring-1 ring-white/10 hover:ring-white/30'
+                  active ? 'bg-[#2a2112] outline outline-2 outline-[#f2cf84]' : 'bg-panel ring-1 ring-white/10 hover:ring-white/30'
                 }`}
               >
                 <span className="font-display text-base font-bold text-white">{format.label}</span>

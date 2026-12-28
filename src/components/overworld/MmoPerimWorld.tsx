@@ -1,6 +1,7 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Lock, Map as MapIcon, Package, Layers, RotateCcw, Swords, Coins, Trophy, Sparkles, Plus, Minus, ChevronRight } from 'lucide-react';
+import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import {
@@ -104,14 +105,14 @@ export default function MmoPerimWorld() {
 
   if (!save) {
     return (
-      <div className="min-h-screen bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 text-slate-100 p-6">
+      <div className="mtg-frame p-4 text-slate-100 sm:p-6">
         <div className="max-w-4xl mx-auto">
-          <h1 className="text-3xl font-black text-center mb-2 bg-gradient-to-r from-amber-300 to-purple-400 bg-clip-text text-transparent">Magic MMO — Perim</h1>
+          <h1 className="mb-1 text-center font-display text-3xl font-bold text-[#f6e4ba]">Jornada em Perim</h1>
           <p className="text-center text-slate-400 mb-6">Crie seu herói e escolha sua cor de mana.</p>
           <div className="mb-6">
             <label className="block text-sm text-slate-300 mb-1">Nome do Herói</label>
             <input value={heroName} onChange={(e) => setHeroName(e.target.value)} placeholder="Planeswalker"
-              className="w-full px-4 py-2 rounded-lg bg-slate-900 border border-slate-700 focus:border-amber-400 outline-none" />
+              className="w-full px-4 py-2 rounded-lg bg-black/35 border border-frame focus:border-amber-400 outline-none" />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
             {COLORS.map((c) => {
@@ -119,17 +120,17 @@ export default function MmoPerimWorld() {
               const active = starter === c;
               return (
                 <button key={c} onClick={() => setStarter(c)}
-                  className={`p-4 rounded-xl border-2 text-left transition ${active ? 'border-amber-400 bg-slate-800' : 'border-slate-700 bg-slate-900 hover:border-slate-500'}`}>
-                  <div className="w-8 h-8 rounded-full mb-2" style={{ background: spec.accentHex }} />
-                  <div className="font-bold text-sm">{spec.title}</div>
-                  <div className="text-xs text-slate-400 mt-1">{spec.subtitle}</div>
+                  data-mana={c} aria-pressed={active}
+                  className={`mtg-frame p-3 text-left transition ${active ? 'outline-2 outline-offset-2 outline-[#f2cf84]' : 'hover:brightness-125'}`}>
+                  <span className="mtg-plate font-display text-base font-bold leading-tight">{spec.title}<MtgManaIcon color={c} size="md" /></span>
+                  <div className="text-[13px] text-slate-200 mt-2 px-1">{spec.subtitle}</div>
                 </button>
               );
             })}
           </div>
           <button onClick={startJourney}
-            className="w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-purple-600 font-bold text-lg hover:opacity-90">
-            Iniciar Jornada
+            className="w-full min-h-12 rounded-lg bg-[#f2cf84] font-display text-lg font-bold text-[#1a1206] hover:brightness-110">
+            Começar jornada
           </button>
         </div>
       </div>
@@ -137,12 +138,12 @@ export default function MmoPerimWorld() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 text-slate-100 p-4">
-      <div className="max-w-6xl mx-auto">
-        <div className="rounded-2xl bg-slate-900/70 border border-slate-700 p-4 mb-4">
+    <div className="text-slate-100">
+      <div>
+        <div className="mtg-frame p-4 mb-4">
           <div className="flex flex-wrap items-center gap-4">
             <div className="flex items-center gap-2">
-              <div className="w-10 h-10 rounded-full flex items-center justify-center font-black" style={{ background: COLOR_HEX[save.starterColor] }}>{save.starterColor}</div>
+              <MtgManaIcon color={save.starterColor} size="md" />
               <div>
                 <div className="font-bold">{save.heroName}</div>
                 <div className="text-xs text-slate-400">Nível {save.level}</div>
@@ -150,21 +151,21 @@ export default function MmoPerimWorld() {
             </div>
             <div className="flex-1 min-w-[160px]">
               <div className="text-xs text-slate-400 mb-1">XP {save.xp}/{xpNeed}</div>
-              <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                <div className="h-full bg-gradient-to-r from-amber-400 to-purple-500" style={{ width: `${Math.min(100, (save.xp / xpNeed) * 100)}%` }} />
+              <div className="h-2 rounded-full bg-black/35 overflow-hidden">
+                <div className="h-full bg-gradient-to-r from-[#c99a45] to-[#f2cf84]" style={{ width: `${Math.min(100, (save.xp / xpNeed) * 100)}%` }} />
               </div>
             </div>
             <div className="flex items-center gap-1 text-amber-300"><Coins size={16} />{save.gold}G</div>
-            <div className="flex items-center gap-1 text-purple-300"><Package size={16} />{save.boosters}</div>
+            <div className="flex items-center gap-1 text-[#f2cf84]"><Package size={16} />{save.boosters}</div>
             <div className="flex items-center gap-1 text-emerald-300"><Trophy size={16} />{save.wins}V / {save.losses}D</div>
-            <button onClick={doReset} className="ml-auto flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-red-900 text-slate-300">
+            <button onClick={doReset} className="ml-auto flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-black/35 hover:bg-red-900 text-slate-300">
               <RotateCcw size={14} /> Reset
             </button>
           </div>
           <div className="flex gap-2 mt-4">
             {([['map', 'Mapa 3D', MapIcon], ['boosters', 'Boosters', Package], ['deck', 'Meu Deck', Layers]] as const).map(([k, label, Icon]) => (
               <button key={k} onClick={() => setTab(k)}
-                className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition ${tab === k ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300 hover:bg-slate-700'}`}>
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition ${tab === k ? 'bg-[#f2cf84] text-[#1a1206]' : 'bg-black/35 text-slate-300 hover:bg-white/10'}`}>
                 <Icon size={15} />{label}
               </button>
             ))}
@@ -173,14 +174,14 @@ export default function MmoPerimWorld() {
 
         {tab === 'map' && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <div className="lg:col-span-2 rounded-2xl bg-slate-900/70 border border-slate-700 p-4">
+            <div className="lg:col-span-2 mtg-frame p-4">
               <div className="flex items-center justify-between mb-3">
-                <h2 className="font-bold">Mapa de Perim</h2>
-                <button onClick={() => setFlat((f) => !f)} className="text-xs px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">
+                <h2 className="font-display text-lg font-bold text-[#f6e4ba]">Mapa de Perim</h2>
+                <button onClick={() => setFlat((f) => !f)} className="text-xs px-3 py-1 rounded-lg bg-black/35 hover:bg-white/10">
                   {flat ? 'Modo 3D' : 'Modo Plano'}
                 </button>
               </div>
-              <div style={{ perspective: '1100px' }} className="relative w-full h-[420px] rounded-xl bg-gradient-to-br from-indigo-950 to-slate-950 overflow-hidden">
+              <div style={{ perspective: '1100px' }} className="relative w-full h-[420px] rounded-xl bg-gradient-to-br from-panel-2 to-well overflow-hidden">
                 <div style={{ transform: flat ? 'none' : 'rotateX(22deg)', transformStyle: 'preserve-3d', transition: 'transform .4s' }} className="absolute inset-0">
                   <svg className="absolute inset-0 w-full h-full" viewBox="0 0 100 100" preserveAspectRatio="none">
                     {edges.map((e, i) => {
@@ -196,11 +197,11 @@ export default function MmoPerimWorld() {
                     return (
                       <button key={id} onClick={() => unlocked && setSelectedRegion(id)}
                         style={{ left: `${r.x}%`, top: `${r.y}%`, transform: 'translate(-50%,-50%) translateZ(20px)', borderColor: sel ? '#fbbf24' : COLOR_HEX[r.color] }}
-                        className={`absolute w-24 h-24 rounded-2xl border-2 flex flex-col items-center justify-center text-center p-1 shadow-xl transition ${unlocked ? 'bg-slate-800/90 hover:scale-105 cursor-pointer' : 'bg-slate-900/60 opacity-50 cursor-not-allowed'}`}>
+                        className={`absolute w-24 h-24 rounded-2xl border-2 flex flex-col items-center justify-center text-center p-1 shadow-xl transition ${unlocked ? 'bg-panel-2 hover:scale-105 cursor-pointer' : 'bg-well opacity-50 cursor-not-allowed'}`}>
                         {!unlocked && <Lock size={14} className="text-slate-500 mb-0.5" />}
-                        <div className="text-[10px] font-bold leading-tight">{r.name}</div>
-                        <div className="text-[9px] text-slate-400">Nv {r.recommendedLevel}</div>
-                        <div className="text-[9px] text-amber-300">{cleared}/3</div>
+                        <div className="text-xs font-bold leading-tight">{r.name}</div>
+                        <div className="text-[11px] text-slate-400">Nv {r.recommendedLevel}</div>
+                        <div className="text-[11px] text-amber-300">{cleared}/3</div>
                       </button>
                     );
                   })}
@@ -208,22 +209,22 @@ export default function MmoPerimWorld() {
               </div>
             </div>
 
-            <div className="rounded-2xl bg-slate-900/70 border border-slate-700 p-4">
-              <h2 className="font-bold mb-1">{region.name}</h2>
+            <div className="mtg-frame p-4">
+              <h2 className="font-display text-lg font-bold text-[#f6e4ba] mb-1">{region.name}</h2>
               <p className="text-xs text-slate-400 mb-3">{region.description}</p>
               <div className="space-y-2">
                 {region.challenges.map((ch) => {
                   const done = save.defeatedChallengeIds.includes(ch.id);
                   const locked = !isRegionUnlocked(save, selectedRegion);
                   return (
-                    <div key={ch.id} className="rounded-lg bg-slate-800/70 p-3">
+                    <div key={ch.id} className="rounded-lg bg-black/30 p-3">
                       <div className="flex items-center justify-between">
                         <div>
                           <div className="text-sm font-semibold">{ch.name}</div>
-                          <div className="text-[11px] text-slate-400">Nv {ch.level} · {ch.gold}G · {ch.xp}XP{ch.boosters ? ` · ${ch.boosters} booster` : ''}</div>
+                          <div className="text-[13px] text-slate-400">Nv {ch.level} · {ch.gold}G · {ch.xp}XP{ch.boosters ? ` · ${ch.boosters} booster` : ''}</div>
                         </div>
                         <button disabled={locked} onClick={() => challenge(ch)}
-                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ${done ? 'bg-emerald-700' : 'bg-amber-500 text-slate-950 hover:opacity-90'} disabled:opacity-40`}>
+                          className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ${done ? 'bg-emerald-700' : 'bg-[#f2cf84] text-[#1a1206] hover:opacity-90'} disabled:opacity-40`}>
                           <Swords size={13} />{done ? 'Feito' : 'Desafiar'}
                         </button>
                       </div>
@@ -236,21 +237,21 @@ export default function MmoPerimWorld() {
         )}
 
         {tab === 'boosters' && (
-          <div className="rounded-2xl bg-slate-900/70 border border-slate-700 p-4">
+          <div className="mtg-frame p-4">
             <div className="flex flex-wrap items-center gap-2 mb-4">
               {(['ALL', ...COLORS] as Filter[]).map((f) => (
                 <button key={f} onClick={() => setFilter(f)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${filter === f ? 'bg-amber-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
-                  {f === 'ALL' ? 'Todos' : f}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold ${filter === f ? 'bg-[#f2cf84] text-[#1a1206]' : 'bg-black/35 text-slate-300'}`}>
+                  {f === 'ALL' ? 'Todos' : <MtgManaIcon color={f} size="md" />}
                 </button>
               ))}
               <div className="ml-auto flex gap-2">
                 <button onClick={doBuy} disabled={save.gold < 60}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-600 text-xs font-bold disabled:opacity-40">
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#f2cf84] text-[#1a1206] text-xs font-bold disabled:opacity-40">
                   <Coins size={13} />Comprar Booster (60G)
                 </button>
                 <button onClick={doOpen} disabled={save.boosters <= 0}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-purple-600 text-xs font-bold disabled:opacity-40">
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#f2cf84] text-[#1a1206] text-xs font-bold disabled:opacity-40">
                   <Sparkles size={13} />Abrir Booster ({save.boosters})
                 </button>
               </div>
@@ -270,25 +271,25 @@ export default function MmoPerimWorld() {
 
         {tab === 'deck' && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-slate-900/70 border border-slate-700 p-4">
-              <h2 className="font-bold mb-3">Meu Deck ({deckCount})</h2>
+            <div className="mtg-frame p-4">
+              <h2 className="font-display text-lg font-bold text-[#f6e4ba] mb-3">Meu Deck ({deckCount})</h2>
               <div className="space-y-1.5 max-h-[360px] overflow-y-auto">
                 {Object.entries(save.deck).map(([id, count]) => {
                   const card = (CARDS_BY_ID as any)[id];
                   return (
-                    <div key={id} className="flex items-center justify-between bg-slate-800/70 rounded-lg px-3 py-1.5">
+                    <div key={id} className="flex items-center justify-between bg-black/30 rounded-lg px-3 py-1.5">
                       <span className="text-sm truncate">{card?.name || id}</span>
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-slate-400">x{count}</span>
-                        <button onClick={() => adjust(id, -1)} className="p-1 rounded bg-slate-700 hover:bg-red-800"><Minus size={12} /></button>
+                        <button onClick={() => adjust(id, -1)} className="p-1 rounded bg-white/10 hover:bg-red-800"><Minus size={12} /></button>
                       </div>
                     </div>
                   );
                 })}
               </div>
             </div>
-            <div className="rounded-2xl bg-slate-900/70 border border-slate-700 p-4">
-              <h2 className="font-bold mb-3">Cartas Desbloqueadas</h2>
+            <div className="mtg-frame p-4">
+              <h2 className="font-display text-lg font-bold text-[#f6e4ba] mb-3">Cartas Desbloqueadas</h2>
               <div className="flex flex-wrap gap-1.5 mb-4">
                 {BASIC_LANDS.map((l) => (
                   <button key={l.id} onClick={() => adjust(l.id, 1)}
@@ -302,11 +303,11 @@ export default function MmoPerimWorld() {
                   const card = (CARDS_BY_ID as any)[id];
                   const inDeck = save.deck[id] || 0;
                   return (
-                    <div key={id} className="flex items-center justify-between bg-slate-800/70 rounded-lg px-3 py-1.5">
+                    <div key={id} className="flex items-center justify-between bg-black/30 rounded-lg px-3 py-1.5">
                       <span className="text-sm truncate">{card?.name || id}</span>
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-slate-400">{inDeck}/{owned}</span>
-                        <button onClick={() => adjust(id, 1)} disabled={inDeck >= owned} className="p-1 rounded bg-slate-700 hover:bg-emerald-800 disabled:opacity-40"><Plus size={12} /></button>
+                        <button onClick={() => adjust(id, 1)} disabled={inDeck >= owned} className="p-1 rounded bg-white/10 hover:bg-emerald-800 disabled:opacity-40"><Plus size={12} /></button>
                       </div>
                     </div>
                   );
@@ -319,7 +320,7 @@ export default function MmoPerimWorld() {
 
       {combat && (
         <div className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50">
-          <div className="w-full max-w-md rounded-2xl bg-slate-900 border border-slate-700 p-5">
+          <div className="w-full max-w-md mtg-frame p-5">
             <h3 className="font-bold mb-3 flex items-center gap-2"><Swords size={16} />{combat.ch.name}</h3>
             <div className="space-y-1.5 mb-4 min-h-[120px]">
               {combat.logs.slice(0, combat.step).map((l, i) => (

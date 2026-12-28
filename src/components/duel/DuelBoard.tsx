@@ -4082,7 +4082,7 @@ export function DuelBoard() {
                       className={`inline-flex items-center gap-0.5 rounded-[5px] border px-2.5 py-1.5 font-mono text-xs font-bold transition ${
                         difficulty === star
                           ? 'border-[#e8be6c] bg-gradient-to-b from-[#3d2e14] to-[#1e170b] text-[#f6dc9c] shadow-[0_0_10px_rgba(201,154,69,0.3)]'
-                          : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:border-[#6f5322] hover:text-slate-200'
+                          : 'border-white/10 bg-well text-slate-400 hover:border-[#6f5322] hover:text-slate-200'
                       }`}
                     >
                       {star}
@@ -4097,7 +4097,7 @@ export function DuelBoard() {
                         ? 'border-rose-400 bg-rose-900/70 text-white'
                         : secret6StarUnlocked
                           ? 'border-rose-500/45 bg-rose-950/45 text-rose-300'
-                          : 'border-white/10 bg-[#0a0d13] text-slate-500 hover:border-slate-600'
+                          : 'border-white/10 bg-well text-slate-500 hover:border-slate-600'
                     }`}
                   >
                     {secret6StarUnlocked ? (
@@ -4130,7 +4130,7 @@ export function DuelBoard() {
                           : 'STANDARD'
                       );
                     }}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-[#f4e8ca] focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-[#f4e8ca] focus:border-[#e8be6c] focus:outline-none"
                   >
                     {MTG_FORMATS.map((f) => (
                       <option key={f.id} value={f.id}>
@@ -4149,7 +4149,7 @@ export function DuelBoard() {
                     onChange={(e) =>
                       setPreferredPlaymatTheme(e.target.value as PlaymatTheme)
                     }
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-[#7dd3fc] focus:border-[#e8be6c] focus:outline-none"
                   >
                     <option value="AURORA">Geleira</option>
                     <option value="FOREST">Floresta</option>
@@ -4170,7 +4170,7 @@ export function DuelBoard() {
                       setSelectedNpcId(e.target.value);
                       setCustomArchetypeId('');
                     }}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
                   >
                     {allChallengers.map(({ npc, isRival, regionName }) => (
                       <option key={npc.id} value={npc.id}>
@@ -4189,7 +4189,7 @@ export function DuelBoard() {
                   <select
                     value={customArchetypeId}
                     onChange={(e) => setCustomArchetypeId(e.target.value)}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
                   >
                     <option value="">Padrão do Desafiante</option>
                     {TOP200_ARCHETYPES.map((a) => (
@@ -4207,7 +4207,7 @@ export function DuelBoard() {
                   <select
                     value={selectedLocationId}
                     onChange={(e) => setSelectedLocationId(e.target.value)}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
                   >
                     {ALL_LOCATIONS.map((l) => (
                       <option key={l.id} value={l.id}>
@@ -4224,7 +4224,7 @@ export function DuelBoard() {
                   <select
                     value={selectedGearId}
                     onChange={(e) => setSelectedGearId(e.target.value)}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
                   >
                     {ALL_GEARS.map((g) => (
                       <option key={g.id} value={g.id}>
@@ -4554,7 +4554,7 @@ export function DuelBoard() {
                     : autoPrefs.speed}
             </button>
             {showAutomation && (
-              <div className="mt-1.5 w-56 rounded-xl border border-white/15 bg-[#0c1018]/97 p-2 shadow-2xl">
+              <div className="mt-1.5 w-56 rounded-xl border border-white/15 bg-well/97 p-2 shadow-2xl">
             <div className="flex flex-col gap-1.5">
               <button
                 type="button"
@@ -4568,7 +4568,7 @@ export function DuelBoard() {
                 className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.autoPassTurn
                     ? 'border-[#5ec2e6]/70 bg-[#5ec2e6]/15 text-[#5ec2e6]'
-                    : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
+                    : 'border-white/10 bg-well text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Auto-Pass
@@ -4581,7 +4581,7 @@ export function DuelBoard() {
                 className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.resolveAll
                     ? 'border-emerald-400/60 bg-emerald-950/50 text-emerald-300'
-                    : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
+                    : 'border-white/10 bg-well text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Resolver Tudo
@@ -4595,7 +4595,7 @@ export function DuelBoard() {
                 className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.autoAbilities
                     ? 'border-amber-400/70 bg-amber-500/15 text-[#f0cb7f]'
-                    : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
+                    : 'border-white/10 bg-well text-slate-400 hover:text-slate-200'
                 }`}
               >
                 ⚡ Auto-Habilidades
@@ -4612,7 +4612,7 @@ export function DuelBoard() {
                 className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
                   autoPrefs.holdPriority
                     ? 'border-[#d6a954]/70 bg-[#d6a954]/15 text-[#f0cb7f]'
-                    : 'border-white/10 bg-[#0a0d13] text-slate-400 hover:text-slate-200'
+                    : 'border-white/10 bg-well text-slate-400 hover:text-slate-200'
                 }`}
               >
                 Segurar Prioridade
@@ -4765,7 +4765,7 @@ export function DuelBoard() {
 
           {/* Targeting Prompt Floating Top Center */}
           {pendingTarget && (
-            <div className="fixed left-1/2 top-14 z-50 flex w-[92vw] max-w-lg -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-rose-400 bg-[#0d111a]/95 px-3.5 py-2 text-xs shadow-2xl">
+            <div className="fixed left-1/2 top-14 z-50 flex w-[92vw] max-w-lg -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-rose-400 bg-panel/95 px-3.5 py-2 text-xs shadow-2xl">
               <Crosshair className="h-4 w-4 shrink-0 text-rose-400" />
               <span className="font-display font-bold text-white">
                 {pendingTarget.kind === 'SPELL'
@@ -4848,7 +4848,7 @@ export function DuelBoard() {
                     className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold ${
                       focused
                         ? 'border-[#d6a954] bg-[#241c0d] text-[#f8df9c]'
-                        : 'border-white/10 bg-[#111620] text-slate-300'
+                        : 'border-white/10 bg-panel text-slate-300'
                     }`}
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -4944,7 +4944,7 @@ export function DuelBoard() {
           </div>
 
           {/* Actions: next to the hand on desktop, a bar under the table on phones */}
-          <div className="z-40 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-[#0c1018] px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] board:absolute board:bottom-3 board:right-3 board:w-[236px] board:flex-col short:bottom-2 short:right-2 short:w-[200px] short:gap-1.5 board:items-center board:gap-2 board:border-0 board:bg-transparent board:p-0">
+          <div className="z-40 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-well px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] board:absolute board:bottom-3 board:right-3 board:w-[236px] board:flex-col short:bottom-2 short:right-2 short:w-[200px] short:gap-1.5 board:items-center board:gap-2 board:border-0 board:bg-transparent board:p-0">
             {actionPrompt && (
               <p
                 key={actionPrompt}
@@ -4995,7 +4995,7 @@ export function DuelBoard() {
                     <button
                       type="button"
                       onClick={() => setAiPaused((v) => !v)}
-                      className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0a0d13] px-2 py-1 font-display text-[11px] font-semibold text-white hover:border-[#d6a954]"
+                      className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-well px-2 py-1 font-display text-[11px] font-semibold text-white hover:border-[#d6a954]"
                     >
                       {aiPaused ? (
                         <>
@@ -5177,8 +5177,8 @@ export function DuelBoard() {
 
           {/* INTERACTIVE COIN FLIP (CARA OU COROA) OVERLAY */}
           {isCoinPending && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#06080d]/75 p-4 backdrop-blur-[4px]">
-              <div className="w-full max-w-sm space-y-5 rounded-2xl border border-[#d6a954]/40 bg-[#0d111a]/92 p-6 text-center shadow-2xl">
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-well/75 p-4 backdrop-blur-[4px]">
+              <div className="w-full max-w-sm space-y-5 rounded-2xl border border-[#d6a954]/40 bg-panel/92 p-6 text-center shadow-2xl">
                 <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#d6a954] bg-gradient-to-br from-[#d6a954]/25 to-transparent shadow-[0_0_26px_rgba(214,169,84,0.3)]">
                   <Coins
                     className={`h-8 w-8 text-[#f0cb7f] ${
@@ -5253,7 +5253,7 @@ export function DuelBoard() {
             <div
               onPointerDownCapture={handleCardPress}
               onContextMenu={(e) => isTouch && e.preventDefault()}
-              className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06080d]/72 px-4 py-6 backdrop-blur-[4px]"
+              className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-well/72 px-4 py-6 backdrop-blur-[4px]"
             >
               <div className="flex w-full max-w-5xl flex-col items-center gap-6">
                 {/* Clean Centered Header */}
@@ -5363,7 +5363,7 @@ export function DuelBoard() {
                                 cur ? arenaPlayerTakeLondonMulligan(cur) : cur
                               );
                             }}
-                            className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-[#0d111a]/90 px-5 py-3 font-display text-sm font-bold text-slate-100 shadow-lg transition hover:border-[#5ec2e6] hover:bg-[#141b28] disabled:opacity-35"
+                            className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-panel/90 px-5 py-3 font-display text-sm font-bold text-slate-100 shadow-lg transition hover:border-[#5ec2e6] hover:bg-[#141b28] disabled:opacity-35"
                           >
                             <RefreshCw className="h-4 w-4 text-slate-400" />
                             <span>Mulligan</span>
@@ -5469,7 +5469,7 @@ export function DuelBoard() {
 
           {/* Floating Combat & Triggers Log Drawer */}
           {showLogDrawer && (
-            <div className="fixed left-2 top-14 z-[60] w-80 rounded-2xl border border-white/15 bg-[#0c1018]/96 p-3.5 shadow-2xl backdrop-blur-md">
+            <div className="fixed left-2 top-14 z-[60] w-80 rounded-2xl border border-white/15 bg-well/96 p-3.5 shadow-2xl backdrop-blur-md">
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-display text-xs font-bold text-[#d6a954] uppercase">
                   Log &amp; Triggers ({arena.log.length})
@@ -5482,7 +5482,7 @@ export function DuelBoard() {
                   <X className="h-4 w-4" />
                 </button>
               </div>
-              <p className="mb-2 rounded border border-white/[0.08] bg-[#0a0d13] px-2 py-1 font-mono text-[10px] text-slate-400">
+              <p className="mb-2 rounded border border-white/[0.08] bg-well px-2 py-1 font-mono text-[10px] text-slate-400">
                 [Espaço] Fase · [A] Mana · [C] Comandante · [P] Passar · [L] Log
               </p>
               <div className="max-h-72 space-y-1 overflow-y-auto font-readable text-xs text-slate-200">
@@ -5516,7 +5516,7 @@ export function DuelBoard() {
             >
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-2xl rounded-2xl border border-white/10 bg-[#111620] p-4 shadow-2xl"
+                className="w-full max-w-2xl rounded-2xl border border-white/10 bg-panel p-4 shadow-2xl"
               >
                 <div className="mb-3 flex items-center justify-between">
                   <h3 className="font-display text-sm font-bold text-white">
@@ -6214,7 +6214,7 @@ export function DuelBoard() {
           onClick={() => setPendingModalSpell(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-amber-400/70 bg-[#090e1a]/98 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.92)]"
+            className="w-full max-w-md rounded-2xl border border-amber-400/70 bg-well/98 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.92)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
@@ -6319,7 +6319,7 @@ export function DuelBoard() {
           const isSurveil = scry.kind === 'SURVEIL';
           return (
             <div className="fixed inset-0 z-[83] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-              <div className="w-full max-w-2xl rounded-2xl border border-sky-400/70 bg-[#090e1a]/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
+              <div className="w-full max-w-2xl rounded-2xl border border-sky-400/70 bg-well/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-sky-300">
@@ -6430,7 +6430,7 @@ export function DuelBoard() {
 
           return (
             <div className="fixed inset-0 z-[82] flex items-center justify-center bg-black/75 p-3 sm:p-5 backdrop-blur-sm">
-              <div className="w-full max-w-4xl rounded-2xl border border-amber-400/70 bg-[#090e1a]/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
+              <div className="w-full max-w-4xl rounded-2xl border border-amber-400/70 bg-well/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">

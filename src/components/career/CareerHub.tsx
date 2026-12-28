@@ -27,6 +27,7 @@ import {
 } from '@/engine/career';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
+import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { WeeklyBoard } from './WeeklyBoard';
@@ -90,14 +91,17 @@ export function EventPoster({ save, event, onStart }: { save: CareerSave; event:
   const poor = save.gold < terms.entryCost;
   const art = EVENT_ART[event.type] ?? 'Trading Post';
   return (
-    <article className="art-tile is-live flex min-h-[330px] flex-col justify-end p-4">
+    <article
+      data-mana={getColorsMana(rateCareerOpponent(opponent, save.formatId).shape.colors)}
+      className="art-tile is-live flex min-h-[330px] flex-col justify-end p-3.5"
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={getScryfallArtCropByExactName(art)} alt="" loading="lazy" decoding="async" className="art-tile-img" />
       <div className="absolute right-3 top-3 rounded-md bg-black/70 px-2.5 py-1 text-base">
         <Gold value={terms.rewardGold} />
       </div>
-      <h3 className="font-display text-lg font-bold leading-tight text-[#fbeecb]">{event.label}</h3>
-      <p className="mt-1 text-[13px] leading-snug text-slate-300">{event.description}</p>
+      <h3 className="mtg-plate font-display text-lg font-bold">{event.label}</h3>
+      <p className="mt-2 text-[13px] leading-snug text-slate-300">{event.description}</p>
       <div className="my-3 flex items-center gap-2.5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -129,7 +133,10 @@ export function BossPoster({ save, event, onStart }: { save: CareerSave; event: 
   const nemesis = getCareerNemesis(save);
   const poor = save.gold < terms.entryCost;
   return (
-    <article className={`art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6 ${lock ? 'is-locked' : 'is-live'}`}>
+    <article
+      data-mana={getColorsMana(rateCareerOpponent(opponent, save.formatId).shape.colors)}
+      className={`art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6 ${lock ? 'is-locked' : 'is-live'}`}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={getCharacterPortraitUrl(opponent.id, opponent.portrait)} alt="" decoding="async" className="art-tile-img" style={{ objectPosition: '50% 6%' }} />
       <div className="flex flex-wrap items-end justify-between gap-4">
@@ -270,7 +277,7 @@ function LevelTrack({ save }: { save: CareerSave }) {
                   ? 'bg-[#2a2112] ring-[#f2cf84]/60'
                   : n % 5 === 0
                     ? 'bg-[#122232] ring-sky-400/40'
-                    : 'bg-[#10141d] ring-white/[0.07]'
+                    : 'bg-panel ring-white/[0.07]'
               }`}
             >
               <span className="text-[13px] font-semibold text-slate-300">Nível {n}</span>

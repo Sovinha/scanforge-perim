@@ -205,7 +205,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
         >
           <div className={`booster-flip-inner ${isOpen ? 'is-open' : ''}`}>
             {/* Back Face (Sealed Pack Card Back) */}
-            <div className="booster-flip-face flex flex-col items-center justify-center gap-1.5 border-2 border-[#c99a45]/75 bg-gradient-to-br from-[#332712] via-[#131722] to-[#0a0d13] p-2 shadow-lg transition hover:border-[#f2cf84]">
+            <div className="booster-flip-face flex flex-col items-center justify-center gap-1.5 border-2 border-[#c99a45]/75 bg-gradient-to-br from-[#332712] via-[#131722] to-well p-2 shadow-lg transition hover:border-[#f2cf84]">
               <Sparkles
                 className={`${large ? 'h-7 w-7' : 'h-5 w-5'} text-[#f2cf84]/80`}
               />
@@ -219,7 +219,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
 
             {/* Front Face (Real Scryfall Card) */}
             <div
-              className={`booster-flip-face booster-flip-front border-2 bg-[#0a0d13] ${borderCls}`}
+              className={`booster-flip-face booster-flip-front border-2 bg-well ${borderCls}`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -295,7 +295,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     placeholder="Buscar expansão (ex: war, lea, mh3, fin, ecl)..."
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#e8be6c] focus:outline-none"
+                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well py-1.5 pl-8 pr-3 text-xs text-white placeholder:text-slate-500 focus:border-[#e8be6c] focus:outline-none"
                   />
                 </div>
                 <select
@@ -304,7 +304,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
                     setSearch('');
                     setSelectedYear(Number(e.target.value));
                   }}
-                  className="rounded-[5px] border border-[#6f5322]/70 bg-[#090c12] px-2.5 py-1.5 font-mono text-xs text-[#f2cf84]"
+                  className="rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 font-mono text-xs text-[#f2cf84]"
                 >
                   {YEARS.map((y) => (
                     <option key={y} value={y}>
@@ -420,7 +420,7 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
           {/* Shaking Foil Pack Rip Stage */}
           {opening && (
             <div className="flex flex-col items-center gap-4 py-14 text-center">
-              <div className="booster-pack-shake flex h-44 w-32 flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-[#f2cf84] bg-gradient-to-br from-[#3b2c12] via-[#1b160d] to-[#0a0d13] shadow-[0_0_40px_rgba(242,207,132,0.55)]">
+              <div className="booster-pack-shake flex h-44 w-32 flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-[#f2cf84] bg-gradient-to-br from-[#3b2c12] via-[#1b160d] to-well shadow-[0_0_40px_rgba(242,207,132,0.55)]">
                 <PackageOpen className="h-10 w-10 text-[#f2cf84]" />
                 <span className="px-2 font-display text-[11px] font-extrabold uppercase tracking-wider text-[#f6e4ba]">
                   {selectedSet.code.toUpperCase()}

@@ -142,7 +142,7 @@ export function DraftLobby({
                     playSfx('CLICK');
                     setModeId(item.id);
                   }}
-                  className={`block w-full rounded-xl p-4 text-left ring-1 transition disabled:opacity-40 ${on ? 'bg-[#f2cf84]/10 ring-2 ring-[#f2cf84]' : 'bg-[#10141d] ring-white/[0.07] enabled:hover:ring-white/30'}`}
+                  className={`block w-full rounded-xl p-4 text-left ring-1 transition disabled:opacity-40 ${on ? 'bg-[#f2cf84]/10 ring-2 ring-[#f2cf84]' : 'bg-panel ring-white/[0.07] enabled:hover:ring-white/30'}`}
                 >
                   <span className="flex flex-wrap items-baseline justify-between gap-x-4">
                     <strong className="font-display text-base text-white">{item.name}</strong>
@@ -171,7 +171,7 @@ export function DraftLobby({
                     playSfx('CLICK');
                     setSkill(item.id);
                   }}
-                  className={`h-12 rounded-xl font-display text-sm font-bold ring-1 ${skill === item.id ? 'bg-[#f2cf84] text-[#140e04] ring-[#f2cf84]' : 'bg-[#10141d] text-slate-200 ring-white/[0.07] hover:ring-white/30'}`}
+                  className={`h-12 rounded-xl font-display text-sm font-bold ring-1 ${skill === item.id ? 'bg-[#f2cf84] text-[#140e04] ring-[#f2cf84]' : 'bg-panel text-slate-200 ring-white/[0.07] hover:ring-white/30'}`}
                 >
                   {item.label}
                 </button>
@@ -193,7 +193,7 @@ export function DraftLobby({
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-[#0a0d13]/95">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/10 bg-well/95">
         <div className="mx-auto flex max-w-[1680px] items-center justify-between gap-4 px-4 py-3">
           <p className="min-w-0 text-sm text-slate-300">
             <strong className="block truncate font-display text-base text-white">{expansion.name}</strong>

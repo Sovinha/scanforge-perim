@@ -15,7 +15,7 @@ export function HardnessPicker({ value, onChange, narrow = false }: { value: Car
             onChange(level.id);
           }}
           className={`rounded-xl p-4 text-left transition ${
-            level.id === value ? 'bg-[#2a2112] outline outline-2 outline-[#f2cf84]' : 'bg-[#171c27] ring-1 ring-white/10 hover:ring-white/30'
+            level.id === value ? 'bg-[#2a2112] outline outline-2 outline-[#f2cf84]' : 'bg-panel-2 ring-1 ring-white/10 hover:ring-white/30'
           }`}
         >
           <span className="font-display text-base font-bold text-white">{level.label}</span>

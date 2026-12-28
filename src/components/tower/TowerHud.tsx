@@ -95,7 +95,7 @@ export function TowerHud({
                 <button
                   type="button"
                   onClick={() => setRelicId(item.id)}
-                  className="flex h-14 w-full items-center gap-2.5 overflow-hidden rounded-lg bg-[#171c27] pr-2 text-left ring-1 ring-white/10 hover:ring-[#f2cf84]/70"
+                  className="flex h-14 w-full items-center gap-2.5 overflow-hidden rounded-lg bg-panel-2 pr-2 text-left ring-1 ring-white/10 hover:ring-[#f2cf84]/70"
                 >
                   <RelicArt relicId={item.id} className="h-14 w-14 shrink-0" />
                   <span className="min-w-0">

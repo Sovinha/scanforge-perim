@@ -250,7 +250,7 @@ export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersP
                     setLimit(PAGE_SIZE);
                   }}
                   placeholder="Nome, sigla ou ano"
-                  className="h-10 w-full rounded-lg bg-[#10141d] pl-9 pr-3 text-sm text-white ring-1 ring-white/15 placeholder:text-slate-400 focus:outline-none focus:ring-[#f2cf84]"
+                  className="h-10 w-full rounded-lg bg-panel pl-9 pr-3 text-sm text-white ring-1 ring-white/15 placeholder:text-slate-400 focus:outline-none focus:ring-[#f2cf84]"
                 />
               </label>
               {KIND_FILTERS.map((f) => (
@@ -263,7 +263,7 @@ export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersP
                     setLimit(PAGE_SIZE);
                   }}
                   className={`h-10 rounded-lg px-3.5 text-sm font-semibold transition ${
-                    kind === f.id ? 'bg-[#f2cf84] text-[#140e04]' : 'bg-[#10141d] text-slate-300 ring-1 ring-white/10 hover:text-white hover:ring-white/30'
+                    kind === f.id ? 'bg-[#f2cf84] text-[#140e04]' : 'bg-panel text-slate-300 ring-1 ring-white/10 hover:text-white hover:ring-white/30'
                   }`}
                 >
                   {f.label}

@@ -221,6 +221,8 @@ const RISK_STYLE: Record<RiskLevel, string> = {
   EXTREME: 'border-rose-400/60 bg-rose-950/85 text-rose-200',
 };
 
+const RISK_LABEL = { LOW: 'Baixo', MEDIUM: 'Médio', HIGH: 'Alto', EXTREME: 'Extremo' } as const;
+
 const RISK_HEX: Record<RiskLevel, string> = {
   LOW: '#5ec2e6',
   MEDIUM: '#d6a954',
@@ -272,7 +274,7 @@ export function OverworldCanvas() {
   const regionLocation = LOCATIONS_BY_ID.get(region.defaultLocationId);
   const biomeFx = useMemo(() => getBiomeFxKind(region), [region]);
 
-  const [consoleOpen, setConsoleOpen] = useState(true);
+  const [consoleOpen, setConsoleOpen] = useState(() => window.innerWidth >= 1024);
   const [consoleTab, setConsoleTab] = useState<ConsoleTab>('RADAR');
   const [playerPos, setPlayerPos] = useState<{ x: number; y: number }>({
     x: 8,
@@ -666,7 +668,7 @@ export function OverworldCanvas() {
         );
         if (hitZone) {
           setNotice(
-            `Sinal detectado: ${hitZone.label} (${hitZone.riskLevel}) — pressione [ESPAÇO] para escanear!`
+            `Sinal detectado: ${hitZone.label} (risco ${RISK_LABEL[hitZone.riskLevel].toLowerCase()}) — pressione [ESPAÇO] para escanear!`
           );
         }
 
@@ -1194,7 +1196,7 @@ export function OverworldCanvas() {
           ctx,
           cx,
           cy - 30,
-          `✦ ${zone.riskLevel}`,
+          `✦ ${RISK_LABEL[zone.riskLevel]}`,
           'rgba(9, 12, 18, 0.9)',
           riskColor,
           `${riskColor}88`
@@ -1590,7 +1592,7 @@ export function OverworldCanvas() {
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 top-14 z-10 overflow-hidden bg-[#06080d]"
+      className="fixed inset-x-0 bottom-0 top-32 z-10 overflow-hidden bg-well"
       style={{
         background: `radial-gradient(circle at 50% 45%, ${region.palette.floorA}, ${region.palette.wall})`,
       }}
@@ -1702,7 +1704,7 @@ export function OverworldCanvas() {
       </div>
 
       {/* TOP-RIGHT COLLAPSIBLE MINI-PANEL (Radar / Duelos / Portais) */}
-      <aside className="absolute right-3 top-3 z-20 flex w-[280px] max-w-[calc(100vw-24px)] flex-col sm:right-4 sm:top-4 sm:w-[300px]">
+      <aside className="absolute right-3 top-20 z-20 flex w-[280px] max-w-[calc(100vw-24px)] flex-col max-sm:left-3 max-sm:w-auto sm:right-4 sm:top-4 sm:w-[300px]">
         <div className="game-hud-glass overflow-hidden rounded-[7px]">
           <button
             type="button"
@@ -1782,7 +1784,7 @@ export function OverworldCanvas() {
                           key={z.id}
                           type="button"
                           onClick={() => triggerScanZone(z)}
-                          className="flex w-full items-center justify-between gap-2 rounded-[5px] border border-[#6f5322]/55 bg-[#0c1018]/80 px-2.5 py-2 text-left transition hover:border-[#c99a45] hover:bg-[#171d29]"
+                          className="flex w-full items-center justify-between gap-2 rounded-[5px] border border-[#6f5322]/55 bg-well/80 px-2.5 py-2 text-left transition hover:border-[#c99a45] hover:bg-panel-2"
                         >
                           <div className="min-w-0">
                             <p className="truncate font-display text-[11px] font-bold text-[#f4e8ca]">
@@ -1795,7 +1797,7 @@ export function OverworldCanvas() {
                           <span
                             className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold ${RISK_STYLE[z.riskLevel]}`}
                           >
-                            {z.riskLevel}
+                            {RISK_LABEL[z.riskLevel]}
                           </span>
                         </button>
                       );
@@ -1854,7 +1856,7 @@ export function OverworldCanvas() {
                           className={`space-y-2 rounded-[6px] border p-2.5 transition ${
                             isSelected
                               ? 'border-[#e8be6c] bg-[#2a2112]/80'
-                              : 'border-[#6f5322]/55 bg-[#0c1018]/85'
+                              : 'border-[#6f5322]/55 bg-well/85'
                           }`}
                         >
                           <div className="flex items-center gap-2">
@@ -2009,7 +2011,7 @@ export function OverworldCanvas() {
             >
               <Crosshair className="h-4 w-4" />
               <span>Interagir</span>
-              <kbd className="rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
+              <kbd className="hidden md:inline rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
                 E
               </kbd>
             </GameButton>
@@ -2021,7 +2023,7 @@ export function OverworldCanvas() {
             >
               <Radio className="h-4 w-4" />
               <span>Escanear Sinal</span>
-              <kbd className="rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
+              <kbd className="hidden md:inline rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
                 ESPAÇO
               </kbd>
             </GameButton>
@@ -2033,20 +2035,20 @@ export function OverworldCanvas() {
             >
               <RefreshCw className="h-4 w-4" />
               <span>Recalibrar</span>
-              <kbd className="rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
+              <kbd className="hidden md:inline rounded bg-black/25 px-1.5 py-0.5 font-mono text-[10px]">
                 R
               </kbd>
             </GameButton>
           </div>
 
           {/* Mobile D-Pad */}
-          <div className="pointer-events-auto absolute bottom-0 right-0 flex items-center gap-1 md:hidden">
+          <div className="pointer-events-auto flex shrink-0 items-center gap-1 md:hidden">
             <GameButton
               variant="secondary"
               size="sm"
               onClick={() => movePlayer(-1, 0)}
               aria-label="Esquerda"
-              className="h-9 w-9 p-0"
+              className="h-10 w-10 !p-0"
             >
               <ArrowLeft className="h-4 w-4" />
             </GameButton>
@@ -2056,7 +2058,7 @@ export function OverworldCanvas() {
                 size="sm"
                 onClick={() => movePlayer(0, -1)}
                 aria-label="Cima"
-                className="h-9 w-9 p-0"
+                className="h-10 w-10 !p-0"
               >
                 <ArrowUp className="h-4 w-4" />
               </GameButton>
@@ -2065,7 +2067,7 @@ export function OverworldCanvas() {
                 size="sm"
                 onClick={() => movePlayer(0, 1)}
                 aria-label="Baixo"
-                className="h-9 w-9 p-0"
+                className="h-10 w-10 !p-0"
               >
                 <ArrowDown className="h-4 w-4" />
               </GameButton>
@@ -2075,7 +2077,7 @@ export function OverworldCanvas() {
               size="sm"
               onClick={() => movePlayer(1, 0)}
               aria-label="Direita"
-              className="h-9 w-9 p-0"
+              className="h-10 w-10 !p-0"
             >
               <ArrowRight className="h-4 w-4" />
             </GameButton>
@@ -2101,7 +2103,7 @@ export function OverworldCanvas() {
                   {scanModal.zone.label}
                 </h2>
                 <p className="font-mono text-[10px] text-slate-400">
-                  Risco {scanModal.zone.riskLevel} · {scanModal.zone.biome}
+                  Risco {RISK_LABEL[scanModal.zone.riskLevel].toLowerCase()} · {scanModal.zone.biome}
                 </p>
               </div>
               {!scanModal.scanning && (

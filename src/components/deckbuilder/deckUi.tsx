@@ -52,7 +52,7 @@ export function cardTypeLine(card: CardDef): string {
 export function CardArt({ card, className = '' }: { card: CardDef; className?: string }) {
   const src = getScryfallCardImageUrl(card.id, 'art_crop');
   const [broken, setBroken] = useState(false);
-  if (!src || broken) return <span className={`block bg-gradient-to-br from-[#2b3446] to-[#10141d] ${className}`} />;
+  if (!src || broken) return <span className={`block bg-gradient-to-br from-[#2b3446] to-panel ${className}`} />;
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={src} alt="" loading="lazy" decoding="async" onError={() => setBroken(true)} className={`object-cover ${className}`} />
@@ -198,7 +198,7 @@ export function DeckRow({
   return (
     <li
       data-peek-id={card.id}
-      className={`group relative isolate flex h-10 items-center overflow-hidden rounded-md bg-[#171c27] ring-1 ${warning ? 'ring-rose-500/70' : 'ring-white/[0.08] hover:ring-[#f2cf84]/60'}`}
+      className={`group relative isolate flex h-10 items-center overflow-hidden rounded-md bg-panel-2 ring-1 ${warning ? 'ring-rose-500/70' : 'ring-white/[0.08] hover:ring-[#f2cf84]/60'}`}
     >
       <CardArt card={card} className="absolute inset-y-0 right-0 -z-10 h-full w-3/5 object-[50%_30%] opacity-70 [mask-image:linear-gradient(90deg,transparent,#000_70%)]" />
       <button
@@ -281,7 +281,7 @@ export function CardPeek({ root }: { root: RefObject<HTMLElement | null> }) {
       <div className="overflow-hidden rounded-[14px] shadow-[0_24px_60px_rgba(0,0,0,0.9)]">
         <RealMtgCard card={peek.card} size="normal" showFullRulesInFallback disableHoverZoom />
       </div>
-      <div className="mt-2 max-h-[34vh] overflow-hidden rounded-xl bg-[#0b0f17]/95 p-3.5 text-sm leading-relaxed text-slate-100 ring-1 ring-[#f2cf84]/30">
+      <div className="mt-2 max-h-[34vh] overflow-hidden rounded-xl bg-well/95 p-3.5 text-sm leading-relaxed text-slate-100 ring-1 ring-[#f2cf84]/30">
         <RulesText card={peek.card} />
       </div>
     </div>
@@ -330,7 +330,7 @@ export function CardInspector({
         aria-label={card.name}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="modal-pop relative grid max-h-[92dvh] w-full max-w-4xl gap-6 overflow-y-auto rounded-t-2xl bg-[#10141d] p-5 outline-none ring-1 ring-[#f2cf84]/30 sm:grid-cols-[300px_minmax(0,1fr)] sm:rounded-2xl sm:p-7"
+        className="modal-pop relative grid max-h-[92dvh] w-full max-w-4xl gap-6 overflow-y-auto rounded-t-2xl bg-panel p-5 outline-none ring-1 ring-[#f2cf84]/30 sm:grid-cols-[300px_minmax(0,1fr)] sm:rounded-2xl sm:p-7"
       >
         <button type="button" onClick={onClose} aria-label="Fechar" className="absolute right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-lg bg-black/60 text-slate-200 hover:bg-white/15">
           <X className="h-5 w-5" />
