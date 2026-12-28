@@ -16,8 +16,6 @@ export const CAREER_BOOSTER_DEFAULT_CARDS = 15;
 const PACK_COMMONS = 10;
 const PACK_UNCOMMONS = 3;
 const MYTHIC_UPGRADE_CHANCE = 0.135;
-/** Chance a pick prefers an edition the player already owns cards from. */
-const OWNED_SET_BIAS = 0.6;
 
 /** Gold refunded when a pulled copy exceeds the format's copy limit. */
 const RECYCLE_GOLD_BY_TIER: Record<CardTierCap, number> = {
@@ -108,19 +106,26 @@ export function openCareerBooster(
   );
   const requestedSet = params.setCode?.trim().toLowerCase() || undefined;
   let pool = basePool;
+  let fillerPool: CardDef[] = [];
   let setName = params.setName;
 
   if (requestedSet) {
     const setPool = basePool.filter(
       (card) => getCanonicalSetCode(card.id)?.toLowerCase() === requestedSet
     );
-    // The booster must come from the chosen edition whenever it has ANY legal
-    // local card. Repeat-protection in `pick()` degrades gracefully when the
-    // set is smaller than the pack (reuses `list` only as last resort). The
-    // global pool is used exclusively for editions with zero local cards.
-    if (setPool.length > 0) {
+    // Packs come from the chosen edition whenever it can fill them. Editions
+    // smaller than the pack still roll FROM the edition (respecting the format
+    // copy cap per card), and only the remaining slots are padded with
+    // circuit-pool cards — a pack must never come out all-identical. Editions
+    // with zero local cards fall back to the full circuit pool.
+    if (setPool.length >= cardCount) {
       pool = setPool;
       setName = setName ?? getCanonicalSetName(setPool[0].id);
+    } else if (setPool.length > 0) {
+      pool = setPool;
+      setName = setName ?? getCanonicalSetName(setPool[0].id);
+      const setIds = new Set(setPool.map((c) => c.id));
+      fillerPool = basePool.filter((c) => !setIds.has(c.id));
     }
   }
 
@@ -153,6 +158,7 @@ export function openCareerBooster(
   let cursor = params.rngCursor;
   const rng = () => careerRandom(params.rngSeed, cursor++);
   const usedIds = new Set<string>();
+  const pickCounts = new Map<string, number>();
 
   // Editions the player already owns cards from (career collection). Packs
   // gently prefer them so opening boosters helps complete those sets.
@@ -164,22 +170,46 @@ export function openCareerBooster(
   }
 
   const pick = (list: CardDef[]): CardDef => {
-    // Never repeat a card within the same pack when the pool allows it.
-    const unused = list.filter((c) => !usedIds.has(c.id));
-    const source = unused.length > 0 ? unused : list;
-    let candidatePool = source;
-    if (ownedSetCodes.size > 0) {
-      const ownedSet = source.filter((c) => {
-        const code = getCanonicalSetCode(c.id)?.toLowerCase();
-        return code ? ownedSetCodes.has(code) : false;
-      });
-      if (ownedSet.length > 0 && rng() < OWNED_SET_BIAS) {
-        candidatePool = ownedSet;
-      }
+    // Per-card copy cap inside a single pack (format maxCopies: 4, or 1 in
+    // singleton formats) — a small-edition pack can repeat a card, but never
+    // beyond the legal playset count.
+    const capOf = (c: CardDef): number => {
+      if (isBasicLandId(c.id)) return Number.POSITIVE_INFINITY;
+      return MTG_FORMATS_BY_ID.get(params.formatId)?.maxCopies ?? 4;
+    };
+    const underCap = (candidates: CardDef[]): CardDef[] =>
+      candidates.filter((c) => (pickCounts.get(c.id) ?? 0) < capOf(c));
+
+    const chooseFrom = (candidates: CardDef[]): CardDef | null => {
+      if (candidates.length === 0) return null;
+      const unused = candidates.filter((c) => !usedIds.has(c.id));
+      const source = unused.length > 0 ? unused : candidates;
+      const idx = Math.floor(rng() * source.length) % source.length;
+      const card = source[idx];
+      usedIds.add(card.id);
+      pickCounts.set(card.id, (pickCounts.get(card.id) ?? 0) + 1);
+      return card;
+    };
+
+    // 1) Preferred list (edition pool or tier sublist), no repeats first.
+    const chosen =
+      chooseFrom(underCap(list.filter((c) => !usedIds.has(c.id)))) ??
+      chooseFrom(underCap(list));
+    if (chosen) return chosen;
+
+    // 2) Small-edition padding: circuit-pool cards not in the edition.
+    if (fillerPool.length > 0) {
+      const chosenFiller =
+        chooseFrom(underCap(fillerPool.filter((c) => !usedIds.has(c.id)))) ??
+        chooseFrom(underCap(fillerPool));
+      if (chosenFiller) return chosenFiller;
     }
-    const idx = Math.floor(rng() * candidatePool.length) % candidatePool.length;
-    const card = candidatePool[idx];
+
+    // 3) Absolute last resort (degenerate pools): allow repeats.
+    const idx = Math.floor(rng() * list.length) % list.length;
+    const card = list[idx];
     usedIds.add(card.id);
+    pickCounts.set(card.id, (pickCounts.get(card.id) ?? 0) + 1);
     return card;
   };
 

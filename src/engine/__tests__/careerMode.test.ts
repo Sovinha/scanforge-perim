@@ -110,8 +110,9 @@ for (const [formatId, bannedId] of [
   check(`${formatId}: carta banida "${bannedId}" nunca aparece`, !found);
 }
 
-// 1b. Booster sai 100% da edição escolhida (setCode), mesmo em sets pequenos
-console.log('\n[1b] Booster respeita a edição escolhida (setCode)');
+// 1b. Booster prioriza a edição escolhida (setCode); sets pequenos completam
+// o pacote com cartas do circuito e nunca excedem 4 cópias por carta.
+console.log('\n[1b] Booster prioriza a edição escolhida (setCode) sem packs repetidos');
 {
   const formatId: MtgFormatId = 'STANDARD';
   const availability = getCareerEditionAvailability(formatId);
@@ -124,7 +125,9 @@ console.log('\n[1b] Booster respeita a edição escolhida (setCode)');
     let cursor = 0;
     let collection: Record<string, number> = {};
     let totalPulls = 0;
-    let outside = 0;
+    let fromSet = 0;
+    let excessCopies = 0;
+    let distinctPerPackOk = true;
     for (let pack = 0; pack < 40; pack += 1) {
       const outcome = openCareerBooster({
         formatId,
@@ -137,16 +140,22 @@ console.log('\n[1b] Booster respeita a edição escolhida (setCode)');
       cursor = outcome.rngCursor;
       collection = outcome.collection;
       totalPulls += outcome.pulls.length;
+      const perPack = new Map<string, number>();
       for (const pull of outcome.pulls) {
-        if (getCanonicalSetCode(pull.cardId)?.toLowerCase() !== setCode) {
-          outside += 1;
+        if (getCanonicalSetCode(pull.cardId)?.toLowerCase() === setCode) {
+          fromSet += 1;
         }
+        perPack.set(pull.cardId, (perPack.get(pull.cardId) ?? 0) + 1);
       }
+      for (const n of perPack.values()) {
+        if (n > 4) excessCopies += 1;
+      }
+      if (perPack.size < Math.min(5, expectedCount)) distinctPerPackOk = false;
     }
     check(
-      `edição "${setCode}" (${expectedCount} cartas): ${totalPulls} pulls, todos da edição`,
-      totalPulls > 0 && outside === 0,
-      `fora da edição=${outside}`
+      `edição "${setCode}" (${expectedCount} cartas): ${totalPulls} pulls, ${fromSet} da edição, <= 4 cópias por carta no pack`,
+      totalPulls > 0 && fromSet > 0 && excessCopies === 0 && distinctPerPackOk,
+      `excessoCópias=${excessCopies} packRepetido=${!distinctPerPackOk}`
     );
   }
 }
@@ -632,15 +641,23 @@ console.log('\n[9] Boosters por Edição');
   const tinyEdition = [...availability.entries()].sort((a, b) => a[1] - b[1])[0];
   if (tinyEdition && tinyEdition[1] < 15) {
     const tiny = purchaseCareerBooster(base, { setCode: tinyEdition[0] });
-    const tinyAllFromSet = (tiny.outcome?.pulls ?? []).every(
-      (p) => getCanonicalSetCode(p.cardId)?.toLowerCase() === tinyEdition[0]
-    );
+    const perPack = new Map<string, number>();
+    let tinyFromSet = 0;
+    for (const p of tiny.outcome?.pulls ?? []) {
+      perPack.set(p.cardId, (perPack.get(p.cardId) ?? 0) + 1);
+      if (getCanonicalSetCode(p.cardId)?.toLowerCase() === tinyEdition[0]) {
+        tinyFromSet += 1;
+      }
+    }
+    const cappedOk = [...perPack.values()].every((n) => n <= 4);
     check(
-      'Edição com poucas cartas sai 100% da edição (repetindo dentro do pack se necessário)',
+      'Edição pequena puxa da edição (<= 4 cópias por carta) e completa com o circuito',
       Boolean(tiny.ok) &&
         tiny.outcome?.pulls.length === 15 &&
-        tinyAllFromSet,
-      `set=${tinyEdition[0]}/${tinyEdition[1]} pulls=${tiny.outcome?.pulls
+        tinyFromSet > 0 &&
+        cappedOk &&
+        perPack.size >= 5,
+      `set=${tinyEdition[0]}/${tinyEdition[1]} daEdicao=${tinyFromSet} distintas=${perPack.size} pulls=${tiny.outcome?.pulls
         .map((p) => p.cardId)
         .join(', ')}`
     );
