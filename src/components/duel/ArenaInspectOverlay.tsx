@@ -195,11 +195,11 @@ export function ArenaInspectOverlay({
       {touch && (
       <div
         onClick={onCloseMobile}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/70"
+        className="fixed inset-0 z-[70] flex flex-col items-center justify-end bg-black/70 lg:justify-center"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="arena-safe-bottom relative flex max-h-[86dvh] w-full max-w-2xl flex-col short:max-h-[96dvh] overflow-hidden rounded-t-2xl border-t border-[#e8c37a]/60 bg-[#0a0e16]/98 shadow-[0_-24px_60px_rgba(0,0,0,0.9)] backdrop-blur-md"
+          className="arena-safe-bottom relative flex max-h-[86dvh] w-full max-w-2xl flex-col short:max-h-[96dvh] overflow-hidden rounded-t-2xl border-t lg:max-w-3xl lg:rounded-2xl lg:border border-[#e8c37a]/60 bg-[#0a0e16]/98 shadow-[0_-24px_60px_rgba(0,0,0,0.9)] backdrop-blur-md"
         >
           <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#e8c37a]/80 to-transparent" />
 
@@ -209,8 +209,8 @@ export function ArenaInspectOverlay({
           </div>
 
           {/* Scrollable content */}
-          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3 short:flex short:items-start short:gap-4">
-            <div className="mx-auto w-[min(210px,30dvh)] shrink-0 short:mx-0 short:w-[150px]">
+          <div className="flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-3 short:flex short:items-start short:gap-4 lg:flex lg:items-start lg:gap-5">
+            <div className="mx-auto w-[min(210px,30dvh)] shrink-0 short:mx-0 short:w-[150px] lg:mx-0 lg:w-[290px]">
               <div className="relative">
                 <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
                 <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_18px_40px_rgba(0,0,0,0.9)]">
@@ -219,7 +219,7 @@ export function ArenaInspectOverlay({
               </div>
             </div>
 
-            <div className="mt-4 min-w-0 flex-1 space-y-3 rounded-xl short:mt-0 border border-white/12 bg-[#0c111a]/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.7)]">
+            <div className="mt-4 min-w-0 flex-1 space-y-3 rounded-xl short:mt-0 lg:mt-0 border border-white/12 bg-[#0c111a]/95 p-3 shadow-[0_12px_30px_rgba(0,0,0,0.7)]">
               {/* Header row */}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">

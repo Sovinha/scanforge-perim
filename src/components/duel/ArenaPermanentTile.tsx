@@ -283,6 +283,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       data-perm-id={perm.instanceId}
       data-member-ids={memberIds}
       onClick={onClick}
+      data-target-ok={isValidSpellTarget || undefined}
       onPointerDown={onPointerDown}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}

@@ -313,6 +313,8 @@ interface HoveredCardInfo {
   equippedInfo?: string | null;
   /** Set when inspecting a card of the player's hand on a phone: the sheet offers to play it. */
   handId?: string;
+  /** Opened by holding the card: stays until closed. */
+  pinned?: boolean;
 }
 
 const ABILITY_PILL_TONE =
@@ -639,15 +641,19 @@ export function DuelBoard() {
   }, []);
   // Fingers fire mouse events too: on touch, cards open by tap or long press only.
   const hoverCard = (info: HoveredCardInfo | null) => {
-    if (!isTouch) setHoveredCard(info);
+    if (isTouch || handDragRef.current) return;
+    setHoveredCard((prev) => (prev?.pinned ? prev : info));
   };
   const [showTowerEffects, setShowTowerEffects] = useState(false);
   const handPlayRef = useRef(new Map<string, { label: string; reason?: string; play: () => void }>());
-  const longPressRef = useRef<{ timer: number; x: number; y: number } | null>(null);
-  const cancelLongPress = () => {
-    if (longPressRef.current) window.clearTimeout(longPressRef.current.timer);
-    longPressRef.current = null;
-  };
+  /** One finger or the mouse button held on a card: it becomes a drag or a long press. */
+  const pressRef = useRef<{ pointerId: number; x: number; y: number; timer: number; handId: string | null; read: boolean } | null>(null);
+  const [handDrag, setHandDrag] = useState<{ handId: string; ready: boolean } | null>(null);
+  const handDragRef = useRef<{ handId: string; ready: boolean; handTop: number; x: number; y: number } | null>(null);
+  const dragGhostRef = useRef<HTMLDivElement>(null);
+  /** Where a dragged spell was dropped; the target step picks it up if it is a legal target. */
+  const dropTargetRef = useRef<{ handId: string; spot: string } | null>(null);
+  const [dropNotice, setDropNotice] = useState<string | null>(null);
   const shakeTimerRef = useRef<number | null>(null);
   const defeatLoggedRef = useRef(false);
 
@@ -2249,7 +2255,13 @@ export function DuelBoard() {
     const handId = target.closest('[data-hand-id]')?.getAttribute('data-hand-id');
     if (handId) {
       const card = CARDS_BY_ID.get(extractCardId(handId));
-      if (card) setHoveredCard({ card, seatName: 'Sua mão', handId });
+      if (card) setHoveredCard({ card, seatName: 'Sua mão', handId, pinned: true });
+      return;
+    }
+    const openingId = target.closest('[data-opening-card]')?.getAttribute('data-opening-card');
+    if (openingId) {
+      const card = CARDS_BY_ID.get(openingId);
+      if (card) setHoveredCard({ card, seatName: 'Mão inicial', pinned: true });
       return;
     }
     const permId = target.closest('[data-perm-id]')?.getAttribute('data-perm-id');
@@ -2259,6 +2271,7 @@ export function DuelBoard() {
       const card = perm && getArenaPermanentCardDef(perm);
       if (!perm || !card) continue;
       setHoveredCard({
+        pinned: true,
         card,
         stats: card.type === 'CREATURE' ? arenaGetEffectiveStats(arena, perm) : undefined,
         seatName: seat.name,
@@ -2269,6 +2282,140 @@ export function DuelBoard() {
       return;
     }
   };
+
+  const handleCardPress = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const target = e.target as Element;
+    if (!target.closest('[data-hand-id], [data-perm-id], [data-opening-card]')) return;
+    if (pressRef.current) window.clearTimeout(pressRef.current.timer);
+    const press = {
+      pointerId: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      handId: target.closest('[data-hand-id]')?.getAttribute('data-hand-id') ?? null,
+      read: false,
+      timer: 0,
+    };
+    press.timer = window.setTimeout(() => {
+      press.read = true;
+      // The click that follows must not play, tap or attack.
+      suppressClickAfterDragRef.current = true;
+      setDragAttack(null);
+      inspectAt(target);
+    }, 420);
+    pressRef.current = press;
+  };
+
+  // The rest of the gesture happens anywhere on the screen, so it is followed on the window.
+  useEffect(() => {
+    const placeGhost = (x: number, y: number) => {
+      if (dragGhostRef.current) dragGhostRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    };
+    const releaseClick = () => {
+      window.setTimeout(() => {
+        suppressClickAfterDragRef.current = false;
+      }, 140);
+    };
+    const onMove = (e: PointerEvent) => {
+      const press = pressRef.current;
+      if (!press || e.pointerId !== press.pointerId || press.read) return;
+      const drag = handDragRef.current;
+      if (!drag) {
+        if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= 10) return;
+        window.clearTimeout(press.timer);
+        const hand = document.querySelector('.duel-hand');
+        if (!press.handId || !hand) return;
+        suppressClickAfterDragRef.current = true;
+        handDragRef.current = {
+          handId: press.handId,
+          ready: false,
+          handTop: hand.getBoundingClientRect().top,
+          x: e.clientX,
+          y: e.clientY,
+        };
+        setHoveredCard(null);
+        setDropNotice(null);
+        setHandDrag({ handId: press.handId, ready: false });
+        return;
+      }
+      e.preventDefault();
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      placeGhost(drag.x, drag.y);
+      const ready = e.clientY < drag.handTop - 14;
+      if (ready !== drag.ready) {
+        drag.ready = ready;
+        setHandDrag({ handId: drag.handId, ready });
+      }
+    };
+    const onEnd = (e: PointerEvent) => {
+      const press = pressRef.current;
+      if (!press || e.pointerId !== press.pointerId) return;
+      window.clearTimeout(press.timer);
+      pressRef.current = null;
+      const drag = handDragRef.current;
+      handDragRef.current = null;
+      if (drag || press.read) releaseClick();
+      if (!drag) return;
+      setHandDrag(null);
+      if (e.type === 'pointercancel' || !drag.ready) return;
+      const entry = handPlayRef.current.get(drag.handId);
+      if (!entry) return;
+      if (entry.reason) {
+        playSfx('SCAN_ALERT');
+        setDropNotice(entry.reason);
+        return;
+      }
+      dropTargetRef.current = null;
+      for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+        const spot = el.closest('[data-perm-id], [data-life-orb]');
+        if (!spot) continue;
+        const permId = spot.getAttribute('data-perm-id');
+        dropTargetRef.current = {
+          handId: drag.handId,
+          spot: permId
+            ? `[data-perm-id="${CSS.escape(permId)}"][data-target-ok]`
+            : `[data-life-orb="${spot.getAttribute('data-life-orb')}"][data-target-ok]`,
+        };
+        break;
+      }
+      entry.play();
+    };
+    // On touch the click after a long press lands on the sheet that just opened.
+    const onClick = (e: MouseEvent) => {
+      if (!suppressClickAfterDragRef.current) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, []);
+
+  // A spell dropped on a legal target needs no second tap.
+  useEffect(() => {
+    const drop = dropTargetRef.current;
+    if (!pendingTarget || !drop) return;
+    dropTargetRef.current = null;
+    if (pendingTarget.kind !== 'SPELL' || pendingTarget.cardInstanceId !== drop.handId) return;
+    const el = document.querySelector<HTMLElement>(drop.spot);
+    if (!el) return;
+    suppressClickAfterDragRef.current = false;
+    el.click();
+  }, [pendingTarget]);
+
+  useEffect(() => {
+    if (!dropNotice) return;
+    const timer = window.setTimeout(() => setDropNotice(null), 2200);
+    return () => window.clearTimeout(timer);
+  }, [dropNotice]);
 
   const renderSeatQuadrant = (seatId: SeatId) => {
     if (!arena) return null;
@@ -3143,6 +3290,7 @@ export function DuelBoard() {
           {/* Circular Avatar Ring + Overlapping Life Total Orb */}
           <div
             data-life-orb={seatId}
+            data-target-ok={(isEnemy && pendingTarget?.allowFace) || undefined}
             className={`relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] bg-black p-0.5 shadow-2xl transition board:h-[clamp(52px,8.4dvh,88px)] board:w-[clamp(52px,8.4dvh,88px)] short:h-11 short:w-11 ${
               lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) < 0
                 ? 'border-rose-400 shadow-[0_0_24px_rgba(244,63,94,0.85)]'
@@ -3376,6 +3524,8 @@ export function DuelBoard() {
         key={seatId}
         data-seat-id={seatId}
         className={`duel-seat relative flex h-full min-h-0 flex-col justify-between overflow-clip ${
+          isHumanSeat && handDrag ? (handDrag.ready ? 'is-drop-zone is-drop-ready' : 'is-drop-zone') : ''
+        } ${
           seat.eliminated ? 'opacity-45 grayscale' : ''
         }`}
         style={
@@ -3696,7 +3846,7 @@ export function DuelBoard() {
                             '--fan': idx - (seat.hand.length - 1) / 2,
                           } as React.CSSProperties
                         }
-                        className={`duel-hand-card shrink-0 cursor-pointer rounded-[7px] ${
+                        className={`duel-hand-card shrink-0 cursor-grab rounded-[7px] ${handDrag?.handId === handId ? 'is-dragged' : ''} ${
                           canDrop || canCast
                             ? 'is-playable ring-2 ring-[#38bdf8] shadow-[0_0_18px_rgba(56,189,248,0.75)]'
                             : ''
@@ -4721,42 +4871,7 @@ export function DuelBoard() {
           <div
             ref={stageRef}
             onContextMenu={(e) => isTouch && e.preventDefault()}
-            onPointerDownCapture={(e) => {
-              if (e.pointerType === 'mouse') return;
-              const target = e.target as Element;
-              cancelLongPress();
-              longPressRef.current = {
-                x: e.clientX,
-                y: e.clientY,
-                timer: window.setTimeout(() => {
-                  suppressClickAfterDragRef.current = true;
-                  setDragAttack(null);
-                  inspectAt(target);
-                }, 420),
-              };
-            }}
-            onPointerMoveCapture={(e) => {
-              const press = longPressRef.current;
-              if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelLongPress();
-            }}
-            onPointerUpCapture={() => {
-              cancelLongPress();
-              // The click that follows a long press must not play or attack.
-              if (suppressClickAfterDragRef.current) {
-                window.setTimeout(() => {
-                  suppressClickAfterDragRef.current = false;
-                }, 140);
-              }
-            }}
-            onPointerCancelCapture={() => {
-              cancelLongPress();
-              suppressClickAfterDragRef.current = false;
-            }}
-            onClickCapture={(e) => {
-              if (!suppressClickAfterDragRef.current) return;
-              e.stopPropagation();
-              e.preventDefault();
-            }}
+            onPointerDownCapture={handleCardPress}
             className={`relative min-h-0 flex-1 overflow-clip bg-black ${
               shaking ? 'arena-shake' : ''
             }`}
@@ -5135,7 +5250,11 @@ export function DuelBoard() {
 
           {/* MTG ARENA CINEMATIC OPENING HAND / LONDON MULLIGAN STAGE */}
           {isMulliganPending && playerSeat && (
-            <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06080d]/72 px-4 py-6 backdrop-blur-[4px]">
+            <div
+              onPointerDownCapture={handleCardPress}
+              onContextMenu={(e) => isTouch && e.preventDefault()}
+              className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06080d]/72 px-4 py-6 backdrop-blur-[4px]"
+            >
               <div className="flex w-full max-w-5xl flex-col items-center gap-6">
                 {/* Clean Centered Header */}
                 <div className="space-y-1.5 text-center">
@@ -5182,11 +5301,13 @@ export function DuelBoard() {
                       <button
                         key={hid}
                         type="button"
+                        data-opening-card={card.id}
                         onMouseEnter={() =>
                           hoverCard({ card, seatName: 'Mão Inicial' })
                         }
                         onMouseLeave={() => hoverCard(null)}
                         onClick={() => {
+                          if (suppressClickAfterDragRef.current) return;
                           if (!isBottomMode) {
                             if (isTouch) setHoveredCard({ card, seatName: 'Mão inicial' });
                             return;
@@ -5307,7 +5428,7 @@ export function DuelBoard() {
               counters={hoveredCard.counters}
               isToken={hoveredCard.isToken}
               equippedInfo={hoveredCard.equippedInfo}
-              touch={isTouch}
+              touch={isTouch || Boolean(hoveredCard.pinned)}
               action={
                 hoveredCard.handId && playerSeat?.hand.includes(hoveredCard.handId)
                   ? handPlayRef.current.get(hoveredCard.handId)
@@ -5315,6 +5436,35 @@ export function DuelBoard() {
               }
               onCloseMobile={() => setHoveredCard(null)}
             />
+          )}
+
+          {/* Card following the finger or the mouse */}
+          {handDrag && (() => {
+            const card = CARDS_BY_ID.get(extractCardId(handDrag.handId));
+            const at = handDragRef.current;
+            const entry = handPlayRef.current.get(handDrag.handId);
+            if (!card || !at) return null;
+            return (
+              <div
+                ref={dragGhostRef}
+                className="duel-drag-ghost"
+                style={{ transform: `translate3d(${at.x}px, ${at.y}px, 0)` }}
+              >
+                <div className={`duel-drag-card ${handDrag.ready ? (entry?.reason ? 'is-blocked' : 'is-ready') : ''}`}>
+                  <RealMtgCard card={card} size="normal" />
+                </div>
+                {handDrag.ready && (
+                  <p className={`duel-drag-label ${entry?.reason ? 'is-blocked' : ''}`}>
+                    {entry?.reason ?? (card.type === 'LAND' ? 'Solte para baixar' : 'Solte para jogar')}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+          {dropNotice && (
+            <p role="status" className="duel-drop-notice">
+              {dropNotice}
+            </p>
           )}
 
           {/* Floating Combat & Triggers Log Drawer */}

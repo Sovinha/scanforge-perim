@@ -1146,6 +1146,67 @@ html[data-duel-live] .page-enter {
   }
 }
 
+.duel-hand-card.is-dragged { opacity: 0.25; }
+.duel-seat.is-drop-zone::after {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  z-index: 30;
+  border: 2px dashed rgba(127, 216, 255, 0.55);
+  border-radius: 14px;
+  pointer-events: none;
+}
+.duel-seat.is-drop-ready::after {
+  border: 2px solid #7fd8ff;
+  background: rgba(127, 216, 255, 0.08);
+}
+/* Zero-size anchor at the pointer; the card sits above the finger so it stays visible. */
+.duel-drag-ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 65;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.duel-drag-card {
+  position: absolute;
+  left: 0;
+  bottom: -34px;
+  width: clamp(92px, 15dvh, 150px);
+  translate: -50% 0;
+  border-radius: 8px;
+  box-shadow: 0 22px 40px rgba(0, 0, 0, 0.75);
+}
+.duel-drag-card.is-ready { box-shadow: 0 22px 40px rgba(0, 0, 0, 0.75), 0 0 0 3px #7fd8ff, 0 0 30px rgba(127, 216, 255, 0.7); }
+.duel-drag-card.is-blocked { box-shadow: 0 22px 40px rgba(0, 0, 0, 0.75), 0 0 0 3px #fb7185; }
+.duel-drag-label,
+.duel-drop-notice {
+  width: max-content;
+  max-width: min(260px, 80vw);
+  padding: 5px 12px;
+  border-radius: 8px;
+  background: #0f2b3a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+.duel-drag-label { position: absolute; left: 0; top: 42px; translate: -50% 0; }
+.duel-drag-label.is-blocked,
+.duel-drop-notice { background: #5b1626; }
+.duel-drop-notice {
+  position: fixed;
+  left: 50%;
+  top: 46%;
+  z-index: 65;
+  translate: -50% 0;
+  padding: 10px 18px;
+  pointer-events: none;
+}
+
 .duel-land-ring {
   border-radius: 12px;
   border: 2px solid rgba(255, 236, 190, 0.95);
