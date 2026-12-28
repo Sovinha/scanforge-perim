@@ -2,12 +2,12 @@
 
 import {
   SETS_INDEX,
-  getOfflineLocalCatalogCards,
   loadSetCards,
   type CatalogCardView,
   type SetIndexEntry,
 } from './fullCatalog';
 import { isCardIdQuarantined } from './cardAudit';
+import { registerDynamicCards } from './dynamicCards';
 
 export interface BoosterSlotCard extends CatalogCardView {
   slot: 'COMMON' | 'UNCOMMON' | 'RARE' | 'MYTHIC' | 'LAND' | 'FOIL';
@@ -94,11 +94,10 @@ export async function openVirtualSetBooster(
       Boolean(c.localCardId) &&
       !isCardIdQuarantined(c.localCardId!)
   );
-  const offlinePlayable = getOfflineLocalCatalogCards().filter(
-    (c) => c.localCardId && !isCardIdQuarantined(c.localCardId)
-  );
-  const basePool =
-    playableSetCards.length >= 5 ? playableSetCards : offlinePlayable;
+  // Edition fidelity: NO global fallback. Editions with a small local pool
+  // roll from the full Scryfall catalog and resolve each card remotely.
+  const localOk = playableSetCards.length >= 15;
+  const basePool = localOk ? playableSetCards : result.cards;
 
   const lands = basePool.filter((c) => c.primaryType === 'LAND');
   const commons = basePool.filter(
@@ -172,9 +171,39 @@ export async function openVirtualSetBooster(
     });
   }
 
+  let source: OpenedSetBooster['source'] = localOk ? result.source : 'SCRYFALL';
+  if (!localOk) {
+    const names = Array.from(new Set(pack.map((c) => c.name)));
+    try {
+      const res = await fetch('/api/scryfall-resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names }),
+      });
+      if (!res.ok) throw new Error('resolve ' + res.status);
+      const json = (await res.json()) as { resolved?: Parameters<typeof registerDynamicCards>[0] };
+      const resolved = json.resolved ?? [];
+      if (resolved.length === 0) throw new Error('empty');
+      registerDynamicCards(resolved, true);
+      const byName = new Map(resolved.map((r) => [r.exactName.toLowerCase(), r.card.id]));
+      for (const entry of pack) {
+        const id = byName.get(entry.name.toLowerCase());
+        if (id) {
+          entry.id = id;
+          entry.localCardId = id;
+          entry.playableInEngine = true;
+        }
+      }
+    } catch (err) {
+      throw new Error(
+        'Falha ao resolver as cartas da edicao via Scryfall (offline?).',
+      );
+    }
+  }
+
   return {
     set: setEntry,
-    source: result.source,
+    source,
     costGold: getSetBoosterCostGold(setEntry),
     cards: pack,
     openedAt: new Date().toISOString(),

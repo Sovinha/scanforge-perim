@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import {
+  getOpenRouterModel,
+  isOpenRouterConfigured,
+  OpenRouterError,
+  requestOpenRouterJson,
+} from '@/lib/openrouter';
 
 export interface AiMoveRequestBody {
   turn: number;
@@ -19,7 +25,12 @@ export interface AiMoveRequestBody {
   learnedMemory?: string;
 }
 
-export type AiProviderName = 'deepseek' | 'gemini' | 'openai' | 'local';
+export type AiProviderName =
+  | 'deepseek'
+  | 'gemini'
+  | 'openai'
+  | 'openrouter'
+  | 'local';
 export type AiActionHint =
   | 'AGGRESSIVE'
   | 'DEFENSIVE'
@@ -72,6 +83,13 @@ function getActiveProvider(): {
       configured: true,
       provider: 'openai',
       model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
+    };
+  }
+  if (isOpenRouterConfigured()) {
+    return {
+      configured: true,
+      provider: 'openrouter',
+      model: getOpenRouterModel(),
     };
   }
   return {
@@ -351,8 +369,30 @@ export async function POST(req: Request) {
       );
     }
 
+    if (status.provider === 'openrouter') {
+      const rawText = await requestOpenRouterJson({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: difficulty >= 5 ? 0.35 : 0.65,
+        maxTokens: 160,
+        timeoutMs: 5500,
+      });
+      return NextResponse.json(
+        parseAiJson(rawText, 'openrouter', fallback, handNames)
+      );
+    }
+
     return NextResponse.json(fallback);
-  } catch {
+  } catch (error) {
+    if (error instanceof OpenRouterError) {
+      console.error('[ai-move] OpenRouter request failed', {
+        code: error.code,
+        status: error.status,
+        retryAfter: error.retryAfter,
+      });
+    }
     return NextResponse.json(fallback);
   }
 }

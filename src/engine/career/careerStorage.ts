@@ -116,6 +116,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     fans: numberOr(input.fans, 20),
     season: input.season ?? undefined,
     contract: input.contract ?? undefined,
+    inbox: Array.isArray(input.inbox) ? input.inbox.slice(0, 30) : [],
   };
 }
 

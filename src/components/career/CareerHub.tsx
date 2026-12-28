@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 import {
   Coins,
   Flame,
@@ -21,12 +23,14 @@ import {
 } from '@/engine/career';
 import { playSfx } from '@/engine/sfx';
 import { CareerSeasonPanel } from './CareerSeasonPanel';
+import { claimCareerEmailReward } from '@/engine/career';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 
 interface CareerHubProps {
   save: CareerSave;
   onStartEvent: (eventId: string) => void;
   onStakeDecision: (accept: boolean) => void;
+  onClaimEmail: (emailId: string) => void;
   onOpenBooster: () => void;
   onReset: () => void;
   onNavigate: (tab: 'CIRCUIT' | 'DECK' | 'MARKET') => void;
@@ -62,10 +66,12 @@ export function CareerHub({
   save,
   onStartEvent,
   onStakeDecision,
+  onClaimEmail,
   onOpenBooster,
   onReset,
   onNavigate,
 }: CareerHubProps) {
+  const [showInbox, setShowInbox] = useState(false);
   const format = MTG_FORMATS_BY_ID.get(save.formatId);
   const collectionCount = Object.keys(save.collection).length;
   const lastResult = save.history[0];
@@ -161,6 +167,13 @@ export function CareerHub({
         </div>
       </GamePanel>
 
+      <button
+        type='button'
+        onClick={() => setShowInbox(true)}
+        className='rounded-[7px] border border-sky-400/50 bg-sky-950/40 px-3 py-2 font-mono text-[11px] text-sky-200 hover:bg-sky-900/40'
+      >
+        E-mail ({(save.inbox ?? []).filter((m) => !m.read).length} novos)
+      </button>
       {save.pendingMatch && (
         <div className="rounded-[7px] border border-amber-400/50 bg-amber-950/40 px-3 py-2 font-mono text-[11px] text-amber-200">
           ⏳ Partida pendente: <strong>{save.pendingMatch.label}</strong>. Conclua o
@@ -373,6 +386,50 @@ export function CareerHub({
           </p>
         )}
       </GamePanel>
+
+      {showInbox && (
+        <div
+          className='fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4'
+          onClick={() => setShowInbox(false)}
+        >
+          <div
+            className='max-h-[80vh] w-full max-w-lg overflow-y-auto rounded-[10px] border border-sky-400/40 bg-[#0a0d13] p-4'
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className='mb-3 font-display text-sm font-extrabold text-sky-200'>
+              Caixa de Entrada
+            </p>
+            {(save.inbox ?? []).length === 0 && (
+              <p className='text-xs text-slate-500'>Nenhum e-mail ainda.</p>
+            )}
+            {(save.inbox ?? []).map((mail) => (
+              <div
+                key={mail.id}
+                className='mb-2 rounded border border-white/10 bg-black/40 p-2.5'
+              >
+                <p className='font-mono text-[10px] text-slate-400'>
+                  {mail.from}
+                  {!mail.read ? (
+                    <span className='text-amber-300'> NOVO</span>
+                  ) : null}
+                </p>
+                <p className='font-display text-[12px] font-bold text-white'> {mail.subject}</p>
+                <p className='text-[11px] text-slate-300'>{mail.body}</p>
+                {mail.rewardGold && !mail.claimed && (
+                  <button
+                    type='button'
+                    onClick={() => onClaimEmail(mail.id)}
+                    className='mt-1 rounded border border-emerald-400/60 bg-emerald-950/50 px-2 py-0.5 font-mono text-[10px] font-bold text-emerald-200'
+                  >
+                    Coletar +{mail.rewardGold}G
+                    {mail.rewardBooster ? ' + booster' : null}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

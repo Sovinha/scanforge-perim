@@ -86,6 +86,8 @@ import {
   saveCareerSave,
   type CareerMatchResolveResult,
 } from '@/engine/career';
+import { buildCareerOpponentDeck } from '@/engine/career';
+import type { AiProfile } from '@/engine/types';
 import {
   DIFFICULTY_CONFIGS,
   arenaActivateAbility,
@@ -550,7 +552,7 @@ export function DuelBoard() {
   const llmTurnGuidanceRef = useRef<LlmTurnGuidance | null>(null);
   const [llmBossBanner, setLlmBossBanner] = useState<{
     source: 'LLM' | 'LOCAL_FALLBACK';
-    provider?: 'deepseek' | 'gemini' | 'openai' | 'local';
+    provider?: 'deepseek' | 'gemini' | 'openai' | 'openrouter' | 'local';
     text: string;
   } | null>(null);
   const [claimMsg, setClaimMsg] = useState<string | null>(null);
@@ -1303,6 +1305,30 @@ export function DuelBoard() {
             deckCardIds: activeDraftMatch.bot.builtDeckCardIds,
             rewardGold: 100,
           }
+        : activeCareer && careerPending?.opponent
+          ? (() => {
+              const ref = careerPending.opponent;
+              const profile =
+                ref.style === 'Controle' || ref.style === 'Mill'
+                  ? 'CONTROL'
+                  : ref.style === 'Ramp'
+                    ? 'RAMP'
+                    : ref.style === 'Combo'
+                      ? 'COMBO'
+                      : 'AGGRO';
+              return {
+                ...primaryOpponent,
+                id: ref.id,
+                name: ref.name,
+                title: ref.title,
+                aiProfile: profile as AiProfile,
+                deckCardIds: buildCareerOpponentDeck(
+                  { id: ref.id, name: ref.name, title: ref.title, style: ref.style, difficulty: ref.difficulty, seed: ref.seed },
+                  careerPending.mtgFormat,
+                ),
+                rewardGold: careerPending.rewardGold,
+              };
+            })()
         : primaryOpponent;
 
     const fresh = storyChapter

@@ -198,9 +198,24 @@ export function CareerMarket({
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 rounded-lg border border-[#c99a45]/50 bg-black/50 px-3 py-1.5 font-mono text-[11px] text-[#f2cf84]">
-          <Coins className="h-4 w-4" />
-          <strong className="text-lg">{save.gold}</strong> Gold
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 rounded-lg border border-[#c99a45]/50 bg-black/50 px-3 py-1.5 font-mono text-[11px] text-[#f2cf84]">
+            <Coins className="h-4 w-4" />
+            <strong className="text-lg">{save.gold}</strong> Gold
+          </div>
+          <GameButton
+            variant="arcane"
+            size="sm"
+            onClick={() => {
+              playSfx('QUEST_CLAIM');
+              onSave({ ...save, gold: save.gold + 1000 });
+              notify('+1000 Gold de teste adicionados à banca da carreira.');
+            }}
+            title="Adiciona 1000 Gold para testar boosters"
+          >
+            <Coins className="h-3.5 w-3.5" />
+            +1000G (teste)
+          </GameButton>
         </div>
       </GamePanel>
 

@@ -11,6 +11,7 @@ import {
   refreshCareerWeek,
   saveCareerSave,
   resolvePreMatchStake,
+  claimCareerEmailReward,
   startCareerEvent,
   type CareerBasicDeckId,
   type CareerBoosterOutcome,
@@ -198,6 +199,11 @@ const handleStartEvent = useCallback(
               save={save}
               onStartEvent={handleStartEvent}
               onStakeDecision={handleStakeDecision}
+              onClaimEmail={(emailId) => {
+                if (!save) return;
+                persist(claimCareerEmailReward(save, emailId));
+                notify('Recompensa coletada!');
+              }}
               onOpenBooster={handleOpenBooster}
               onReset={handleReset}
               onNavigate={setTab}

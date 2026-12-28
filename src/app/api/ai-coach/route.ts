@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import {
+  isOpenRouterConfigured,
+  OpenRouterError,
+  requestOpenRouterJson,
+} from '@/lib/openrouter';
 
 export interface AiCoachRequestBody {
   won: boolean;
@@ -16,7 +21,7 @@ export interface AiCoachRequestBody {
 
 export interface AiCoachResponseBody {
   source: 'LLM' | 'LOCAL_FALLBACK';
-  provider: 'deepseek' | 'gemini' | 'openai' | 'local';
+  provider: 'deepseek' | 'gemini' | 'openai' | 'openrouter' | 'local';
   summary: string;
   strengths: string[];
   mistakes: string[];
@@ -52,7 +57,7 @@ function buildLocalFallback(body: Partial<AiCoachRequestBody>): AiCoachResponseB
 
 function parseCoachJson(
   raw: string,
-  provider: 'deepseek' | 'gemini' | 'openai',
+  provider: 'deepseek' | 'gemini' | 'openai' | 'openrouter',
   fallback: AiCoachResponseBody
 ): AiCoachResponseBody {
   const cleaned = raw
@@ -99,8 +104,9 @@ export async function POST(req: Request) {
   const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  const openrouterConfigured = isOpenRouterConfigured();
 
-  if (!deepseekKey && !geminiKey && !openaiKey) {
+  if (!deepseekKey && !geminiKey && !openaiKey && !openrouterConfigured) {
     return NextResponse.json(fallback);
   }
 
@@ -203,8 +209,28 @@ export async function POST(req: Request) {
       return NextResponse.json(parseCoachJson(raw, 'openai', fallback));
     }
 
+    if (openrouterConfigured) {
+      const raw = await requestOpenRouterJson({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.45,
+        maxTokens: 380,
+        timeoutMs: 9000,
+      });
+      return NextResponse.json(parseCoachJson(raw, 'openrouter', fallback));
+    }
+
     return NextResponse.json(fallback);
-  } catch {
+  } catch (error) {
+    if (error instanceof OpenRouterError) {
+      console.error('[ai-coach] OpenRouter request failed', {
+        code: error.code,
+        status: error.status,
+        retryAfter: error.retryAfter,
+      });
+    }
     return NextResponse.json(fallback);
   }
 }

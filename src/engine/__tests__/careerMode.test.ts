@@ -17,6 +17,7 @@ import {
   openCareerBooster,
   purchaseCareerBooster,
   resolveCareerMatch,
+  claimCareerEmailReward,
   resolvePreMatchStake,
   startCareerEvent,
 } from '../career';
@@ -581,7 +582,25 @@ console.log('\n[6c] Temporada / contrato / fas');
     'contrato semanal reinicia apos conclusao',
     Boolean(save.contract) && (save.contract?.completed === false || save.contract === undefined || save.contract.weekKey === '__done__'),
   );
+  const inbox = save.inbox ?? []; // save vem do bloco [6c] acima (24 rodadas)
+  check(
+    'inbox recebe e-mails de contrato/temporada',
+    inbox.length > 0,
+  );
+  const claimable = inbox.find((m) => m.rewardGold && !m.claimed);
+  if (claimable) {
+    const before = save.gold;
+    const claimed = claimCareerEmailReward(save, claimable.id);
+    check(
+      'claim de e-mail credita gold e marca como coletado',
+      claimed.gold === before + (claimable.rewardGold ?? 0) &&
+      claimed.inbox?.find((m) => m.id === claimable.id)?.claimed === true,
+    );
+  } else {
+    check('inbox sem recompensa pendente (ok)', true);
+  }
 }
+
 
 console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
 {

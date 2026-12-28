@@ -15,6 +15,7 @@ import {
 } from './careerEvents';
 import { openCareerBooster } from './careerBoosters';
 import { careerRandom } from './careerRng';
+import { pickCareerOpponent } from './careerOpponents';
 import {
   rollPreMatchEvent,
 } from './careerEvents';
@@ -347,7 +348,7 @@ export function startCareerEvent(
     return { ok: false, error: 'Seu deck de carreira está vazio.' };
   }
 
-  const pendingMatch: CareerSave['pendingMatch'] = {
+  const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
     label: event.label,
     arenaFormat: event.arenaFormat,
@@ -358,6 +359,17 @@ export function startCareerEvent(
     deckCardIds: main,
     sideboardIds: sideboard,
     startedAt: now.toISOString(),
+    opponent: (() => {
+      const opp = pickCareerOpponent(event.id + ':' + save.weekKey, event.difficulty);
+      return {
+        id: opp.id,
+        name: opp.name,
+        title: opp.title,
+        style: opp.style,
+        difficulty: opp.difficulty,
+        seed: opp.seed,
+      };
+    })(),
   };
 
   // Random pre-match event (deterministic per seed/cursor).
@@ -443,6 +455,40 @@ export function resolvePreMatchStake(
     ...save,
     gold: accept ? save.gold - pre.stakeAmount : save.gold,
     pendingMatch: nextPending,
+  };
+}
+const INBOX_CAP = 30;
+
+function pushCareerEmail(
+  save: CareerSave,
+  email: { from: string; subject: string; body: string; rewardGold?: number; rewardBooster?: boolean },
+  now: Date,
+): CareerSave {
+  const inbox = save.inbox ?? [];
+  const entry = {
+    id: `mail-${now.getTime()}-${inbox.length}`,
+    from: email.from,
+    subject: email.subject,
+    body: email.body,
+    at: now.toISOString(),
+  };
+  return { ...save, inbox: [entry, ...inbox].slice(0, INBOX_CAP) };
+}
+
+/** Marks an email read and claims its reward (gold/booster credit). */
+export function claimCareerEmailReward(save: CareerSave, emailId: string): CareerSave {
+  const inbox = save.inbox ?? [];
+  const mail = inbox.find((m) => m.id === emailId);
+  if (!mail || mail.claimed) return save;
+  const nextInbox = inbox.map((m) =>
+    m.id === emailId ? { ...m, read: true, claimed: true } : m,
+  );
+  return {
+    ...save,
+    inbox: nextInbox,
+    gold: save.gold + (mail.rewardGold ?? 0),
+    freeBoosterCredits:
+      (save.freeBoosterCredits ?? 0) + (mail.rewardBooster ? 1 : 0),
   };
 }
 export function resolveCareerMatch(
@@ -565,8 +611,30 @@ export function resolveCareerMatch(
       dailyBonus > 0 ? todayKey : save.lastDailyBonusDate,
   };
 
+  let withMail = nextSave;
+  if (won && (save.fans ?? 0) >= 50) {
+    withMail = pushCareerEmail(
+      withMail,
+      { from: 'Patrocinio Arena Prime', subject: 'Nos vista, campeao!', body: 'Sua sequencia chamou atencao da marca.' },
+      now,
+    );
+  }
+  if (contractCompleted) {
+    withMail = pushCareerEmail(
+      withMail,
+      { from: 'Liga de Perim - Contratos', subject: 'Contrato cumprido', body: 'Objetivo semanal concluido. Recompensa: ' + contract.reward + 'G.' },
+      now,
+    );
+  }
+  if (seasonEnded) {
+    withMail = pushCareerEmail(
+      withMail,
+      { from: 'Liga de Perim - Diretoria', subject: 'Temporada encerrada', body: 'Premiacao de 200G e um booster liberados!' },
+      now,
+    );
+  }
   return {
-    save: nextSave,
+    save: withMail,
     won,
     goldGained,
     goldSpent,

@@ -68,6 +68,15 @@ export interface CareerPendingMatch {
   /** Stake accepted from a pre-match choice event (charged up front). */
   stake?: number;
   stakeSettled?: boolean;
+  /** Procedural opponent (from the 50-NPC career pool). */
+  opponent?: {
+    id: string;
+    name: string;
+    title: string;
+    style: string;
+    difficulty: number;
+    seed: number;
+  };
 }
 
 export interface CareerDeckState {
@@ -124,6 +133,18 @@ export interface CareerSave {
   };
   /** Fan reputation 0-100 (50+ activates the sponsor bonus). */
   fans?: number;
+  /** Sponsor / league inbox. */
+  inbox?: Array<{
+    id: string;
+    from: string;
+    subject: string;
+    body: string;
+    at: string;
+    read?: boolean;
+    claimed?: boolean;
+    rewardGold?: number;
+    rewardBooster?: boolean;
+  }>;
 }
 
 export interface CareerBoosterPull {

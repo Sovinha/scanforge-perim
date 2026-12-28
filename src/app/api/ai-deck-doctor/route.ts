@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { checkApiRateLimit } from '@/engine/rateLimit';
+import {
+  isOpenRouterConfigured,
+  OpenRouterError,
+  requestOpenRouterJson,
+} from '@/lib/openrouter';
 
 export interface DeckDoctorRequestBody {
   deckName: string;
@@ -19,7 +24,7 @@ export interface DeckDoctorSuggestion {
 
 export interface DeckDoctorResponseBody {
   source: 'LLM' | 'LOCAL_FALLBACK';
-  provider: 'deepseek' | 'gemini' | 'openai' | 'local';
+  provider: 'deepseek' | 'gemini' | 'openai' | 'openrouter' | 'local';
   grade: 'S' | 'A' | 'B' | 'C';
   summary: string;
   cuts: DeckDoctorSuggestion[];
@@ -73,7 +78,7 @@ function buildFallback(
 
 function parseDoctorJson(
   raw: string,
-  provider: 'deepseek' | 'gemini' | 'openai',
+  provider: 'deepseek' | 'gemini' | 'openai' | 'openrouter',
   fallback: DeckDoctorResponseBody,
   allowedPool: string[]
 ): DeckDoctorResponseBody {
@@ -147,8 +152,9 @@ export async function POST(req: Request) {
   const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
+  const openrouterConfigured = isOpenRouterConfigured();
 
-  if (!deepseekKey && !geminiKey && !openaiKey) {
+  if (!deepseekKey && !geminiKey && !openaiKey && !openrouterConfigured) {
     return NextResponse.json(fallback);
   }
 
@@ -222,8 +228,30 @@ export async function POST(req: Request) {
       return NextResponse.json(parseDoctorJson(raw, 'gemini', fallback, pool));
     }
 
+    if (openrouterConfigured && !openaiKey) {
+      const raw = await requestOpenRouterJson({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.4,
+        maxTokens: 360,
+        timeoutMs: 9000,
+      });
+      return NextResponse.json(
+        parseDoctorJson(raw, 'openrouter', fallback, pool)
+      );
+    }
+
     return NextResponse.json(fallback);
-  } catch {
+  } catch (error) {
+    if (error instanceof OpenRouterError) {
+      console.error('[ai-deck-doctor] OpenRouter request failed', {
+        code: error.code,
+        status: error.status,
+        retryAfter: error.retryAfter,
+      });
+    }
     return NextResponse.json(fallback);
   }
 }

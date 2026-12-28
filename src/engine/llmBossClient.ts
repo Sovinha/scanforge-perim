@@ -9,7 +9,12 @@ import { buildAiMemorySummary } from './aiMemory';
 import { CARDS_BY_ID } from './catalog';
 import { extractCardId } from './duelTypes';
 
-export type AiProviderName = 'deepseek' | 'gemini' | 'openai' | 'local';
+export type AiProviderName =
+  | 'deepseek'
+  | 'gemini'
+  | 'openai'
+  | 'openrouter'
+  | 'local';
 export type AiActionHint =
   | 'AGGRESSIVE'
   | 'DEFENSIVE'
