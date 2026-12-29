@@ -58,6 +58,17 @@ export interface PvpPresence {
   canForce: boolean;
 }
 
+/** What a link to a room says before anybody joins. */
+export interface PvpInvite {
+  code: string;
+  /** Somebody is waiting in it now. */
+  open: boolean;
+  hostName: string;
+  formatId: MtgFormatId;
+  formatLabel: string;
+  seriesFormat: MatchSeriesFormat;
+}
+
 export interface PvpLobbyRoom {
   code: string;
   hostName: string;

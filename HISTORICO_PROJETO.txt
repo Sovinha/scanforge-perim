@@ -350,3 +350,10 @@ npm run build        # Gera o build otimizado de produção
 - Videncia, busca no grimorio, descarte, mao revelada, modos, "voce pode", copia e pagamento sao perguntados ao jogador certo; o rival so ve que ha uma escolha em andamento.
 - Fim do turno com mais de 7 cartas: o jogador escolhe o descarte. "Sem limite de mao" passou a valer (Wizard Class).
 - Quem demora mais de 2 minutos nao trava a mesa. test:pvp com 29 testes.
+
+[JOGADORES NOVOS] PARTIDA ENSINADA, CONVITE DO PVP E ESCOLHAS NO SOLO (29/12/2026)
+- Primeira partida ensinada na mesa de verdade, com dicas do que fazer agora. A pagina inicial leva o jogador novo direto para ela.
+- PvP: link de convite com o nome de quem chamou e imagem na previa, botao do WhatsApp e cinco decks emprestados que valem em todos os formatos.
+- Quem so tem o deck de terrenos pode pegar um deck pronto na tela de duelo.
+- Solo: o jogador escolhe o descarte do limite de mao e a ordem das cartas na videncia (a ordem vale tambem no PvP).
+- Testes: test:lesson (5) e test:pvp (31).

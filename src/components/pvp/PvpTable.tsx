@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Crown, Flag, Hand, Heart, Layers, MessageCircle, ScrollText, Shield, Skull, Swords, X } from 'lucide-react';
 import { AbilityActionMenu, type AbilityPromptAction } from '@/components/duel/AbilityActionMenu';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
+import { ChoiceDialog } from '@/components/duel/ChoiceDialog';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
 import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
 import { MulliganOverlay } from '@/components/duel/MulliganOverlay';
@@ -62,7 +63,6 @@ import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { handCastBlock, type PvpRoomView } from '@/engine/pvpPlay';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef } from '@/engine/types';
-import { PvpChoice } from './PvpChoice';
 import type { usePvpRoom } from './usePvpRoom';
 
 const EMOTES = ['Oi!', 'Boa jogada!', 'Pensando...', 'Opa!', 'Bom jogo!'];
@@ -733,7 +733,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       )}
 
       {/* Questions and reading */}
-      {choice && !choiceHidden && <PvpChoice key={state.pendingHandReveal?.id ?? state.pendingScry?.id} state={state} busy={busy} onAnswer={act} onHide={() => setChoiceHidden(true)} onRead={(card) => setSheet({ kind: 'READ', card, owner: 'Escolha' })} />}
+      {choice && !choiceHidden && <ChoiceDialog key={state.pendingHandReveal?.id ?? state.pendingScry?.id} state={state} busy={busy} onAnswer={(answer) => act({ action: 'answer', ...answer })} onHide={() => setChoiceHidden(true)} onRead={(card) => setSheet({ kind: 'READ', card, owner: 'Escolha' })} />}
       {menu && <AbilityActionMenu cardName={menu.name} actions={menu.actions} permId={menu.permId} onClose={() => setMenu(null)} />}
       {hover && !sheet && !ask && !menu && !room.opening && (
         <ArenaInspectOverlay narrow card={hover.card} seatName={hover.owner} stats={hover.perm && isPermanentCurrentlyCreature(state, hover.perm) ? arenaGetEffectiveStats(state, hover.perm) : undefined} counters={hover.perm?.counters} isToken={hover.perm?.isToken} />

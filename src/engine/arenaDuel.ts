@@ -1247,6 +1247,8 @@ export interface ArenaDuelState {
   online?: boolean;
   /** Somebody who took too long: this seat's questions are settled by what looks best. */
   absentSeatId?: SeatId;
+  /** Solo: the turn ends as soon as the open question is answered. */
+  endingTurn?: boolean;
   /** Online: picks waiting for the open question to be answered. */
   pickQueue?: Array<Omit<PendingHandReveal, 'id'>>;
   turnFlags: {
@@ -10598,6 +10600,30 @@ export function arenaBeginEndStep(state: ArenaDuelState): ArenaDuelState {
   return begun === state ? state : raiseTriggers(state, checkArenaWinner(begun));
 }
 
+/** Asks the active player what to discard down to the hand limit; the same state when nothing is asked. */
+export function arenaAskCleanup(state: ArenaDuelState): ArenaDuelState {
+  const seatId = state.activeSeatId;
+  const excess = arenaCleanupExcess(state);
+  // Cards from exile that expire now sit in the same hand: with them there, the engine picks.
+  if (excess === 0 || state.seats[seatId].hand.length !== excess + 7) return state;
+  const asked = askOwnHandPick(state, { viewerSeatId: seatId, targetSeatId: seatId, sourceCardName: 'Limite de 7 cartas na mão', action: 'OWN_DISCARD', remaining: excess });
+  return asked.pendingHandReveal ? asked : state;
+}
+
+/** The player's own turn ends: what is asked on the way out is answered before the next turn begins. */
+export function arenaEndTurn(state: ArenaDuelState): ArenaDuelState {
+  if (state.pendingHandReveal || state.pendingScry) return state;
+  const ended = arenaResolveWholeStack(arenaBeginEndStep(arenaResolveWholeStack(state)));
+  if (ended.winnerTeam) return ended;
+  const asked = arenaAskCleanup(ended);
+  return asked.pendingHandReveal || asked.pendingScry ? { ...asked, endingTurn: true } : arenaPassTurn(asked, true);
+}
+
+function goOnEndingTurn(state: ArenaDuelState): ArenaDuelState {
+  if (!state.endingTurn || state.pendingHandReveal || state.pendingScry) return state;
+  return arenaPassTurn({ ...state, endingTurn: undefined }, true);
+}
+
 export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): ArenaDuelState {
   // A step only ends with an empty stack (CR 500.2).
   state = arenaResolveWholeStack(state);
@@ -14303,7 +14329,9 @@ export function isCardEligibleForHandReveal(
  * Resolves an active opponent hand reveal modal (Thoughtseize, Duress, Zero, Deep-Cavern Bat, Peek, etc.).
  * Pass chosenHandIndex = null to finish without picking (when optional, reveal-only, or no legal cards exist).
  */
-export const arenaResolveHandReveal = settled((state: ArenaDuelState, chosen?: number | null) => {
+export const arenaResolveHandReveal = (state: ArenaDuelState, chosen?: number | null): ArenaDuelState => goOnEndingTurn(answerHandReveal(state, chosen));
+
+const answerHandReveal = settled((state: ArenaDuelState, chosen?: number | null) => {
   const rev = state.pendingHandReveal;
   if (rev?.action === 'OWN_OPTION') {
     return rev.options?.[chosen ?? -1] ? resumeScript({ ...state, pendingHandReveal: null }, chosen!) : state;
@@ -14390,12 +14418,14 @@ function resolveHandReveal(
  */
 export function arenaResolveScry(
   state: ArenaDuelState,
-  decisions: Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>
+  decisions: Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>,
+  /** Positions of the looked at cards, first the one that ends up above the others. */
+  order: number[] = []
 ): ArenaDuelState {
-  return raiseTriggers(state, resolveScry(state, decisions));
+  return goOnEndingTurn(raiseTriggers(state, resolveScry(state, decisions, order)));
 }
 
-function resolveScry(state: ArenaDuelState, decisions: Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>): ArenaDuelState {
+function resolveScry(state: ArenaDuelState, decisions: Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>, order: number[]): ArenaDuelState {
   const scry = state.pendingScry;
   if (!scry) return state;
   const seat = state.seats[scry.seatId];
@@ -14409,7 +14439,9 @@ function resolveScry(state: ArenaDuelState, decisions: Record<number, 'TOP' | 'B
   const toBottom: string[] = [];
   const toGy: string[] = [];
 
-  inspected.forEach((cid, idx) => {
+  const sequence = [...new Set([...order.filter((i) => Number.isInteger(i) && i >= 0 && i < count), ...inspected.keys()])];
+  sequence.forEach((idx) => {
+    const cid = inspected[idx];
     const choice = decisions[idx] ?? 'TOP';
     if (choice === 'GRAVEYARD' && scry.kind === 'SURVEIL') {
       toGy.push(extractCardId(cid));

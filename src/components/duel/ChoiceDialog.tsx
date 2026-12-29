@@ -61,12 +61,17 @@ function describe(rev: PendingHandReveal, rival: string, any: boolean): string {
   }
 }
 
+/** What `arenaResolveHandReveal` (answer) or `arenaResolveScry` (away, order) needs. */
+export type ChoiceAnswer = { answer: number | null } | { away: boolean[]; order: number[] };
+
 /** An effect stopped to ask this player something. It stays open until answered, but can step aside to show the table. */
-export function PvpChoice({ state, busy, onAnswer, onHide, onRead }: { state: ArenaDuelState; busy: boolean; onAnswer: (payload: Record<string, unknown>) => void; onHide: () => void; onRead: (card: CardDef) => void }) {
+export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state: ArenaDuelState; busy: boolean; onAnswer: (answer: ChoiceAnswer) => void; onHide: () => void; onRead: (card: CardDef) => void }) {
   const rev = state.pendingHandReveal;
   const scry = rev ? null : state.pendingScry;
   const [picked, setPicked] = useState<number | null>(null);
   const [away, setAway] = useState<boolean[]>([]);
+  /** Looked at cards as they will be on top, the next draw first. */
+  const [sequence, setSequence] = useState<number[]>(() => (rev ? [] : (scry?.cardIds ?? []).map((_, i) => i)));
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     playSfx('CLICK');
@@ -74,7 +79,7 @@ export function PvpChoice({ state, busy, onAnswer, onHide, onRead }: { state: Ar
   }, []);
   if (!rev && !scry) return null;
 
-  const answer = (index: number | null) => onAnswer({ action: 'answer', answer: index });
+  const answer = (index: number | null) => onAnswer({ answer: index });
   const read = (card: CardDef) => (
     <button type="button" onClick={() => onRead(card)} className="min-h-10 w-full rounded-lg text-sm font-bold text-slate-300 underline-offset-4 hover:text-white hover:underline">
       Ler
@@ -90,10 +95,14 @@ export function PvpChoice({ state, busy, onAnswer, onHide, onRead }: { state: Ar
     const bury = scry.kind === 'SURVEIL' ? 'Cemitério' : 'Fundo';
     text = `${scry.cardIds.length === 1 ? 'A carta do topo fica ou vai' : 'Cada carta do topo fica ou vai'} para o ${bury.toLowerCase()}?${scry.drawAfter ? ` Depois você compra ${scry.drawAfter}.` : ''}`;
     const side = (on: boolean) => `min-h-11 rounded-lg border text-sm font-bold ${on ? 'border-[#f2cf84] bg-[#c99a45] text-[#171005]' : 'border-white/20 bg-white/5 text-slate-200'}`;
+    const staying = sequence.filter((i) => !away[i]);
+    if (scry.cardIds.length > 1) text += ' A 1ª é a próxima que você compra.';
     body = (
       <ul className="flex flex-wrap justify-center gap-3">
-        {scry.cardIds.map((id, i) => {
+        {sequence.map((i) => {
+          const id = scry.cardIds[i];
           const card = cardOf(id);
+          const place = staying.indexOf(i);
           return (
             card && (
               <li key={`${id}_${i}`} className="w-36 space-y-1.5 sm:w-40">
@@ -105,6 +114,11 @@ export function PvpChoice({ state, busy, onAnswer, onHide, onRead }: { state: Ar
                     </button>
                   ))}
                 </div>
+                {scry.cardIds.length > 1 && (
+                  <button type="button" disabled={place <= 0} onClick={() => setSequence([i, ...sequence.filter((j) => j !== i)])} className="min-h-10 w-full rounded-lg text-sm font-bold text-[#f2cf84] disabled:text-slate-400">
+                    {place < 0 ? 'Sai do topo' : place === 0 ? '1ª do topo' : `${place + 1}ª: pôr em 1º`}
+                  </button>
+                )}
                 {read(card)}
               </li>
             )
@@ -113,7 +127,7 @@ export function PvpChoice({ state, busy, onAnswer, onHide, onRead }: { state: Ar
       </ul>
     );
     footer = (
-      <GameButton variant="primary" disabled={busy} onClick={() => onAnswer({ action: 'answer', away: scry.cardIds.map((_, i) => Boolean(away[i])) })}>
+      <GameButton variant="primary" disabled={busy} onClick={() => onAnswer({ away: scry.cardIds.map((_, i) => Boolean(away[i])), order: sequence })}>
         Confirmar
       </GameButton>
     );

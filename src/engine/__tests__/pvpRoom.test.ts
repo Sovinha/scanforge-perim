@@ -349,6 +349,39 @@ async function main() {
         assert.deepEqual(o.state().seats[who].deck, ['mountain#b', 'mountain#c', 'shivan-dragon#top']);
       }
     }],
+    ['Vidência: a ordem do topo vem de quem escolheu, e lixo no pedido não muda o grimório', async () => {
+      const deck = ['shivan-dragon#a', 'mountain#b', 'mountain#c', 'mountain#d'];
+      for (const [order, expected] of [
+        [[2, 0], ['mountain#c', 'shivan-dragon#a', 'mountain#d', 'mountain#b']],
+        [undefined, ['shivan-dragon#a', 'mountain#c', 'mountain#d', 'mountain#b']],
+        [[2, 2, 99, -1, 'x', null], ['mountain#c', 'shivan-dragon#a', 'mountain#d', 'mountain#b']],
+        ['2,0', ['shivan-dragon#a', 'mountain#c', 'mountain#d', 'mountain#b']],
+      ] as const) {
+        const o = await openRoom();
+        o.table({}, { deck: [...deck] });
+        o.room.state = { ...o.state(), pendingScry: { id: 'v', seatId: 'AI_1', sourceCardName: 'Teste', kind: 'SCRY', cardIds: deck.slice(0, 3) } };
+        o.room.waiting = { kind: 'CHOICE', slot: 2, since: Date.now() } as never;
+        const done = await o.bia({ action: 'answer', away: [false, true, false], order });
+        assert.equal(done.status, 200, done.error);
+        assert.deepEqual(o.state().seats.AI_1.deck, expected, JSON.stringify(order));
+      }
+    }],
+    ['Convite: quem abre o link vê quem chamou, e só enquanto a sala espera', async () => {
+      const { readInvite } = await import('../pvpRooms');
+      const { getLoanDeck, LOAN_DECKS } = await import('../loanDecks');
+      const { expandMainDeckIds } = await import('../matchSeries');
+      const mine = legalDeck();
+      const host = await call({ action: 'create', playerName: 'Ana', seriesFormat: 'BO3', ...mine });
+      const code = host.room!.code;
+      const invite = readInvite(` ${code.toLowerCase()} `)!;
+      assert.deepEqual([invite.code, invite.open, invite.hostName, invite.formatId, invite.seriesFormat], [code, true, 'Ana', mine.formatId, 'BO3']);
+      assert.ok(!JSON.stringify(invite).includes(host.token!), 'o convite não leva o acesso à cadeira');
+      const loan = getLoanDeck(LOAN_DECKS[0].id, mine.formatId as never)!;
+      const guest = await call({ action: 'join', code, playerName: 'Bia', deckCardIds: expandMainDeckIds(loan), sideboardCardIds: [], commanderCardId: loan.commanderCardId });
+      assert.equal(guest.status, 200, guest.error);
+      assert.equal(readInvite(code)!.open, false);
+      for (const bad of [undefined, '', 'NADA00', ['a', 'b'], { a: 1 }]) assert.equal(readInvite(bad), null);
+    }],
     ['Cada jogador descarta: um depois do outro, cada um escolhe a sua', async () => {
       const o = await openRoom();
       const lili = id('Liliana of the Veil');

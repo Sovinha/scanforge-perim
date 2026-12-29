@@ -1,32 +1,25 @@
-'use client';
+import type { Metadata } from 'next';
+import { PvpArena } from '@/components/pvp/PvpArena';
+import { readInvite } from '@/engine/pvpRooms';
 
-import { Suspense, useEffect } from 'react';
-import { useSearchParams } from 'next/navigation';
-import { PvpLobby, PvpWaitingRoom } from '@/components/pvp/PvpLobby';
-import { PvpTable } from '@/components/pvp/PvpTable';
-import { usePvpRoom } from '@/components/pvp/usePvpRoom';
-import { playSfx } from '@/engine/sfx';
-
-function PvpArena() {
-  const invite = (useSearchParams().get('room') ?? '').trim().toUpperCase();
-  const pvp = usePvpRoom();
-  const { room } = pvp;
-  const started = room !== null && room.status !== 'WAITING';
-
-  useEffect(() => {
-    if (started) playSfx('PORTAL');
-  }, [started]);
-
-  if (pvp.resuming) return <p className="p-8 text-center text-base text-slate-300">Abrindo o PvP</p>;
-  if (!room) return <PvpLobby invite={invite} busy={pvp.busy} error={pvp.error} onEnter={(payload) => void pvp.send(payload)} />;
-  if (!room.state) return <PvpWaitingRoom room={room} onLeave={() => void pvp.leave()} />;
-  return <PvpTable pvp={pvp} room={room} state={room.state} />;
+interface Props {
+  searchParams: Promise<{ room?: string | string[] }>;
 }
 
-export default function PvpPage() {
-  return (
-    <Suspense>
-      <PvpArena />
-    </Suspense>
-  );
+/** Whoever receives the link sees who is calling, before opening it. */
+export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
+  const { room } = await searchParams;
+  const invite = readInvite(room);
+  const title = invite?.open ? `${invite.hostName} te chamou para um duelo` : 'PvP online | ScanForge';
+  const description = invite?.open
+    ? `Partida de Magic em ${invite.formatLabel}, no navegador e de graça. Não precisa de deck: o site empresta um.`
+    : 'Jogue Magic contra outras pessoas pelo navegador, de graça. Não precisa de deck: o site empresta um.';
+  // A page with its own openGraph loses the image of the root, so it is named here.
+  const images = [{ url: '/opengraph-image', width: 1200, height: 630 }];
+  return { title, description, openGraph: { title, description, images, type: 'website', locale: 'pt_BR', siteName: 'ScanForge' }, twitter: { card: 'summary_large_image', title, description, images } };
+}
+
+export default async function PvpPage({ searchParams }: Props) {
+  const { room } = await searchParams;
+  return <PvpArena invite={readInvite(room)} />;
 }

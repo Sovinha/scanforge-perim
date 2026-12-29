@@ -2,14 +2,15 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Copy, Link2, Swords, Users } from 'lucide-react';
+import { Copy, Link2, MessageCircle, Share2, Swords, Users } from 'lucide-react';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
 import { NamePlate } from '@/components/ui/ManaPentagon';
 import { PageHero } from '@/components/ui/PageHero';
 import { getDynamicCardRecord, isBuiltInCard } from '@/engine/dynamicCards';
 import { getDeckFormatIssue, MTG_FORMATS, MTG_FORMATS_BY_ID, type MtgFormatId } from '@/engine/formats';
+import { getLoanDeck, hasSpells, LOAN_DECKS } from '@/engine/loanDecks';
 import { expandMainDeckIds, expandSideboardEntries, type MatchSeriesFormat } from '@/engine/matchSeries';
-import type { PvpLobbyRoom, PvpRoomView } from '@/engine/pvpPlay';
+import type { PvpInvite, PvpLobbyRoom, PvpRoomView } from '@/engine/pvpPlay';
 import { useAccount } from '@/store/useAccount';
 import { useGameStore } from '@/store/useGameStore';
 
@@ -29,8 +30,8 @@ export function PvpLobby({
   error,
   onEnter,
 }: {
-  /** Room code that came in the link. */
-  invite: string;
+  /** The room of the link, when it came from one. */
+  invite: PvpInvite | null;
   busy: boolean;
   error: string | null;
   onEnter: (payload: Record<string, unknown>) => void;
@@ -39,11 +40,10 @@ export function PvpLobby({
   const activeDeckId = useGameStore((s) => s.activeDeckId);
   const { user, open: openAccount, status } = useAccount();
   const [deckId, setDeckId] = useState<string | null>(null);
-  const deck = decks.find((d) => d.id === (deckId ?? activeDeckId)) ?? decks[0];
   const [name, setName] = useState('');
-  const [pickedFormat, setPickedFormat] = useState<MtgFormatId | null>(null);
+  const [pickedFormat, setPickedFormat] = useState<MtgFormatId | null>(invite?.open ? invite.formatId : null);
   const [series, setSeries] = useState<MatchSeriesFormat>('BO1');
-  const [code, setCode] = useState(invite);
+  const [code, setCode] = useState('');
   const [lobby, setLobby] = useState<{ rooms: PvpLobbyRoom[]; playing: number } | null>(null);
 
   useEffect(() => setName(localStorage.getItem(NAME_KEY) ?? ''), []);
@@ -58,11 +58,17 @@ export function PvpLobby({
     return () => window.clearInterval(timer);
   }, []);
 
-  const issues = useMemo(() => new Map(MTG_FORMATS.map((f) => [f.id, getDeckFormatIssue(deck?.entries ?? [], f.id, deck?.commanderCardId)])), [deck]);
+  // Whoever has no deck to play with yet starts with a borrowed one.
+  const favourite = decks.find((d) => d.id === activeDeckId) ?? decks[0];
+  const usable = hasSpells(favourite) && !(invite?.open && getDeckFormatIssue(favourite.entries, invite.formatId, favourite.commanderCardId));
+  const chosenId = deckId ?? (usable ? favourite.id : LOAN_DECKS[0].id);
+  const own = decks.find((d) => d.id === chosenId);
+  const issues = useMemo(() => new Map(MTG_FORMATS.map((f) => [f.id, own ? getDeckFormatIssue(own.entries, f.id, own.commanderCardId) : undefined])), [own]);
   const formatId = pickedFormat ?? MTG_FORMATS.find((f) => !issues.get(f.id))?.id ?? 'STANDARD';
   const issue = issues.get(formatId);
 
-  const enter = (payload: Record<string, unknown>) => {
+  const enter = (payload: Record<string, unknown>, playIn: MtgFormatId = formatId) => {
+    const deck = own ?? getLoanDeck(chosenId, playIn);
     const deckCardIds = expandMainDeckIds(deck);
     const sideboardCardIds = expandSideboardEntries(deck?.sideboard);
     const imported = [...new Set([...deckCardIds, ...sideboardCardIds, ...(deck?.commanderCardId ? [deck.commanderCardId] : [])])].filter((id) => id.startsWith('sf_') && !isBuiltInCard(id));
@@ -93,6 +99,22 @@ export function PvpLobby({
         </p>
       )}
 
+      {invite && !invite.open && <p className="rounded-lg border border-amber-300/40 bg-amber-950/40 px-4 py-2.5 text-base text-amber-100">O convite de {invite.hostName} já foi usado. Peça um novo link ou jogue com quem estiver no site.</p>}
+      {invite?.open && (
+        <GamePanel className="flex flex-wrap items-center justify-between gap-4 border-[#d6a954]/70 p-5">
+          <div className="min-w-0">
+            <h2 className="font-display text-2xl font-extrabold text-[#fbeecb]">{invite.hostName} te chamou para um duelo</h2>
+            <p className="text-base text-slate-200">
+              {invite.formatLabel}, {seriesLabel(invite.seriesFormat).toLowerCase()}. {own ? `Você joga com ${own.name}.` : 'Você joga com um deck emprestado; troque abaixo se quiser.'}
+            </p>
+            {issues.get(invite.formatId) && <p className="text-sm text-amber-200">Seu deck não vale neste formato: escolha outro abaixo.</p>}
+          </div>
+          <GameButton variant="primary" size="lg" disabled={busy || Boolean(issues.get(invite.formatId))} onClick={() => enter({ action: 'join', code: invite.code }, invite.formatId)}>
+            <Swords className="h-5 w-5" /> Aceitar o duelo
+          </GameButton>
+        </GamePanel>
+      )}
+
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <GamePanel className="space-y-4 p-5">
           <NamePlate>Você</NamePlate>
@@ -115,12 +137,23 @@ export function PvpLobby({
           )}
           <label className="block space-y-1.5">
             <span className="text-sm font-semibold text-slate-200">Deck</span>
-            <select value={deck?.id} onChange={(e) => setDeckId(e.target.value)} className={FIELD}>
-              {decks.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
+            <select value={chosenId} onChange={(e) => setDeckId(e.target.value)} className={FIELD}>
+              {decks.filter(hasSpells).length > 0 && (
+                <optgroup label="Seus decks">
+                  {decks.filter(hasSpells).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              <optgroup label="Decks emprestados, prontos para jogar">
+                {LOAN_DECKS.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
           <div className="space-y-1.5">
@@ -202,7 +235,7 @@ export function PvpLobby({
                     </p>
                     {blocked && <p className="text-sm text-amber-200">Seu deck não vale neste formato.</p>}
                   </div>
-                  <GameButton disabled={busy || Boolean(blocked)} onClick={() => enter({ action: 'join', code: r.code })}>
+                  <GameButton disabled={busy || Boolean(blocked)} onClick={() => enter({ action: 'join', code: r.code }, r.formatId)}>
                     <Swords className="h-4 w-4" /> Jogar
                   </GameButton>
                 </li>
@@ -218,6 +251,8 @@ export function PvpLobby({
 export function PvpWaitingRoom({ room, onLeave }: { room: PvpRoomView; onLeave: () => void }) {
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}/pvp?room=${room.code}`;
+  const message = `Te desafio para um duelo de Magic no ScanForge. Não precisa de deck, é só abrir: ${link}`;
+  const canShare = typeof navigator.share === 'function';
   return (
     <div className="mx-auto max-w-xl px-4 py-8">
       <GamePanel className="space-y-5 p-6 text-center">
@@ -232,6 +267,19 @@ export function PvpWaitingRoom({ room, onLeave }: { room: PvpRoomView; onLeave: 
         </p>
         <p className="rounded-xl border border-[#d6a954]/50 bg-black/60 py-4 font-mono text-3xl font-black tracking-[0.3em] text-[#f5d58d]">{room.code}</p>
         <div className="flex flex-wrap justify-center gap-3">
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(message)}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#1f7a4d] px-4 font-display text-base font-bold text-white hover:bg-[#25935d]"
+          >
+            <MessageCircle className="h-4 w-4" /> Mandar no WhatsApp
+          </a>
+          {canShare && (
+            <GameButton onClick={() => void navigator.share({ title: 'Duelo no ScanForge', text: message }).catch(() => undefined)}>
+              <Share2 className="h-4 w-4" /> Compartilhar
+            </GameButton>
+          )}
           <GameButton variant="primary" onClick={() => void navigator.clipboard?.writeText(link).then(() => setCopied(true))}>
             <Copy className="h-4 w-4" /> {copied ? 'Link copiado' : 'Copiar link'}
           </GameButton>

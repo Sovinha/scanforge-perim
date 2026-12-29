@@ -16,6 +16,8 @@ import {
 } from '@/engine/quests';
 import { playSfx } from '@/engine/sfx';
 import { CUPS_BY_ID, PERIM_CUPS } from '@/engine/tournament';
+import { hasSpells } from '@/engine/loanDecks';
+import { LESSON_DONE_KEY } from '@/engine/lesson';
 import { useGameStore } from '@/store/useGameStore';
 import { getRegionMapArtUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
@@ -76,6 +78,11 @@ export default function DashboardPage() {
   const exportSaveJson = useGameStore((state) => state.exportSaveJson);
   const importSaveJson = useGameStore((state) => state.importSaveJson);
   const resetSave = useGameStore((state) => state.resetSave);
+
+  /** Known only in the browser. Somebody with no wins and no deck starts by learning. */
+  const [taught, setTaught] = useState(true);
+  useEffect(() => setTaught(localStorage.getItem(LESSON_DONE_KEY) !== null), []);
+  const isNew = !taught && totalDuelWins === 0 && !decks.some(hasSpells);
 
   const [toast, setToast] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -163,8 +170,11 @@ export default function DashboardPage() {
         description={`${levelInfo.rankTitle}, nível ${levelInfo.level}. Seu deck ativo é ${activeDeck?.name ?? 'o inicial'}.`}
       >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-          <Link href="/duel" onClick={() => playSfx('PORTAL')} className={CTA_CLASS}>
-            Jogar agora
+          <Link href={isNew ? '/duel?learn=1' : '/duel'} onClick={() => playSfx('PORTAL')} className={CTA_CLASS}>
+            {isNew ? 'Aprender jogando' : 'Jogar agora'}
+          </Link>
+          <Link href={isNew ? '/duel' : '/duel?learn=1'} onClick={() => playSfx('CLICK')} className="inline-flex min-h-11 items-center font-semibold text-slate-100 underline-offset-4 hover:underline">
+            {isNew ? 'Já sei jogar' : 'Partida guiada'}
           </Link>
           <div className="w-56">
             <p className="mb-1.5 flex justify-between text-sm text-slate-200">

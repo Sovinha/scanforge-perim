@@ -53,6 +53,7 @@ import {
   canCastSpellAtTarget,
   getSpellAim,
   getArenaPermanentCardDef,
+  arenaEndTurn,
   arenaPassTurn,
   arenaLandsAllowed,
   arenaAbilityTax,
@@ -2938,6 +2939,7 @@ export function arenaSmartAutoStep(
 
   while (guard < 6 && !next.winnerTeam && next.activeSeatId === 'PLAYER') {
     guard += 1;
+    if (next.pendingHandReveal || next.pendingScry) break;
     // Whatever is on the stack resolves before anything else is automated.
     if (next.stack.length > 0) break;
 
@@ -2978,7 +2980,7 @@ export function arenaSmartAutoStep(
       !hasUsefulPlayerAction(next)
     ) {
       fullPasses += 1;
-      next = arenaFastForwardAiTurns(arenaPassTurn(next)).state;
+      next = arenaFastForwardAiTurns(arenaEndTurn(next)).state;
       continue;
     }
 

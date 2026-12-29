@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useRef } from 'react';
 import { getRulesLines } from '@/engine/abilityText';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
@@ -52,6 +53,14 @@ export function ArenaInspectOverlay({
   narrow = false,
   action,
 }: ArenaInspectOverlayProps) {
+  const close = useRef(onCloseMobile);
+  close.current = onCloseMobile;
+  useEffect(() => {
+    if (!touch) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close.current?.();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [touch]);
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
     hasShieldCounter,
     rulesId: card.rulesId,

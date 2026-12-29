@@ -12,7 +12,9 @@ import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import type { RankedStatus } from '@/engine/ranked';
 import { getPlaymatArtUrl, getRivalPortraitUrl, getScryfallArtCropByExactName, getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
+import { hasSpells, LOAN_DECKS } from '@/engine/loanDecks';
 import type { DeckArchetype, NpcDef } from '@/engine/types';
+import { useGameStore } from '@/store/useGameStore';
 import { PANEL, ProgressBar, SectionTitle } from '@/components/career/careerUi';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
@@ -108,6 +110,7 @@ export interface DuelLobbyProps {
 }
 
 export function DuelLobby(p: DuelLobbyProps) {
+  const cloneDeck = useGameStore((s) => s.cloneArchetypeToDeck);
   const fixed = p.ranked || Boolean(p.cup);
   const table = fixed ? '1V1' : p.table;
   const level = p.ranked ? (p.rankedStatus.aiDifficultyStars as DuelDifficulty) : p.difficulty;
@@ -225,6 +228,24 @@ export function DuelLobby(p: DuelLobbyProps) {
               );
             })}
           </ul>
+          {!p.decks.some(hasSpells) && (
+            <div className="mt-4 space-y-3 rounded-lg bg-amber-300/10 p-4 ring-1 ring-amber-300/40">
+              <p className="text-base leading-relaxed text-amber-50">
+                Seu deck ainda só tem terrenos. Pegue um pronto para jogar já, ou{' '}
+                <Link href="/duel?learn=1" className="font-semibold text-[#f2cf84] hover:text-white">
+                  aprenda em uma partida guiada
+                </Link>
+                .
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {LOAN_DECKS.map((d) => (
+                  <button key={d.id} type="button" onClick={click(() => cloneDeck(d.archetypeId))} className="min-h-11 rounded-lg border border-white/20 bg-black/40 px-3 text-left text-sm font-semibold text-white hover:border-[#d6a954]">
+                    {d.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className="mt-5">
             <Group title="Formato" note={playable && format ? `${format.label}: ${format.rulesSummary.replace(/ · (.)/g, (_, c: string) => `, ${c.toLowerCase()}`).replace(/(\d+) HP/, '$1 de vida')}` : undefined}>

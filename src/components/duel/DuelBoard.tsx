@@ -148,7 +148,7 @@ import {
   canUseLoyaltyNow,
   arenaFlipCoin,
   arenaGetEffectiveStats,
-  arenaPassTurn,
+  arenaEndTurn,
   arenaPlayLand,
   arenaPlayerKeepHand,
   arenaPlayerTakeLondonMulligan,
@@ -170,7 +170,6 @@ import {
   getProducibleManaColors,
   getFilterOutputs,
   getManaFilter,
-  isCardEligibleForHandReveal,
   isEquipmentCard,
   type ArenaDuelState,
   type ArenaFormat,
@@ -233,6 +232,9 @@ import { getRankedStatus } from '@/engine/ranked';
 import type { CardDef, ManaColor, NpcDef, ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
+import { LessonEnd, LessonPanel } from './LessonPanel';
+import { LESSON_DONE_KEY, createLesson, lessonLearned, lessonTip, type LessonTopic } from '@/engine/lesson';
+import { ChoiceDialog, type ChoiceAnswer } from './ChoiceDialog';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
 import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
 import { LoyaltySheet } from '@/components/duel/LoyaltyUi';
@@ -420,6 +422,8 @@ export function DuelBoard() {
   const isDraftMode = searchParams.get('draftMode') === '1';
   const isCareerMode = searchParams.get('careerMode') === '1';
   const isAutoStart = searchParams.get('autostart') === '1';
+  const isLesson = searchParams.get('learn') === '1';
+  const [learned, setLearned] = useState<LessonTopic[]>([]);
   const draftAutoStartedRef = useRef(false);
   const paramAutoStartedRef = useRef(false);
 
@@ -534,9 +538,8 @@ export function DuelBoard() {
   );
   const [pendingModalSpell, setPendingModalSpell] = useState<(SpellCast & { modes: SpellModeChoice[] }) | null>(null);
   const [pendingX, setPendingX] = useState<PendingX | null>(null);
-  const [scryDecisions, setScryDecisions] = useState<
-    Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>
-  >({});
+  /** Looking at the table before answering what an effect asks. */
+  const [choiceHidden, setChoiceHidden] = useState(false);
 
   const [arena, setArena] = useState<ArenaDuelState | null>(null);
   const [targetSeatId, setTargetSeatId] = useState<SeatId>('AI_1');
@@ -1169,6 +1172,12 @@ export function DuelBoard() {
 
   useEffect(() => {
     if (!arena?.winnerTeam) return;
+    if (isLesson) {
+      // It teaches: no gold, no history, no defeat.
+      playSfx(arena.winnerTeam === 'A' ? 'VICTORY' : 'DEFEAT');
+      if (arena.winnerTeam === 'A') localStorage.setItem(LESSON_DONE_KEY, '1');
+      return;
+    }
     setShowModal(true);
     setShowLastPlays(false);
     setEndLogCopied(false);
@@ -1255,6 +1264,7 @@ export function DuelBoard() {
     arena,
     isCareerMode,
     isDraftMode,
+    isLesson,
     isRankedMode,
     recordDuelDefeat,
     recordRankedResult,
@@ -1449,6 +1459,26 @@ export function DuelBoard() {
     playSfx('PORTAL');
   };
 
+  const startLesson = () => {
+    setLearned([]);
+    setSelectedAttackers([]);
+    setSelectedBlockerId(null);
+    setPlayerBlockPairs([]);
+    setPendingTarget(null);
+    setAutoPrefs(DEFAULT_AUTOMATION_PREFS);
+    setTargetSeatId('AI_1');
+    setMobileFocusSeatId('AI_1');
+    setArena(createLesson());
+    playSfx('PORTAL');
+  };
+  useEffect(() => {
+    if (isLesson && !arena) startLesson();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLesson, arena]);
+  useEffect(() => {
+    if (isLesson && arena) setLearned((before) => lessonLearned(arena, before));
+  }, [isLesson, arena]);
+
   useEffect(() => {
     if (!isDraftMode || arena || draftAutoStartedRef.current) return;
     const dState = loadDraftState().draft;
@@ -1580,6 +1610,8 @@ export function DuelBoard() {
     setPendingTarget(null);
     const blocked = arenaAssignBlockers(arena, playerBlockPairs);
     const resolved = arenaResolveCombat(blocked);
+    // Blocks and damage happen in one step here: afterwards the table no longer shows who blocked.
+    if (isLesson) setLearned((before) => lessonLearned(blocked, before));
     setPlayerBlockPairs([]);
     setSelectedBlockerId(null);
     setAiStage('END_TURN');
@@ -1742,7 +1774,7 @@ export function DuelBoard() {
         // Smart Priority: skip empty combat automatically and pass smoothly to paced AI turn!
         setAiStage('LAND');
         setAiCasts(0);
-        setArena(arenaPassTurn(arena));
+        setArena(arenaEndTurn(arena));
         return;
       }
       setArena(
@@ -1783,7 +1815,22 @@ export function DuelBoard() {
 
     setAiStage('LAND');
     setAiCasts(0);
-    setArena(arenaPassTurn(arena));
+    setArena(arenaEndTurn(arena));
+  };
+
+  const isChoosing = Boolean(
+    arena && !arena.winnerTeam && (arena.pendingHandReveal ? arena.pendingHandReveal.viewerSeatId === 'PLAYER' : arena.pendingScry?.seatId === 'PLAYER')
+  );
+  const answerChoice = (choice: ChoiceAnswer) => {
+    if (!arena) return;
+    playSfx('SPELL');
+    setChoiceHidden(false);
+    if ('answer' in choice) {
+      setArena(arenaResolveHandReveal(arena, choice.answer));
+      return;
+    }
+    const gone = arena.pendingScry?.kind === 'SURVEIL' ? 'GRAVEYARD' : 'BOTTOM';
+    setArena(arenaResolveScry(arena, Object.fromEntries(choice.away.map((away, i) => [i, away ? gone : 'TOP'])), choice.order));
   };
 
   const mustAttack = arena ? arenaForcedAttackers(arena, 'PLAYER') : 0;
@@ -1803,7 +1850,7 @@ export function DuelBoard() {
     setPendingTarget(null);
     setAiStage('LAND');
     setAiCasts(0);
-    setArena(arenaPassTurn(arena));
+    setArena(arenaEndTurn(arena));
   };
 
   const handleSkipAiTurn = () => {
@@ -4442,7 +4489,9 @@ export function DuelBoard() {
       )}
 
       {!arena ? (
-        storyChapter ? (
+        isLesson ? (
+        <p className="p-8 text-center text-base text-slate-300">Preparando a mesa</p>
+        ) : storyChapter ? (
         <div className="relative min-h-[calc(100dvh-100px)] overflow-hidden rounded-[10px] border border-[#c99a45]/60 p-5 sm:p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.88)] flex flex-col items-center justify-center">
           <PlaymatBackdrop
             theme={storyChapter.playmatTheme}
@@ -5041,6 +5090,22 @@ export function DuelBoard() {
             )}
           </div>
 
+          {isLesson && !arena.winnerTeam && (
+            <LessonPanel
+              learned={learned}
+              tip={lessonTip(arena, {
+                learned,
+                attackers: selectedAttackers.length,
+                blocking: isPlayerBlocking,
+                blockerPicked: selectedBlockerId !== null,
+                blocks: playerBlockPairs.length,
+                canBlock: playerHasLegalBlocker(arena),
+                aiming: Boolean(pendingTarget),
+                canRespond: canRespondToEnemyStack,
+              })}
+            />
+          )}
+
           {/* Actions: next to the hand on desktop, a bar under the table on phones */}
           <div className="z-40 flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-t border-white/10 bg-well px-2 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] board:absolute board:bottom-3 board:right-3 board:w-[236px] board:flex-col short:bottom-2 short:right-2 short:w-[200px] short:gap-1.5 board:items-center board:gap-2 board:border-0 board:bg-transparent board:p-0">
             {actionPrompt && (
@@ -5523,6 +5588,8 @@ export function DuelBoard() {
           )}
         </div>
       )}
+
+      {isLesson && arena?.winnerTeam && <LessonEnd won={arena.winnerTeam === 'A'} learned={learned} onAgain={startLesson} />}
 
       {/* Victory / Defeat Modal */}
       {arena?.winnerTeam && showModal && (
@@ -6172,275 +6239,24 @@ export function DuelBoard() {
         </div>
       )}
 
-      {/* Interactive Scry / Surveil Modal (Vidência N / Vigiar N) */}
-      {arena?.pendingScry &&
-        arena.pendingScry.seatId === 'PLAYER' &&
-        (() => {
-          const scry = arena.pendingScry!;
-          const isSurveil = scry.kind === 'SURVEIL';
-          return (
-            <div className="fixed inset-0 z-[83] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-              <div className="w-full max-w-2xl rounded-2xl border border-sky-400/70 bg-well/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                  <div>
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-sky-300">
-                      🔮 {isSurveil ? 'Vigiar' : 'Vidência'} {scry.cardIds.length} ·{' '}
-                      {scry.sourceCardName}
-                    </p>
-                    <h3 className="font-display text-base font-extrabold text-white">
-                      Escolha onde colocar o topo do grimório
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playSfx('SPELL');
-                      setArena(arenaResolveScry(arena, scryDecisions));
-                      setScryDecisions({});
-                    }}
-                    className="rounded-lg border border-sky-300/70 bg-sky-500/25 px-4 py-2 font-display text-xs font-extrabold text-sky-100 hover:bg-sky-500/40"
-                  >
-                    ✓ Confirmar{scry.drawAfter ? ` e Comprar ${scry.drawAfter}` : ''}
-                  </button>
-                </div>
-                <div className="mt-4 flex flex-wrap justify-center gap-3">
-                  {scry.cardIds.map((cid, idx) => {
-                    const card = CARDS_BY_ID.get(extractCardId(cid));
-                    if (!card) return null;
-                    const choice = scryDecisions[idx] ?? 'TOP';
-                    const imgUrl = getScryfallCardImageUrl(card.id, 'normal');
-                    return (
-                      <div
-                        key={`${cid}_${idx}`}
-                        data-hover-card-id={card.id}
-                        className="flex w-[148px] flex-col overflow-hidden rounded-xl border border-white/20 bg-[#0d1424]"
-                      >
-                        <div className="relative aspect-[488/680] w-full bg-[#090d16]">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={imgUrl ?? MTG_CARD_BACK_SVG}
-                            alt={card.name}
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-1 p-1.5">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setScryDecisions((prev) => ({ ...prev, [idx]: 'TOP' }))
-                            }
-                            className={`rounded py-1 font-mono text-[10px] font-black ${
-                              choice === 'TOP'
-                                ? 'bg-sky-500 text-white'
-                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                            }`}
-                          >
-                            ⬆️ Topo
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setScryDecisions((prev) => ({
-                                ...prev,
-                                [idx]: isSurveil ? 'GRAVEYARD' : 'BOTTOM',
-                              }))
-                            }
-                            className={`rounded py-1 font-mono text-[10px] font-black ${
-                              choice !== 'TOP'
-                                ? 'bg-amber-500 text-[#0a0d13]'
-                                : 'bg-white/10 text-slate-300 hover:bg-white/20'
-                            }`}
-                          >
-                            {isSurveil ? '⚰️ Cem.' : '⬇️ Fundo'}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
-
-      {/* Interactive Opponent Hand Reveal Modal (Thoughtseize, Duress, Zero, Deep-Cavern Bat, Peek, etc.) */}
-      {arena?.pendingHandReveal &&
-        arena.pendingHandReveal.viewerSeatId === 'PLAYER' &&
-        (() => {
-          const rev = arena.pendingHandReveal!;
-          const targetSeat = arena.seats[rev.targetSeatId];
-          if (!targetSeat) return null;
-          const pile = (idx: number) => (idx < (rev.pileSize ?? 0) ? 1 : 2);
-          const handEntries = (rev.cards ?? targetSeat.hand).map((hid, idx) => {
-            const card = CARDS_BY_ID.get(extractCardId(hid));
-            const eligible = card
-              ? isCardEligibleForHandReveal(card, rev.action)
-              : false;
-            return { hid, idx, card, eligible };
-          });
-          if (rev.action === 'OWN_OPTION') {
-            return (
-              <div className="fixed inset-0 z-[82] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-                <div
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label={rev.sourceCardName}
-                  className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-400/70 bg-well/98 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.92)]"
-                >
-                  <p className="text-[13px] font-bold text-amber-300">{rev.sourceCardName}</p>
-                  <h3 className="mt-1 text-[15px] font-bold leading-snug text-white">
-                    <ManaText text={rev.title ?? 'Escolha uma opção.'} />
-                  </h3>
-                  <div className="mt-3 space-y-2">
-                    {(rev.options ?? []).map((option, i) => (
-                      <button
-                        key={`${option.label}_${i}`}
-                        type="button"
-                        data-hover-card-id={option.cardId}
-                        onClick={() => {
-                          playSfx('CLICK');
-                          setArena(arenaResolveHandReveal(arena, i));
-                        }}
-                        className="w-full rounded-xl border border-amber-400/45 bg-amber-500/10 p-3 text-left text-[14px] leading-snug text-slate-100 hover:border-amber-300 hover:bg-amber-500/20"
-                      >
-                        <ManaText text={option.label} />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            );
-          }
-          const hasAnyEligible = handEntries.some((e) => e.eligible);
-          const own = rev.action.startsWith('OWN_');
-          const actionVerb =
-            rev.action === 'EXILE_NONLAND'
-              ? 'exilar'
-              : rev.action === 'REVEAL_ONLY'
-                ? 'observar'
-                : 'fazer descartar';
-          const filterLabel =
-            rev.action === 'DISCARD_NONCREATURE_NONLAND'
-              ? 'não-criatura e não-terreno'
-              : 'não-terreno';
-
-          return (
-            <div className="fixed inset-0 z-[82] flex items-center justify-center bg-black/75 p-3 sm:p-5 backdrop-blur-sm">
-              <div className="w-full max-w-4xl rounded-2xl border border-amber-400/70 bg-well/98 p-4 sm:p-5 shadow-[0_28px_80px_rgba(0,0,0,0.95)]">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-                  <div>
-                    <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
-                      {own ? 'Sua escolha' : '👁️ Mão Revelada'} · {rev.sourceCardName}
-                    </p>
-                    <h3 className="font-display text-base sm:text-lg font-extrabold text-white">
-                      {rev.zone ? { LIBRARY: 'Seu grimório', HAND: 'Sua mão', GRAVEYARD: 'Seu cemitério', ANY_GRAVEYARD: 'Cemitérios', OPPONENT_GRAVEYARD: 'Cemitério do rival', LOOKED: 'Topo do seu grimório' }[rev.zone] : rev.cards ? 'Topo do seu grimório' : own ? 'Sua mão' : `Mão de ${targetSeat.name}`} ({handEntries.length}{' '}
-                      {handEntries.length === 1 ? 'carta' : 'cartas'})
-                    </h3>
-                    <p className="mt-0.5 text-xs text-slate-300">
-                      {rev.action === 'OWN_PILE'
-                        ? 'O rival separou as cartas em duas pilhas. Toque na pilha que vai para a sua mão; a outra vai para o cemitério.'
-                        : own
-                        ? `Escolha ${rev.remaining === 1 ? '1 carta' : `${rev.remaining} cartas, uma de cada vez,`} para ${
-                            rev.action === 'OWN_DISCARD'
-                              ? 'descartar'
-                              : rev.action === 'OWN_ZONE'
-                                ? { HAND: 'pôr na mão', BATTLEFIELD: 'pôr no campo', BATTLEFIELD_TAPPED: 'pôr no campo, virada', EXILE: 'exilar', LIBRARY_BOTTOM: 'pôr no fundo do grimório', LIBRARY_TOP: 'pôr no topo do grimório', LIBRARY_SHUFFLE: 'embaralhar no grimório', GRAVEYARD: 'pôr no cemitério' }[rev.to ?? 'HAND']
-                              : rev.action === 'OWN_TO_TOP'
-                                ? 'pôr no topo do grimório'
-                                : rev.action === 'OWN_LOOKED'
-                                ? 'pôr na mão'
-                                : 'pôr no fundo do grimório'
-                          }.`
-                        : rev.action === 'REVEAL_ONLY'
-                        ? 'Observe todas as cartas na mão do oponente e clique em Continuar.'
-                        : hasAnyEligible
-                          ? `Clique em 1 carta ${filterLabel} para ${actionVerb}${rev.lifeLossOnPick ? ` (você perde ${rev.lifeLossOnPick} HP)` : ''}.`
-                          : `Nenhuma carta ${filterLabel} na mão do oponente. Clique em Continuar.`}
-                    </p>
-                  </div>
-                  {(rev.optional || rev.action === 'REVEAL_ONLY' || !hasAnyEligible) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        playSfx('CLICK');
-                        setArena(arenaResolveHandReveal(arena, null));
-                      }}
-                      className="rounded-lg border border-amber-300/60 bg-amber-500/20 px-3.5 py-2 font-display text-xs font-bold text-amber-100 hover:bg-amber-500/35"
-                    >
-                      {rev.action === 'REVEAL_ONLY' || !hasAnyEligible
-                        ? '✓ Continuar'
-                        : 'Não escolher (Continuar)'}
-                    </button>
-                  )}
-                </div>
-
-                <div className="mt-4 flex max-h-[60vh] flex-wrap justify-center gap-3 overflow-y-auto py-1">
-                  {handEntries.map(({ hid, idx, card, eligible }) => {
-                    if (!card) return null;
-                    const imgUrl = getScryfallCardImageUrl(card.id, 'normal');
-                    return (
-                      <button
-                        key={`${hid}_${idx}`}
-                        type="button"
-                        data-hover-card-id={card.id}
-                        disabled={!eligible}
-                        onClick={() => {
-                          if (!eligible) return;
-                          playSfx('SPELL');
-                          setArena(arenaResolveHandReveal(arena, idx));
-                        }}
-                        className={`group relative flex w-[132px] sm:w-[154px] flex-col overflow-hidden rounded-xl border-2 bg-[#0d1424] text-left transition-all ${
-                          eligible
-                            ? 'cursor-pointer border-amber-400/85 shadow-[0_0_22px_rgba(251,191,36,0.35)] hover:-translate-y-1.5 hover:border-rose-400 hover:shadow-[0_0_26px_rgba(244,63,94,0.65)]'
-                            : 'cursor-default border-white/15 opacity-75'
-                        }`}
-                      >
-                        <div className="relative aspect-[488/680] w-full bg-[#090d16]">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={imgUrl ?? MTG_CARD_BACK_SVG}
-                            alt={card.name}
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-                          <span className="truncate font-display text-[11px] font-bold text-white">
-                            {card.name}
-                          </span>
-                          <span
-                            className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black uppercase ${
-                              eligible
-                                ? rev.action === 'EXILE_NONLAND'
-                                  ? 'bg-purple-600 text-white'
-                                  : 'bg-rose-600 text-white'
-                                : 'bg-white/10 text-slate-400'
-                            }`}
-                          >
-                            {eligible
-                              ? rev.action === 'EXILE_NONLAND'
-                                ? 'Exilar'
-                                : rev.action === 'OWN_PILE'
-                                  ? `Pilha ${pile(idx)}`
-                                : rev.action === 'OWN_LOOKED' || rev.action === 'OWN_ZONE'
-                                  ? 'Escolher'
-                                : rev.action === 'OWN_TO_TOP'
-                                  ? 'Topo'
-                                  : rev.action === 'OWN_TO_BOTTOM'
-                                    ? 'Fundo'
-                                    : 'Descartar'
-                              : card.type === 'LAND'
-                                ? 'Terreno'
-                                : 'Ver'}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          );
-        })()}
+      {/* An effect stopped to ask something: scry, search, discard, a revealed hand, modes... */}
+      {arena && isChoosing && !choiceHidden && (
+        <ChoiceDialog
+          key={arena.pendingHandReveal?.id ?? arena.pendingScry?.id}
+          state={arena}
+          busy={false}
+          onAnswer={answerChoice}
+          onHide={() => setChoiceHidden(true)}
+          onRead={(card) => setHoveredCard({ card, seatName: 'Escolha', pinned: true })}
+        />
+      )}
+      {isChoosing && choiceHidden && (
+        <div className="fixed inset-x-0 top-1/2 z-[68] flex -translate-y-1/2 justify-center">
+          <GameButton variant="primary" onClick={() => setChoiceHidden(false)}>
+            Voltar à escolha
+          </GameButton>
+        </div>
+      )}
 
       {/* Floating Equipment Target Selection Banner */}
       {pendingEquip && arena && (

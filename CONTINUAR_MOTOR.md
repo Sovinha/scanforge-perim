@@ -72,7 +72,7 @@ Prontos: custos com alternativa (Bitter Triumph), pagar X de vida (Toxic Deluge)
 2. **Terrenos com Hideaway, Spree, Gift e fases de combate extras.**
 3. **Cartas com regra própria:** Necropotence, Urza's Saga, The One Ring, Teferi's Protection.
 4. **Cópias com exceções que faltam:** nome próprio, habilidade entre aspas (Phantasmal Image), limite pela mana gasta (Mockingbird), carta no cemitério (Echoing Deeps).
-5. **PvP online:** falta parar entre o dano de iniciativa e o dano normal quando um efeito pergunta algo ali (hoje o jogo responde), e escolher a ordem das cartas que ficam no topo na vidência.
+5. **PvP online:** falta parar entre o dano de iniciativa e o dano normal quando um efeito pergunta algo ali (hoje o jogo responde).
 
 ## Como funcionam as cópias
 
@@ -86,6 +86,13 @@ Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é 
 - Cada jogador recebe a mesa virada para si: ele é sempre `PLAYER`. A mão do rival e os grimórios nunca saem do servidor.
 - Cartas importadas são lidas de novo no Scryfall pelo servidor.
 
+## Partida ensinada, convite e decks emprestados
+
+- `/duel?learn=1` abre a aula. `lesson.ts` monta a mesa (cartas em ordem fixa) e escolhe a dica olhando a mesa; nada é obrigatório. Testes: `npm run test:lesson`.
+- `ChoiceDialog.tsx` faz as perguntas no solo e no PvP. Para encerrar o turno do jogador use `arenaEndTurn`, não `arenaPassTurn`: ela pergunta o descarte antes de passar.
+- `loanDecks.ts` guarda os decks emprestados do PvP; o teste confere se valem em todos os formatos.
+- `/pvp?room=CODIGO` é o convite. O título da prévia sai de `readInvite`, que só devolve dados públicos da sala. A imagem é `src/app/opengraph-image.tsx`; o endereço vem de `SITE_URL`.
+
 ## Conta e progresso
 
 - `cloudSync.ts` decide o que fazer quando o aparelho e a conta se encontram; `useAccount.ts` salva sozinho a cada 20 s e ao sair da página. Novo dado do jogador no navegador? Inclua a chave em `SYNC_KEYS`.
@@ -94,6 +101,6 @@ Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é 
 ## Limitações conhecidas
 
 - O jogo escolhe sozinho: o que sacrificar como custo (o botão mostra qual), a divisão de dano entre alvos e o tipo de criatura escolhido por permanentes.
-- As perguntas da etapa final são respondidas automaticamente.
+- O descarte pelo limite de mão é escolhido pelo jogador (`arenaEndTurn`). Efeitos da etapa final que perguntam algo com o próprio jogador na vez também param; na vez da IA, ela segue sozinha.
 - No PvP online, só as perguntas entre o dano de iniciativa e o dano normal são respondidas pelo jogo. Partidas online foram testadas por simulação, não por duas pessoas.
 - Cartas de duas faces salvas antes desta versão precisam ser baixadas de novo para se transformarem.

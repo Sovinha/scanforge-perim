@@ -21,6 +21,8 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
+  // Previews of a link need the full address of the picture.
+  metadataBase: new URL(process.env.SITE_URL || 'https://143-95-215-217.sslip.io'),
   title: "ScanForge: Planeswalker's Perim",
   description:
     'Mesa de duelo estilo MTG Arena com cartas originais de Magic, Draft & Selado, Carreira com Torre de 50 andares, 9 Eras de História e IA DeepSeek.',

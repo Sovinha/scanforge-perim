@@ -22,9 +22,9 @@ import {
   arenaActivateLoyalty,
   arenaActivateToken,
   arenaAnswerForAbsent,
+  arenaAskCleanup,
   arenaAssignBlockers,
   arenaBeginEndStep,
-  arenaCleanupExcess,
   arenaCrewVehicle,
   arenaDeclareAttackers,
   arenaEquipArtifact,
@@ -37,7 +37,6 @@ import {
   arenaStationPermanent,
   arenaTransformPermanent,
   arenaUnlockRoom,
-  askOwnHandPick,
   canUseLoyaltyNow,
   createArenaDuel,
   getArenaPermanentCardDef,
@@ -57,7 +56,7 @@ import { extractCardId } from './duelTypes';
 import { getAllDynamicCards, getDynamicCardRecord, isBuiltInCard, registerDynamicCards, unregisterDynamicCards, type DynamicMtgCardRecord } from './dynamicCards';
 import { getDeckFormatIssue, MTG_FORMATS, type MtgFormatDef, type MtgFormatId } from './formats';
 import { getWinsNeeded, MAX_SIDEBOARD_CARDS, type MatchSeriesFormat } from './matchSeries';
-import { handCastBlock, type PvpLobbyRoom, type PvpPresence, type PvpRoomView, type PvpWaitKind } from './pvpPlay';
+import { handCastBlock, type PvpInvite, type PvpLobbyRoom, type PvpPresence, type PvpRoomView, type PvpWaitKind } from './pvpPlay';
 import { resolveCardNames } from './scryfallResolve';
 
 export type Slot = 1 | 2;
@@ -319,6 +318,15 @@ export function listOpenRooms(recordOf: (username: string) => PvpLobbyRoom['host
   return { rooms, playing: [...ROOMS.values()].filter((r) => r.status === 'PLAYING' || r.status === 'SIDEBOARDING').length };
 }
 
+/** The room of an invite link; null when the link brings none, or the room is gone. */
+export function readInvite(raw: unknown): PvpInvite | null {
+  const room = typeof raw === 'string' ? ROOMS.get(raw.trim().toUpperCase()) : undefined;
+  if (!room) return null;
+  const { code, formatId, seriesFormat, players } = room;
+  // The host's browser may be asleep while they send the link: only leaving closes the room.
+  return { code, open: room.status === 'WAITING', hostName: players[1].name, formatId, formatLabel: formatOf(room).shortLabel, seriesFormat };
+}
+
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function newCode(): string {
   let code: string;
@@ -549,15 +557,14 @@ function settle(room: PvpRoom): void {
         room.state = arenaBeginEndStep(s);
         continue;
       }
-      const excess = arenaCleanupExcess(s);
-      // Cards from exile that expire now sit in the same hand: with them there, the engine picks.
-      if (excess > 0 && s.seats[s.activeSeatId].hand.length === excess + 7) {
-        room.state = askOwnHandPick(s, { viewerSeatId: s.activeSeatId, targetSeatId: s.activeSeatId, sourceCardName: 'Limite de 7 cartas na mão', action: 'OWN_DISCARD', remaining: excess });
-        if (room.state.pendingHandReveal) continue;
+      const asked = arenaAskCleanup(s);
+      if (asked !== s) {
+        room.state = asked;
+        continue;
       }
       room.ending = room.endStep = false;
       room.passed = [];
-      room.state = arenaPassTurn(room.state!, true);
+      room.state = arenaPassTurn(s, true);
     } else return;
   }
 }
@@ -633,6 +640,8 @@ export interface PvpAction extends RawDeck {
   answer?: unknown;
   /** Answer to scry and surveil: for each card, whether it leaves the top. */
   away?: unknown;
+  /** Scry: which looked at card ends up above the others. */
+  order?: unknown;
   nextMainIds?: unknown;
   emote?: unknown;
 }
@@ -757,7 +766,8 @@ function answer(state: ArenaDuelState, body: PvpAction): ArenaDuelState {
   }
   if (!state.pendingScry || !Array.isArray(body.away)) return state;
   const gone = state.pendingScry.kind === 'SURVEIL' ? 'GRAVEYARD' : 'BOTTOM';
-  return arenaResolveScry(state, Object.fromEntries(body.away.slice(0, 50).map((away, i) => [i, away === true ? gone : 'TOP'])));
+  const order = Array.isArray(body.order) ? body.order.slice(0, 50).filter((i): i is number => Number.isInteger(i)) : [];
+  return arenaResolveScry(state, Object.fromEntries(body.away.slice(0, 50).map((away, i) => [i, away === true ? gone : 'TOP'])), order);
 }
 const hasPick = (state: ArenaDuelState, rev: PendingHandReveal): boolean =>
   state.seats[rev.targetSeatId].hand.some((id) => {
