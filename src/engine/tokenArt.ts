@@ -82,6 +82,8 @@ const TOKEN_IMAGE_BY_SUBTYPE: Record<string, string> = {
     'https://cards.scryfall.io/normal/front/1/0/10de413b-3307-4bc7-bb21-f177543d7e21.jpg?1783907678',
 };
 
+export const TOKEN_IMAGE_URLS: readonly string[] = Object.values(TOKEN_IMAGE_BY_SUBTYPE);
+
 const TOKEN_ID_SUBTYPE: Record<string, string> = {
   'token-soldier': 'Soldier',
   'token-zombie': 'Zombie',

@@ -6,6 +6,7 @@ import { getCareerEdition, getCareerBoosterPayment, getCareerBoosterPrice, type 
 import { dynamicPersistFailed } from '@/engine/dynamicCards';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
+import { loadWithArtCopy } from '@/components/ui/ArtFallback';
 import { GameButton } from '@/components/ui/GameControls';
 import { BoosterPack } from './BoosterPack';
 import { Gold, isBigRarity, RARITY_COLOR, RARITY_LABEL } from './careerUi';
@@ -29,8 +30,9 @@ function preload(url: string): Promise<void> {
   return new Promise((resolve) => {
     if (!url) return resolve();
     const img = new Image();
+    // First in line for errors, so a failure tries the copy before giving up.
+    loadWithArtCopy(img, url);
     img.onload = img.onerror = () => resolve();
-    img.src = url;
     window.setTimeout(resolve, 5000);
   });
 }

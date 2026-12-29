@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { queueArt } from '@/engine/artStore';
 import { checkApiRateLimit } from '@/engine/rateLimit';
 import { readJsonBody } from '@/engine/requestGuard';
 import { resolveCardNames } from '@/engine/scryfallResolve';
@@ -29,5 +30,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ resolved: [], notFound: [] });
   }
 
-  return NextResponse.json({ ok: true, ...(await resolveCardNames(uniqueNames)) });
+  const result = await resolveCardNames(uniqueNames);
+  queueArt(result.resolved.flatMap((r) => [r.imageNormal, r.imageArtCrop, r.back?.imageNormal, r.back?.imageArtCrop]));
+  return NextResponse.json({ ok: true, ...result });
 }

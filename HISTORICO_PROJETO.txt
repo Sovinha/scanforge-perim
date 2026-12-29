@@ -379,3 +379,9 @@ npm run build        # Gera o build otimizado de produção
 - Botao no topo (PC) e item no menu (celular), com ponto vermelho quando ha algo novo.
 - Quando sair anuncio novo: rodar npx tsx scripts/sync-legalities.ts e acrescentar o anuncio em src/engine/formatNews.ts. test:news acusa se os dois nao baterem.
 - Topo do site cabe em 1024, 1280 e 1366 px (antes passava da tela).
+
+[IMAGENS] COPIA DAS CARTAS NO SERVIDOR (29/12/2026)
+- O navegador continua buscando a arte no Scryfall. Se ele falhar ou travar, a imagem vem de /art/ no proprio site (ArtFallback.tsx) e, por 10 minutos, o site vai direto na copia.
+- A copia fica em .art (ou SCANFORGE_ART_DIR), fora da pasta das contas. base/ = as 1366 imagens do site, nunca apagadas; extra/ = cartas importadas ou de boosters, limite de 3 GB (SCANFORGE_ART_MAX_MB), saem as mais antigas.
+- Encher ou completar a copia: npx tsx scripts/seed-art.ts (pode parar e repetir). Rodar de novo quando o site ganhar cartas ou artes novas.
+- /art/ so aceita endereco de imagem de carta. Testes: test:art.

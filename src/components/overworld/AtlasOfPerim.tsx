@@ -238,10 +238,8 @@ export function AtlasOfPerim() {
         {/* HERO BANNER DA REGIÃO */}
         {activeRegion && (
           <section data-mana={REGION_MANA[activeRegion.id] ?? 'M'} className="mtg-frame relative mb-6 overflow-hidden">
-            <div
-              className="absolute inset-0 bg-cover bg-center opacity-45"
-              style={{ backgroundImage: `url(${heroArt})` }}
-            />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={heroArt} alt="" className="absolute inset-0 h-full w-full object-cover opacity-45" />
             <div className="absolute inset-0 bg-gradient-to-r from-well via-well/85 to-well/40" />
             <div className="absolute inset-0 bg-gradient-to-t from-well via-transparent to-transparent" />
 

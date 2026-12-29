@@ -17,6 +17,7 @@
 npm-debug.log*
 .env*.local
 /.data/
+/.art/
 .vercel
 *.tsbuildinfo
 next-env.d.ts

@@ -51,6 +51,7 @@ import type {
 } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
+import { loadWithArtCopy } from '@/components/ui/ArtFallback';
 import { GameButton } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
 
@@ -359,10 +360,7 @@ export function OverworldCanvas() {
     if (portraitCacheRef.current.has(key)) return;
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.src = getCharacterPortraitUrl(
-      activePlayerAvatar.id,
-      activePlayerAvatar.scryfallName
-    );
+    loadWithArtCopy(img, getCharacterPortraitUrl(activePlayerAvatar.id, activePlayerAvatar.scryfallName));
     img.onload = () => {
       portraitCacheRef.current.set(key, img);
     };
@@ -374,7 +372,7 @@ export function OverworldCanvas() {
       if (portraitCacheRef.current.has(key)) continue;
       const img = new Image();
       img.crossOrigin = 'anonymous';
-      img.src = getCharacterPortraitUrl(key);
+      loadWithArtCopy(img, getCharacterPortraitUrl(key));
       img.onload = () => {
         portraitCacheRef.current.set(key, img);
       };
