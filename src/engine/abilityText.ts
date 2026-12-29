@@ -4,6 +4,7 @@ import {
   type ParsedActivatedAbility,
 } from './activatedAbilities';
 import { getCardRulesText, localizeRulesTextForDisplay } from './cardRules';
+import { getManaFilter } from './arenaDuel';
 import type { CardDef, ManaColor } from './types';
 
 /**
@@ -135,6 +136,8 @@ export function getManaAbilityLabel(
 ): string {
   if (card.rulesId === 'TAP_ADD_CC') return '{T}: {C}{C}';
   if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return '{T}: {ANY}{ANY}{ANY}';
+  const filter = getManaFilter(card);
+  if (filter?.outputs.length === 1) return `{1}, {T}: ${filter.outputs[0].map((c) => `{${c}}`).join('')}`;
   if (producible.length === 0) return '{T}: {C}';
   if (producible.length >= 5) return '{T}: {ANY}';
   return `{T}: ${producible.map((c) => `{${c}}`).join('/')}`;

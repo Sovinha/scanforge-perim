@@ -147,6 +147,7 @@ import {
   getArenaSpellTargetKind,
   getPlaneswalkerAbilities,
   getProducibleManaColors,
+  getManaFilter,
   isCardEligibleForHandReveal,
   isEquipmentCard,
   type ArenaDuelState,
@@ -2760,7 +2761,7 @@ export function DuelBoard() {
 
       function tapForMana() {
         const producible = getProducibleManaColors(card!);
-        if (producible.length > 1) {
+        if (producible.length > 1 && getManaFilter(card!)?.outputs.length !== 1) {
           playSfx('CLICK');
           const rect = document.querySelector(`[data-perm-id="${perm.instanceId}"]`)?.getBoundingClientRect();
           const vw = window.innerWidth;
@@ -3213,7 +3214,22 @@ export function DuelBoard() {
       const card = getArenaPermanentCardDef(topPerm);
       if (!card) return null;
       const count = stack.perms.length;
+      // "Target permanent" reaches lands too: any one of the pile will do.
+      const aimed = stack.perms.find((p) => {
+        const spot = { seatId, permanentId: p.instanceId };
+        if (pendingTarget?.kind === 'SPELL') {
+          return (
+            (isEnemy || pendingTarget.allowFriendlyCreature) &&
+            canCastSpellAtTarget(arena, 'PLAYER', pendingTarget.card, spot, pendingTarget.chosenModeIndex)
+          );
+        }
+        return (
+          (pendingTarget?.kind === 'LOYALTY' || pendingTarget?.kind === 'TRIGGER') &&
+          pendingTarget.targets.some((t) => t.permanentId === p.instanceId)
+        );
+      });
       const canTapOne =
+        !aimed &&
         isHumanSeat &&
         !isPreGamePending &&
         !stack.tapped &&
@@ -3229,10 +3245,15 @@ export function DuelBoard() {
           memberIds={stack.perms.map((p) => p.instanceId).join(' ')}
           canTapMana={canTapOne}
           isEnemy={isEnemy}
+          isValidSpellTarget={Boolean(aimed)}
           onClick={() => {
+            if (aimed) {
+              resolvePendingTarget({ seatId, permanentId: aimed.instanceId });
+              return;
+            }
             if (canTapOne) {
               const producible = getProducibleManaColors(card);
-              if (producible.length > 1) {
+              if (producible.length > 1 && getManaFilter(card)?.outputs.length !== 1) {
                 playSfx('CLICK');
                 const rect = document
                   .querySelector(`[data-perm-id="${topPerm.instanceId}"]`)
@@ -5646,19 +5667,19 @@ export function DuelBoard() {
             {/* Post-Duel Compact Highlights Summary */}
             <div className="grid grid-cols-3 gap-2 rounded-[7px] border border-[#6f5322]/45 bg-black/45 p-2.5 text-center">
               <div>
-                <p className="font-mono text-[10px] text-slate-400">Dano Causado</p>
+                <p className="font-mono text-[10px] text-slate-400">Vida tirada dos rivais</p>
                 <p className="font-display text-sm font-bold text-[#f2cf84]">
                   {arena.highlights.damageDealtByPlayer}
                 </p>
               </div>
               <div>
-                <p className="font-mono text-[10px] text-slate-400">Triggers</p>
+                <p className="font-mono text-[10px] text-slate-400">Gatilhos</p>
                 <p className="font-display text-sm font-bold text-[#5ec2e6]">
                   {arena.highlights.triggersFired}
                 </p>
               </div>
               <div>
-                <p className="font-mono text-[10px] text-slate-400">Eliminações</p>
+                <p className="font-mono text-[10px] text-slate-400">Rivais eliminados</p>
                 <p className="font-display text-sm font-bold text-rose-400">
                   {arena.highlights.eliminations}
                 </p>

@@ -24,7 +24,7 @@ export function formatDuelLogForAi(record: DuelHistoryRecord): string {
     `Oponente Principal: ${record.opponentName}`,
     `Meu Deck: ${record.playerDeckName}`,
     `Minha Vida Final: ${record.playerFinalLife} HP`,
-    `Estatísticas: Dano Causado=${record.damageDealt} | Dano Sofrido=${record.damageTaken} | Triggers=${record.triggersFired} | Eliminações=${record.eliminations}`,
+    `Estatísticas: Vida tirada dos rivais=${record.damageDealt} | Vida que perdi para rivais=${record.damageTaken} | Gatilhos resolvidos (todos os jogadores)=${record.triggersFired} | Jogadores rivais eliminados=${record.eliminations} (criaturas mortas não entram)`,
     ``,
     `--- LOG COMPLETO DA PARTIDA (${record.logLines.length} eventos) ---`,
     ...record.logLines.map((line, i) => `${String(i + 1).padStart(3, '0')}. ${line}`),
@@ -225,7 +225,7 @@ export function DuelHistoryModal({
                     </p>
                   </div>
                   <div>
-                    <p className="font-mono text-[9px] text-slate-400">Triggers</p>
+                    <p className="font-mono text-[9px] text-slate-400">Gatilhos</p>
                     <p className="font-display text-xs font-bold text-[#5ec2e6]">
                       {selected.triggersFired}
                     </p>

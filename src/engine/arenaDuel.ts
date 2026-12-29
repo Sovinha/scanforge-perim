@@ -859,6 +859,8 @@ export interface StackTrigger {
     | 'EQUIPMENT_DRAW'
     | 'EQUIPMENT_ATTACH'
     | 'EVOKE'
+    /** "When you cast this spell, exile target permanent(s)": one item on the stack per target. */
+    | 'CAST_EXILE'
     | 'TEXT';
   /** The source as it last existed: it may be gone when the ability resolves (CR 603.10). */
   source: ArenaPermanent;
@@ -1014,6 +1016,8 @@ export interface ArenaDuelState {
   towerModifiers?: TowerMatchModifiersState;
   pendingHandReveal?: PendingHandReveal | null;
   pendingScry?: PendingScryState | null;
+  /** Controller of the spell or ability resolving right now: life lost to it is credited to them. */
+  resolvingSeatId?: SeatId;
   startingHpBySeat?: Partial<Record<SeatId, number>>;
   hpHistory: HpDeltaEvent[];
   coinFlip: CoinFlipState;
@@ -1494,6 +1498,14 @@ export function applyHpDelta(
     }
   } else {
     updatedSeats[targetSeatId] = { ...target, life: hpAfter };
+  }
+  const by = state.resolvingSeatId;
+  if (effectiveDelta < 0 && by && state.seats[by].teamId !== target.teamId) {
+    updatedSeats[targetSeatId] = {
+      ...updatedSeats[targetSeatId],
+      lastDamageSourceSeatId: by,
+      lastDamageSourceTurn: state.turn,
+    };
   }
 
   const ev: HpDeltaEvent = {
@@ -2438,6 +2450,11 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
     return arenaCountArtifacts(state, perm.controller) >= 3;
   }
   if (card.rulesId === 'TAP_ADD_ANY_COLOR') {
+    const filter = getManaFilter(card);
+    if (filter && !tapsForColorless(card)) {
+      const pool = state.seats[perm.controller].manaPool;
+      if (!filter.pays.some((c) => pool[c] > 0) && !findFilterFeeder(state, perm, filter)) return false;
+    }
     return getProducibleManaColors(card, perm).length > 0;
   }
   return false;
@@ -5789,6 +5806,50 @@ const WUBRG_ORDER: ManaColor[] = ['W', 'U', 'B', 'R', 'G'];
  * Handles basic lands, dual/shock/fast/surveil/verge lands, dynamic Scryfall lands
  * (even if cached earlier with colors=['C']), and any-color mana sources.
  */
+/** "{1}, {T}: Add {W}{U}" (Signets) and "{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}": mana in, two mana out. */
+export interface ManaFilter {
+  /** Colors that may pay; every kind for a generic cost. */
+  pays: ManaColor[];
+  outputs: ManaColor[][];
+}
+
+export interface ManaFilterUse {
+  pay: ManaColor;
+  out: ManaColor[];
+}
+
+export function getManaFilter(card: CardDef): ManaFilter | null {
+  const m = getFullOracleText(card).match(/(?:^|\n)\{(1|[WUBRG]\/[WUBRG])\}, \{T\}: Add ([^.\n]+)\./);
+  if (!m) return null;
+  const outputs = m[2]
+    .split(/,| or /)
+    .map((part) => [...part.matchAll(/\{([WUBRGC])\}/g)].map((x) => x[1] as ManaColor))
+    .filter((out) => out.length > 0);
+  if (outputs.length === 0) return null;
+  return { pays: m[1] === '1' ? ALL_MANA : (m[1].split('/') as ManaColor[]), outputs };
+}
+
+/** Also taps for {C} at no cost: filter lands, Talismans and pain lands. */
+const tapsForColorless = (card: CardDef): boolean => /(?:^|\n)\{T\}: Add \{C\}\./.test(getFullOracleText(card));
+
+/** Talismans and pain lands: their colored mana costs 1 damage. */
+export const coloredManaHurts = (card: CardDef): boolean =>
+  /\{T\}: Add [^\n]*\. (?:This \w+|~) deals 1 damage to you\./.test(getFullOracleText(card));
+
+/** An untapped source with no cost that can pay for a filter, least flexible first. */
+function findFilterFeeder(state: ArenaDuelState, perm: ArenaPermanent, filter: ManaFilter) {
+  return state.seats[perm.controller].battlefield
+    .flatMap((p) => {
+      const card = getArenaPermanentCardDef(p);
+      if (!card || p.instanceId === perm.instanceId || p.tapped || getManaFilter(card)) return [];
+      if (card.type === 'CREATURE' || card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR' || !arenaCanTapMana(state, p)) return [];
+      const colors = getProducibleManaColors(card, p);
+      const color = colors.find((c) => filter.pays.includes(c));
+      return color ? [{ permId: p.instanceId, color, options: colors.length }] : [];
+    })
+    .sort((a, b) => a.options - b.options)[0];
+}
+
 export function getProducibleManaColors(
   card: CardDef,
   perm?: ArenaPermanent
@@ -5819,6 +5880,9 @@ export function getProducibleManaColors(
       return ['W', 'U', 'B', 'R', 'G'];
     case 'TAP_ADD_ANY_COLOR': {
       const explicitWubrg = WUBRG_ORDER.filter((c) => card.colors.includes(c));
+      if (explicitWubrg.length >= 1 && tapsForColorless(card) && (getManaFilter(card) || coloredManaHurts(card))) {
+        return ['C', ...explicitWubrg];
+      }
       if (explicitWubrg.length >= 2) return explicitWubrg;
 
       // Fallback for dynamic Scryfall cards cached with colors=['C']: inspect oracleText & typeLine
@@ -5925,12 +5989,31 @@ export function arenaTapMana(
   state: ArenaDuelState,
   seatId: SeatId,
   permanentInstanceId: string,
-  chosenColor?: ManaColor
+  chosenColor?: ManaColor,
+  /** Which mana goes in and comes out of a Signet or filter land; picked automatically when absent. */
+  filterUse?: ManaFilterUse
 ): ArenaDuelState {
   if (state.winnerTeam) return state;
   const seat = state.seats[seatId];
   const perm = seat.battlefield.find((p) => p.instanceId === permanentInstanceId);
   if (!perm || !arenaCanTapMana(state, perm)) return state;
+  const source = getArenaPermanentCardDef(perm);
+  const filter = source && getManaFilter(source);
+  if (filter && (filterUse || chosenColor !== 'C')) {
+    const pay = filterUse?.pay ?? [...filter.pays].sort((a, b) => seat.manaPool[b] - seat.manaPool[a])[0];
+    if (seat.manaPool[pay] <= 0) {
+      const feeder = filterUse ? undefined : findFilterFeeder(state, perm, filter);
+      if (feeder) {
+        const fed = arenaTapMana(state, seatId, feeder.permId, feeder.color);
+        return fed === state ? state : arenaTapMana(fed, seatId, permanentInstanceId, chosenColor);
+      }
+      if (!tapsForColorless(source)) return state;
+      chosenColor = 'C';
+    } else {
+      const out = filterUse?.out ?? filter.outputs.find((o) => chosenColor && o.includes(chosenColor)) ?? filter.outputs[0];
+      return tapManaFilter(state, seat, perm, source, pay, out);
+    }
+  }
   const card: CardDef | undefined =
     perm.isToken && perm.cardId === 'token-land-any'
       ? {
@@ -5991,7 +6074,7 @@ export function arenaTapMana(
     nextPool[manaColor] += 1;
   }
 
-  return emitEvent(
+  const tapped = emitEvent(
     {
       ...state,
       seats: {
@@ -6009,7 +6092,7 @@ export function arenaTapMana(
           graveyard: sacrificed ? [...seat.graveyard, card.id] : seat.graveyard,
         },
       },
-      log: [...state.log, `✨ ${seat.name} gerou ${desc} com ${card.name}.`],
+      log: logManaTap(state.log, seat.name, desc, card.name),
     },
     {
       type: 'TAP_LAND',
@@ -6022,6 +6105,53 @@ export function arenaTapMana(
       manaAmount,
     }
   );
+  return manaColor !== 'C' && coloredManaHurts(card) ? checkArenaWinner(applyHpDelta(tapped, seatId, -1, card.name)) : tapped;
+}
+
+function tapManaFilter(
+  state: ArenaDuelState,
+  seat: ArenaSeatState,
+  perm: ArenaPermanent,
+  card: CardDef,
+  pay: ManaColor,
+  out: ManaColor[]
+): ArenaDuelState {
+  const manaPool = { ...seat.manaPool, [pay]: seat.manaPool[pay] - 1 };
+  for (const c of out) manaPool[c] += 1;
+  const made = out.map((c) => `{${c}}`).join('');
+  return emitEvent(
+    {
+      ...state,
+      seats: {
+        ...state.seats,
+        [perm.controller]: {
+          ...seat,
+          manaPool,
+          battlefield: seat.battlefield.map((p) => (p === perm ? { ...p, tapped: true } : p)),
+        },
+      },
+      log: [...state.log, `✨ ${seat.name} pagou {${pay}} e gerou ${made} com ${card.name}.`],
+    },
+    {
+      type: 'TAP_LAND',
+      seatId: perm.controller,
+      sourcePermId: perm.instanceId,
+      cardId: card.id,
+      label: `${seat.name}: ${card.name} → ${made}`,
+      popupText: `+${made.replace(/[{}]/g, '')}`,
+      manaColor: out[0],
+      manaAmount: out.length,
+    }
+  );
+}
+
+/** Consecutive mana taps of a seat share one line: the log is about plays, not about every land. */
+function logManaTap(log: string[], seatName: string, made: string, source: string): string[] {
+  const last = log[log.length - 1];
+  const same = last?.startsWith(`✨ ${seatName} gerou `) && last.match(/^(✨ .+ gerou (?:\{\w+\})+)( com .+)\.$/);
+  return same
+    ? [...log.slice(0, -1), `${same[1]}${made}${same[2]}, ${source}.`]
+    : [...log, `✨ ${seatName} gerou ${made} com ${source}.`];
 }
 
 export function arenaAutoTapAll(
@@ -6192,9 +6322,26 @@ function applyAllCastTriggers(
 
   const castExile = getFullOracleText(card).match(/when you cast this spell, exile (two )?target (?:permanent|nonland permanent)s?/i);
   if (castExile) {
+    const picked: string[] = [];
     for (let i = 0; i < (castExile[1] ? 2 : 1); i += 1) {
-      const pick = pickEnemyPermanent(next, seatId, card, () => true);
-      if (pick) next = destroyPermanent(next, pick.eid, pick.perm.instanceId, `${card.name} ao ser conjurado`, true);
+      const pick = pickEnemyPermanent(next, seatId, card, (p) => !picked.includes(p.instanceId));
+      if (!pick) break;
+      picked.push(pick.perm.instanceId);
+      const source: ArenaPermanent = {
+        instanceId: `cast_${next.nextInstanceSeq}`,
+        cardId: card.id,
+        controller: seatId,
+        tapped: false,
+        summoningSickness: false,
+        tempPowerMod: 0,
+        tempToughnessMod: 0,
+        counters: emptyCounters(),
+      };
+      next = pushAbility(
+        next,
+        { controller: seatId, card, target: { seatId: pick.eid, permanentId: pick.perm.instanceId }, label: TRIGGER_LABEL.CAST_EXILE },
+        { type: 'TRIGGER', sourcePermId: source.instanceId, trigger: { effect: 'CAST_EXILE', source } }
+      );
     }
   }
 
@@ -6571,7 +6718,10 @@ export function arenaPushSpellToStack(
  * Resolves the TOP (Last-In, First-Out) item of A Pilha (The Stack) following official MTG rules.
  */
 export function arenaResolveTopOfStack(state: ArenaDuelState): ArenaDuelState {
-  const resolved = resolveTopOfStack(state);
+  const item = state.stack[state.stack.length - 1];
+  const staged = item ? { ...state, resolvingSeatId: item.controller } : state;
+  const raw = resolveTopOfStack(staged);
+  const resolved = raw === staged || !item ? state : tallyResolution(state, { ...raw, resolvingSeatId: undefined }, item);
   // Rule 704.3: state-based actions are checked before anyone gets priority again.
   return resolved === state ? state : orderNewTriggers(state, checkArenaWinner(resolved));
 }
@@ -6622,6 +6772,24 @@ function orderNewTriggers(before: ArenaDuelState, acted: ArenaDuelState): ArenaD
   };
 }
 
+/** Counts for the summary what resolving `item` did, when the effect itself did not report it. */
+function tallyResolution(before: ArenaDuelState, after: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const was = before.highlights;
+  const hl = { ...after.highlights };
+  if (item.ability?.type === 'TRIGGER' && hl.triggersFired === was.triggersFired) hl.triggersFired += 1;
+  const team = before.seats.PLAYER.teamId;
+  const byPlayer = item.controller === 'PLAYER';
+  const lost = (after.hpHistory ?? [])
+    .slice(before.hpHistory?.length ?? 0)
+    .filter((e) => e.delta < 0 && (byPlayer ? before.seats[e.targetSeatId as SeatId].teamId !== team : e.targetSeatId === 'PLAYER'))
+    .reduce((sum, e) => sum - e.delta, 0);
+  if (byPlayer) hl.damageDealtByPlayer = Math.max(hl.damageDealtByPlayer, was.damageDealtByPlayer + lost);
+  else if (before.seats[item.controller].teamId !== team) {
+    hl.damageTakenByPlayer = Math.max(hl.damageTakenByPlayer, was.damageTakenByPlayer + lost);
+  }
+  return { ...after, highlights: hl };
+}
+
 /** The one permanent or player a targeted trigger would affect, read from a trial run of it. */
 function findTriggerTarget(
   before: ArenaDuelState,
@@ -6660,6 +6828,7 @@ const TRIGGER_LABEL: Record<StackTrigger['effect'], string> = {
   EQUIPMENT_DRAW: 'um Equipamento entrou',
   EQUIPMENT_ATTACH: 'um Equipamento entrou',
   EVOKE: 'foi evocada: sacrifique',
+  CAST_EXILE: 'foi conjurada: exile',
   TEXT: 'gatilho',
 };
 
@@ -6805,6 +6974,10 @@ function runTriggerEffect(
       return seat.battlefield.some((p) => p.instanceId === source.instanceId)
         ? killArenaCreature(state, seatId, source.instanceId, 'Evocar', false, false, true)
         : state;
+    case 'CAST_EXILE': {
+      const pick = pickEnemyPermanent(state, seatId, card, () => true);
+      return pick ? destroyPermanent(state, pick.eid, pick.perm.instanceId, `${card.name} ao ser conjurado`, true) : state;
+    }
     case 'EQUIPMENT_ATTACH':
       return subject ? resolveSigardaAidAttach(state, seatId, source, subject) : state;
     case 'TEXT':
@@ -7778,39 +7951,11 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
     );
   }
 
-  // Draw spells (Official Brainstorm: draw 3, put 2 back on top of library; Opt/Consider/Ponder: draw 1)
-  if (card.id === 'brainstorm') {
-    const beforeDeck = next.seats[seatId].deck.length;
-    const afterDraw = drawFromSeat(next.seats[seatId], 3);
-    const drawnQty = Math.max(0, beforeDeck - afterDraw.deck.length);
-    const putBackCount = Math.min(2, afterDraw.hand.length);
-    const putBack = afterDraw.hand.slice(-putBackCount);
-    const keptHand = afterDraw.hand.slice(0, afterDraw.hand.length - putBackCount);
-    const updated = {
-      ...afterDraw,
-      hand: keptHand,
-      deck: [...putBack, ...afterDraw.deck],
-    };
-    let bsState: ArenaDuelState = {
-      ...next,
-      seats: { ...next.seats, [seatId]: updated },
-      log: [
-        ...next.log,
-        `🧠 ${seat.name} resolveu Brainstorm: comprou ${drawnQty} cartas e devolveu ${putBackCount} ao topo do grimório.`,
-      ],
-    };
-    if (drawnQty > 0) {
-      bsState = applySheoldredOnDraw(bsState, seatId, drawnQty);
-    }
-    return checkArenaWinner(bsState);
-  }
-
   // Universal Oracle Instant/Sorcery & Modal Spell Resolution (Scryfall / Dynamic / Set Cards)
   if (
     card.id !== 'opt' &&
     card.id !== 'consider' &&
-    card.id !== 'ponder-scroll' &&
-    card.id !== 'brainstorm'
+    card.id !== 'ponder-scroll'
   ) {
     const modes = parseOracleSpellModes(card);
     if (modes.length > 0) {
@@ -15951,8 +16096,7 @@ function resolvePrintedSpell(state: ArenaDuelState, item: StackItem, card: CardD
     if (draws) return { state: drawCards(state, seatId, WORD_NUMBER[draws[1].toLowerCase()] ?? 1), done: true };
   }
 
-  // Brainstorm keeps its own script.
-  const looked = card.id === 'brainstorm' ? null : drawThenPutBack(state, seatId, text, card.name);
+  const looked = drawThenPutBack(state, seatId, text, card.name);
   if (looked) return { state: looked, done: true };
 
   if (/^draw x cards, then discard x cards\. create a 1\/1 white spirit creature token with flying for each card type/i.test(text)) {

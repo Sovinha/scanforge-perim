@@ -988,6 +988,62 @@ test('Archon of Cruelty ao entrar e ao atacar; Staff conta fichas; Siege cria Go
   assert.equal(s.seats.AI_1.battlefield.some((p) => p.isToken), true);
 });
 
+test('Signet pede {1} e faz duas cores; terreno-filtro e Talismã seguem o texto', () => {
+  const spark = CARDS_BY_ID.get('sf_despark')!; // {W}{B}
+  const start = (perms: string[], extra: Partial<ArenaSeatState> = {}) =>
+    board(
+      { hand: ['sf_despark#1'], manaPool: NO_MANA, battlefield: perms.map((id, i) => mk(`s${i}`, id, 'PLAYER')), ...extra },
+      { battlefield: [angel()] }
+    );
+  const can = (perms: string[]) => planSmartAutoTap(start(perms), 'PLAYER', spark).canAfford;
+  assert.equal(can(['sf_orzhov-signet']), false);
+  assert.equal(can(['mountain', 'sf_orzhov-signet']), true);
+  assert.equal(can(['mountain', 'sf_dimir-signet']), false);
+  assert.equal(can(['mountain', 'sf_fetid-heath']), false);
+  assert.equal(can(['swamp', 'sf_fetid-heath']), true);
+  assert.equal(can(['mountain', 'sf_dimir-signet', 'sf_fetid-heath']), true, 'um alimenta o outro');
+  let s = arenaPushSpellToStackSmart(start(['mountain', 'sf_orzhov-signet']), 'PLAYER', 'sf_despark#1', { seatId: 'AI_1', permanentId: 'f' });
+  assert.deepEqual([s.stack.length, s.seats.PLAYER.manaPool, s.seats.PLAYER.battlefield.every((p) => p.tapped)], [1, NO_MANA, true]);
+  s = duel.arenaTapMana(start(['mountain', 'sf_dimir-signet']), 'PLAYER', 's1');
+  assert.deepEqual(s.seats.PLAYER.manaPool, { ...NO_MANA, U: 1, B: 1 });
+  s = start(['sf_talisman-of-dominance']);
+  assert.equal(duel.arenaTapMana(s, 'PLAYER', 's0', 'C').seats.PLAYER.life, 20);
+  assert.equal(duel.arenaTapMana(s, 'PLAYER', 's0', 'U').seats.PLAYER.life, 19);
+});
+test('Ulamog: quem conjura escolhe os dois alvos, terreno incluído', () => {
+  const foes = [angel(), mk('m', 'mountain', 'AI_1'), mk('x', 'sol-ring', 'AI_1')];
+  let s = cast(board({ hand: ['sf_ulamog-the-ceaseless-hunger#1'] }, { battlefield: foes }), 'PLAYER', 'sf_ulamog-the-ceaseless-hunger#1');
+  for (const permanentId of ['m', 'x']) {
+    const choice = duel.getTriggerTargetChoice(s, 'PLAYER')!;
+    assert.ok(choice.targets.some((t) => t.permanentId === permanentId));
+    s = duel.arenaResolveTopOfStack(duel.arenaChooseTriggerTarget(s, choice.itemId, { seatId: 'AI_1', permanentId }));
+  }
+  assert.deepEqual(s.seats.AI_1.battlefield.map((p) => p.instanceId), ['f']);
+  assert.equal(s.highlights.triggersFired, 2);
+});
+test('Sacerdote Banidor destruído por Polymorph devolve o Ulamog ao dono', () => {
+  let s = board(
+    { battlefield: [mk('u', 'sf_ulamog-the-ceaseless-hunger', 'PLAYER')], hand: ['sf_polymorph#1'], deck: DECK },
+    { hand: ['banisher-priest#1'], manaPool: LOTS, deck: ['island', 'goblin-guide'] },
+    { activeSeatId: 'AI_1' }
+  );
+  s = resolveAll(cast(s, 'AI_1', 'banisher-priest#1'));
+  assert.deepEqual([names(s), names(s, 'AI_1')], [[], ['banisher-priest']]);
+  s = { ...s, activeSeatId: 'PLAYER' };
+  s = resolveAll(cast(s, 'PLAYER', 'sf_polymorph#1', { seatId: 'AI_1', permanentId: s.seats.AI_1.battlefield[0].instanceId }));
+  assert.deepEqual([names(s), names(s, 'AI_1')], [['sf_ulamog-the-ceaseless-hunger'], ['goblin-guide']]);
+});
+test('Brainstorm: o jogador escolhe quais duas cartas voltam ao topo', () => {
+  let s = resolveAll(cast(board({ hand: ['brainstorm#1', 'opt#1'], deck: DECK }), 'PLAYER', 'brainstorm#1'));
+  assert.deepEqual([s.pendingHandReveal?.action, s.pendingHandReveal?.remaining, s.seats.PLAYER.hand.length], ['OWN_TO_TOP', 2, 4]);
+  s = duel.arenaResolveHandReveal(duel.arenaResolveHandReveal(s, 1), 0);
+  assert.deepEqual([s.pendingHandReveal, s.seats.PLAYER.deck.slice(0, 2)], [null, ['opt#1', 'mountain']]);
+});
+test('Resumo: perda de vida por efeito conta, e a vitória por ela conta como eliminação', () => {
+  const s = resolveAll(cast(board({ hand: ['sf_archon-of-cruelty#1'] }, { life: 3 }), 'PLAYER', 'sf_archon-of-cruelty#1'));
+  assert.deepEqual([s.highlights.damageDealtByPlayer, s.highlights.triggersFired, s.highlights.eliminations, s.winnerTeam], [3, 1, 1, 'A']);
+});
+
 // ---------------------------------------------------------------- decks: official construction
 test('Comandante Planeswalker, cores do texto e 99 + 1 cartas', () => {
   const id = 'sf_jace-multiverse-architect';

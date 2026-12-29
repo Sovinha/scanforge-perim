@@ -778,5 +778,135 @@
   "aliases": [
    "Windcrag Siege"
   ]
+ },
+ {
+  "card": {
+   "id": "sf_fetid-heath",
+   "name": "Fetid Heath",
+   "colors": [
+    "B",
+    "W"
+   ],
+   "manaCost": "",
+   "cmc": 0,
+   "type": "LAND",
+   "keywords": [],
+   "rulesId": "TAP_ADD_ANY_COLOR",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Fetid Heath",
+  "imageSmall": "https://cards.scryfall.io/small/front/a/e/ae07ff9f-d5a8-4220-b08f-fe8fad5adcb7.jpg?1789599906",
+  "imageNormal": "https://cards.scryfall.io/normal/front/a/e/ae07ff9f-d5a8-4220-b08f-fe8fad5adcb7.jpg?1789599906",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/a/e/ae07ff9f-d5a8-4220-b08f-fe8fad5adcb7.jpg?1789599906",
+  "setCode": "FRC",
+  "collectorNumber": "72",
+  "oracleText": "{T}: Add {C}.\n{W/B}, {T}: Add {W}{W}, {W}{B}, or {B}{B}.",
+  "typeLine": "Land",
+  "legal": "CML",
+  "aliases": [
+   "Fetid Heath"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_dimir-signet",
+   "name": "Dimir Signet",
+   "colors": [
+    "B",
+    "U"
+   ],
+   "manaCost": "{2}",
+   "cmc": 2,
+   "type": "ARTIFACT",
+   "keywords": [
+    "Artifact"
+   ],
+   "rulesId": "TAP_ADD_ANY_COLOR",
+   "realBrlRef": 3,
+   "goldPrice": 3,
+   "tierCap": "UNCOMMON",
+   "regionTag": "FRC"
+  },
+  "exactName": "Dimir Signet",
+  "imageSmall": "https://cards.scryfall.io/small/front/0/8/0862060d-3198-4eeb-af8c-efeb27f42a99.jpg?1789599833",
+  "imageNormal": "https://cards.scryfall.io/normal/front/0/8/0862060d-3198-4eeb-af8c-efeb27f42a99.jpg?1789599833",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/0/8/0862060d-3198-4eeb-af8c-efeb27f42a99.jpg?1789599833",
+  "setCode": "FRC",
+  "collectorNumber": "56",
+  "oracleText": "{1}, {T}: Add {U}{B}.",
+  "typeLine": "Artifact",
+  "legal": "PCML",
+  "aliases": [
+   "Dimir Signet"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_talisman-of-dominance",
+   "name": "Talisman of Dominance",
+   "colors": [
+    "B",
+    "U"
+   ],
+   "manaCost": "{2}",
+   "cmc": 2,
+   "type": "ARTIFACT",
+   "keywords": [
+    "Artifact"
+   ],
+   "rulesId": "TAP_ADD_ANY_COLOR",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "UNCOMMON",
+   "regionTag": "FRC"
+  },
+  "exactName": "Talisman of Dominance",
+  "imageSmall": "https://cards.scryfall.io/small/front/7/8/78d5366f-eb6d-4ec1-880b-111872863766.jpg?1789599840",
+  "imageNormal": "https://cards.scryfall.io/normal/front/7/8/78d5366f-eb6d-4ec1-880b-111872863766.jpg?1789599840",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/7/8/78d5366f-eb6d-4ec1-880b-111872863766.jpg?1789599840",
+  "setCode": "FRC",
+  "collectorNumber": "62",
+  "oracleText": "{T}: Add {C}.\n{T}: Add {U} or {B}. This artifact deals 1 damage to you.",
+  "typeLine": "Artifact",
+  "legal": "CML",
+  "aliases": [
+   "Talisman of Dominance"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_orzhov-signet",
+   "name": "Orzhov Signet",
+   "colors": [
+    "B",
+    "W"
+   ],
+   "manaCost": "{2}",
+   "cmc": 2,
+   "type": "ARTIFACT",
+   "keywords": [
+    "Artifact"
+   ],
+   "rulesId": "TAP_ADD_ANY_COLOR",
+   "realBrlRef": 3,
+   "goldPrice": 3,
+   "tierCap": "UNCOMMON",
+   "regionTag": "FRC"
+  },
+  "exactName": "Orzhov Signet",
+  "imageSmall": "https://cards.scryfall.io/small/front/0/8/0862060d-3198-4eeb-af8c-efeb27f42a99.jpg?1789599833",
+  "imageNormal": "https://cards.scryfall.io/normal/front/0/8/0862060d-3198-4eeb-af8c-efeb27f42a99.jpg?1789599833",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/0/8/0862060d-3198-4eeb-af8c-efeb27f42a99.jpg?1789599833",
+  "setCode": "FRC",
+  "collectorNumber": "56",
+  "oracleText": "{1}, {T}: Add {W}{B}.",
+  "typeLine": "Artifact",
+  "legal": "PCML",
+  "aliases": [
+   "Orzhov Signet"
+  ]
  }
 ]

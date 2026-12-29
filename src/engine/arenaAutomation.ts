@@ -57,6 +57,10 @@ import {
   arenaSpendMugic,
   arenaTapMana,
   getProducibleManaColors,
+  getManaFilter,
+  coloredManaHurts,
+  type ManaFilter,
+  type ManaFilterUse,
   getArenaSpellTargetKind,
   getEnemySeatIds,
   getFlashbackCost,
@@ -1158,7 +1162,11 @@ function getPermanentManaOutput(
   // Never auto-sacrifice Black Lotus during Smart Auto-Tap
   if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return null;
 
-  const colors = getProducibleManaColors(card, perm);
+  // Signets and filter lands need mana to make mana: the planner looks at them apart.
+  const produced = getProducibleManaColors(card, perm);
+  // At 1 life the automatic tap never uses mana that deals damage.
+  const onlyColorless = getManaFilter(card) || (state.seats[perm.controller].life <= 1 && coloredManaHurts(card));
+  const colors = onlyColorless ? produced.filter((c) => c === 'C') : produced;
   if (colors.length === 0) return null;
   const perCharge = /add[^.\n]*\{c\}[^.\n]*for each charge counter/i.test(getFullOracleText(card));
   if (perCharge && !(perm.counters?.charge > 0)) return null;
@@ -1174,6 +1182,8 @@ function getPermanentManaOutput(
 export interface SmartAutoTapChoice {
   permId: string;
   color: ManaColor;
+  /** Signets and filter lands: the mana paid and made. */
+  filter?: ManaFilterUse;
 }
 
 export interface SmartAutoTapPlan {
@@ -1278,7 +1288,77 @@ export function planSmartAutoTap(
     if (arenaCanPayMana(simPool, card, state, extraGeneric, seatId) === null) continue;
     return { canAfford: true, tapPermanentIds: plan.map((c) => c.permId), tapChoices: plan };
   }
+
+  const filters = seat.battlefield.flatMap((perm) => {
+    const def = perm.tapped ? undefined : getArenaPermanentCardDef(perm);
+    const filter = def && getManaFilter(def);
+    return filter ? [{ permId: perm.instanceId, ...filter }] : [];
+  });
+  for (const option of filters.length > 0 ? costOptions : []) {
+    const plan = planWithManaFilters(option, seat.manaPool, rawSources, colorSupply, filters);
+    if (plan) return { canAfford: true, tapPermanentIds: plan.map((c) => c.permId), tapChoices: plan };
+  }
   return { canAfford: false, tapPermanentIds: [], tapChoices: [] };
+}
+
+type ManaFilterSource = ManaFilter & { permId: string };
+
+/** Tries one Signet or filter land, then two, and so on, each fed by floating mana or an ordinary source. */
+function planWithManaFilters(
+  option: ManaCostOption,
+  floating: Record<ManaColor, number>,
+  sources: ManaSourceCandidate[],
+  colorSupply: Record<ManaColor, number>,
+  filters: ManaFilterSource[]
+): SmartAutoTapChoice[] | null {
+  interface Step {
+    pool: Record<ManaColor, number>;
+    sources: ManaSourceCandidate[];
+    filters: ManaFilterSource[];
+    done: SmartAutoTapChoice[];
+  }
+  const needed = option.generic + ALL_MANA.reduce((sum, c) => sum + option.colored[c], 0);
+  const total = (step: Step) =>
+    ALL_MANA.reduce((sum, c) => sum + step.pool[c], 0) + step.sources.reduce((sum, s) => sum + s.amount, 0) + step.filters.length;
+  let level: Step[] = [{ pool: floating, sources: [...sources].sort((a, b) => a.preciousScore - b.preciousScore), filters, done: [] }];
+  let budget = 600;
+  while (level.length > 0) {
+    const deeper: Step[] = [];
+    for (const step of level) {
+      if (total(step) < needed) continue;
+      const seen = new Set<string>();
+      for (const f of step.filters) {
+        for (const pay of f.pays) {
+          const feeder = step.pool[pay] > 0 ? undefined : step.sources.find((s) => s.permId !== f.permId && s.colors.includes(pay));
+          if (!feeder && step.pool[pay] <= 0) continue;
+          for (const out of f.outputs) {
+            const key = `${pay}|${out}|${feeder?.permId ?? ''}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            if (--budget < 0) return null;
+            const pool = { ...step.pool };
+            pool[pay] += (feeder?.amount ?? 0) - 1;
+            for (const c of out) pool[c] += 1;
+            const next: Step = {
+              pool,
+              sources: step.sources.filter((s) => s !== feeder && s.permId !== f.permId),
+              filters: step.filters.filter((x) => x !== f),
+              done: [
+                ...step.done,
+                ...(feeder ? [{ permId: feeder.permId, color: pay }] : []),
+                { permId: f.permId, color: out[0], filter: { pay, out } },
+              ],
+            };
+            const rest = planForCostOption(option, pool, next.sources, colorSupply);
+            if (rest) return [...next.done, ...rest];
+            deeper.push(next);
+          }
+        }
+      }
+    }
+    level = deeper;
+  }
+  return null;
 }
 
 function planForCostOption(
@@ -1613,7 +1693,7 @@ export function arenaCastSpellSmart(
 
   let next = state;
   for (const step of plan.tapChoices) {
-    next = arenaTapMana(next, seatId, step.permId, step.color);
+    next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
   return arenaCastSpell(next, seatId, cardInstanceId, target);
 }
@@ -1705,7 +1785,7 @@ export function arenaCastFromGraveyardSmart(
     const plan = planSmartAutoTap(state, seatId, costCard);
     if (!plan.canAfford) return state;
     for (const step of plan.tapChoices) {
-      tapped = arenaTapMana(tapped, seatId, step.permId, step.color);
+      tapped = arenaTapMana(tapped, seatId, step.permId, step.color, step.filter);
     }
   }
   const cast = arenaCastFromGraveyard(tapped, seatId, graveyardIndex, kind, target, chosenModeIndex);
@@ -1747,7 +1827,7 @@ export function arenaPushSpellToStackSmart(
 
   let next = state;
   for (const step of plan.tapChoices) {
-    next = arenaTapMana(next, seatId, step.permId, step.color);
+    next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
   return arenaPushSpellToStack(next, seatId, cardInstanceId, target, chosenModeIndex);
 }
@@ -1763,7 +1843,7 @@ function castWithAutoTap(
   const plan = planSmartAutoTap(state, seatId, card, { excludeHandInstanceId });
   if (!plan.canAfford) return state;
   let tapped = state;
-  for (const step of plan.tapChoices) tapped = arenaTapMana(tapped, seatId, step.permId, step.color);
+  for (const step of plan.tapChoices) tapped = arenaTapMana(tapped, seatId, step.permId, step.color, step.filter);
   const done = cast(tapped);
   // Cycling and Suspend use no stack: the card just leaves the hand for another zone.
   const away = (s: ArenaDuelState) => s.seats[seatId].graveyard.length + s.seats[seatId].exile.length;
@@ -2227,7 +2307,7 @@ export function arenaCastCommanderSmart(
 
   let next = state;
   for (const step of plan.tapChoices) {
-    next = arenaTapMana(next, seatId, step.permId, step.color);
+    next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
   return arenaCastCommander(next, seatId);
 }
@@ -2309,7 +2389,7 @@ export function arenaActivateCardAbilitySmart(
       ) {
         continue;
       }
-      next = arenaTapMana(next, seatId, step.permId, step.color);
+      next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
     }
   }
   // Engine returns the same reference on a rejected activation: roll back the auto-tap too.
@@ -2408,7 +2488,7 @@ export function arenaLevelUpClassSmart(
   if (!plan.canAfford) return state;
   let next = state;
   for (const step of plan.tapChoices) {
-    next = arenaTapMana(next, seatId, step.permId, step.color);
+    next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
   return arenaLevelUpClass(next, seatId, permId);
 }
