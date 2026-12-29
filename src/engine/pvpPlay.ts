@@ -36,6 +36,8 @@ export interface PvpRoomView {
   theirAccount: boolean;
   /** Both have accounts, so the result goes to their records. */
   counted: boolean;
+  /** Both brought the deck of their career, so the result pays there. */
+  career: { matchId: string; myPower: number; theirPower: number } | null;
   iAmReady: boolean;
   theyAreReady: boolean;
   /** Choosing opening hands. */
@@ -67,6 +69,8 @@ export interface PvpInvite {
   formatId: MtgFormatId;
   formatLabel: string;
   seriesFormat: MatchSeriesFormat;
+  /** Only for decks out of a career; the strength of the host's. */
+  careerPower: number | null;
 }
 
 export interface PvpLobbyRoom {
@@ -78,6 +82,8 @@ export interface PvpLobbyRoom {
   formatLabel: string;
   seriesFormat: MatchSeriesFormat;
   waitingSec: number;
+  /** Only for decks out of a career; the strength of the host's. */
+  careerPower: number | null;
 }
 
 /** Why a card can't be played from the hand now in the normal way; undefined when it can. */

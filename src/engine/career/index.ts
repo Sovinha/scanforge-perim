@@ -21,6 +21,7 @@ export * from './careerAuction';
 export * from './careerLogic';
 export * from './careerAdvice';
 export * from './careerDays';
+export * from './careerPvp';
 export * from './careerShop';
 export * from './careerStorage';
 export * from './careerRemoteBooster';

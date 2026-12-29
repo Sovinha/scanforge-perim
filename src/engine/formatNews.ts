@@ -120,6 +120,7 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: 'Sua carreira contra a de outra pessoa', text: 'Desafie outros jogadores com o deck da sua carreira. Três duelos por dia pagam Gold e contam na temporada.', href: '/pvp?career=1', linkLabel: 'Procurar adversário' },
   { date: '2026-12-29', title: 'O calendário é seu', text: 'Na carreira, o dia só passa quando você quer. Quer o leilão de domingo hoje? Pule para lá. O que ficou para trás não volta.', href: '/career?tab=circuit', linkLabel: 'Abrir a carreira' },
   { date: '2026-12-29', title: 'Leilão de domingo', text: 'Todo domingo do calendário da carreira, dispute cartas e lotes de 10 a 50 boosters com Kaelen e os moradores da cidade. Boosters guardados podem ser abertos de dez em dez.', href: '/career?tab=cards', linkLabel: 'Ver o leilão' },
   { date: '2026-12-29', title: 'Mercado que conhece o seu deck', text: 'As ofertas da carreira trazem cartas que melhoram o seu deck, com oferta do dia, lista de desejos e venda das repetidas de uma vez.', href: '/career?tab=cards', linkLabel: 'Ver o mercado' },

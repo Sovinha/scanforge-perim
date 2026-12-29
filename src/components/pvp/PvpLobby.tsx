@@ -14,15 +14,56 @@ import type { PvpInvite, PvpLobbyRoom, PvpRoomView } from '@/engine/pvpPlay';
 import { useAccount } from '@/store/useAccount';
 import { useGameStore } from '@/store/useGameStore';
 
-const NAME_KEY = 'scanforge-pvp-name-v1';
+export const NAME_KEY = 'scanforge-pvp-name-v1';
 const SERIES: Array<{ id: MatchSeriesFormat; label: string }> = [
   { id: 'BO1', label: 'Uma partida' },
   { id: 'BO3', label: 'Melhor de 3' },
   { id: 'BO5', label: 'Melhor de 5' },
 ];
 const seriesLabel = (id: MatchSeriesFormat) => SERIES.find((s) => s.id === id)!.label;
-const FIELD = 'h-12 w-full rounded-lg border border-white/20 bg-black/50 px-3.5 text-base text-white placeholder:text-slate-400 focus:border-[#d6a954] focus:outline-none';
-const waited = (sec: number) => (sec < 60 ? 'agora mesmo' : `há ${Math.floor(sec / 60)} min`);
+export const FIELD = 'h-12 w-full rounded-lg border border-white/20 bg-black/50 px-3.5 text-base text-white placeholder:text-slate-400 focus:border-[#d6a954] focus:outline-none';
+export const waited = (sec: number) => (sec < 60 ? 'agora mesmo' : `há ${Math.floor(sec / 60)} min`);
+
+/** Who is waiting now, asked again every few seconds. */
+export function useOpenRooms(): { rooms: PvpLobbyRoom[]; playing: number } | null {
+  const [lobby, setLobby] = useState<{ rooms: PvpLobbyRoom[]; playing: number } | null>(null);
+  useEffect(() => {
+    const load = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const res = await fetch('/api/pvp-room?lobby=1', { cache: 'no-store' }).catch(() => null);
+      if (res?.ok) setLobby((await res.json()) as { rooms: PvpLobbyRoom[]; playing: number });
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return lobby;
+}
+
+/** Account name, or a field for visitors. */
+export function PlayerName({ name, onChange, reason }: { name: string; onChange: (name: string) => void; reason: string }) {
+  const { user, open: openAccount, status } = useAccount();
+  if (user) {
+    return (
+      <p className="text-base text-slate-200">
+        Jogando como <strong className="text-white">{user.displayName}</strong>. PvP: {user.pvp.wins}V {user.pvp.losses}D
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <input value={name} onChange={(e) => onChange(e.target.value)} maxLength={24} placeholder="Seu nome" aria-label="Seu nome" className={FIELD} />
+      {status !== 'LOADING' && (
+        <p className="text-sm text-slate-300">
+          <button type="button" onClick={() => openAccount('login')} className="min-h-9 font-semibold text-[#f2cf84] hover:underline">
+            Entre na conta
+          </button>{' '}
+          {reason}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export function PvpLobby({
   invite,
@@ -38,25 +79,17 @@ export function PvpLobby({
 }) {
   const decks = useGameStore((s) => s.decks);
   const activeDeckId = useGameStore((s) => s.activeDeckId);
-  const { user, open: openAccount, status } = useAccount();
   const [deckId, setDeckId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [pickedFormat, setPickedFormat] = useState<MtgFormatId | null>(invite?.open ? invite.formatId : null);
   const [series, setSeries] = useState<MatchSeriesFormat>('BO1');
   const [code, setCode] = useState('');
-  const [lobby, setLobby] = useState<{ rooms: PvpLobbyRoom[]; playing: number } | null>(null);
+  const lobby = useOpenRooms();
+  // Career decks only meet each other.
+  const rooms = lobby?.rooms.filter((r) => r.careerPower === null) ?? [];
+  const careers = (lobby?.rooms.length ?? 0) - rooms.length;
 
   useEffect(() => setName(localStorage.getItem(NAME_KEY) ?? ''), []);
-  useEffect(() => {
-    const load = async () => {
-      if (document.visibilityState !== 'visible') return;
-      const res = await fetch('/api/pvp-room?lobby=1', { cache: 'no-store' }).catch(() => null);
-      if (res?.ok) setLobby((await res.json()) as { rooms: PvpLobbyRoom[]; playing: number });
-    };
-    void load();
-    const timer = window.setInterval(() => void load(), 5000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   // Whoever has no deck to play with yet starts with a borrowed one.
   const favourite = decks.find((d) => d.id === activeDeckId) ?? decks[0];
@@ -89,7 +122,7 @@ export function PvpLobby({
       <PageHero art="Lightning Bolt" title="PvP online" description="Jogue contra outras pessoas, com quem estiver no site ou com um amigo.">
         <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
           <Users className="h-4 w-4 text-[#f2cf84]" />
-          {lobby ? `${lobby.rooms.length} esperando, ${lobby.playing} ${lobby.playing === 1 ? 'partida' : 'partidas'} em andamento` : 'Procurando salas'}
+          {lobby ? `${rooms.length} esperando, ${lobby.playing} ${lobby.playing === 1 ? 'partida' : 'partidas'} em andamento` : 'Procurando salas'}
         </p>
       </PageHero>
 
@@ -118,23 +151,7 @@ export function PvpLobby({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <GamePanel className="space-y-4 p-5">
           <NamePlate>Você</NamePlate>
-          {user ? (
-            <p className="text-base text-slate-200">
-              Jogando como <strong className="text-white">{user.displayName}</strong>. PvP: {user.pvp.wins}V {user.pvp.losses}D
-            </p>
-          ) : (
-            <div className="space-y-1.5">
-              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder="Seu nome" aria-label="Seu nome" className={FIELD} />
-              {status !== 'LOADING' && (
-                <p className="text-sm text-slate-300">
-                  <button type="button" onClick={() => openAccount('login')} className="min-h-9 font-semibold text-[#f2cf84] hover:underline">
-                    Entre na conta
-                  </button>{' '}
-                  para suas vitórias contarem no placar.
-                </p>
-              )}
-            </div>
-          )}
+          <PlayerName name={name} onChange={setName} reason="para suas vitórias contarem no placar." />
           <label className="block space-y-1.5">
             <span className="text-sm font-semibold text-slate-200">Deck</span>
             <select value={chosenId} onChange={(e) => setDeckId(e.target.value)} className={FIELD}>
@@ -215,13 +232,20 @@ export function PvpLobby({
         </GamePanel>
       </div>
 
+      <Link href="/pvp?career=1" className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg bg-panel px-5 py-3 text-base text-slate-200 ring-1 ring-white/10 hover:ring-[#f2cf84]/60">
+        <span>
+          <strong className="font-display text-[#fbeecb]">Duelos de carreira:</strong> jogue com o deck da sua carreira e ganhe Gold nela.
+        </span>
+        <span className="font-semibold text-[#f2cf84]">{careers > 0 ? `${careers} esperando` : 'Abrir'}</span>
+      </Link>
+
       <GamePanel className="p-5">
         <NamePlate>Esperando adversário</NamePlate>
-        {!lobby || lobby.rooms.length === 0 ? (
+        {rooms.length === 0 ? (
           <p className="mt-3 text-base text-slate-300">{lobby ? 'Ninguém esperando agora. Toque em Jogar agora e seja o primeiro da lista.' : 'Procurando salas.'}</p>
         ) : (
           <ul className="mt-2 divide-y divide-white/10">
-            {lobby.rooms.map((r) => {
+            {rooms.map((r) => {
               const blocked = issues.get(r.formatId);
               return (
                 <li key={r.code} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
@@ -251,7 +275,9 @@ export function PvpLobby({
 export function PvpWaitingRoom({ room, onLeave }: { room: PvpRoomView; onLeave: () => void }) {
   const [copied, setCopied] = useState(false);
   const link = `${window.location.origin}/pvp?room=${room.code}`;
-  const message = `Te desafio para um duelo de Magic no ScanForge. Não precisa de deck, é só abrir: ${link}`;
+  const message = room.career
+    ? `Minha carreira contra a sua no ScanForge, em ${room.formatLabel}. Aceita o duelo? ${link}`
+    : `Te desafio para um duelo de Magic no ScanForge. Não precisa de deck, é só abrir: ${link}`;
   const canShare = typeof navigator.share === 'function';
   return (
     <div className="mx-auto max-w-xl px-4 py-8">
@@ -263,7 +289,7 @@ export function PvpWaitingRoom({ room, onLeave }: { room: PvpRoomView; onLeave: 
             : 'Mande o link. A partida começa sozinha quando ele entrar, com um aviso sonoro.'}
         </p>
         <p className="text-sm text-slate-300">
-          {room.formatLabel}, {seriesLabel(room.seriesFormat).toLowerCase()}
+          {room.career ? `Duelo de carreira em ${room.formatLabel}. Seu amigo joga com a carreira dele, no mesmo formato.` : `${room.formatLabel}, ${seriesLabel(room.seriesFormat).toLowerCase()}`}
         </p>
         <p className="rounded-xl border border-[#d6a954]/50 bg-black/60 py-4 font-mono text-3xl font-black tracking-[0.3em] text-[#f5d58d]">{room.code}</p>
         <div className="flex flex-wrap justify-center gap-3">

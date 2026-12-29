@@ -63,6 +63,7 @@ import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { handCastBlock, type PvpRoomView } from '@/engine/pvpPlay';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef } from '@/engine/types';
+import { CareerPvpPrize } from './CareerPvpPrize';
 import type { usePvpRoom } from './usePvpRoom';
 
 const EMOTES = ['Oi!', 'Boa jogada!', 'Pensando...', 'Opa!', 'Bom jogo!'];
@@ -863,7 +864,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
           </GameButton>
         </div>
       )}
-      {room.status === 'FINISHED' && sheet?.kind !== 'LOG' && <Result room={room} won={won} log={state.log} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
+      {room.status === 'FINISHED' && sheet?.kind !== 'LOG' && <Result room={room} won={won} log={state.log} turns={state.turn} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
     </div>
   );
 }
@@ -951,18 +952,19 @@ function Zone({
   );
 }
 
-function Result({ room, won, log, away, busy, onRematch, onLog, onLeave }: { room: PvpRoomView; won: boolean; log: string[]; away: boolean; busy: boolean; onRematch: () => void; onLog: () => void; onLeave: () => void }) {
+function Result({ room, won, log, turns, away, busy, onRematch, onLog, onLeave }: { room: PvpRoomView; won: boolean; log: string[]; turns: number; away: boolean; busy: boolean; onRematch: () => void; onLog: () => void; onLeave: () => void }) {
   useEffect(() => playSfx(won ? 'VICTORY' : 'DEFEAT'), [won]);
   const left = log.findLast((l) => /saiu da partida|desistiu/.test(l));
   return (
     <div className="pregame-stage !z-[80]">
-      <div role="dialog" aria-label="Resultado" className="w-full max-w-md space-y-4 rounded-2xl border border-[#c99a45]/70 bg-panel p-6 text-center shadow-2xl">
+      <div role="dialog" aria-label="Resultado" className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-[#c99a45]/70 bg-panel p-6 text-center shadow-2xl">
         <h2 className={`font-display text-4xl font-extrabold ${won ? 'text-[#f5d58d]' : 'text-slate-200'}`}>{won ? 'Você venceu' : 'Você perdeu'}</h2>
         <p className="text-lg tabular-nums text-white">
           {room.myName} {room.myWins} a {room.theirWins} {room.theirName}
         </p>
         {left && <p className="text-[15px] text-slate-300">{left}</p>}
-        <p className="text-[15px] text-slate-300">{room.counted ? 'O resultado entrou no placar dos dois.' : 'Só partidas entre duas contas contam no placar.'}</p>
+        {room.career && <CareerPvpPrize key={room.career.matchId} match={{ ...room.career, won, turns, rivalName: room.theirName ?? 'Visitante' }} />}
+        {(room.counted || !room.career) && <p className="text-[15px] text-slate-300">{room.counted ? 'O resultado entrou no placar dos dois.' : 'Só partidas entre duas contas contam no placar.'}</p>}
         <GameButton variant="primary" size="lg" className="w-full justify-center" disabled={busy || room.iAmReady || away} onClick={onRematch}>
           {away ? `${room.theirName} saiu` : room.iAmReady ? `Esperando ${room.theirName}` : room.theyAreReady ? 'Aceitar revanche' : 'Pedir revanche'}
         </GameButton>

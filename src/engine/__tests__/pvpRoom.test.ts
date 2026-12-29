@@ -509,6 +509,36 @@ async function main() {
       assert.equal(again.room!.opening, true);
       assert.equal(o.state().activeSeatId, 'AI_1', 'quem perdeu começa');
     }],
+    ['Sala de carreira só junta carreiras do mesmo formato', async () => {
+      const deck = { ...legalDeck(), career: true };
+      const other = MTG_FORMATS.find((f) => f.id !== deck.formatId && !f.hasCommanderZone)!.id;
+      const host = await call({ action: 'quick', playerName: 'Ana', seriesFormat: 'BO3', ...deck });
+      assert.equal(host.room!.seriesFormat, 'BO1', 'sempre uma partida');
+      assert.equal(host.room!.career!.theirPower, 0);
+      const code = host.room!.code;
+      const listed = (await get('lobby=1')).rooms!.find((r) => r.code === code)!;
+      assert.ok(listed.careerPower! > 0);
+      const plain = await call({ action: 'join', code, playerName: 'Bia', ...deck, career: undefined });
+      assert.match(plain.error!, /carreira/);
+      assert.match((await call({ action: 'join', code, playerName: 'Bia', ...deck, formatId: other })).error!, /carreiras em/);
+      const normal = await call({ action: 'quick', playerName: 'Caio', ...deck, career: undefined });
+      assert.notEqual(normal.room!.code, code, 'a fila normal não entra na de carreira');
+      assert.equal(normal.room!.career, null);
+      const open = await call({ action: 'create', playerName: 'Davi', ...deck, career: undefined });
+      assert.match((await call({ action: 'join', code: open.room!.code, playerName: 'Bia', ...deck })).error!, /não é de carreira/);
+      const guest = await call({ action: 'quick', playerName: 'Bia', ...deck });
+      assert.equal(guest.room!.code, code);
+      const { matchId, myPower, theirPower } = guest.room!.career!;
+      assert.ok(myPower > 0 && myPower === theirPower);
+      const ana = (body: Record<string, unknown>) => call({ code, token: host.token, ...body });
+      const bia = (body: Record<string, unknown>) => call({ code, token: guest.token, ...body });
+      assert.equal((await bia({ action: 'concede' })).room!.career!.matchId, matchId);
+      await ana({ action: 'rematch' });
+      const again = await bia({ action: 'rematch' });
+      assert.equal(again.room!.status, 'PLAYING');
+      assert.notEqual(again.room!.career!.matchId, matchId, 'a revanche é outro duelo');
+      await call({ code: open.room!.code, token: open.token, action: 'leave' });
+    }],
     ['Reiniciar o site não acaba com a partida', async () => {
       const { saveRoomsNow } = await import('../pvpRooms');
       saveRoomsNow();

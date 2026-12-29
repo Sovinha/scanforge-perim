@@ -54,6 +54,7 @@ import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from './catalog';
 import { DATA_DIR, recordPvpResult } from './cloudStore';
 import { extractCardId } from './duelTypes';
 import { getAllDynamicCards, getDynamicCardRecord, isBuiltInCard, registerDynamicCards, unregisterDynamicCards, type DynamicMtgCardRecord } from './dynamicCards';
+import { getDeckTargetSize, rateCardList } from './deckRating';
 import { getDeckFormatIssue, MTG_FORMATS, type MtgFormatDef, type MtgFormatId } from './formats';
 import { getWinsNeeded, MAX_SIDEBOARD_CARDS, type MatchSeriesFormat } from './matchSeries';
 import { handCastBlock, type PvpInvite, type PvpLobbyRoom, type PvpPresence, type PvpRoomView, type PvpWaitKind } from './pvpPlay';
@@ -70,6 +71,8 @@ interface PvpPlayer {
   deck: string[];
   sideboard: string[];
   commander: string | null;
+  /** Strength of the deck, only measured in career rooms. */
+  power?: number;
   wins: number;
   /** Done with the sideboard, or wants a rematch. */
   ready: boolean;
@@ -79,6 +82,10 @@ interface PvpPlayer {
 export interface PvpRoom {
   code: string;
   isPublic: boolean;
+  /** Only career decks sit here, and the result pays in the career of each one. */
+  career?: boolean;
+  /** Rematches already played in this room. */
+  rematches?: number;
   status: PvpRoomView['status'];
   formatId: MtgFormatId;
   seriesFormat: MatchSeriesFormat;
@@ -298,6 +305,12 @@ const makePlayer = (who: PvpIdentity, deck: CheckedDeck): PvpPlayer => ({
   lastSeen: Date.now(),
 });
 
+const careerPlayer = (who: PvpIdentity, deck: CheckedDeck, format: MtgFormatDef): PvpPlayer => ({
+  ...makePlayer(who, deck),
+  power: rateCardList(deck.deck, getDeckTargetSize(format.id)).overall,
+});
+const careerPower = (room: PvpRoom): number | null => (room.career ? (room.players[1].power ?? 0) : null);
+
 const isOpen = (room: PvpRoom): boolean => room.status === 'WAITING' && Date.now() - room.players[1].lastSeen < HOST_GONE_MS;
 
 export function listOpenRooms(recordOf: (username: string) => PvpLobbyRoom['hostRecord']): { rooms: PvpLobbyRoom[]; playing: number } {
@@ -314,6 +327,7 @@ export function listOpenRooms(recordOf: (username: string) => PvpLobbyRoom['host
       formatLabel: formatOf(r).shortLabel,
       seriesFormat: r.seriesFormat,
       waitingSec: Math.round((Date.now() - r.createdAt) / 1000),
+      careerPower: careerPower(r),
     }));
   return { rooms, playing: [...ROOMS.values()].filter((r) => r.status === 'PLAYING' || r.status === 'SIDEBOARDING').length };
 }
@@ -324,7 +338,7 @@ export function readInvite(raw: unknown): PvpInvite | null {
   if (!room) return null;
   const { code, formatId, seriesFormat, players } = room;
   // The host's browser may be asleep while they send the link: only leaving closes the room.
-  return { code, open: room.status === 'WAITING', hostName: players[1].name, formatId, formatLabel: formatOf(room).shortLabel, seriesFormat };
+  return { code, open: room.status === 'WAITING', hostName: players[1].name, formatId, formatLabel: formatOf(room).shortLabel, seriesFormat, careerPower: careerPower(room) };
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -339,20 +353,24 @@ interface RoomRequest extends RawDeck {
   formatId?: unknown;
   seriesFormat?: unknown;
   isPublic?: unknown;
+  /** The deck is the one of the player's career. */
+  career?: unknown;
 }
 
 function openRoom(who: PvpIdentity, deck: CheckedDeck, format: MtgFormatDef, body: RoomRequest, isPublic: boolean): PvpResult {
   if (ROOMS.size >= MAX_ROOMS) return fail('Muitas salas abertas agora. Tente daqui a pouco.', 429);
   const now = Date.now();
+  const career = body.career === true;
   const room: PvpRoom = {
     code: newCode(),
     isPublic,
+    career,
     status: 'WAITING',
     formatId: format.id,
-    seriesFormat: body.seriesFormat === 'BO5' || body.seriesFormat === 'BO3' ? body.seriesFormat : 'BO1',
+    seriesFormat: career ? 'BO1' : body.seriesFormat === 'BO5' || body.seriesFormat === 'BO3' ? body.seriesFormat : 'BO1',
     currentGame: 1,
     version: 1,
-    players: { 1: makePlayer(who, deck), 2: null },
+    players: { 1: career ? careerPlayer(who, deck, format) : makePlayer(who, deck), 2: null },
     opening: null,
     waiting: null,
     passed: [],
@@ -369,7 +387,7 @@ function openRoom(who: PvpIdentity, deck: CheckedDeck, format: MtgFormatDef, bod
 }
 
 function sit(room: PvpRoom, who: PvpIdentity, deck: CheckedDeck): PvpResult {
-  room.players[2] = makePlayer(who, deck);
+  room.players[2] = room.career ? careerPlayer(who, deck, formatOf(room)) : makePlayer(who, deck);
   room.players[1].lastSeen = Math.max(room.players[1].lastSeen, Date.now() - AWAY_MS / 2);
   startGame(room);
   touch(room);
@@ -386,6 +404,10 @@ export async function joinRoom(code: string, who: PvpIdentity, body: RoomRequest
   const room = ROOMS.get(code);
   if (!room) return fail('Sala não encontrada.', 404);
   if (room.status !== 'WAITING') return fail('Esta sala já está cheia.');
+  if (Boolean(room.career) !== (body.career === true)) {
+    return fail(room.career ? 'Esta sala é de carreira. Entre pela aba Temporada da sua carreira.' : 'Esta sala não é de carreira. Entre por PvP, no menu do site.');
+  }
+  if (room.career && body.formatId !== room.formatId) return fail(`Esta sala é de carreiras em ${formatOf(room).shortLabel}.`);
   const deck = await checkDeck(body, formatOf(room));
   if ('error' in deck) return fail(deck.error, 400);
   // Checking the deck may have taken a while.
@@ -398,8 +420,9 @@ export async function quickMatch(who: PvpIdentity, body: RoomRequest): Promise<P
   const format = MTG_FORMATS.find((f) => f.id === body.formatId) ?? MTG_FORMATS[0];
   const deck = await checkDeck(body, format);
   if ('error' in deck) return fail(deck.error, 400);
+  const career = body.career === true;
   const room = [...ROOMS.values()]
-    .filter((r) => r.isPublic && isOpen(r) && r.formatId === format.id && !(who.account && r.players[1].account === who.account.username))
+    .filter((r) => r.isPublic && isOpen(r) && Boolean(r.career) === career && r.formatId === format.id && !(who.account && r.players[1].account === who.account.username))
     .sort((a, b) => a.createdAt - b.createdAt)[0];
   return room ? sit(room, who, deck) : openRoom(who, deck, format, body, true);
 }
@@ -816,6 +839,7 @@ export function act(room: PvpRoom, slot: Slot, body: PvpAction): PvpResult {
         if (body.action === 'rematch') {
           me.wins = them.wins = 0;
           room.currentGame = 1;
+          room.rematches = (room.rematches ?? 0) + 1;
         } else room.currentGame += 1;
         startGame(room);
       }
@@ -928,6 +952,7 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
     theirName: them?.name ?? null,
     theirAccount: Boolean(them?.account),
     counted: isCounted(room),
+    career: room.career ? { matchId: `${room.code}-${room.createdAt}-${room.rematches ?? 0}`, myPower: me.power ?? 0, theirPower: them?.power ?? 0 } : null,
     iAmReady: me.ready,
     theyAreReady: them?.ready ?? false,
     opening: room.opening !== null,

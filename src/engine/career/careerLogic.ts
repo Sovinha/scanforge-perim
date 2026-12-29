@@ -269,7 +269,7 @@ export function updateCareerDeckRules(save: CareerSave, now: Date = getCareerNow
   );
 }
 
-function expandCareerDeck(deck: CareerDeckState): {
+export function expandCareerDeck(deck: CareerDeckState): {
   main: string[];
   sideboard: string[];
 } {
@@ -750,7 +750,7 @@ export function resolveCareerMatch(
       label: `Campeão da Temporada ${season.index} · Liga ${league.name}`,
       earnedAt: now.toISOString(),
     };
-  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && eventType !== 'WEEKEND' && (!isTower || towerBoss)) {
+  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && eventType !== 'WEEKEND' && eventType !== 'PVP' && (!isTower || towerBoss)) {
     trophy = {
       id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
       eventId: pending.eventId,

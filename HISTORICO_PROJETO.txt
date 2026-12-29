@@ -401,3 +401,10 @@ npm run build        # Gera o build otimizado de produção
 - Motor em careerDays.ts; tela em CareerCalendar.tsx; testes na secao 19 de test:career. Pular dias nao pode render Gold nem booster (ha teste para isso).
 - O total do album conta so as cartas que saem nos boosters e valem no formato (src/data/albumTotals.json). Completar a edicao paga Gold igual ao total e 3 boosters.
 - Refazer a contagem quando entrar edicao nova, mudar a banlist ou o motor aprender cartas: npx tsx scripts/sync-album-totals.ts (pode parar e repetir).
+
+[CARREIRA] DUELOS CONTRA OUTROS JOGADORES (29/12/2026)
+- Entrada em /pvp?career=1 (cartaz na aba Temporada e linha no PvP). Carreira so joga contra carreira do mesmo formato, sempre uma partida, com o deck da carreira. As salas normais e as de carreira nao se misturam.
+- Tres duelos valendo por dia REAL, para que pular o dia no calendario nao renda premio. Vitoria: 110 Gold vezes a liga, ate +50% contra deck mais forte, e 1 booster na primeira do dia. Derrota: 25 Gold se passou do turno 4. Contam em temporada, missoes e XP. Depois do limite, so o placar muda.
+- Cada partida paga uma vez (settled no save). O premio entra quando a tela de resultado abre em /pvp.
+- O servidor confere se o deck vale no formato e mede a forca, mas nao sabe quais cartas a pessoa tem: a carreira fica no navegador. Levar isso em conta antes de criar um ranking.
+- Motor em careerPvp.ts; telas CareerPvpLobby, CareerPvpPrize e PvpPoster; testes na secao 20 de test:career e em test:pvp.

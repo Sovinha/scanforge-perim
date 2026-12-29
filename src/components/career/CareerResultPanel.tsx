@@ -27,12 +27,12 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
         </div>
       )}
       <div className="flex items-center justify-between gap-3">
-        {result.won ? (
+        {result.won || result.goldGained > 0 ? (
           <Gold value={result.goldGained} className="text-3xl" />
         ) : (
           <p className="text-sm text-slate-200">Sem prêmio desta vez, mas a experiência fica.</p>
         )}
-        <span className="font-display text-lg font-bold text-sky-200">+{result.xpGained ?? 0} XP</span>
+        <span className="whitespace-nowrap font-display text-lg font-bold text-sky-200">+{result.xpGained ?? 0} XP</span>
       </div>
 
       <div>

@@ -36,6 +36,7 @@ import { AdviceBoard } from './AdviceBoard';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { WeeklyBoard } from './WeeklyBoard';
 import { NextWinBonus, TowerPoster } from './TowerPoster';
+import { PvpPoster } from './PvpPoster';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
 import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
@@ -405,6 +406,9 @@ export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaim
               )}
               <div className={`sm:col-span-2 2xl:col-span-4 ${getCareerWeekendEvent(save) ? 'order-first' : ''}`}>
                 <WeekendPoster save={save} onStart={onStartEvent} />
+              </div>
+              <div className="sm:col-span-2 2xl:col-span-4">
+                <PvpPoster save={save} />
               </div>
               <div className="sm:col-span-2 2xl:col-span-4">
                 <TowerPoster save={save} onOpen={onOpenTower} />

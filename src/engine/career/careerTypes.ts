@@ -15,7 +15,8 @@ export type CareerEventType =
   | 'FRIENDLY'
   | 'STORY_BOSS'
   | 'RIFT'
-  | 'WEEKEND';
+  | 'WEEKEND'
+  | 'PVP';
 
 export type CareerPeriod = 'MORNING' | 'AFTERNOON' | 'NIGHT';
 export type CareerHardness = 'EASY' | 'NORMAL' | 'HARD' | 'LEGEND';
@@ -323,6 +324,19 @@ export interface CareerAuction {
   lots: CareerAuctionLot[];
 }
 
+/** Duels against other people. The day is the real one: skipping career days must not refill the prizes. */
+export interface CareerPvp {
+  day: string;
+  /** Duels of this day that already paid. */
+  used: number;
+  /** Real day of the last booster for a first win. */
+  boosterDay?: string;
+  wins: number;
+  losses: number;
+  /** Matches already settled, newest first. */
+  settled: string[];
+}
+
 export interface CareerSave {
   schemaVersion: number;
   createdAt: string;
@@ -381,6 +395,7 @@ export interface CareerSave {
   /** Board of goals of the week. */
   weekly?: CareerWeekly;
   weekend?: CareerWeekendRun;
+  pvp?: CareerPvp;
   auction?: CareerAuction;
   occasion?: CareerOccasionRun;
   hardness?: CareerHardness;

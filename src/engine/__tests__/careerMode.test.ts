@@ -143,6 +143,12 @@ import {
   getCareerAdvice,
   collectCareerPrizes,
   addCareerDays,
+  CAREER_PVP_DAILY,
+  CAREER_PVP_LOSS_GOLD,
+  getCareerPvp,
+  getCareerPvpEntry,
+  getCareerPvpGold,
+  settleCareerPvp,
   getAlbumMilestones,
   getAlbumTotal,
   getCareerDayEvents,
@@ -2173,6 +2179,36 @@ console.log('\n[19] Calendário da carreira e total do álbum');
   const once = claimCareerAlbum(complete, 'woe');
   check('completar a edição paga o prêmio grande uma vez', prize.full === true && prize.cards === total && once.gold - complete.gold >= total && claimCareerAlbum(reload(once), 'woe').gold === once.gold);
   check('os degraus do álbum cabem em cada edição', editions.every((e) => MTG_FORMATS.every((f) => getAlbumMilestones(e.code, f.id).every((m, i, all) => m.cards <= getAlbumTotal(e.code, f.id) && (i === 0 || m.cards > all[i - 1].cards)))));
+}
+
+console.log('\n[20] Duelos contra outros jogadores');
+{
+  const start = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'AGGRO', seed: 41, now: new Date('2027-01-07T15:00:00Z') });
+  const real = new Date('2026-12-29T15:00:00Z');
+  const game = (n: number, won = true, over = {}) => ({ matchId: `m${n}`, won, turns: 9, rivalName: 'Bia', myPower: 60, theirPower: 60, ...over });
+  const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
+  const first = settleCareerPvp(start, game(1), real)!;
+  check('vitória paga Gold, XP, ponto na temporada e o booster do dia', first.save.gold >= start.gold + getCareerPvpGold(start) && first.save.xp! > (start.xp ?? 0) && first.save.season!.round === (start.season?.round ?? 0) + 1 && first.booster && first.left === CAREER_PVP_DAILY - 1);
+  check('o mesmo duelo não paga duas vezes, nem depois de recarregar', settleCareerPvp(reload(first.save), game(1), real) === null);
+  const second = settleCareerPvp(reload(first.save), game(2, false), real)!;
+  check('derrota paga pouco e conta como jogada', second.save.gold === first.save.gold + CAREER_PVP_LOSS_GOLD && second.save.losses === 1 && !second.booster);
+  check('desistir no começo não paga', settleCareerPvp(first.save, game(3, false, { turns: 1 }), real)!.save.gold === first.save.gold);
+  const third = settleCareerPvp(second.save, game(4), real)!;
+  check('segunda vitória do dia não dá outro booster', !third.booster && third.left === 0);
+  const friendly = settleCareerPvp(third.save, game(5), real)!;
+  const { pvp: a, ...before } = third.save;
+  const { pvp: b, ...after } = friendly.save;
+  check('acabado o limite, só o placar muda', !friendly.paid && JSON.stringify(before) === JSON.stringify(after) && b!.wins === a!.wins + 1);
+  const skipped = skipCareerTo(third.save, addCareerDays(getCareerToday(third.save), 5)).save;
+  check('pular dias da carreira não devolve os duelos valendo', getCareerPvp(skipped, real).left === 0 && getCareerPvp(skipped, new Date('2026-12-28T15:00:00Z')).left === 0);
+  check('no outro dia real eles voltam', getCareerPvp(skipped, new Date('2026-12-30T15:00:00Z')).left === CAREER_PVP_DAILY && getCareerPvp(skipped, new Date('2026-12-30T15:00:00Z')).booster);
+  check('ganhar de deck mais forte paga mais, com teto', getCareerPvpGold(start, 60, 70) > getCareerPvpGold(start, 60, 60) && getCareerPvpGold(start, 60, 40) === getCareerPvpGold(start) && getCareerPvpGold(start, 0, 100) === Math.round(getCareerPvpGold(start) * 1.5));
+  const seated = startCareerEvent(start, start.events.find((e) => e.type === 'SHOP_TABLE')!.id).save!;
+  check('duelo pendente contra o computador continua esperando', settleCareerPvp(seated, game(6), real)!.save.pendingMatch?.eventId === seated.pendingMatch!.eventId);
+  check('duelo contra jogador não dá troféu nem mexe no rival', first.save.trophies.length === 0 && (first.save.nemesis?.wins ?? 0) === 0);
+  check('save estragado perde só o placar', normalizeCareerSave({ ...first.save, pvp: { day: 'ontem' } as never })!.pvp === undefined);
+  const entry = getCareerPvpEntry(start) as { deckCardIds: string[]; formatId: string };
+  check('o deck enviado é o da carreira inteiro', entry.formatId === 'STANDARD' && entry.deckCardIds.length === start.deck.entries.reduce((n, e) => n + e.qty, 0));
 }
 
 if (failures > 0) {

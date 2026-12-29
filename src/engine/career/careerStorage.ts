@@ -95,6 +95,12 @@ function sanitizeMarket({ market, scout }: Partial<CareerSave>): Pick<CareerSave
   };
 }
 
+const count = (value: unknown) => (Number.isInteger(value) ? Math.max(0, value as number) : 0);
+function sanitizePvp(raw: CareerSave['pvp']): CareerSave['pvp'] {
+  if (!raw || !isDay(raw.day)) return undefined;
+  return { day: raw.day, used: count(raw.used), boosterDay: isDay(raw.boosterDay) ? raw.boosterDay : undefined, wins: count(raw.wins), losses: count(raw.losses), settled: stringList(raw.settled).slice(0, 30) };
+}
+
 /** A damaged auction is dropped: the weekend draws the same lots again. */
 function sanitizeAuction(raw: CareerAuction | undefined): CareerAuction | undefined {
   const fine =
@@ -250,6 +256,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),
     ...sanitizeMarket(input),
+    pvp: sanitizePvp(input.pvp),
     auction: sanitizeAuction(input.auction),
     wishlist: stringList(input.wishlist).slice(0, CAREER_WISH_MAX),
     keep: [...new Set(stringList(input.keep))],

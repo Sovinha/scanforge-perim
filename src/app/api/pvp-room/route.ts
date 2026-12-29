@@ -37,7 +37,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Muitas ações seguidas. Aguarde um segundo.' }, { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } });
   }
   pruneRooms();
-  const read = await readJsonBody<PvpAction & { code?: unknown; token?: unknown; playerName?: unknown; formatId?: unknown; seriesFormat?: unknown; isPublic?: unknown }>(req, 64_000);
+  const read = await readJsonBody<PvpAction & { code?: unknown; token?: unknown; playerName?: unknown; formatId?: unknown; seriesFormat?: unknown; isPublic?: unknown; career?: unknown }>(req, 64_000);
   if (!read.ok) return read.response;
   const { body } = read;
   const code = String(body.code ?? '').trim().toUpperCase();
