@@ -23,6 +23,7 @@
     "test:engine": "tsx src/engine/__tests__/engineValidation.test.ts",
     "test:abilities": "tsx src/engine/__tests__/activatedAbilities.test.ts",
     "test:realcards": "tsx src/engine/__tests__/realCards.test.ts",
+    "test:pvp": "tsx src/engine/__tests__/pvpRoom.test.ts",
     "test:tower": "tsx src/engine/__tests__/towerModifiers.test.ts",
     "test:scenarios": "tsx src/engine/__tests__/duelScenarios.test.ts",
     "audit:remote": "tsx scripts/audit-remote-set.ts"

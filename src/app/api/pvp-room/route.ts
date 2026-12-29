@@ -9,10 +9,12 @@ import {
   arenaCanPayMana,
   arenaCastCommander,
   arenaDeclareAttackers,
+  arenaEquipArtifact,
   arenaPassTurn,
   arenaPlayLand,
   arenaPushSpellToStack,
   arenaGetEffectiveStats,
+  getArenaPermanentCardDef,
   getArenaSpellTargetKind,
   getSpellTargets,
   isPermanentCurrentlyCreature,
@@ -24,6 +26,8 @@ import {
   type ArenaTarget,
   type SeatId,
 } from '@/engine/arenaDuel';
+import { permanentAbilities } from '@/engine/activatedAbilities';
+import { arenaActivateCardAbilitySmart, arenaPushSpellToStackSmart, canActivateAbilityNow } from '@/engine/arenaAutomation';
 import { checkApiRateLimit } from '@/engine/rateLimit';
 import { readJsonBody } from '@/engine/requestGuard';
 import { getDeckFormatIssue, MTG_FORMATS, type MtgFormatDef } from '@/engine/formats';
@@ -322,6 +326,11 @@ export async function POST(req: Request) {
     attackerIds?: string[];
     blockers?: Array<{ attackerId: string; blockerId: string }>;
     pwPermId?: string;
+    permId?: string;
+    abilityId?: string;
+    /** The player an ability is aimed at, when it isn't a permanent. */
+    targetFace?: 'ME' | 'OPPONENT';
+    xValue?: number;
     loyaltyMode?: string;
     emote?: string;
   }>(req, 64_000);
@@ -504,7 +513,9 @@ export async function POST(req: Request) {
           )[0];
         if (best) target = { seatId, permanentId: best.instanceId };
       }
-      const pushed = arenaPushSpellToStack(tapped, seatId, body.cardInstanceId, target);
+      // Taps only what the spell costs; the rest stays up for abilities and answers.
+      const exact = arenaPushSpellToStackSmart(next, seatId, body.cardInstanceId, target);
+      const pushed = exact.stack.length > next.stack.length ? exact : arenaPushSpellToStack(tapped, seatId, body.cardInstanceId, target);
       if (pushed !== tapped) {
         next = pushed;
       }
@@ -525,6 +536,35 @@ export async function POST(req: Request) {
       typeof body.loyaltyMode === 'string' ? body.loyaltyMode : 'PLUS_1',
       body.targetPermId ? resolveTarget(next, body.targetPermId, oppSeatId) : undefined
     );
+  } else if (action === 'activate_ability' && body.permId) {
+    const perm = next.seats[seatId].battlefield.find((p) => p.instanceId === body.permId);
+    const card = perm && getArenaPermanentCardDef(perm);
+    const ability = perm && card ? permanentAbilities(card, perm).find((a) => a.id === body.abilityId) : undefined;
+    if (!ability || !canActivateAbilityNow(next, seatId, body.permId, ability)) {
+      return NextResponse.json({ error: 'Esta habilidade não pode ser usada agora.' }, { status: 409 });
+    }
+    const target: ArenaTarget | undefined = body.targetPermId
+      ? resolveTarget(next, body.targetPermId, oppSeatId)
+      : body.targetFace
+        ? { seatId: body.targetFace === 'ME' ? seatId : oppSeatId, face: true }
+        : undefined;
+    // A permanent that has just left the table can't turn into a hit on the player.
+    if (body.targetPermId && !target?.permanentId) {
+      return NextResponse.json({ error: 'O alvo não está mais na mesa.' }, { status: 409 });
+    }
+    const x = Number.isInteger(body.xValue) ? Math.min(40, Math.max(0, body.xValue!)) : undefined;
+    const used = arenaActivateCardAbilitySmart(next, seatId, body.permId, ability, target, x);
+    if (used === next) return NextResponse.json({ error: 'Esta habilidade não pode ser usada assim.' }, { status: 409 });
+    next = used;
+  } else if (action === 'equip' && body.permId && body.targetPermId) {
+    const worn = next.seats[seatId].battlefield.find((p) => p.instanceId === body.permId)?.equippedToPermId;
+    const main = next.activeSeatId === seatId && (next.phase === 'MAIN_1' || next.phase === 'MAIN_2') && next.stack.length === 0;
+    const equipped = main ? arenaEquipArtifact(next, seatId, body.permId, body.targetPermId) : next;
+    // It waits on the stack like any ability; without the mana nothing goes there.
+    if (equipped.stack.length === 0 || worn === body.targetPermId) {
+      return NextResponse.json({ error: 'Não dá para equipar agora.' }, { status: 409 });
+    }
+    next = equipped;
   } else if (action === 'declare_attackers') {
     if (next.activeSeatId === seatId && Array.isArray(body.attackerIds) && body.attackerIds.length > 0) {
       next = arenaDeclareAttackers(next, body.attackerIds, oppSeatId);

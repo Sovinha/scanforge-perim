@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { extractCardId } from '@/engine/duelTypes';
+import { permanentAbilities } from '@/engine/activatedAbilities';
 import {
   arenaCanAttack,
   arenaGetEffectiveStats,
@@ -28,6 +29,7 @@ import {
   type SeatId,
 } from '@/engine/arenaDuel';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
+import { PvpAbilityButtons } from '@/components/pvp/PvpAbilityButtons';
 import { SideboardModal } from '@/components/duel/SideboardModal';
 import { NamePlate } from '@/components/ui/ManaPentagon';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
@@ -382,9 +384,11 @@ function PvpArenaContent() {
   const myLands = me.battlefield.filter(
     (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
   );
-  const myNonLands = me.battlefield.filter(
-    (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type !== 'LAND'
-  );
+  // Lands only show up when there is something to do with them.
+  const myNonLands = me.battlefield.filter((p) => {
+    const card = CARDS_BY_ID.get(extractCardId(p.cardId));
+    return card?.type !== 'LAND' || permanentAbilities(card, p).length > 0;
+  });
   const oppLands = opp.battlefield.filter(
     (p) => CARDS_BY_ID.get(extractCardId(p.cardId))?.type === 'LAND'
   );
@@ -719,6 +723,14 @@ function PvpArenaContent() {
                       })}
                     </div>
                   )}
+                  <PvpAbilityButtons
+                    duel={duel}
+                    perm={p}
+                    seatId={mySeatId}
+                    disabled={busy || Boolean(duel.winnerTeam)}
+                    onUse={(use) => void sendAction({ action: 'activate_ability', ...use })}
+                    onEquip={(permId, targetPermId) => void sendAction({ action: 'equip', permId, targetPermId })}
+                  />
                 </div>
               );
             })

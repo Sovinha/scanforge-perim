@@ -14872,7 +14872,7 @@ export function arenaEquipArtifact(
     seat = working.seats[seatId];
   }
 
-  if (freeAttach) return attachEquipment(working, seatId, equip, target, " [Sigarda's Aid]");
+  if (freeAttach) return attachEquipment(working, seatId, equip, target, '');
   return pushAbility(
     {
       ...working,

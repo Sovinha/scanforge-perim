@@ -518,7 +518,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return op.biteOnly ? ['Causar dano', `${mine} causa dano igual ao próprio poder a ${on(op.on)}`] : ['Lutar', `${mine} luta com ${on(op.on)}`];
     }
     case 'ATTACH':
-      return ['Anexar', `anexa ${op.what ? on(op.what) : 'esta carta'} a ${on(op.on)}`];
+      return ['Anexar', `anexa ${op.what ? on(op.what) : 'esta carta'} a ${on(op.on)}`.replace(/ a a /, ' à ').replace(/ a o /, ' ao ')];
     case 'EDICT': {
       const { n, tail } = amount(op.amount);
       if (op.to === 'HAND') return ['Devolver à mão', `${who(op.who, script)} devolve para a mão ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];

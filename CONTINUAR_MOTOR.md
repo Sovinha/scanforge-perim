@@ -72,7 +72,7 @@ Prontos: custos com alternativa (Bitter Triumph), pagar X de vida (Toxic Deluge)
 2. **Terrenos com Hideaway, Spree, Gift e fases de combate extras.**
 3. **Cartas com regra própria:** Necropotence, Urza's Saga, The One Ring, Teferi's Protection.
 4. **Cópias com exceções que faltam:** nome próprio, habilidade entre aspas (Phantasmal Image), limite pela mana gasta (Mockingbird), carta no cemitério (Echoing Deeps).
-5. **Habilidades ativadas no PvP online:** a tela e a sala ainda não têm essa ação.
+5. **PvP online:** habilidades ativadas, de terrenos e equipar já funcionam (`npm run test:pvp`). Faltam tripular veículo, jogar de formas alternativas da mão, usar cartas do cemitério e escolher o modo e o X de uma mágica.
 
 ## Como funcionam as cópias
 
