@@ -3059,6 +3059,38 @@ function resolveLeaveTrigger(
   return next;
 }
 
+const permanentSeat = (state: ArenaDuelState, instanceId: string): SeatId | undefined =>
+  state.seatOrder.find((sid) => state.seats[sid].battlefield.some((p) => p.instanceId === instanceId));
+
+/** "Until this leaves the battlefield" never starts if the source already left (CR 610.3b). */
+function exileNeverStarts(state: ArenaDuelState, card: CardDef, sourcePermId?: string): boolean {
+  return (
+    Boolean(sourcePermId) &&
+    /until [^.]*leaves the battlefield/i.test(getFullOracleText(card)) &&
+    !permanentSeat(state, sourcePermId!)
+  );
+}
+
+/** Notes on the source which card comes back when it leaves the battlefield. */
+function rememberExiled(
+  state: ArenaDuelState,
+  card: CardDef,
+  sourcePermId: string | undefined,
+  ownerSeatId: SeatId,
+  exiled: ArenaPermanent
+): ArenaDuelState {
+  if (!sourcePermId || exiled.isToken) return state;
+  if (!/leaves the battlefield|deixe o campo de batalha/i.test(getFullOracleText(card))) return state;
+  const sid = permanentSeat(state, sourcePermId);
+  return sid
+    ? setPermanent(state, sid, sourcePermId, (p) => ({
+        ...p,
+        exiledReturnCardId: extractCardId(exiled.cardId),
+        exiledOwnerSeatId: ownerSeatId,
+      }))
+    : state;
+}
+
 function applyLeaveBattlefieldTriggers(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -3685,7 +3717,8 @@ function resolveEtbTrigger(
         const isBanisher =
           cardIdForEtb === 'banisher-priest' ||
           (!cardIdForEtb.includes('skyclave') &&
-            /until .*?leaves the battlefield|até que .*?deixe o campo de batalha/i.test(
+            // Newer wording, or Oblivion Ring's separate "when this leaves ..., return the exiled card".
+            /until .*?leaves the battlefield|return the exiled card to the battlefield|até que .*?deixe o campo de batalha/i.test(
               getFullOracleText(card)
             ));
         const exiledMv = Math.max(1, targetDef?.cmc ?? 1);
@@ -4454,7 +4487,7 @@ function applyPrintedUpkeepTriggers(state: ArenaDuelState, activeSeatId: SeatId)
         .find((l) =>
           mine ? /^at the beginning of (?:your|each) upkeep,/i.test(l) : /^at the beginning of each upkeep,/i.test(l)
         );
-      if (line) next = runTriggeredText(next, sid, p, c, line, 'UPKEEP');
+      if (line) next = creditedTo(next, sid, (s) => runTriggeredText(s, sid, p, c, line, 'UPKEEP'));
     }
   }
   return checkArenaWinner(next);
@@ -5814,7 +5847,8 @@ export interface ManaFilter {
 }
 
 export interface ManaFilterUse {
-  pay: ManaColor;
+  /** Picked automatically when absent, tapping another source if the pool can't pay. */
+  pay?: ManaColor;
   out: ManaColor[];
 }
 
@@ -5848,6 +5882,15 @@ function findFilterFeeder(state: ArenaDuelState, perm: ArenaPermanent, filter: M
       return color ? [{ permId: p.instanceId, color, options: colors.length }] : [];
     })
     .sort((a, b) => a.options - b.options)[0];
+}
+
+/** Pairs of mana a filter land can give right now; none when nothing can pay for it. */
+export function getFilterOutputs(state: ArenaDuelState, perm: ArenaPermanent): ManaColor[][] {
+  const card = getArenaPermanentCardDef(perm);
+  const filter = card && getManaFilter(card);
+  if (!filter) return [];
+  const pool = state.seats[perm.controller].manaPool;
+  return filter.pays.some((c) => pool[c] > 0) || findFilterFeeder(state, perm, filter) ? filter.outputs : [];
 }
 
 export function getProducibleManaColors(
@@ -6002,15 +6045,18 @@ export function arenaTapMana(
   if (filter && (filterUse || chosenColor !== 'C')) {
     const pay = filterUse?.pay ?? [...filter.pays].sort((a, b) => seat.manaPool[b] - seat.manaPool[a])[0];
     if (seat.manaPool[pay] <= 0) {
-      const feeder = filterUse ? undefined : findFilterFeeder(state, perm, filter);
+      const feeder = filterUse?.pay ? undefined : findFilterFeeder(state, perm, filter);
       if (feeder) {
         const fed = arenaTapMana(state, seatId, feeder.permId, feeder.color);
-        return fed === state ? state : arenaTapMana(fed, seatId, permanentInstanceId, chosenColor);
+        return fed === state ? state : arenaTapMana(fed, seatId, permanentInstanceId, chosenColor, filterUse);
       }
-      if (!tapsForColorless(source)) return state;
+      if (filterUse || !tapsForColorless(source)) return state;
       chosenColor = 'C';
     } else {
-      const out = filterUse?.out ?? filter.outputs.find((o) => chosenColor && o.includes(chosenColor)) ?? filter.outputs[0];
+      const count = (o: ManaColor[]) => o.filter((c) => c === chosenColor).length;
+      const out = filterUse?.out ??
+        // The output with most of the color asked for: {B} means {B}{B}, not {W}{B}.
+        [...filter.outputs].sort((a, b) => count(b) - count(a))[0];
       return tapManaFilter(state, seat, perm, source, pay, out);
     }
   }
@@ -6490,7 +6536,8 @@ function resolveCounterspell(
     stack: next.stack.map((s) => (s.id === item.id ? { ...s, countered: true } : s)),
     log: [...next.log, `🚫 ${label} anulou ${item.cardName} na Pilha!`],
   };
-  return emitEvent(next, {
+  // Shown like a trigger, but a counterspell is not one: the summary's count stays as it was.
+  const shown = emitEvent(next, {
     type: 'TRIGGER_FIRED',
     seatId,
     targetSeatId: item.controller,
@@ -6499,6 +6546,7 @@ function resolveCounterspell(
     popupText: 'ANULADA!',
     heavy: true,
   });
+  return { ...shown, highlights: next.highlights };
 }
 
 /** Applies the non-mana part of a payment: Phyrexian life and delve exile. */
@@ -6772,21 +6820,41 @@ function orderNewTriggers(before: ArenaDuelState, acted: ArenaDuelState): ArenaD
   };
 }
 
-/** Counts for the summary what resolving `item` did, when the effect itself did not report it. */
-function tallyResolution(before: ArenaDuelState, after: ArenaDuelState, item: StackItem): ArenaDuelState {
+/** Life the other side lost between two states, credited to `controller` in the summary. */
+function tallyLifeLost(before: ArenaDuelState, after: ArenaDuelState, controller: SeatId): ArenaDuelState['highlights'] {
   const was = before.highlights;
   const hl = { ...after.highlights };
-  if (item.ability?.type === 'TRIGGER' && hl.triggersFired === was.triggersFired) hl.triggersFired += 1;
   const team = before.seats.PLAYER.teamId;
-  const byPlayer = item.controller === 'PLAYER';
+  const byPlayer = controller === 'PLAYER';
   const lost = (after.hpHistory ?? [])
     .slice(before.hpHistory?.length ?? 0)
     .filter((e) => e.delta < 0 && (byPlayer ? before.seats[e.targetSeatId as SeatId].teamId !== team : e.targetSeatId === 'PLAYER'))
     .reduce((sum, e) => sum - e.delta, 0);
+  // The effect may have reported part of it already.
   if (byPlayer) hl.damageDealtByPlayer = Math.max(hl.damageDealtByPlayer, was.damageDealtByPlayer + lost);
-  else if (before.seats[item.controller].teamId !== team) {
+  else if (before.seats[controller].teamId !== team) {
     hl.damageTakenByPlayer = Math.max(hl.damageTakenByPlayer, was.damageTakenByPlayer + lost);
   }
+  return hl;
+}
+
+/** Runs an effect that does not use the stack here (upkeep, end step), crediting what it takes to `seatId`. */
+function creditedTo(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  act: (s: ArenaDuelState) => ArenaDuelState
+): ArenaDuelState {
+  // While something resolves, arenaResolveTopOfStack already does this.
+  if (state.resolvingSeatId || state.probingTrigger) return act(state);
+  const staged: ArenaDuelState = { ...state, resolvingSeatId: seatId };
+  const after = act(staged);
+  return after === staged ? state : { ...after, resolvingSeatId: undefined, highlights: tallyLifeLost(state, after, seatId) };
+}
+
+/** Counts for the summary what resolving `item` did, when the effect itself did not report it. */
+function tallyResolution(before: ArenaDuelState, after: ArenaDuelState, item: StackItem): ArenaDuelState {
+  const hl = tallyLifeLost(before, after, item.controller);
+  if (item.ability?.type === 'TRIGGER' && hl.triggersFired === before.highlights.triggersFired) hl.triggersFired += 1;
   return { ...after, highlights: hl };
 }
 
@@ -9418,7 +9486,7 @@ function applyEndStepTriggers(
     if (next.seats[sid].eliminated || !hasOwnPermanent(next, sid, LOSES_AGAIN)) continue;
     for (const eid of getEnemySeatIds(next, sid)) {
       const lost = next.turnFlags.lifeLostBySeat?.[eid] ?? 0;
-      if (lost > 0) next = applyHpDelta(next, eid, -lost, 'Archfiend of Despair');
+      if (lost > 0) next = creditedTo(next, sid, (s) => applyHpDelta(s, eid, -lost, 'Archfiend of Despair'));
     }
   }
   for (const perm of [...next.seats[seatId].battlefield]) {
@@ -9432,7 +9500,7 @@ function applyEndStepTriggers(
         : getFullOracleText(card)
             .split('\n')
             .find((l) => /^at the beginning of (?:your|each) end step,/i.test(l));
-      if (line) next = runTriggeredText(next, seatId, perm, card, line, 'END_STEP');
+      if (line) next = creditedTo(next, seatId, (s) => runTriggeredText(s, seatId, perm, card, line, 'END_STEP'));
       continue;
     }
     if (trig.lifeLoss > 0) {
@@ -12194,6 +12262,10 @@ function executeOracleActions(
       case 'EXILE_NONLAND_PERMANENT': {
         const xLimit =
           act.maxManaValueX && opts?.xValue !== undefined ? opts.xValue : undefined;
+        if (exileNeverStarts(next, card, opts?.sourcePermId)) {
+          next = { ...next, log: [...next.log, `↩️ ${card.name} já saiu de campo: nada é exilado.`] };
+          break;
+        }
         let picked: { eid: SeatId; perm: ArenaPermanent } | null = null;
         if (opts?.target?.permanentId) {
           const tid =
@@ -12274,38 +12346,7 @@ function executeOracleActions(
           next = applyLeaveBattlefieldTriggers(next, eid, tPerm);
           next = detachAurasFromTarget(next, tPerm.instanceId);
           // Oblivion Ring-style "until this leaves the battlefield" exile: remember the card.
-          const srcOracle = getFullOracleText(card).toLowerCase();
-          if (
-            opts?.sourcePermId &&
-            !tPerm.isToken &&
-            /leaves the battlefield|deixe o campo de batalha/.test(srcOracle)
-          ) {
-            for (const sid of next.seatOrder) {
-              const s = next.seats[sid];
-              if (!s) continue;
-              if (s.battlefield.some((p) => p.instanceId === opts.sourcePermId)) {
-                next = {
-                  ...next,
-                  seats: {
-                    ...next.seats,
-                    [sid]: {
-                      ...s,
-                      battlefield: s.battlefield.map((p) =>
-                        p.instanceId === opts.sourcePermId
-                          ? {
-                              ...p,
-                              exiledReturnCardId: extractCardId(tPerm.cardId),
-                              exiledOwnerSeatId: eid,
-                            }
-                          : p
-                      ),
-                    },
-                  },
-                };
-                break;
-              }
-            }
-          }
+          next = rememberExiled(next, card, opts?.sourcePermId, eid, tPerm);
           next = pushTrigger(
             next,
             'ETB',
@@ -12327,6 +12368,10 @@ function executeOracleActions(
 
       case 'DESTROY_CREATURE':
       case 'EXILE_CREATURE': {
+        if (act.kind === 'EXILE_CREATURE' && exileNeverStarts(next, card, opts?.sourcePermId)) {
+          next = { ...next, log: [...next.log, `↩️ ${card.name} já saiu de campo: nada é exilado.`] };
+          break;
+        }
         let found: { eid: SeatId; perm: ArenaPermanent } | null = null;
         if (act.tappedOnly) {
           for (const eid of enemies) {
@@ -12365,6 +12410,7 @@ function executeOracleActions(
               log: [...next.log, `✨ ${prefix} exilou ${tName}!`],
             };
             next = applyLeaveBattlefieldTriggers(next, eid, tPerm);
+            next = rememberExiled(next, card, opts?.sourcePermId, eid, tPerm);
           } else {
             next = destroyPermanent(next, eid, tPerm.instanceId, card.name);
           }
@@ -15221,7 +15267,7 @@ export function arenaNinjutsuSwap(
     counters: emptyCounters(),
   };
 
-  return {
+  const swapped: ArenaDuelState = {
     ...state,
     nextInstanceSeq: state.nextInstanceSeq + 1,
     combat: {
@@ -15251,6 +15297,7 @@ export function arenaNinjutsuSwap(
       `🥷 [Ninjutsu] ${seat.name} trocou atacante não bloqueado por ${ninjaCard.name} (${nCost}) virado e atacando!`,
     ],
   };
+  return detachAurasFromTarget(applyLeaveBattlefieldTriggers(swapped, seatId, attacker), attacker.instanceId);
 }
 
 /**

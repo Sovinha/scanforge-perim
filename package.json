@@ -21,6 +21,7 @@
     "test:targets": "tsx src/engine/__tests__/targetContract.test.ts",
     "test:quarantine": "tsx src/engine/__tests__/quarantine.test.ts",
     "test:engine": "tsx src/engine/__tests__/engineValidation.test.ts",
+    "test:scenarios": "tsx src/engine/__tests__/duelScenarios.test.ts",
     "audit:remote": "tsx scripts/audit-remote-set.ts"
   },
   "dependencies": {

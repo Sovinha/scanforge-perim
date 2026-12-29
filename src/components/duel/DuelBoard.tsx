@@ -147,6 +147,7 @@ import {
   getArenaSpellTargetKind,
   getPlaneswalkerAbilities,
   getProducibleManaColors,
+  getFilterOutputs,
   getManaFilter,
   isCardEligibleForHandReveal,
   isEquipmentCard,
@@ -342,6 +343,13 @@ interface HoveredCardInfo {
 
 const ABILITY_PILL_TONE =
   'bg-gradient-to-b from-[#2c3547] to-[#10151f] !border-[#f2cf84] text-[#fdf3d7]';
+
+/** What a mana source offers: single colors, or for a filter land {C} and the pairs it can pay for. */
+function manaPickerOptions(arena: ArenaDuelState, perm: ArenaPermanent, producible: ManaColor[]) {
+  const card = getArenaPermanentCardDef(perm);
+  if (!card || !getManaFilter(card)) return { colors: producible };
+  return { colors: producible.filter((c) => c === 'C'), pairs: getFilterOutputs(arena, perm) };
+}
 
 export function DuelBoard() {
   const searchParams = useSearchParams();
@@ -548,6 +556,8 @@ export function DuelBoard() {
     permId: string;
     cardName: string;
     colors: ManaColor[];
+    /** Filter lands: the pairs to choose from. */
+    pairs?: ManaColor[][];
     x: number;
     y: number;
   } | null>(null);
@@ -2768,7 +2778,7 @@ export function DuelBoard() {
           setPendingManaPicker({
             permId: perm.instanceId,
             cardName: card!.name,
-            colors: producible,
+            ...manaPickerOptions(arena!, perm, producible),
             x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
             y: rect ? Math.max(76, rect.top - 8) : window.innerHeight / 2,
           });
@@ -3263,7 +3273,7 @@ export function DuelBoard() {
                 setPendingManaPicker({
                   permId: topPerm.instanceId,
                   cardName: card.name,
-                  colors: producible,
+                  ...manaPickerOptions(arena, topPerm, producible),
                   x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
                   y: rect ? Math.max(76, rect.top - 8) : vh / 2,
                 });
@@ -6555,6 +6565,25 @@ export function DuelBoard() {
             onClick={(e) => e.stopPropagation()}
             className="fixed -translate-x-1/2 -translate-y-full flex items-center gap-2 rounded-full border border-[#d6a954]/80 bg-[#080d17]/95 px-2.5 py-2 shadow-[0_14px_38px_rgba(0,0,0,0.9)] backdrop-blur-md animate-in zoom-in-95 duration-100"
           >
+            {pendingManaPicker.pairs?.map((out) => (
+              <button
+                key={out.join('')}
+                type="button"
+                title={`${pendingManaPicker.cardName}: +${out.join('')}`}
+                onClick={() => {
+                  playSfx('MANA');
+                  setArena((cur) =>
+                    cur ? arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, undefined, { out }) : cur
+                  );
+                  setPendingManaPicker(null);
+                }}
+                className="flex h-11 items-center justify-center gap-0.5 rounded-full border-2 border-[#d6a954]/80 bg-[#d6a954]/15 px-2 transition-transform hover:scale-110 hover:bg-[#d6a954]/30 active:scale-95"
+              >
+                {out.map((color, i) => (
+                  <MtgManaIcon key={i} color={color} size="lg" />
+                ))}
+              </button>
+            ))}
             {pendingManaPicker.colors.map((color) => {
               const ringMap: Record<ManaColor, string> = {
                 W: 'border-amber-200/80 bg-amber-100/15 hover:bg-amber-100/35 hover:shadow-[0_0_16px_rgba(253,230,138,0.75)]',
