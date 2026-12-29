@@ -194,8 +194,21 @@ export function translateKeywordLine(line: string): string | null {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The front of a two-sided card; both halves of any other, the Adventure one with its label. */
+function dynamicLines(cardId: string): string[] | undefined {
+  const record = getDynamicCardRecord(cardId);
+  if (!record?.textPt) return undefined;
+  const [front, other] = record.textPt.split('\n//\n');
+  if (!other || record.back) return front.split('\n').filter(Boolean);
+  const label = /adventure/i.test(record.typeLine) ? 'Aventura: ' : '';
+  return [...front.split('\n'), ...other.split('\n').map((l) => label + l)].filter((l) => l && l !== label);
+}
+
+/** True when the Portuguese text is ours, not an official printing. */
+export const isRulesTextAuto = (cardId: string): boolean => !RULES_PT.has(frontCardId(cardId)) && Boolean(getDynamicCardRecord(cardId)?.textAuto);
+
 export function getRulesLinesPt(cardId: string): string[] | undefined {
-  const lines = RULES_PT.get(frontCardId(cardId)) ?? getDynamicCardRecord(cardId)?.textPt?.split('\n');
+  const lines = RULES_PT.get(frontCardId(cardId)) ?? dynamicLines(cardId);
   if (!isAdventureHalf(cardId)) return lines;
   const half = lines?.filter((line) => line.startsWith('Aventura: ')).map((line) => line.slice(10));
   return half?.length ? half.map((line) => line.charAt(0).toUpperCase() + line.slice(1)) : undefined;

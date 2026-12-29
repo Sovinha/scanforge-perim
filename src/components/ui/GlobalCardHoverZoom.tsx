@@ -6,7 +6,7 @@ import {
   getCardRulesText,
   localizeRulesTextForDisplay,
 } from '@/engine/cardRules';
-import { getRulesLinesPt } from '@/engine/rulesTextPt';
+import { getRulesLinesPt, isRulesTextAuto } from '@/engine/rulesTextPt';
 import { getDynamicCardOracleText } from '@/engine/dynamicCards';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
@@ -187,6 +187,9 @@ export function GlobalCardHoverZoom() {
             <p className="whitespace-pre-line font-readable text-xs leading-relaxed text-slate-200">
               <ManaText text={oracle || 'Carta sem habilidades adicionais.'} />
             </p>
+            {isRulesTextAuto(inspectedCard.id) && (
+              <p className="mt-2 text-[11px] leading-snug text-slate-400">Esta carta não saiu com este texto em português: tradução do site. Na dúvida, vale o texto em inglês da carta.</p>
+            )}
           </div>
 
           <UnplayedNotice card={inspectedCard} />

@@ -345,12 +345,16 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^for mirrodin!$/i, () => 'When ~ enters, create a 2/2 red Rebel creature token, then attach ~ to it.'],
   [/^job select$/i, () => 'When ~ enters, create a 1/1 colorless Hero creature token, then attach ~ to it.'],
   [/^storm$/i, () => 'When you cast this spell, copy it for each other spell you\'ve cast this turn.'],
+  [/^modular (?:\d+|—sunburst)$/i, () => 'When ~ dies, you may put X +1/+1 counters on target artifact creature, where X is the number of +1/+1 counters on ~.'],
+  [/^graft \d+$/i, () => 'Whenever another creature enters, you may remove a +1/+1 counter from ~. If you do, put a +1/+1 counter on that creature.'],
+  [/^ravenous$/i, () => 'When ~ enters, if its X is 5 or more, draw a card.'],
+  [/^cascade$/i, () => 'When you cast this spell, cascade.'],
   [/^exploit$/i, () => 'When ~ enters, you may sacrifice a creature.'],
 ];
 
 /** Keywords (with or without a number or cost) other parts of the game already deal with, or that change nothing here. */
 const OTHER_KEYWORDS =
-  /^(?:(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
+  /^(?:(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|ravenous|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
 
 const KEYWORD_LINE = new RegExp(`^${KW}(?:(?:, |; )${KW})*$`, 'i');
 
@@ -412,11 +416,21 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
 
 const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
 
+/** Modular, Graft, Ravenous and Sunburst: counters the permanent enters with (CR 702.43, 702.44, 702.57, 702.156). */
+export function keywordCounters(card: CardDef): EntersWith[] {
+  const text = stripReminder((getDynamicCardRecord(card.id)?.oracleText ?? getCardRulesText(card) ?? '').split('\n//\n')[0]);
+  const out: EntersWith[] = [];
+  for (const [, , n] of text.matchAll(/^(.*, )?(?:modular|graft) (\d+)\b/gim)) out.push({ counter: 'plusOne', amount: Number(n) });
+  if (/^(?:.*, )?(?:modular—)?sunburst\b/im.test(text)) out.push({ counter: card.type === 'CREATURE' ? 'plusOne' : 'charge', amount: { of: 'COLORS_SPENT', times: 1 } });
+  if (/^(?:.*, )?ravenous\b/im.test(text)) out.push({ counter: 'plusOne', amount: { of: 'X', times: 1 } });
+  return out;
+}
+
 function parseEntersWith(raw: string): EntersWith | null {
   const gains = raw.match(new RegExp(` and with (${KW_LIST})\\.?$`, 'i'));
   const line = (gains ? raw.slice(0, gains.index) : raw).replace(/^if (?:~|this spell) was kicked, it enters/i, 'if it was kicked, ~ enters');
   const m = line.match(
-    new RegExp(`^(?:if (.+?), )?~ enters(?: the battlefield)? with (${NUM}|a number of) (?:additional )?(\\S+) counters? on it(?: (?:for each|equal to|if) (.+?))?(?:, where x is (.+?))?\\.?$`, 'i')
+    new RegExp(`^(?:if (.+?), )?~ enters(?: the battlefield)? with (${NUM}|twice x|a number of) (?:additional )?(\\S+) counters? on it(?: (?:for each|equal to|if) (.+?))?(?:, where x is (.+?))?\\.?$`, 'i')
   );
   if (!m) return null;
   const word = m[3].toLowerCase();
@@ -427,7 +441,7 @@ function parseEntersWith(raw: string): EntersWith | null {
   let amount: ScriptAmount | null;
   if (m[1]) condition = readCondition(m[1], opts);
   if (condition === null) return null;
-  const n = /^x$/i.test(m[2]) ? ({ of: 'X', times: 1 } as ScriptAmount) : (NUMBERS[m[2].toLowerCase()] ?? Number(m[2]));
+  const n = /x$/i.test(m[2]) ? ({ of: 'X', times: /^twice/i.test(m[2]) ? 2 : 1 } as ScriptAmount) : (NUMBERS[m[2].toLowerCase()] ?? Number(m[2]));
   if (m[4] && / equal to /i.test(line)) amount = readAmount(m[4], opts);
   else if (m[4] && / for each /i.test(line)) {
     const each = readAmount(`the number of ${m[4].replace(/^(.+)$/, '$1')}`, opts);
@@ -575,7 +589,14 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       if (!isSpell) out.unread.push(line);
       return keep.push(printed[i]);
     }
-    if (isSpell) return keep.push(printed[i]);
+    if (isSpell) {
+      line.replace(/\.$/, '').split(/, |; /).forEach((part, j) => {
+        if (!/^(?:storm|cascade)$/i.test(part)) return;
+        const trigger = parseTriggerLine(KEYWORD_TEXT.find(([rx]) => rx.test(part))![1](''), `${id}_${j}`);
+        if (trigger) out.triggers.push(trigger);
+      });
+      return keep.push(printed[i]);
+    }
     if (isClass && level > 1 && !/^(?:\{[^}]+\})+: /.test(line)) {
       if (readStatic(line, { is: 'COMPARE', amount: { of: 'COUNTERS', times: 1, counter: 'charge', ref: { ref: 'SELF' } }, min: level })) return done();
       out.unread.push(line);
@@ -606,9 +627,10 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       });
       return keep.push(printed[i]);
     }
-    const enters = parseEntersWith(line);
-    if (enters) {
-      out.entersWith.push(enters);
+    // "... with a counter on it for each A and a +1/+1 counter on it for each B" is two of them.
+    const both = line.replace(/ and (an? \S+ counter on it for each )/i, '\n~ enters with $1').split('\n').map(parseEntersWith);
+    if (both.every((e) => e !== null)) {
+      out.entersWith.push(...both);
       return done();
     }
     const twin =

@@ -47,6 +47,8 @@ import {
   canPayWardToo,
   arenaCanCrewVehicle,
   arenaCastCommanderSmart,
+  canCastCommanderSmart,
+  getCommanderMaxX,
   arenaExecuteSingleAiStep,
   arenaFastForwardAiTurns,
   arenaGetNextClassLevel,
@@ -128,7 +130,6 @@ import {
   makeCostStub,
   NO_ABILITY_TAX,
   arenaCanBlock,
-  arenaCanCastCommander,
   arenaCanTapMana,
   getEquipmentEquipCost,
   canCastSpellAtTarget,
@@ -327,6 +328,7 @@ interface SpellCast {
 /** What is waiting for the player to say how much X is. */
 type PendingX = { max: number; card: CardDef } & (
   | { kind: 'SPELL'; cast: SpellCast }
+  | { kind: 'COMMANDER' }
   | { kind: 'ABILITY'; permId: string; zone?: { index: number }; ability: ParsedActivatedAbility }
   | { kind: 'LOYALTY'; permId: string; ability: PlaneswalkerAbilityOption }
 );
@@ -1878,22 +1880,7 @@ export function DuelBoard() {
         setArena((cur) => (cur ? arenaAutoTapAll(cur, 'PLAYER') : cur));
       } else if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
-        setArena((cur) => {
-          if (!cur) return cur;
-          const cmdId = cur.seats.PLAYER.commanderCardId;
-          const cmdCard = cmdId ? CARDS_BY_ID.get(cmdId) : null;
-          if (
-            !cmdCard ||
-            !cur.seats.PLAYER.commanderInZone ||
-            !arenaCanAffordWithAutoTap(cur, 'PLAYER', cmdCard, {
-              extraGeneric: cur.seats.PLAYER.commanderTax,
-            })
-          ) {
-            return cur;
-          }
-          playSfx('MUGIC');
-          return arenaCastCommanderSmart(cur, 'PLAYER');
-        });
+        document.querySelector<HTMLButtonElement>('[data-commander-zone="ready"]')?.click();
       } else if (e.key === 'l' || e.key === 'L') {
         e.preventDefault();
         setShowLogDrawer((v) => !v);
@@ -2092,9 +2079,21 @@ export function DuelBoard() {
     });
   };
 
+  const castMyCommander = (card: CardDef, xValue?: number) => {
+    if (!arena) return;
+    if (xValue === undefined && /\{X\}/i.test(card.manaCost)) {
+      playSfx('CLICK');
+      setPendingX({ kind: 'COMMANDER', card, max: Math.max(0, getCommanderMaxX(arena, 'PLAYER')) });
+      return;
+    }
+    playSfx('MUGIC');
+    applyArenaUpdate(arenaCastCommanderSmart(arena, 'PLAYER', xValue));
+  };
+
   const pickX = (x: number) => {
     if (!pendingX) return;
     setPendingX(null);
+    if (pendingX.kind === 'COMMANDER') return castMyCommander(pendingX.card, x);
     if (pendingX.kind === 'SPELL') beginSpell({ ...pendingX.cast, xValue: x });
     else if (pendingX.kind === 'ABILITY') beginAbility(pendingX, pendingX.ability, x);
     else activateLoyaltyAbility(pendingX.permId, pendingX.card, pendingX.ability, x);
@@ -2523,17 +2522,7 @@ export function DuelBoard() {
     const commanderCard = seat.commanderCardId
       ? CARDS_BY_ID.get(seat.commanderCardId) ?? null
       : null;
-    const canCastMyCommander =
-      Boolean(commanderCard) &&
-      isHumanSeat &&
-      !isCoinPending &&
-      isPlayerMain &&
-      seat.commanderInZone &&
-      (arenaCanCastCommander(arena, 'PLAYER') ||
-        (commanderCard !== null &&
-          arenaCanAffordWithAutoTap(arena, 'PLAYER', commanderCard, {
-            extraGeneric: seat.commanderTax,
-          })));
+    const canCastMyCommander = isHumanSeat && !isPreGamePending && canCastCommanderSmart(arena, 'PLAYER');
 
     const totalCmdDmgTaken = Object.values(seat.commanderDamageTaken ?? {}).reduce(
       (max, v) => Math.max(max, v ?? 0),
@@ -3803,11 +3792,9 @@ export function DuelBoard() {
                       })
                     }
                     onMouseLeave={() => hoverCard(null)}
+                    data-commander-zone={canCastMyCommander ? 'ready' : 'idle'}
                     onClick={() => {
-                      if (canCastMyCommander && arena.stack.length === 0) {
-                        playSfx('MUGIC');
-                        applyArenaUpdate(arenaCastCommanderSmart(arena, 'PLAYER'));
-                      }
+                      if (canCastMyCommander) castMyCommander(commanderCard);
                     }}
                     className="flex shrink-0 flex-col items-center"
                   >
@@ -3816,7 +3803,7 @@ export function DuelBoard() {
                     </span>
                     <div
                       className={`w-[42px] board:w-[clamp(60px,8.6dvh,92px)] overflow-hidden rounded-[6px] border-2 bg-black/60 shadow-xl transition ${
-                        canCastMyCommander && arena.stack.length === 0
+                        canCastMyCommander
                           ? 'border-[#38bdf8] ring-2 ring-[#38bdf8] shadow-[0_0_20px_rgba(56,189,248,0.85)] cursor-pointer'
                           : seat.commanderInZone
                             ? 'border-[#d6a954]/80'

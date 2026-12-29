@@ -6,7 +6,7 @@ import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, nameSourceAsTilde, stripReminder } from './cardScripts';
 import { getDynamicCardRecord } from './dynamicCards';
 import { isBackFace } from './cardFaces';
-import { getRulesLinesPt } from './rulesTextPt';
+import { printedLines } from './printedLinePt';
 import { readStaticLine } from './staticText';
 import type { CardDef } from './types';
 
@@ -17,7 +17,7 @@ import type { CardDef } from './types';
 
 /** Keywords the reader accepts as such but nothing on the table runs. */
 const UNPLAYED_KEYWORD =
-  /^(?:(?:morph|megamorph|disguise|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|affinity for (?!artifacts)|hexproof from|splice|offering|champion|vanishing|fading|modular|graft|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending)\b.*|infect|wither|convoke|improvise|undaunted|assist|cascade|rebound|split second|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|ascend|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|mentor|training|myriad|evolve|dethrone|riot|unleash|hideaway.*|double agenda)$/i;
+  /^(?:(?:morph|megamorph|disguise|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending)\b.*|assist|rebound|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|ascend|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|mentor|training|myriad|evolve|dethrone|riot|unleash|hideaway.*|double agenda)$/i;
 
 /** Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. */
 const PLAYED_LINE: RegExp[] = [
@@ -127,8 +127,11 @@ function readUnplayed(card: CardDef): string[] {
   const blocks = oracle.split('\n//\n')[0].split('\n').filter((l) => l.trim());
   const type = (record?.typeLine ?? getCanonicalCardData(card.id)?.typeLine ?? '').split(' // ')[0];
   const isSpell = /\b(?:instant|sorcery)\b/i.test(type);
-  const pt = isBackFace(card.id) ? undefined : getRulesLinesPt(card.id)?.filter((l) => !l.startsWith('Aventura: '));
-  const shown = (i: number): string => (pt?.length === blocks.length ? pt[i] : stripReminder(blocks[i]));
+  const translated = printedLines(card);
+  const shown = (i: number): string => {
+    const line = stripReminder(blocks[i]);
+    return translated.find((l) => l.en === line)?.pt ?? line;
+  };
   const gap = OLD_CARD_GAPS[card.id];
   const activated = getUnsupportedAbilities(card).map((a) => a.text.split('\n')[0].trim());
   if (!record) {

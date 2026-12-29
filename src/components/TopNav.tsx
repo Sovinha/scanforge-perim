@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { CircleAlert, Cloud, CloudUpload, Menu, Music, Newspaper, Volume2, VolumeX, X } from 'lucide-react';
 import { NEWS_SEEN_KEY, NEWS_VERSION } from '@/engine/formatNews';
 import { getBestTitle } from '@/engine/mastery';
+import { translateSavedCards } from '@/engine/cardLookup';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
@@ -71,6 +72,7 @@ export function TopNav() {
 
   useEffect(() => {
     hydrateDynamicCardsFromStorage();
+    void translateSavedCards();
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }

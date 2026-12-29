@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { queueArt } from '@/engine/artStore';
+import { withPortuguese } from '@/engine/cardsPt';
 import { checkApiRateLimit } from '@/engine/rateLimit';
 
 interface CacheEntry {
@@ -108,7 +109,7 @@ export async function GET(req: Request) {
       const key = (card.oracle_id ?? card.name ?? card.id ?? '').toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      deduped.push(card);
+      deduped.push(card.name ? withPortuguese(card as RawScryfallCard & { name: string }) : card);
     }
 
     queueArt(deduped.flatMap((c) => [c.image_uris?.normal, ...(c.card_faces ?? []).map((f) => f.image_uris?.normal)]));

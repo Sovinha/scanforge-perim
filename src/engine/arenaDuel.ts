@@ -30,6 +30,7 @@ import {
   looseRun,
   ofChosenType,
   withX as filterWithX,
+  changeControl,
   runOps,
   ANY_X,
   bestPick,
@@ -346,7 +347,7 @@ export function getArenaSpellTargetKind(
   if (script) return script.targets[0] && !script.targets[0].optional ? 'SCRIPT' : 'NONE';
   if (getAuraAim(card)) return 'SCRIPT';
   // Auras ("Enchant creature") require a creature target when cast.
-  if (getPermanentSubtype(card) === 'AURA' || /\benchant creature\b/i.test(getFullOracleText(card))) {
+  if (getPermanentSubtype(card) === 'AURA') {
     const oracle = getFullOracleText(card).toLowerCase();
     if (
       /enchant creature (?:you don't control|an opponent controls)|encantar criatura que você não controla/i.test(
@@ -984,7 +985,7 @@ export interface ArenaPermanent {
   /** Turn it entered on; also says its enter event was already announced. */
   enteredOn?: string;
   /** How it was cast; absent when it was put onto the battlefield some other way. */
-  cast?: { x?: number; kicked?: boolean };
+  cast?: { x?: number; kicked?: boolean; mana?: ManaColor[] };
   tokenColors?: ManaColor[];
   /** Who the card belongs to, only while someone else controls it. */
   owner?: SeatId;
@@ -1146,6 +1147,8 @@ export interface StackItem {
   chosenModeIndex?: number;
   /** Chosen X value for spells with {X} in the mana cost. */
   xValue?: number;
+  /** Color of each mana paid for it. */
+  mana?: ManaColor[];
   description: string;
   countered?: boolean;
   /** Cast from the graveyard via Flashback: exiled instead of going anywhere else (CR 702.34a). */
@@ -2380,7 +2383,7 @@ export function enforceLegendRuleSba(
   const byName = new Map<string, ArenaPermanent[]>();
 
   for (const perm of seat.battlefield) {
-    if (perm.isToken || perm.notLegendary) continue;
+    if (perm.notLegendary) continue;
     const cid = extractCardId(perm.cardId);
     if (!isLegendaryCardId(cid)) continue;
     const list = byName.get(cid) ?? [];
@@ -2396,7 +2399,7 @@ export function enforceLegendRuleSba(
       if (Boolean(a.isCommander) !== Boolean(b.isCommander)) {
         return a.isCommander ? -1 : 1;
       }
-      return 0;
+      return Number(Boolean(a.isToken)) - Number(Boolean(b.isToken));
     });
     for (let i = 1; i < sorted.length; i += 1) {
       toGraveyard.push(sorted[i]);
@@ -2404,32 +2407,14 @@ export function enforceLegendRuleSba(
   }
 
   if (toGraveyard.length === 0) return state;
-  const removeIds = new Set(toGraveyard.map((p) => p.instanceId));
   const extraLogs = toGraveyard.map((p) => {
     const name = CARDS_BY_ID.get(extractCardId(p.cardId))?.name ?? p.cardId;
     return `👑 [Regra das Lendas 704.5j] ${seat.name} manteve 1 cópia de ${name} e enviou a duplicata ao cemitério.`;
   });
 
-  let out: ArenaDuelState = {
-    ...state,
-    seats: {
-      ...state.seats,
-      [seatId]: {
-        ...seat,
-        battlefield: seat.battlefield.filter((p) => !removeIds.has(p.instanceId)),
-        graveyard: [...seat.graveyard, ...toGraveyard.map((p) => leavingCardId(p))],
-      },
-    },
-    turnFlags: {
-      ...state.turnFlags,
-      revoltActiveThisTurn: true,
-    },
-    log: [...state.log, ...extraLogs],
-  };
-  for (const p of toGraveyard) {
-    out = applyLeaveBattlefieldTriggers(out, seatId, p);
-    out = detachAurasFromTarget(out, p.instanceId);
-  }
+  // Put into its owner's graveyard: a creature dies, but nothing is destroyed or sacrificed.
+  let out: ArenaDuelState = { ...state, log: [...state.log, ...extraLogs] };
+  for (const p of toGraveyard) out = killArenaCreature(out, seatId, p.instanceId, 'regra das lendas', false, true, true);
   return out;
 }
 
@@ -2471,6 +2456,71 @@ function pruneAttachments(state: ArenaDuelState): ArenaDuelState {
   return seats === state.seats ? state : { ...state, seats };
 }
 
+/** The commander a player owns, whoever controls it now. */
+export function commanderPermanent(state: ArenaDuelState, owner: SeatId): ArenaPermanent | undefined {
+  for (const sid of state.seatOrder) {
+    const found = [...state.seats[sid].battlefield, ...(state.seats[sid].phasedOut ?? [])].find((p) => p.isCommander && (p.owner ?? sid) === owner);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/**
+ * Takes a commander out of the command zone, when it is the card an effect is about to bring back. It goes
+ * there at once when it dies or is exiled, but its owner may leave it where it fell (CR 903.9a) and always
+ * would when the same effect returns it.
+ */
+export function fetchCommander(state: ArenaDuelState, owner: SeatId, cardId: string, zone: 'graveyard' | 'exile'): ArenaDuelState {
+  const seat = state.seats[owner];
+  if (!seat.commanderInZone || seat.commanderCardId !== cardId || seat[zone].some((id) => extractCardId(id) === cardId)) return state;
+  return { ...state, seats: { ...state.seats, [owner]: { ...seat, commanderInZone: false, [zone]: [...seat[zone], cardId] } } };
+}
+
+/** Rule 903.3: the card keeps its designation however it got to the battlefield. */
+function markCommanders(state: ArenaDuelState): ArenaDuelState {
+  let next = state;
+  for (const owner of state.seatOrder) {
+    const { commanderCardId, commanderInZone } = next.seats[owner];
+    if (!commanderCardId || commanderInZone || commanderPermanent(next, owner)) continue;
+    for (const sid of next.seatOrder) {
+      const perm = next.seats[sid].battlefield.find(
+        (p) => !p.isToken && (p.owner ?? sid) === owner && frontFaceId(extractCardId(leavingCardId(p))) === commanderCardId
+      );
+      if (!perm) continue;
+      next = setPermanent(next, sid, perm.instanceId, (p) => ({ ...p, isCommander: true }));
+      break;
+    }
+  }
+  return next;
+}
+
+/** CR 800.4a: everything a player owns leaves the game with them, and what they had borrowed goes back. */
+function leaveGame(state: ArenaDuelState, gone: SeatId[]): ArenaDuelState {
+  let next = state;
+  for (const sid of gone) {
+    for (const p of next.seats[sid].battlefield) {
+      if (p.owner && p.owner !== sid && !gone.includes(p.owner)) next = changeControl(next, p.instanceId, p.owner);
+    }
+  }
+  const left = next.seatOrder.flatMap((sid) => next.seats[sid].battlefield.filter((p) => gone.includes(p.owner ?? sid)).map((perm) => ({ sid, perm })));
+  const ids = new Set(left.map(({ perm }) => perm.instanceId));
+  next = {
+    ...next,
+    stack: next.stack.filter((s) => !gone.includes(s.controller)),
+    combat: {
+      ...next.combat,
+      attackers: next.combat.attackers.filter((id) => !ids.has(id)),
+      blockers: next.combat.blockers.filter((b) => !ids.has(b.attackerId) && !ids.has(b.blockerId)),
+    },
+    seats: Object.fromEntries(
+      Object.entries(next.seats).map(([sid, seat]) => [sid, seat && gone.includes(sid as SeatId) ? { ...seat, battlefield: [], phasedOut: [], hand: [], deck: [], graveyard: [], exile: [] } : { ...seat, battlefield: seat.battlefield.filter((p) => !ids.has(p.instanceId)) }])
+    ) as ArenaDuelState['seats'],
+  };
+  // What their cards were keeping in exile comes back, and Auras on them fall off.
+  for (const { sid, perm } of left) next = detachAurasFromTarget(applyLeaveBattlefieldTriggers(next, sid, perm), perm.instanceId);
+  return next;
+}
+
 /** Rule 903.9a: a commander that reached the graveyard or exile goes back to the command zone. */
 function returnCommandersToZone(state: ArenaDuelState): ArenaDuelState {
   let next = state;
@@ -2478,9 +2528,9 @@ function returnCommandersToZone(state: ArenaDuelState): ArenaDuelState {
     const seat = next.seats[sid];
     if (seat.eliminated || !seat.commanderCardId || seat.commanderInZone) continue;
     if (
-      seat.battlefield.some((p) => p.isCommander) ||
+      commanderPermanent(next, sid) ||
       next.stack.some(
-        (s) => s.kind !== 'ABILITY' && s.controller === sid && s.cardId === seat.commanderCardId
+        (s) => s.kind !== 'ABILITY' && !s.isCopy && s.controller === sid && s.cardId === seat.commanderCardId
       )
     ) {
       continue;
@@ -2537,19 +2587,21 @@ export function runStateBasedActions(state: ArenaDuelState): ArenaDuelState {
           continue;
         }
         const marked = p.damageMarked ?? 0;
-        // Put onto the battlefield without being cast, X is 0 and the printed 0/0 dies (CR 107.3m).
+        // A printed 0/0 dies unless something makes it bigger (CR 704.5f).
         const printed = getArenaPermanentCardDef(p);
-        const entersWithX =
+        const prints0 =
           printed &&
           !p.isToken &&
-          (getCardScripts(printed).entersWith.length > 0 || /enters(?: the battlefield)? with x \+1\/\+1 counters/i.test(getFullOracleText(printed)));
+          printed.toughness === 0 &&
+          // A size the game can't work out is no reason to lose the card.
+          !/(?:power and toughness are each|toughness is) equal to/i.test(getCardScripts(printed).rest);
         const grantDebuff = Object.values(p.attachedGrants ?? {}).some((g) => g.toughness < 0);
         if (
           !(
             marked > 0 ||
             staticDebuff ||
             grantDebuff ||
-            entersWithX ||
+            prints0 ||
             p.copying ||
             p.tempToughnessMod < 0 ||
             (p.counters?.minusOne ?? 0) > 0
@@ -2928,7 +2980,10 @@ const OWN_DISCOUNT_CACHE = new Map<string, OwnDiscount[]>();
 
 /** Null when the line isn't about its own cost or isn't understood. */
 export function readOwnDiscount(card: CardDef, printed: string): OwnDiscount | null {
-  const line = nameSourceAsTilde(card, stripReminder(printed)).replace(/\.$/, '');
+  const line = nameSourceAsTilde(card, stripReminder(printed))
+    .replace(/\.$/, '')
+    .replace(/^undaunted$/i, 'this spell costs {1} less to cast for each opponent')
+    .replace(/^affinity for (?!artifacts)(.+)$/i, (_, what: string) => `this spell costs {1} less to cast for each ${/^(?:Plains|[A-Z].*)$/.test(what) ? what : what.replace(/s$/, '')} you control`);
   const m = line.match(/^(?:this spell|~) costs \{(\d+|X)\} less to cast(?: (for each|if|as long as) (.+)|, where X is (.+))$/i);
   // The artifact count has a rule of its own (affinity).
   if (!m || /^for each artifact you control$/i.test(`${m[2]} ${m[3]}`)) return null;
@@ -2949,7 +3004,7 @@ export function readOwnDiscount(card: CardDef, printed: string): OwnDiscount | n
 function ownDiscount(state: ArenaDuelState, seatId: SeatId, card: CardDef): number {
   let found = OWN_DISCOUNT_CACHE.get(card.id);
   if (!found) {
-    found = /costs? \{(?:\d+|X)\} less to cast/i.test(getFullOracleText(card))
+    found = /costs? \{(?:\d+|X)\} less to cast|\bundaunted\b|\baffinity for\b/i.test(getFullOracleText(card))
       ? getFullOracleText(card).split('\n').flatMap((l) => readOwnDiscount(card, l) ?? [])
       : [];
     OWN_DISCOUNT_CACHE.set(card.id, found);
@@ -3070,7 +3125,7 @@ export function getManaCostOptions(
       const oracle = getFullOracleText(card);
       if (
         /affinity for artifacts|costs? \{1\} less to cast for each artifact you control/i.test(oracle) ||
-        card.keywords.some((k) => k.toLowerCase() === 'affinity')
+        (card.keywords.some((k) => k.toLowerCase() === 'affinity') && !/affinity for (?!artifacts)/i.test(oracle))
       ) {
         delta -= arenaCountArtifacts(state, casterSeatId);
       }
@@ -3490,6 +3545,8 @@ export function checkArenaWinner(
     winnerTeam,
     eliminationHistory: [...(state.eliminationHistory ?? []), ...elimRecords],
   };
+  const gone = state.seatOrder.filter((sid) => out.seats[sid].eliminated && !state.seats[sid].eliminated);
+  if (!winnerTeam && gone.length > 0) out = leaveGame(out, gone);
   for (const elim of newlyEliminated) {
     out = emitEvent(out, {
       type: 'ELIMINATION',
@@ -3611,7 +3668,8 @@ export function dealDamageToPermanent(
   instanceId: string,
   amount: number,
   reason: string,
-  opts?: { deathtouch?: boolean; exileIfDies?: boolean; defer?: boolean }
+  /** `withered`: how much of it comes from infect or wither, as -1/-1 counters (CR 120.3d). */
+  opts?: { deathtouch?: boolean; exileIfDies?: boolean; defer?: boolean; withered?: number }
 ): ArenaDuelState {
   const perm = state.seats[seatId]?.battlefield.find((p) => p.instanceId === instanceId);
   if (!perm || amount <= 0) return state;
@@ -3639,6 +3697,17 @@ export function dealDamageToPermanent(
     return card && isPlaneswalkerCard(card)
       ? removeLoyalty(state, seatId, instanceId, amount, reason)
       : state;
+  }
+  const counters = Math.min(amount, opts?.withered ?? 0);
+  if (counters > 0) {
+    // Counters make it smaller, even when it can't be destroyed.
+    state = addCounterToPermanent(state, seatId, instanceId, { minusOne: counters });
+    amount -= counters;
+    if (amount <= 0 && !opts?.deathtouch) {
+      return arenaGetEffectiveStats(state, state.seats[seatId].battlefield.find((p) => p.instanceId === instanceId) ?? perm).toughness > 0
+        ? state
+        : killArenaCreature(state, seatId, instanceId, reason, Boolean(opts?.exileIfDies), Boolean(opts?.defer), true);
+    }
   }
   const lethal =
     (opts?.deathtouch || amount >= arenaGetEffectiveStats(state, perm).toughness) &&
@@ -6587,6 +6656,9 @@ function landEntryRule(
   if (orFewer) met = lands.length <= (words[orFewer[1]] ?? 2);
   else if (orMore) met = lands.length >= (words[orMore[1]] ?? 2);
   else if (/two or more opponents/.test(unless)) met = getEnemySeatIds(state, seatId).length >= 2;
+  else if (/your opponents control eight or more lands/.test(unless)) {
+    met = getEnemySeatIds(state, seatId).reduce((n, sid) => n + state.seats[sid].battlefield.filter((p) => getArenaPermanentCardDef(p)?.type === 'LAND').length, 0) >= 8;
+  }
   else if (/basic lands?/.test(unless)) {
     const basics = lands.filter((d) => /^(plains|island|swamp|mountain|forest)$/.test(d.id)).length;
     met = basics >= (words[unless.match(/you control (\w+)/)?.[1] ?? 'a'] ?? 1);
@@ -6718,7 +6790,16 @@ export interface ManaFilter {
   outputs: ManaColor[][];
 }
 
+/** Convoke (CR 702.51) taps creatures and Improvise (CR 702.126) artifacts to pay for a spell. */
+export function getPayHelper(card: CardDef): 'CONVOKE' | 'IMPROVISE' | undefined {
+  if (card.regionTag === 'COST' || !/convoke|improvise/i.test(getFullOracleText(card))) return undefined;
+  const text = stripReminder(getFullOracleText(card));
+  return /^(?:.*, )?convoke\b/im.test(text) ? 'CONVOKE' : /^(?:.*, )?improvise\b/im.test(text) ? 'IMPROVISE' : undefined;
+}
+
 export interface ManaFilterUse {
+  /** Tapped for Convoke or Improvise: any untapped permanent pays one mana. */
+  helps?: true;
   /** Picked automatically when absent, tapping another source if the pool can't pay. */
   pay?: ManaColor;
   out: ManaColor[];
@@ -6919,6 +7000,17 @@ export function arenaTapMana(
   chosenColor?: ManaColor,
   filterUse?: ManaFilterUse
 ): ArenaDuelState {
+  if (filterUse?.helps) {
+    const { manaPool, battlefield } = state.seats[seatId];
+    const helper = battlefield.find((p) => p.instanceId === permanentInstanceId && !p.tapped);
+    if (!helper || !chosenColor) return state;
+    const paid = setPermanent(state, seatId, permanentInstanceId, (p) => ({ ...p, tapped: true }));
+    return {
+      ...paid,
+      seats: { ...paid.seats, [seatId]: { ...paid.seats[seatId], manaPool: { ...manaPool, [chosenColor]: manaPool[chosenColor] + 1 } } },
+      log: [...paid.log, `🤝 ${state.seats[seatId].name} virou ${helper.tokenName ?? getArenaPermanentCardDef(helper)?.name ?? 'uma permanente'} para ajudar a pagar.`],
+    };
+  }
   const next = tapForMana(state, seatId, permanentInstanceId, chosenColor, filterUse);
   return next === state ? state : addManaBonus(state, next, seatId, permanentInstanceId);
 }
@@ -7512,6 +7604,9 @@ const countCreatureSpell = (state: ArenaDuelState, seatId: SeatId, card: CardDef
 /** The cost with the chosen X in it; X still open counts as nothing. */
 export const withX = (manaCost: string, x: number | undefined): string => (x === undefined ? manaCost : manaCost.replace(/\{X\}/gi, `{${x}}`));
 
+/** Marks the hand entry a commander passes through while it is being cast. */
+const COMMAND_ZONE = '#command';
+
 export function arenaPushSpellToStack(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -7653,15 +7748,17 @@ export function arenaPushSpellToStack(
 
   if (lifeX !== undefined) chosenX = lifeX;
 
+  const asCommander = cardInstanceId.endsWith(COMMAND_ZONE);
   const stackItem: StackItem = {
     id: `stk_${state.nextInstanceSeq}`,
-    kind: 'SPELL',
+    kind: asCommander ? 'COMMANDER' : 'SPELL',
     controller: seatId,
     cardId: card.id,
     cardName: card.name,
     target,
     ...(chosenModeIndex !== undefined ? { chosenModeIndex } : {}),
     ...(chosenX !== undefined ? { xValue: chosenX } : {}),
+    mana: ALL_MANA.flatMap((c) => Array.from({ length: Math.max(0, seat.manaPool[c] - paidPool[c]) }, () => c)),
     ...(kicker ? { kicked: true } : {}),
     ...(payment.delve > 0
       ? {
@@ -7672,7 +7769,9 @@ export function arenaPushSpellToStack(
         }
       : {}),
     description:
-      card.type === 'CREATURE'
+      asCommander
+        ? `Comandante ${card.name} da Zona de Comando`
+        : card.type === 'CREATURE'
         ? `Invocar ${card.name} (${card.power ?? 0}/${card.toughness ?? 0})`
         : card.rulesId === 'COUNTER_TARGET_SPELL' && state.stack.length > 0
           ? `Anular ${(findCounterTarget(state, seatId, card) ?? state.stack[state.stack.length - 1]).cardName} na Pilha!`
@@ -7706,7 +7805,7 @@ export function arenaPushSpellToStack(
     },
     log: [
       ...state.log,
-      `📚 [Pilha] ${seat.name} colocou ${card.name} na pilha.`,
+      `📚 [Pilha] ${seat.name} colocou ${asCommander ? 'Comandante ' : ''}${card.name} na pilha.`,
       ...(chosenX !== undefined ? [`🔢 X = ${chosenX} para ${card.name}.`] : []),
     ],
   };
@@ -7726,6 +7825,16 @@ export function arenaPushSpellToStack(
   }
   next = applyAllCastTriggers(next, seatId, card, nextCastCount);
 
+  if (asCommander) {
+    return emitEvent(next, {
+      type: 'SUMMON_COMMANDER',
+      seatId,
+      cardId: card.id,
+      label: `👑 [Pilha] ${seat.name}: Comandante ${card.name}!`,
+      popupText: '👑 COMANDANTE',
+      heavy: true,
+    });
+  }
   return emitEvent(next, {
     type: 'CAST_SPELL',
     seatId,
@@ -7789,6 +7898,7 @@ function awaitingCopy(state: ArenaDuelState): string | undefined {
 /** Permanents that arrived since `before` count as entered, once. */
 function noteEntries(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelState {
   if (after.probingTrigger || after.winnerTeam) return after;
+  after = markCommanders(after);
   const known = new Set(before.seatOrder.flatMap((sid) => before.seats[sid].battlefield.map((p) => p.instanceId)));
   known.delete(awaitingCopy(before) ?? '');
   const waiting = awaitingCopy(after);
@@ -8183,7 +8293,7 @@ function leaveStack(state: ArenaDuelState, item: StackItem, card: CardDef): Aren
 
 /** What a permanent remembers of the spell it was; a copied spell becomes a token (CR 707.10f). */
 const fromStack = (item: StackItem, card: CardDef): Partial<ArenaPermanent> => ({
-  cast: { x: item.xValue ?? 0, kicked: item.kicked },
+  cast: { x: item.xValue ?? 0, kicked: item.kicked, mana: item.isCopy ? undefined : item.mana },
   ...(item.isCopy
     ? { isToken: true, tokenName: card.name, tokenPower: card.power, tokenToughness: card.toughness, tokenKeywords: getPrintedKeywords(card) }
     : {}),
@@ -8268,11 +8378,12 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
           : emptyCounters(),
       // Rule 903.3: the commander keeps its designation in every zone (e.g. cast from hand).
       isCommander:
-        item.kind === 'COMMANDER' ||
+        (item.kind === 'COMMANDER' && !item.isCopy) ||
         (next.rulesMode === 'OFFICIAL_MTG' &&
+          !item.isCopy &&
           seat.commanderCardId === card.id &&
           !seat.commanderInZone &&
-          !seat.battlefield.some((p) => p.isCommander)),
+          !commanderPermanent(next, seatId)),
     };
     const entersWith =
       card.id === 'simic-hydroid-krasis' ? (item.xValue ?? 0) : (item.delvedSpells ?? 0);
@@ -10028,8 +10139,7 @@ export function arenaChooseSmartBlockers(
       if (arenaHasKeyword(p, 'lifelink')) score += 12;
       if (arenaHasKeyword(p, 'deathtouch')) score += 8;
       if (
-        atkSeat.commanderCardId &&
-        extractCardId(p.cardId) === atkSeat.commanderCardId
+        p.isCommander
       ) {
         score += 18;
       }
@@ -10174,7 +10284,9 @@ function applyCombatDamageToPlayerTriggers(
   // Track Commander Damage automatically (Official Rule 903.10a: ONLY the specific Commander permanent!)
   if (atk.isCommander) {
     const defSeat = next.seats[defSeatId];
-    const prevCmd = defSeat.commanderDamageTaken?.[atkSeatId] ?? 0;
+    // Rule 903.10a counts by commander, so one that changed sides keeps its tally.
+    const leader = atk.owner ?? atkSeatId;
+    const prevCmd = defSeat.commanderDamageTaken?.[leader] ?? 0;
     const totalCmd = prevCmd + dmgDealt;
     next = {
       ...next,
@@ -10184,7 +10296,7 @@ function applyCombatDamageToPlayerTriggers(
           ...defSeat,
           commanderDamageTaken: {
             ...defSeat.commanderDamageTaken,
-            [atkSeatId]: totalCmd,
+            [leader]: totalCmd,
           },
         },
       },
@@ -10264,6 +10376,19 @@ function applyCombatDamageToPlayerTriggers(
 export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
   state = arenaResolveWholeStack(state);
   return orderNewTriggers(state, resolveCombatDamage(state));
+}
+
+/** Infect and wither: damage to a creature becomes -1/-1 counters. */
+export const dealsWithered = (perm: ArenaPermanent): boolean => arenaHasKeyword(perm, 'infect') || arenaHasKeyword(perm, 'wither');
+
+/** Damage from a source with infect gives a player poison counters instead of taking life (CR 120.3b). */
+export function poison(state: ArenaDuelState, seatId: SeatId, amount: number, source: string): ArenaDuelState {
+  const seat = state.seats[seatId];
+  return {
+    ...state,
+    seats: { ...state.seats, [seatId]: { ...seat, poisonCounters: seat.poisonCounters + amount } },
+    log: [...state.log, `☣️ ${seat.name} recebeu ${amount} marcador(es) de veneno (${source}): ${seat.poisonCounters + amount}/10.`],
+  };
 }
 
 /** Takes "prevent the next N damage" off damage about to be dealt to a player. */
@@ -10373,7 +10498,9 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
     if (amount <= 0) return;
     playerHit = true;
     const lifelink = hasLifelink(atkSeatId, atk);
-    next = applyHpDelta(next, defSeatId, -amount, `${trample ? 'Atropelar' : 'Combate'}: ${aName}`);
+    next = arenaHasKeyword(atk, 'infect')
+      ? poison(next, defSeatId, amount, aName)
+      : applyHpDelta(next, defSeatId, -amount, `${trample ? 'Atropelar' : 'Combate'}: ${aName}`);
     if (lifelink) {
       next = applyHpDelta(next, atkSeatId, amount, `Vínculo com a Vida: ${aName}`);
     }
@@ -10426,16 +10553,17 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
     const board = next;
     const received = new Map<
       string,
-      { seatId: SeatId; amount: number; deathtouch: boolean; reason: string }
+      { seatId: SeatId; amount: number; deathtouch: boolean; reason: string; withered: number }
     >();
     const strikes: Array<{ from: [SeatId, ArenaPermanent]; to: [SeatId, ArenaPermanent]; amount: number }> = [];
-    const deal = (seatId: SeatId, id: string, amount: number, deathtouch: boolean, reason: string) => {
+    const deal = (seatId: SeatId, id: string, amount: number, deathtouch: boolean, reason: string, by: ArenaPermanent) => {
       const cur = received.get(id);
       received.set(id, {
         seatId,
         amount: (cur?.amount ?? 0) + amount,
         deathtouch: Boolean(cur?.deathtouch) || deathtouch,
         reason: cur?.reason ?? reason,
+        withered: (cur?.withered ?? 0) + (dealsWithered(by) ? amount : 0),
       });
     };
     const isPrevented = (p: ArenaPermanent) =>
@@ -10476,7 +10604,7 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
             if (assigned <= 0 || permProtectedFromPerm(blk, atk)) return;
             const bName = permName(blk, 'Bloqueador');
             strikes.push({ from: [atkSeatId, atk], to: [defSeatId, blk], amount: assigned });
-            deal(defSeatId, blk.instanceId, assigned, aDeathtouch, `combate vs ${aName}`);
+            deal(defSeatId, blk.instanceId, assigned, aDeathtouch, `combate vs ${aName}`, atk);
             log(
               `💥 ${aName} causou ${assigned} de dano em ${bName}${aDeathtouch ? ' (Toque Mortífero)' : ''}!`
             );
@@ -10519,7 +10647,7 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
         const bDeathtouch = arenaHasKeyword(blk, 'deathtouch');
         const dtLabel = bDeathtouch ? ' (Toque Mortífero)' : '';
         strikes.push({ from: [defSeatId, blk], to: [atkSeatId, atk], amount: bSt.power });
-        deal(atkSeatId, atk.instanceId, bSt.power, bDeathtouch, 'dano de combate');
+        deal(atkSeatId, atk.instanceId, bSt.power, bDeathtouch, 'dano de combate', blk);
         log(
           first
             ? `⚡ [Iniciativa] ${bName} causou ${bSt.power} de dano em ${aName} antes do dano normal${dtLabel}!`
@@ -10540,6 +10668,7 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
     for (const [id, hit] of received) {
       next = dealDamageToPermanent(next, hit.seatId, id, hit.amount, hit.reason, {
         deathtouch: hit.deathtouch,
+        withered: hit.withered,
         defer: true,
       });
     }
@@ -11554,25 +11683,42 @@ export function arenaCanCastCommander(
   state: ArenaDuelState,
   seatId: SeatId
 ): boolean {
-  if (state.winnerTeam || state.activeSeatId !== seatId) return false;
-  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') return false;
+  const card = commanderToCast(state, seatId);
   const seat = state.seats[seatId];
-  if (!seat.commanderCardId || !seat.commanderInZone) return false;
-  const card = CARDS_BY_ID.get(seat.commanderCardId);
-  if (!card) return false;
-  return (
-    state.stack.length === 0 &&
-    arenaCanPayMana(seat.manaPool, card, state, seat.commanderTax, seatId) !== null
-  );
+  return Boolean(card) && arenaCanPayMana(seat.manaPool, card!, state, seat.commanderTax, seatId) !== null;
+}
+
+/** The commander in the command zone, when this is a moment it could be cast (mana aside). */
+export function commanderToCast(state: ArenaDuelState, seatId: SeatId): CardDef | undefined {
+  const seat = state.seats[seatId];
+  const card = seat?.commanderInZone && seat.commanderCardId ? CARDS_BY_ID.get(seat.commanderCardId) : undefined;
+  if (!card || state.winnerTeam || seat.eliminated) return undefined;
+  const main = state.activeSeatId === seatId && (state.phase === 'MAIN_1' || state.phase === 'MAIN_2') && state.stack.length === 0;
+  return main || hasFlashSpeedForSeat(state, seatId, card) ? card : undefined;
 }
 
 export function arenaCastCommander(
   state: ArenaDuelState,
-  seatId: SeatId
+  seatId: SeatId,
+  xValue?: number
 ): ArenaDuelState {
   if (!arenaCanCastCommander(state, seatId)) return state;
   const seat = state.seats[seatId];
   const card = CARDS_BY_ID.get(seat.commanderCardId!)!;
+
+  // Rule 903.8: a cast like any other (X, additional costs, triggers), from another zone and with the tax.
+  if (state.rulesMode === 'OFFICIAL_MTG') {
+    const handId = `${card.id}${COMMAND_ZONE}`;
+    const cost = `${card.manaCost.split('//')[0]}${seat.commanderTax > 0 ? `{${seat.commanderTax}}` : ''}`;
+    const taken: ArenaDuelState = {
+      ...state,
+      seats: { ...state.seats, [seatId]: { ...seat, hand: [...seat.hand, handId], commanderInZone: false, commanderTax: seat.commanderTax + 2 } },
+    };
+    const cast = arenaPushSpellToStack(taken, seatId, handId, undefined, undefined, xValue, cost);
+    // Refused: everything stays as it was, except the reason in the log.
+    return cast.seats[seatId].hand.includes(handId) ? { ...state, log: cast.log } : cast;
+  }
+
   const payment = arenaResolveManaPayment(
     seat.manaPool,
     card,
@@ -11582,65 +11728,6 @@ export function arenaCastCommander(
   );
   if (!payment) return state;
   const nextPool = payment.pool;
-
-  // Official MTG Rule 903.8: Commander casts MUST go onto The Stack (allows Counterspell / Ledger Shredder!)
-  if (state.rulesMode === 'OFFICIAL_MTG') {
-    const prevCastCount = state.turnFlags.spellsCastBySeat?.[seatId] ?? 0;
-    const stackItem: StackItem = {
-      id: `stk_cmd_${state.nextInstanceSeq}`,
-      kind: 'COMMANDER',
-      controller: seatId,
-      cardId: card.id,
-      cardName: card.name,
-      description: `Comandante ${card.name} da Zona de Comando${
-        seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
-      }`,
-    };
-    const onStack = emitEvent(
-      {
-        ...state,
-        nextInstanceSeq: state.nextInstanceSeq + 1,
-        stack: [...state.stack, stackItem],
-        seats: {
-          ...state.seats,
-          [seatId]: {
-            ...seat,
-            manaPool: nextPool,
-            commanderInZone: false,
-            commanderTax: seat.commanderTax + 2,
-          },
-        },
-        turnFlags: {
-          ...state.turnFlags,
-          creatureSpellsBySeat: countCreatureSpell(state, seatId, card),
-          spellsCastBySeat: {
-            ...(state.turnFlags.spellsCastBySeat ?? {}),
-            [seatId]: prevCastCount + 1,
-          },
-        },
-        log: [
-          ...state.log,
-          `📚 [Pilha] ${seat.name} colocou Comandante ${card.name} na pilha${
-            seat.commanderTax > 0 ? ` (+${seat.commanderTax} taxa)` : ''
-          }!`,
-        ],
-      },
-      {
-        type: 'SUMMON_COMMANDER',
-        seatId,
-        cardId: card.id,
-        label: `👑 [Pilha] ${seat.name}: Comandante ${card.name}!`,
-        popupText: '👑 COMANDANTE',
-        heavy: true,
-      }
-    );
-    return applyAllCastTriggers(
-      applyPaymentExtras(onStack, seatId, payment, card.name),
-      seatId,
-      card,
-      prevCastCount + 1
-    );
-  }
 
   const hasHaste = card.keywords.some((k) => k.toLowerCase() === 'haste');
   const perm: ArenaPermanent = {
@@ -11849,7 +11936,7 @@ export function getArenaPermanentCardDef(
 /** Portuguese wording of a loyalty ability; the printed text when there is none. */
 export function getLoyaltyTextPt(card: CardDef, printed: string): string {
   const index = parsePlaneswalkerLoyaltyAbilities(card).findIndex((ab) => ab.text === printed);
-  const lines = (getRulesLinesPt(extractCardId(card.id)) ?? []).filter((l) => /^[+−-]?\d+:/.test(l));
+  const lines = (getRulesLinesPt(extractCardId(card.id)) ?? []).filter((l) => /^[+−-]?(?:\d+|X):/.test(l));
   return (index >= 0 && lines[index]?.replace(/^[^:]*:\s*/, '')) || printed;
 }
 
@@ -12111,6 +12198,13 @@ const flashGrants = (perm: ArenaPermanent) => {
   return card ? getCardScripts(card).flashFor : [];
 };
 
+/** Split second (CR 702.61): while such a spell waits, nobody casts spells or activates non-mana abilities. */
+export const stackIsSealed = (state: ArenaDuelState): boolean =>
+  state.stack.some((s) => {
+    const card = s.kind === 'ABILITY' ? undefined : CARDS_BY_ID.get(s.cardId);
+    return card !== undefined && /^split second\b/im.test(getFullOracleText(card));
+  });
+
 /**
  * State-aware Flash check: Instants/keywords, plus Equipment spells cast by a
  * player who controls Sigarda's Aid.
@@ -12120,6 +12214,7 @@ export function hasFlashSpeedForSeat(
   seatId: SeatId,
   card: CardDef
 ): boolean {
+  if (stackIsSealed(state)) return false;
   if (hasFlashSpeed(card) || (state.turnFlags.flashBySeat?.[seatId] && card.type !== 'LAND')) return true;
   if (card.type !== 'LAND' && state.seats[seatId]?.battlefield.some((p) => flashGrants(p).some((f) => matchesCardFilter(card.id, f)))) return true;
   if (!isEquipmentCard(card)) return false;
@@ -12551,7 +12646,7 @@ export function arenaActivateCardAbility(
   const ab: ParsedActivatedAbility | undefined = abilities.find(
     (a) => a.id === abilityId
   );
-  if (!ab) return state;
+  if (!ab || (stackIsSealed(state) && !isManaScript(ab))) return state;
 
   // "Activate only during your turn" restriction
   if (ab.ownTurnOnly && state.activeSeatId !== seatId) return state;
@@ -14092,7 +14187,7 @@ export function executeOracleActions(
         }
         if (!blinkPerm) {
           const candidates = next.seats[seatId].battlefield.filter((p) => {
-            if (p.instanceId === opts?.sourcePermId) return false;
+            if (p.instanceId === opts?.sourcePermId || p.isToken) return false;
             if (!isPermanentCurrentlyCreature(next, p)) return false;
             if (skipAngels) {
               const d = getArenaPermanentCardDef(p);
@@ -14108,14 +14203,9 @@ export function executeOracleActions(
         if (!blinkPerm) break;
         const blinkDef = getArenaPermanentCardDef(blinkPerm);
         const blinkName = blinkPerm.tokenName ?? blinkDef?.name ?? 'criatura';
+        // A token that leaves the battlefield is gone (CR 111.7).
         if (blinkPerm.isToken || !blinkDef) {
-          next = {
-            ...next,
-            log: [
-              ...next.log,
-              `✨ ${prefix} piscou ${blinkName} (ficha) e ela permaneceu em campo.`,
-            ],
-          };
+          next = killArenaCreature(next, seatId, blinkPerm.instanceId, prefix, true, true);
           break;
         }
         const leavingPerm = blinkPerm;
@@ -16483,7 +16573,7 @@ export function arenaCheckAiStackResponses(
 
     if (arenaCanPayMana(tapped.seats[sid].manaPool, counterDef, tapped, 0, sid) !== null) {
       const counteredState = arenaPushSpellToStack(tapped, sid, counterHandId);
-      if (counteredState !== tapped) {
+      if (counteredState.stack.length > tapped.stack.length) {
         return counteredState;
       }
     }
@@ -17737,7 +17827,8 @@ export function entersWithoutTarget(state: ArenaDuelState, seatId: SeatId, card:
 // ── Printed effects shared by spells, abilities and loyalty ──────────────────────────────────
 
 const RETURNS_THE_DEAD = /or another nontoken creature you control dies, return that card to the battlefield under your control at the beginning of the next end step/i;
-const CANT_LOSE = /you can't lose the game and your opponents can't win the game/i;
+// At the start of a line: a card that gives this to another one doesn't have it itself.
+const CANT_LOSE = /^you can't lose the game and your opponents can't win the game/im;
 const LOSES_AGAIN = /at the beginning of each end step, each opponent loses life equal to the life that player lost this turn/i;
 const TWO_LOYALTY = /activate the loyalty abilities of planeswalkers you control twice each turn/i;
 
@@ -17927,6 +18018,7 @@ function applyDelayedEndStep(state: ArenaDuelState): ArenaDuelState {
   if (!state.delayedEndStep?.length) return state;
   let next: ArenaDuelState = { ...state, delayedEndStep: undefined };
   for (const { seatId, sourceName, returns, reveal } of state.delayedEndStep) {
+    if (returns) next = fetchCommander(next, seatId, returns.cardId, returns.from);
     const seat = next.seats[seatId];
     if (seat.eliminated) continue;
     if (reveal) next = revealUntil(next, seatId, reveal.text, reveal.count, sourceName);

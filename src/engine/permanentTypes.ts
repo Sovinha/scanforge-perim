@@ -54,8 +54,9 @@ const ROMAN_TO_NUM: Record<string, number> = {
 
 export function getPermanentSubtype(card: CardDef): PermanentSubtype {
   const dyn = getDynamicCardRecord(card.id);
-  const tl = (dyn?.typeLine ?? '').toLowerCase();
-  const oracle = (dyn?.oracleText ?? getCardRulesText(card) ?? '').toLowerCase();
+  // Only the side being played: a creature whose back is an Aura is not an Aura.
+  const tl = (dyn?.typeLine ?? '').split(' // ')[0].toLowerCase();
+  const oracle = (dyn?.oracleText ?? getCardRulesText(card) ?? '').split('\n//\n')[0].toLowerCase();
 
   if (tl.includes('saga') || (tl.includes('enchantment') && /\b(?:chapter\s+)?I\s*[—–-]\s*/i.test(oracle))) {
     return 'SAGA';

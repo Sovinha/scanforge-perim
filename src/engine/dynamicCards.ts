@@ -4,6 +4,7 @@ import { BACK_SUFFIX, frontCardId, isBackFace, TEXT_TOKEN, textOfHalf } from './
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import { creatureManaRule } from './scryfallCard';
+import type { CardPt } from './scryfallCard';
 import type { CardDef } from './types';
 
 /** The other side of a double-faced card. */
@@ -37,6 +38,8 @@ export interface DynamicMtgCardRecord {
   legal?: string;
   /** Official Portuguese text, one ability per line. */
   textPt?: string;
+  /** `textPt` was put together by us: the card was never printed in Portuguese. */
+  textAuto?: boolean;
   /** Exact requested names, flavor_name (UB/Omenpaths), and front-face aliases */
   aliases?: string[];
   back?: CardBack;
@@ -241,6 +244,7 @@ export function registerDynamicCards(
       },
       legal: rec.legal ?? prev?.legal,
       textPt: rec.textPt ?? prev?.textPt,
+      textAuto: rec.textPt ? rec.textAuto : prev?.textAuto,
       aliases: mergedAliases,
       ...((rec.back ?? prev?.back) ? { back: rec.back ?? prev?.back } : {}),
     };
@@ -269,7 +273,47 @@ export function registerDynamicCards(
     listeners.forEach((run) => run());
   }
 
-  if (persist && changed && typeof window !== 'undefined') {
+  if (persist && changed) saveDynamicCards();
+}
+
+/** Cards kept from before the site had their Portuguese wording. */
+export function cardsWithoutPortuguese(): string[] {
+  return [...dynamicById.values()]
+    .filter((r) => !r.textPt && r.oracleText && !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN) && r.card.name === r.exactName.split(' // ')[0])
+    .map((r) => r.exactName);
+}
+
+export function applyPortuguese(found: Record<string, CardPt>): void {
+  let changed = false;
+  for (const rec of [...dynamicById.values()]) {
+    const pt = found[rec.exactName];
+    if (!pt || BUILT_IN_IDS.has(rec.card.id) || isBackFace(rec.card.id)) continue;
+    const card = { ...rec.card, name: pt.name.split(' // ')[0] };
+    const [, backName] = pt.name.split(' // ');
+    const next: DynamicMtgCardRecord = {
+      ...rec,
+      card,
+      textPt: pt.text || undefined,
+      textAuto: pt.auto,
+      aliases: [...new Set([...(rec.aliases ?? []), pt.name, card.name])],
+      ...(rec.back && backName ? { back: { ...rec.back, name: backName } } : {}),
+    };
+    dynamicById.set(card.id, next);
+    if (next.back) registerBack(next, next.back);
+    indexAliases(next);
+    (CARDS_BY_ID as Map<string, CardDef>).set(card.id, card);
+    const at = ALL_CARDS.findIndex((c) => c.id === card.id);
+    if (at >= 0) ALL_CARDS[at] = card;
+    changed = true;
+  }
+  if (!changed) return;
+  version += 1;
+  listeners.forEach((run) => run());
+  saveDynamicCards();
+}
+
+function saveDynamicCards(): void {
+  if (typeof window !== 'undefined') {
     const serialized = JSON.stringify(Array.from(dynamicById.values()).filter((r) => !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN)));
     const approxBytes = serialized.length;
     if (approxBytes > DYNAMIC_STORAGE_SOFT_CAP_BYTES && approxBytes > lastPersistedApproxBytes) {

@@ -1,4 +1,5 @@
 import type { DynamicMtgCardRecord } from './dynamicCards';
+import { englishNameOf, withPortuguese } from './cardsPt';
 import { compileScryfallCard, type ScryfallCardRaw } from './scryfallCard';
 
 const g = globalThis as unknown as {
@@ -23,7 +24,7 @@ async function askCollection(names: string[]): Promise<Response | null> {
         'Content-Type': 'application/json',
         'User-Agent': 'ScanForgePerim/1.0 (https://143-95-215-217.sslip.io)',
       },
-      body: JSON.stringify({ identifiers: names.map((name) => ({ name: frontName(name) })) }),
+      body: JSON.stringify({ identifiers: names.map((name) => ({ name: askedName(name) })) }),
     });
     if (res.ok) return res;
     if (res.status !== 429 && res.status < 500) return null;
@@ -43,6 +44,8 @@ async function politeGet(url: string, headers: Record<string, string>): Promise<
 
 /** The list search only knows cards of two names by the first one. */
 const frontName = (name: string) => name.split(' // ')[0].trim();
+/** It also only knows English: a list may come with Portuguese names. */
+const askedName = (name: string) => frontName(englishNameOf(name) ?? name);
 
 async function resolveFallbackSingleCard(
   requestedName: string
@@ -59,7 +62,7 @@ async function resolveFallbackSingleCard(
     );
     if (res.ok) {
       const raw = (await res.json()) as ScryfallCardRaw;
-      const compiled = compileScryfallCard(raw);
+      const compiled = compileScryfallCard(withPortuguese(raw));
       if (compiled) {
         compiled.aliases = Array.from(new Set([...(compiled.aliases ?? []), requestedName]));
         return compiled;
@@ -80,7 +83,7 @@ async function resolveFallbackSingleCard(
       const json = (await res.json()) as { data?: ScryfallCardRaw[] };
       const first = json.data?.[0];
       if (first) {
-        const compiled = compileScryfallCard(first);
+        const compiled = compileScryfallCard(withPortuguese(first));
         if (compiled) {
           compiled.aliases = Array.from(new Set([...(compiled.aliases ?? []), requestedName]));
           return compiled;
@@ -130,7 +133,7 @@ export async function resolveCardNames(uniqueNames: string[]): Promise<{ resolve
       };
 
       for (const raw of json.data ?? []) {
-        const compiled = compileScryfallCard(raw);
+        const compiled = compileScryfallCard(withPortuguese(raw));
         if (!compiled) continue;
         CACHE.set(raw.name.toLowerCase(), compiled);
         if (raw.name.includes(' // ')) {
@@ -141,7 +144,7 @@ export async function resolveCardNames(uniqueNames: string[]): Promise<{ resolve
 
       const batchNotFound: string[] = [];
       for (const nf of json.not_found ?? []) {
-        if (nf.name) batchNotFound.push(batch.find((name) => frontName(name) === nf.name) ?? nf.name);
+        if (nf.name) batchNotFound.push(batch.find((name) => askedName(name) === nf.name) ?? nf.name);
       }
 
       // Tier 2 & 3 fallback for cards not found by exact /cards/collection (DFCs, flavor_name, UB, typos)

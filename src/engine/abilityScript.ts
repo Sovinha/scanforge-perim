@@ -112,6 +112,10 @@ export type AmountKind =
   | 'OPPONENTS'
   | 'DEVOTION'
   | 'DOMAIN'
+  /** What was paid for this permanent: different colors, and mana in all. */
+  | 'COLORS_SPENT'
+  | 'MANA_SPENT'
+  | 'TOTAL_TOUGHNESS'
   | 'SPELLS_CAST'
   | 'CARDS_DRAWN'
   | 'CREATURES_DIED'
@@ -145,6 +149,8 @@ export type ScriptAmount =
       colors?: Color[];
       /** GRAVEYARD of every player. */
       all?: boolean;
+      /** GRAVEYARD of the opponents. */
+      theirs?: boolean;
     };
 
 export type ScriptRef =
@@ -312,6 +318,8 @@ export type ScriptOp =
   | { op: 'FLIP_FACE'; on: ScriptRef }
   | { op: 'COUNTER_SPELL'; filter: string; pay?: ScriptAmount; exile?: boolean; abilities?: boolean | 'ONLY'; to?: 'HAND' | 'LIBRARY_TOP'; bounce?: boolean }
   | { op: 'COPY_SPELL'; what: 'SELF' | 'EVENT' | 'STACK'; amount: ScriptAmount }
+  /** The spell just copied goes back to its owner's hand. */
+  | { op: 'RETURN_COPIED' }
   | { op: 'IF'; cond: ScriptCondition; then: ScriptOp[]; else: ScriptOp[] }
   /** "You may [pay cost]. If you do, ...": `else` runs when the player declines or can't pay. */
   | { op: 'MAY'; cost?: AbilityCost; then: ScriptOp[]; else: ScriptOp[]; who?: ScriptPlayers; text: string }
@@ -591,6 +599,8 @@ interface Context {
   revealed?: boolean;
   /** A spell was just countered: "its controller" is about it. */
   countered?: boolean;
+  /** A spell on the stack was copied: "it" is that spell. */
+  copied?: boolean;
   /** Text in quotes, kept apart while the sentence around it is read. */
   quotes?: string[];
 }
@@ -618,16 +628,16 @@ function parseCount(raw: string, ctx: Context): ScriptAmount | null {
   if (/^cards? in your hand$/i.test(text)) return { of: 'HAND', times: 1 };
   if (/^cards? in (?:that player's|their) hand$/i.test(text)) return { of: 'OPPONENT_HAND', times: 1 };
   if (/^cards? in target (?:opponent|player)'s hand$/i.test(text)) return parsePlayers(text.replace(/^cards? in |'s hand$/gi, ''), ctx) && { of: 'OPPONENT_HAND', times: 1 };
-  const yard = text.match(/^(.*?)cards? in (your|all|each opponent's) graveyards?$/i);
+  const yard = text.match(/^(.*?)cards? in (your|all|(?:each|your) opponent(?:s'|'s)) graveyards?$/i);
   if (yard) {
     const cards = parseCardFilter(yard[1]);
     if (!cards) return null;
-    if (/opponent/i.test(yard[2])) return null;
-    return { of: 'GRAVEYARD', times: 1, ...(yard[1].trim() ? { cards } : {}), ...(/all/i.test(yard[2]) ? { all: true } : {}) };
+    return { of: 'GRAVEYARD', times: 1, ...(yard[1].trim() ? { cards } : {}), ...(/all/i.test(yard[2]) ? { all: true } : /opponent/i.test(yard[2]) ? { theirs: true } : {}) };
   }
-  if (/^card types? among cards in your graveyard$/i.test(text)) return { of: 'GRAVEYARD_TYPES', times: 1 };
+  if (/^card types? among cards in (?:your graveyard|all graveyards)$/i.test(text)) return { of: 'GRAVEYARD_TYPES', times: 1, ...(/all/i.test(text) ? { all: true } : {}) };
   if (/^opponents?(?: you have)?$/i.test(text)) return { of: 'OPPONENTS', times: 1 };
   if (/^basic land types? among lands you control$/i.test(text)) return { of: 'DOMAIN', times: 1 };
+  if (/^colors? of mana spent to cast (?:it|~|this spell)$/i.test(text)) return { of: 'COLORS_SPENT', times: 1 };
   if (/^colors? among permanents you control$/i.test(text)) return { of: 'COLORS', times: 1 };
   if (/^(?:spells?|other spells?) you've cast this turn$/i.test(text)) return { of: 'SPELLS_CAST', times: 1, ...(/other/i.test(text) ? { plus: -1 } : {}) };
   if (/^cards? you've drawn this turn$/i.test(text)) return { of: 'CARDS_DRAWN', times: 1 };
@@ -681,10 +691,11 @@ function parseQuantity(raw: string, ctx: Context): ScriptAmount | null {
   if ((m = text.match(/^the sacrificed (?:creature|artifact|permanent)'s (power|toughness|mana value)$/i))) {
     return { of: /power/i.test(m[1]) ? 'SACRIFICED_POWER' : /tough/i.test(m[1]) ? 'SACRIFICED_TOUGHNESS' : 'SACRIFICED_MV', times: 1 };
   }
-  if ((m = text.match(/^the greatest (power|toughness|mana value) among (.+)$/i)) || (m = text.match(/^the (total power) of (.+)$/i))) {
+  if ((m = text.match(/^the greatest (power|toughness|mana value) among (.+)$/i)) || (m = text.match(/^the (total (?:power|toughness)) of (.+)$/i))) {
     const filter = parsePermFilter(m[2]);
-    return filter && { of: /mana/i.test(m[1]) ? 'GREATEST_MV' : /^tough/i.test(m[1]) ? 'GREATEST_TOUGHNESS' : /total/i.test(m[1]) ? 'TOTAL_POWER' : 'GREATEST_POWER', times: 1, filter };
+    return filter && { of: /mana/i.test(m[1]) ? 'GREATEST_MV' : /^tough/i.test(m[1]) ? 'GREATEST_TOUGHNESS' : /total tough/i.test(m[1]) ? 'TOTAL_TOUGHNESS' : /total/i.test(m[1]) ? 'TOTAL_POWER' : 'GREATEST_POWER', times: 1, filter };
   }
+  if (/^the (?:total )?amount of mana spent to cast (?:it|~|this spell)$/i.test(text)) return { of: 'MANA_SPENT', times: 1 };
   if (/^your life total$/i.test(text)) return { of: 'LIFE', times: 1 };
   if (/^(?:the (?:amount of )?(?:damage|life)[^,.]*(?:dealt|gained|lost)[^,.]*|that (?:much|many|damage))$/i.test(text)) {
     if (/this turn/i.test(text)) return { of: /gained/i.test(text) ? 'LIFE_GAINED' : 'LIFE_LOST', times: 1 };
@@ -1345,6 +1356,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     return one(amount !== null ? { op: 'MOVE_CARD', from: 'HAND', to: /top/i.test(m[2]) ? 'LIBRARY_TOP' : 'LIBRARY_BOTTOM', filter: { types: [], subtypes: [] }, amount } : null);
   }
   if ((m = text.match(/^(?:return (?:~|it|this card)(?: from your graveyard)? to (your hand|its owner's hand|the battlefield(?: tapped)?)(?: under (?:your|its owner's) control)?)(?: with (a|two) ([+-]1\/[+-]1) counters? on it)?$/i)) && (!ctx.last || ctx.last.ref === 'SELF')) {
+    if (ctx.copied && /^return it to its owner's hand$/i.test(text)) return [{ op: 'RETURN_COPIED' }];
     if (/^return ~ to its owner's hand$/i.test(text) || (/hand/i.test(m[1]) && /^return ~ to your hand$/i.test(text))) return [{ op: 'BOUNCE', on: { ref: 'SELF' } }];
     ctx.last = { ref: 'CREATED' };
     return [{ op: 'RETURN_SELF', to: /hand/i.test(m[1]) ? 'HAND' : /tapped/i.test(m[1]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD', ...(m[2] ? { counters: NUMBERS[m[2].toLowerCase()], ...(m[3].startsWith('-') ? { counter: 'minusOne' as const } : {}) } : {}) }];
@@ -1450,6 +1462,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const who = parsePlayers(m[1], ctx);
     return one(who && { op: 'MONARCH', who });
   }
+  if (/^cascade$/i.test(text)) return [{ op: 'CASCADE', amount: 1 }];
   if (/^flip a coin$/i.test(text)) return [{ op: 'FLIP', win: [], lose: [] }];
   if (
     (m = text.match(new RegExp(`^prevent the next (${NUM}) damage that would be dealt to (.+?) this turn$`, 'i'))) ||
@@ -1586,6 +1599,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   }
   if ((m = text.match(new RegExp(`^copy (target (?:instant|sorcery|instant or sorcery)(?: spell)?(?: you control)?|that spell|it|this spell|~)(?: (twice|${NUM} times))?$`, 'i')))) {
     const what = /^target/i.test(m[1]) ? 'STACK' : /^(?:this spell|~)$/i.test(m[1]) ? 'SELF' : ctx.trigger ? 'EVENT' : 'STACK';
+    ctx.copied = what === 'STACK';
     return [{ op: 'COPY_SPELL', what, amount: /twice/i.test(m[2] ?? '') ? 2 : m[2] ? (amountOf(m[2].split(' ')[0], ctx) ?? 1) : 1 }];
   }
 
@@ -1637,6 +1651,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     const filter = parsePermFilter(`permanent with ${m[1]} ${m[2]} or ${m[3]}`);
     return filter && { is: 'MATCHES', ref: ctx.last, filter };
   }
+  if ((m = text.match(/^its x is (\d+) or more$/i))) return { is: 'COMPARE', amount: { of: 'X', times: 1 }, min: Number(m[1]) };
   if ((m = text.match(/^an opponent has (\d+) or less life$/i))) return { is: 'COMPARE', amount: { of: 'OPPONENT_LIFE', times: 1 }, max: Number(m[1]) };
   if (/^you attacked (?:with a creature )?this turn$/i.test(text)) return { is: 'RAID' };
   if (/^a creature died this turn$/i.test(text)) return { is: 'MORBID' };

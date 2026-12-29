@@ -80,7 +80,7 @@ export default function DeckbuilderPage() {
 
   // Live Scryfall Search
   const [scryfallResults, setScryfallResults] = useState<
-    Array<{ id: string; name: string; imageUrl: string }>
+    Array<{ id: string; name: string; label: string; imageUrl: string }>
   >([]);
   const [searchingScryfall, setSearchingScryfall] = useState(false);
 
@@ -376,26 +376,27 @@ export default function DeckbuilderPage() {
     if (q.length < 2) return;
     setSearchingScryfall(true);
     try {
-      const res = await fetch(
-        `/api/scryfall?q=${encodeURIComponent(q)}&unique=cards`,
-        { headers: { Accept: 'application/json' } }
-      );
-      if (!res.ok) {
-        setScryfallResults([]);
-        return;
-      }
-      const data = (await res.json()) as {
+      type Found = {
         data?: Array<{
           id: string;
           name: string;
+          pt?: { name: string };
           image_uris?: { normal?: string };
           card_faces?: Array<{ image_uris?: { normal?: string } }>;
         }>;
       };
+      const ask = async (query: string) => {
+        const res = await fetch(`/api/scryfall?q=${encodeURIComponent(query)}&unique=cards`, { headers: { Accept: 'application/json' } });
+        return res.ok ? (((await res.json()) as Found).data ?? []) : [];
+      };
+      let found = await ask(q);
+      // Nothing in English: the player may know the card by its Portuguese name.
+      if (found.length === 0) found = await ask(`lang:pt name:"${q.replace(/["\\]/g, ' ')}"`);
       setScryfallResults(
-        (data.data ?? []).slice(0, 15).map((raw) => ({
+        found.slice(0, 15).map((raw) => ({
           id: raw.id,
           name: raw.name,
+          label: raw.pt?.name ?? raw.name,
           imageUrl:
             raw.image_uris?.normal ??
             raw.card_faces?.[0]?.image_uris?.normal ??
@@ -592,9 +593,9 @@ export default function DeckbuilderPage() {
                   <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5 xl:grid-cols-7">
                     {scryfallResults.map((sc) => (
                       <li key={sc.id}>
-                        <button type="button" disabled={Boolean(addingName)} onClick={() => void addByName(sc.name)} aria-label={`Pôr ${sc.name}`} className={`block w-full overflow-hidden rounded-lg transition hover:-translate-y-1 ${addingName === sc.name ? 'animate-pulse opacity-60' : ''}`}>
+                        <button type="button" disabled={Boolean(addingName)} onClick={() => void addByName(sc.name)} aria-label={`Pôr ${sc.label}`} className={`block w-full overflow-hidden rounded-lg transition hover:-translate-y-1 ${addingName === sc.name ? 'animate-pulse opacity-60' : ''}`}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={sc.imageUrl} alt={sc.name} loading="lazy" className="w-full" />
+                          <img src={sc.imageUrl} alt={sc.label} loading="lazy" className="w-full" />
                         </button>
                       </li>
                     ))}

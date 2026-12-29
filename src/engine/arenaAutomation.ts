@@ -20,6 +20,7 @@ import type {
   SeatId,
 } from './arenaDuel';
 import {
+  matchesPermFilter,
   arenaActivateCardAbility,
   getAbilityTargets,
   isLegalAbilityTarget,
@@ -31,7 +32,8 @@ import {
   arenaAutoTapAll,
   arenaCanAttack,
   arenaCanBlock,
-  arenaCanCastCommander,
+  commanderToCast,
+  getPayHelper,
   arenaCanPayMana,
   getManaCostOptions,
   payManaCostOption,
@@ -1386,6 +1388,19 @@ export function planSmartAutoTap(
     });
   }
 
+  // Convoke and Improvise: whatever isn't a mana source already can still help, lands first.
+  const helper = getPayHelper(card);
+  const helping = new Set<string>();
+  for (const perm of helper ? seat.battlefield : []) {
+    if (perm.tapped || rawSources.some((s) => s.permId === perm.instanceId)) continue;
+    const def = getArenaPermanentCardDef(perm);
+    const fits = helper === 'CONVOKE' ? isPermanentCurrentlyCreature(state, perm) : matchesPermFilter(state, seatId, perm, { types: ['artifact'], subtypes: [] });
+    if (!fits) continue;
+    helping.add(perm.instanceId);
+    const own = helper === 'CONVOKE' ? (perm.tokenColors ?? def?.colors ?? []).filter((c) => c !== 'C') : [];
+    rawSources.push({ permId: perm.instanceId, colors: [...own, 'C'], amount: 1, isCreature: true, preciousScore: 0 });
+  }
+
   // Score each source: lower score = tap first!
   // Colorless (Sol Ring) is cheapest for generic; mono-color lands are tapped before flexible dual/any-color lands.
   for (const src of rawSources) {
@@ -1397,7 +1412,7 @@ export function planSmartAutoTap(
     );
     const flexibilityPenalty = Math.max(0, src.colors.length - 1) * 3.5;
     const creaturePenalty = src.isCreature ? 2.5 : 0;
-    src.preciousScore = maxScarcity * 10 + flexibilityPenalty + creaturePenalty;
+    src.preciousScore = maxScarcity * 10 + flexibilityPenalty + creaturePenalty + (helping.has(src.permId) ? 100 : 0);
   }
 
   // Same cost options the payment itself uses: mana-only ones come first, then life.
@@ -1409,7 +1424,7 @@ export function planSmartAutoTap(
       simPool[c.color] += rawSources.find((s) => s.permId === c.permId)?.amount ?? 0;
     }
     if (arenaCanPayMana(simPool, card, state, extraGeneric, seatId) === null) continue;
-    return { canAfford: true, tapPermanentIds: plan.map((c) => c.permId), tapChoices: plan };
+    return { canAfford: true, tapPermanentIds: plan.map((c) => c.permId), tapChoices: plan.map((c) => (helping.has(c.permId) ? { ...c, filter: { helps: true, out: [] } } : c)) };
   }
 
   const filters = seat.battlefield.flatMap((perm) => {
@@ -1611,18 +1626,7 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
       return true;
     }
     // Can cast Commander from COM with Smart Auto-Tap?
-    if (p.commanderInZone && p.commanderCardId) {
-      const cmd = CARDS_BY_ID.get(p.commanderCardId);
-      if (
-        cmd &&
-        (arenaCanCastCommander(state, 'PLAYER') ||
-          arenaCanAffordWithAutoTap(state, 'PLAYER', cmd, {
-            extraGeneric: p.commanderTax,
-          }))
-      ) {
-        return true;
-      }
-    }
+    if (canCastCommanderSmart(state, 'PLAYER')) return true;
     // In MAIN_1, having ready attackers is a useful action (entering Combat)
     if (state.phase === 'MAIN_1' && p.battlefield.some((perm) => arenaCanAttack(perm))) {
       return true;
@@ -1693,8 +1697,7 @@ export function previewCombatMatchups(
     const aTrample = arenaHasKeyword(atk, 'trample');
     const aDeathtouch = arenaHasKeyword(atk, 'deathtouch');
     const isCommander =
-      atkSeat.commanderCardId !== null &&
-      extractCardId(atk.cardId) === atkSeat.commanderCardId;
+      Boolean(atk.isCommander);
 
     const myBlockers = blockersList
       .filter((b) => b.attackerId === aid)
@@ -2206,6 +2209,8 @@ export function playerHasCastableInstant(state: ArenaDuelState): boolean {
   if (!p || p.eliminated) return false;
 
   const top = state.stack[state.stack.length - 1];
+  const leader = top?.kind === 'ABILITY' ? undefined : commanderToCast(state, 'PLAYER');
+  if (leader && hasFlashSpeedForSeat(state, 'PLAYER', leader) && canCastCommanderSmart(state, 'PLAYER')) return true;
 
   for (const hid of p.hand) {
     const c = CARDS_BY_ID.get(extractCardId(hid));
@@ -2526,12 +2531,16 @@ export { arenaResolveTopOfStack };
  */
 export function arenaCastCommanderSmart(
   state: ArenaDuelState,
-  seatId: SeatId
+  seatId: SeatId,
+  xValue?: number
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   if (!seat?.commanderInZone || !seat.commanderCardId) return state;
-  const cmd = CARDS_BY_ID.get(seat.commanderCardId);
-  if (!cmd) return state;
+  const printed = commanderToCast(state, seatId);
+  if (!printed) return state;
+  // Without a chosen X everything the seat can pay goes into it.
+  const x = HAS_X.test(printed.manaCost) ? (xValue ?? Math.max(0, getCommanderMaxX(state, seatId))) : undefined;
+  const cmd = { ...printed, manaCost: withX(printed.manaCost, x) };
 
   const plan = planSmartAutoTap(state, seatId, cmd, {
     extraGeneric: seat.commanderTax,
@@ -2542,8 +2551,22 @@ export function arenaCastCommanderSmart(
   for (const step of plan.tapChoices) {
     next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
-  return arenaCastCommander(next, seatId);
+  const cast = arenaCastCommander(next, seatId, x);
+  return cast.seats[seatId].commanderInZone ? { ...state, log: cast.log } : cast;
 }
+
+/** Whether the commander can be cast right now, tapping lands as needed. */
+export function canCastCommanderSmart(state: ArenaDuelState, seatId: SeatId): boolean {
+  const card = commanderToCast(state, seatId);
+  return Boolean(card) && planSmartAutoTap(state, seatId, card!, { extraGeneric: state.seats[seatId].commanderTax }).canAfford;
+}
+
+/** The biggest X the seat can pay for its commander right now. */
+export const getCommanderMaxX = (state: ArenaDuelState, seatId: SeatId): number => {
+  const { commanderCardId, commanderTax } = state.seats[seatId];
+  const card = commanderCardId ? CARDS_BY_ID.get(commanderCardId) : undefined;
+  return card ? getMaxX(state, seatId, (x) => ({ ...card, manaCost: `${withX(card.manaCost, x)}{${commanderTax}}` })) : 0;
+};
 
 /**
  * Checks whether a seat can pay an activated ability's mana cost using floating mana + Smart Auto-Tap.

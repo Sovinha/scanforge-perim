@@ -114,9 +114,9 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
     case 'OPPONENT_HAND':
       return 'o número de cartas na mão do oponente';
     case 'GRAVEYARD':
-      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : 'no seu cemitério'}`;
+      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : value.theirs ? 'nos cemitérios dos oponentes' : 'no seu cemitério'}`;
     case 'GRAVEYARD_TYPES':
-      return 'o número de tipos de carta no seu cemitério';
+      return `o número de tipos de carta ${value.all ? 'em todos os cemitérios' : 'no seu cemitério'}`;
     case 'SOURCE_POWER':
       return 'o poder desta criatura';
     case 'X':
@@ -141,6 +141,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return `a maior resistência entre ${those}`;
     case 'GREATEST_POWER':
       return `o maior poder entre ${those}`;
+    case 'TOTAL_TOUGHNESS':
+      return `a resistência somada de ${those}`;
     case 'TOTAL_POWER':
       return `o poder somado de ${those}`;
     case 'GREATEST_MV':
@@ -153,6 +155,10 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de oponentes';
     case 'DEVOTION':
       return 'a sua devoção';
+    case 'COLORS_SPENT':
+      return 'o número de cores de mana gastas para conjurá-la';
+    case 'MANA_SPENT':
+      return 'o mana gasto para conjurá-la';
     case 'DOMAIN':
       return 'o número de tipos de terreno básico que você controla';
     case 'OPPONENT_LIFE':
@@ -679,6 +685,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       if (op.bounce) return ['Devolver mágica', 'devolve a mágica do oponente para a mão do dono'];
       return ['Anular', `anula a ${op.abilities === 'ONLY' ? 'habilidade' : op.abilities ? 'mágica ou habilidade' : 'mágica'} do oponente${pay}`];
     }
+    case 'RETURN_COPIED':
+      return ['Voltar mágica', 'a mágica copiada volta para a mão do dono'];
     case 'COPY_SPELL': {
       const { n, tail } = amount(op.amount);
       return ['Copiar mágica', `copia ${op.what === 'STACK' ? 'a mágica instantânea ou feitiço da pilha' : 'esta mágica'}${n === '1' ? '' : ` ${n} vezes`}${tail}`];
@@ -706,9 +714,21 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
   }
 }
 
+const VERBS: Record<string, string> = { perde: 'perder', recebe: 'receber', devolve: 'devolver', põe: 'pôr', destrói: 'destruir', move: 'mover', remove: 'remover', escolhe: 'escolher', divide: 'dividir', previne: 'prevenir', distribui: 'distribuir', luta: 'lutar', sobe: 'subir', vence: 'vencer' };
+const JOINED: Record<string, string> = { em: 'n', de: 'd' };
+/** The pieces are glued as they come: this settles contractions and "pode" plus a verb. */
+function polish(text: string): string {
+  return text
+    .replace(/\b([Ee]m|[Dd]e) (as?|os?|est[ae]s?|aquel[ae]s?|ele?s?|el[ae]s?)(?=[ ,.;:]|$)/g, (_, p: string, w: string) => (p[0] === p[0].toUpperCase() ? JOINED[p.toLowerCase()].toUpperCase() : JOINED[p]) + w)
+    .replace(/\bpor (as?|os?)(?= )/g, 'pel$1')
+    .replace(/ a (as?)(?= )/g, (_, w: string) => (w === 'a' ? ' à' : ' às'))
+    .replace(/ a (os?)(?= )/g, ' a$1')
+    .replace(/\bpode ([\p{L}]+)/gu, (all, w: string) => `pode ${VERBS[w] ?? (/[^a]a$/.test(w) && w.length > 3 ? `${w}r` : w)}`);
+}
+
 export function describeAbilityScript(script: AbilityScript): { title: string; detail: string } {
   const parts = script.ops.map((op) => describeOp(op, script));
   if (parts.length === 0) return { title: '', detail: '' };
   const detail = parts.map(([, text]) => text[0].toUpperCase() + text.slice(1)).join('. ');
-  return { title: parts.slice(0, 2).map(([title], i) => (i === 0 ? title : title.toLowerCase())).join(' e '), detail: `${detail}.` };
+  return { title: parts.slice(0, 2).map(([title], i) => (i === 0 ? title : title.toLowerCase())).join(' e '), detail: polish(`${detail}.`) };
 }

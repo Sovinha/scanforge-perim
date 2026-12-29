@@ -27,14 +27,15 @@ import {
   arenaCanCrewVehicle,
   arenaGetNextClassLevel,
   canCastAdventurer,
+  canCastCommanderSmart,
   getAbilityMaxX,
+  getCommanderMaxX,
   getHandPlayBlock,
   getSpellMaxX,
 } from '@/engine/arenaAutomation';
 import {
   arenaCanAttack,
   arenaCanBlock,
-  arenaCanCastCommander,
   arenaGetEffectiveStats,
   canCastSpellAtTarget,
   canUseLoyaltyNow,
@@ -233,6 +234,12 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
     ];
     const targets = wants === 'SCRIPT' ? getSpellTargets(state, 'PLAYER', card, modeIndex) : every.filter((t) => canCastSpellAtTarget(state, 'PLAYER', card, t, modeIndex));
     pickTarget(`${card.name}: escolha o alvo`, targets, false, go);
+  };
+
+  const castCommander = (card: CardDef) => {
+    const go = (xValue?: number) => act({ action: 'cast_commander', ...(xValue !== undefined ? { xValue } : {}) });
+    if (!/\{X\}/i.test(card.manaCost)) return go();
+    setAsk({ kind: 'X', card, max: Math.max(0, getCommanderMaxX(state, 'PLAYER')), life: false, use: go });
   };
 
   const beginAbility = (card: CardDef, ability: ParsedActivatedAbility, base: Payload, permId?: string, x?: number) => {
@@ -517,10 +524,10 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
             type="button"
             onClick={() => {
               const card = cardOf(seat.commanderCardId!);
-              if (mine && free && arenaCanCastCommander(state, 'PLAYER')) act({ action: 'cast_commander' });
+              if (mine && canAct && card && canCastCommanderSmart(state, 'PLAYER')) castCommander(card);
               else if (card) setSheet({ kind: 'READ', card, owner: 'Comandante' });
             }}
-            className={`${count} ${mine && free && arenaCanCastCommander(state, 'PLAYER') ? 'rounded-lg border border-[#5ec2e6] px-2 text-[#bfe9fa]' : ''}`}
+            className={`${count} ${mine && canAct && canCastCommanderSmart(state, 'PLAYER') ? 'rounded-lg border border-[#5ec2e6] px-2 text-[#bfe9fa]' : ''}`}
           >
             <Crown className="h-4 w-4 text-[#f2cf84]" /> <span className="max-sm:sr-only">Comandante</span>
           </button>

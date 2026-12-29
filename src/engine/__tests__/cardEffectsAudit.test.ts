@@ -2050,7 +2050,7 @@ function runCardEffectsAudit(): void {
     d = arenaPushSpellToStack(d, 'PLAYER', 'counterspell#c1');
     assert.equal(d.seats.PLAYER.hand.length, before, 'Counterspell não deve ser conjurada com pilha vazia');
     assert.equal(d.stack.length, 0, 'Nada deve entrar na pilha');
-    assert.ok(d.log.some((l) => l.includes('Counterspell')));
+    assert.ok(d.log.some((l) => l.includes('Contramágica')));
   }
   console.log('✔ 32. Counterspell exige mágica inimiga na Pilha (sem fallback de compra) OK');
 

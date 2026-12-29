@@ -120,6 +120,8 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: 'Todas as cartas em português', text: 'O texto de qualquer carta aparece em português, e o nome também quando ela saiu no idioma. Dá para buscar pelos dois nomes.', href: '/deckbuilder', linkLabel: 'Buscar uma carta' },
+  { date: '2026-12-29', title: 'Commander mais fiel às regras', text: 'Comandantes com X, com lampejo ou roubados seguem a regra oficial. Convocar, rajada, infectar e fração de segundo passaram a funcionar.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-29', title: 'A carta avisa', text: 'A ficha de cada carta mostra o que ainda não funciona no jogo. Descontos de custo, terrenos extras por turno e criaturas difíceis de bloquear agora seguem o texto impresso.', href: '/deckbuilder', linkLabel: 'Abrir o deckbuilder' },
   { date: '2026-12-29', title: '100 criaturas lendárias', text: 'Cada dupla de cores ganhou cinco novos comandantes. Na carreira, os 20 adversários da temporada jogam Commander com líderes diferentes e decks montados em torno deles.', href: '/deckbuilder', linkLabel: 'Montar um deck' },
   { date: '2026-12-29', title: 'Temporada com 20 adversários', text: 'Na carreira, você e mais 20 jogam todos contra todos em 50 dias. Eles também duelam entre si, a tabela muda a cada rodada, e a cada temporada todos trocam de deck.', href: '/career?tab=circuit', linkLabel: 'Ver a tabela' },

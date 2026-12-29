@@ -172,6 +172,282 @@
     },
     "c41b9ba2-0006-4d8e-b600-efe81ff5e0cc": {
       "name": "Duplo de Centelha"
+    },
+    "09ac862f-0a51-44dd-b86f-9412b8218b13": {
+      "name": "Planície"
+    },
+    "1335d293-3dd2-4f13-bd2c-22181f4528ee": {
+      "name": "Ilha"
+    },
+    "b233b117-9369-45c1-80c5-cc857386b6be": {
+      "name": "Pântano"
+    },
+    "85177bd7-6c50-48da-b692-ae5fe7bd357c": {
+      "name": "Montanha"
+    },
+    "2e781bfd-f8cb-4d20-b977-4359f3a21311": {
+      "name": "Floresta"
+    },
+    "6a0b230b-d391-4998-a3f7-7b158a0ec2cd": {
+      "name": "Elfos de Llanowar"
+    },
+    "7673784e-db4b-43a1-8d55-1bb9fc1e284f": {
+      "name": "Raio"
+    },
+    "4f616706-ec97-4923-bb1e-11a69fbaa1f8": {
+      "name": "Contramágica"
+    },
+    "f7e12477-d59f-442b-a678-1be746d0b7be": {
+      "name": "Espadas em Arados"
+    },
+    "11e12a84-e7be-4afc-a230-c2e644743fa8": {
+      "name": "Ritual Sombrio"
+    },
+    "e60deb92-f7dd-4f4e-9036-e47dd586f985": {
+      "name": "Cultivar"
+    },
+    "ec7d6864-7b6b-4f74-8474-9b9ec96b1d33": {
+      "name": "Tempestade Cerebral"
+    },
+    "6e9d8fe4-fd9b-4923-92bf-7dd6b8fa02e7": {
+      "name": "Empurrão Fatal"
+    },
+    "3c0f5411-1940-410f-96ce-6f92513f753a": {
+      "name": "Guia Goblin"
+    },
+    "b8c5e74c-96e7-4a1f-93b7-14d776fe4b2d": {
+      "name": "Anjo de Serra"
+    },
+    "702c4781-670b-49ae-b511-90ed119841b0": {
+      "name": "Dragão de Shiv"
+    },
+    "305078a5-ac18-4721-bba2-3434eba5b1cf": {
+      "name": "Ornitóptero"
+    },
+    "e1375f17-bc25-4a65-98b7-4785bbdbe974": {
+      "name": "Chapeamento Craniano"
+    },
+    "8ee443cc-e17a-493b-9c93-1f9e141a30e4": {
+      "name": "Anel Solar"
+    },
+    "6d5537da-112e-4679-a113-b5d7ce32a66b": {
+      "name": "Titã Primordial"
+    },
+    "22b36ad5-bf4d-436a-9c3c-fa4acd0052fe": {
+      "name": "Mago da Conjuração-relâmpago"
+    },
+    "a9738cda-adb1-47fb-9f4c-ecd930228c4d": {
+      "name": "Ragavan, Afanador Ágil"
+    },
+    "56001a36-126b-4c08-af98-a6cc4d84210e": {
+      "name": "Mox de Opala"
+    },
+    "9c9ac1bc-cdf3-4fa6-8319-a7ea164e9e47": {
+      "name": "Leões da Savana"
+    },
+    "683c4e13-525c-45c9-8832-bfe67965c34e": {
+      "name": "Vindicar"
+    },
+    "34c3a894-ee75-4db9-a69f-711bb3cc150a": {
+      "name": "Coagir"
+    },
+    "b3d6027c-813f-46df-95b4-e2e305a67620": {
+      "name": "Incendiar a Torre"
+    },
+    "c5333556-eea2-41ae-833e-007b9d540700": {
+      "name": "Amargo Triunfo"
+    },
+    "e15ab0aa-4059-4923-9816-6f7a9e5b5a18": {
+      "name": "Tambor das Folhas Vernais"
+    },
+    "1b7eb998-3ec0-4cbc-a416-5a1e3e5a7316": {
+      "name": "Cripta de Sangue"
+    },
+    "ad7e18e2-c033-4b6c-86e8-d0e5cc824cfd": {
+      "name": "Tumba Abandonada"
+    },
+    "1ee8255a-44f6-4faa-9843-15432bf751ea": {
+      "name": "Solo Pisoteado"
+    },
+    "861caabb-0573-4e94-8b03-342f90465064": {
+      "name": "Charco Florescente"
+    },
+    "069cfaa5-bba4-4503-b54e-b98fa9f0a0fc": {
+      "name": "Falcão do Curandeiro"
+    },
+    "28a5c350-2ed1-4a25-9626-0f8da5d1aef7": {
+      "name": "Vanguarda de Elite"
+    },
+    "21c950d7-b4f6-4902-8c9a-98f2933f9fa5": {
+      "name": "Vanguarda de Adanto"
+    },
+    "99c27e8e-1a9b-4175-a7fb-c8224bc08e68": {
+      "name": "Companheira Espirituosa"
+    },
+    "79016cf3-6eea-4b21-9ff3-f187d606e19a": {
+      "name": "Supervisor Inspirador"
+    },
+    "df4615ca-f536-461c-b5a9-156f929d64ca": {
+      "name": "Sacerdote Banidor"
+    },
+    "e671de25-c47c-48a1-919b-6aa30dab142f": {
+      "name": "Aparição do Enclave Celeste"
+    },
+    "bff31eba-8ab3-403e-8d82-37a18b279bec": {
+      "name": "Anel do Esquecimento"
+    },
+    "433eed50-81af-4a59-b624-57b6f5f1bb0f": {
+      "name": "Pacifismo"
+    },
+    "bb65df55-d6a6-4a57-a903-e5eb17637982": {
+      "name": "Mariposa-parideira Luminosa"
+    },
+    "4bd3014b-94bb-4a9f-92cf-239a2dcc7e97": {
+      "name": "Anjo Exterminador do Mal"
+    },
+    "f9fa30b6-3a33-46fd-8b32-ac1cfa41500d": {
+      "name": "Lyra, Portadora da Alvorada"
+    },
+    "5ef30b6c-0806-4bf6-9a84-c2aea8d84cf1": {
+      "name": "Marinheiro Espectral"
+    },
+    "bbc99a51-1501-4525-a3cc-f48249b64bed": {
+      "name": "Optar"
+    },
+    "4f28e706-c488-4525-ad8a-977a5fa77f80": {
+      "name": "Considerar"
+    },
+    "179236d9-6fe2-4db6-bdfb-f851e8d531a2": {
+      "name": "Fuga de Mana"
+    },
+    "52d58fe4-6070-4022-9cd7-c35a11b44525": {
+      "name": "Negar"
+    },
+    "7ea4b5bc-18a4-45db-a56a-ab3f8bd2fb0d": {
+      "name": "Picotador de Livros-caixa"
+    },
+    "f2ada531-a5e2-444f-9e08-8aaf1dc8ece9": {
+      "name": "Vidente Nubígena"
+    },
+    "81ac7bdf-a722-4bed-b480-a1c2f80c5d64": {
+      "name": "Elemental do Ar"
+    },
+    "3de308cc-14ac-407e-99e7-568572ecd0e7": {
+      "name": "Vaga-pensador"
+    },
+    "c9bd60fc-2777-44bc-b314-a792e8e48360": {
+      "name": "Esfinge Consagrada"
+    },
+    "b5cddd47-8c2b-47de-bf82-e810d4cf4df4": {
+      "name": "Monstro Fantasma"
+    },
+    "6c37f680-770b-4d0e-8bf7-44ba3449d419": {
+      "name": "Ratos Tifoides"
+    },
+    "753db072-5d6a-4f37-8f7d-255572ecd3bd": {
+      "name": "Elidir"
+    },
+    "5dcd0c4e-4047-47a2-8969-c62616d457c2": {
+      "name": "Lâmina da Destruição"
+    },
+    "7fdafc6a-a53e-421d-8494-2a34f945d178": {
+      "name": "Atacar na Jugular"
+    },
+    "8644d4d1-8499-40a8-a01f-68172c82bf58": {
+      "name": "Etergênito Talentoso"
+    },
+    "1f29d9e4-3100-43cb-9723-7d5c23f89b12": {
+      "name": "Homicídio"
+    },
+    "a9861fb3-6722-43b8-bf0a-af6dd166e59d": {
+      "name": "Raivoso Phyrexiano"
+    },
+    "47433ce9-1ac6-4359-a5e4-4ec68490cb0c": {
+      "name": "Necrófago Falcão da Noite"
+    },
+    "80fffad3-2486-4350-8dff-54a215ebfc28": {
+      "name": "Ginete Homicida // Fim Célere"
+    },
+    "a4dfbac0-1849-41c5-853a-1fee108d0b01": {
+      "name": "Chupacabra Voraz"
+    },
+    "ed2d62c2-85c9-4fd4-8a7e-0017640606be": {
+      "name": "Bocarra Ululante"
+    },
+    "3b4faa6e-5013-4c59-80f5-662a386672eb": {
+      "name": "Titã do Túmulo"
+    },
+    "b23900fb-efe9-43ab-9f67-4545dd01fb9c": {
+      "name": "Choque"
+    },
+    "a177351c-3a73-4b10-9c1f-a47c4bdf8b78": {
+      "name": "Brincar com Fogo"
+    },
+    "1add1757-c1f8-448a-b279-c6940fb7ad5f": {
+      "name": "Abrasão"
+    },
+    "c0d74ecd-a595-4012-81b4-083264b40c94": {
+      "name": "Piromante Jovem"
+    },
+    "0d60eabe-b281-4eba-9c26-287364ed2067": {
+      "name": "Khenra Abala-terra"
+    },
+    "bf42524c-97e5-40b2-8a6d-d2a1f0a9eb65": {
+      "name": "Saqueadores Keldonianos"
+    },
+    "b5b71cd2-de35-451f-b16e-2e3936169407": {
+      "name": "Gigante Esmaga-ossos // Pisar"
+    },
+    "1b3a5139-3341-409e-be33-184897c7398e": {
+      "name": "Kavu de Língua Flamejante"
+    },
+    "7bbfd905-8c71-4389-9174-6e84bcbcf05c": {
+      "name": "Ginete do Inferno"
+    },
+    "06f90d62-6d21-47b1-a427-eb25a42f4dcb": {
+      "name": "Portador da Glória"
+    },
+    "848c1951-90fa-4f01-9aed-76f1afcd9995": {
+      "name": "Dragão da Ponte Dourada"
+    },
+    "f839aadb-084e-4ddc-ba62-d654a695cc6b": {
+      "name": "Titã do Inferno"
+    },
+    "08b9a296-3b76-4f8f-9d71-7c9af92bb3b4": {
+      "name": "Místico Élfico"
+    },
+    "6d2f4a37-453f-4a2c-bfba-2d1227394c90": {
+      "name": "Visionário Élfico"
+    },
+    "53a73200-b798-4bfd-a431-8b94e17b70be": {
+      "name": "Mordida Rábica"
+    },
+    "1918ea65-ab7f-4d40-97fd-a656c892a2a1": {
+      "name": "Sábia da Reivindicação"
+    },
+    "4f80af9c-07a1-46f1-b869-146fda5922f4": {
+      "name": "Fera Apaixonada // Desejo do Coração"
+    },
+    "24d8a688-79d4-49b9-ab0c-c7f5c9b551f4": {
+      "name": "Campeão da Lâmina de Aço"
+    },
+    "66444549-ad9b-49c6-a7c6-34e977c1085d": {
+      "name": "Rastreador Incansável"
+    },
+    "932d48fb-42b5-4aaa-a91c-d35cdb5e41a3": {
+      "name": "Limo Ácido"
+    },
+    "beda7acd-e970-4222-9577-5133765d6052": {
+      "name": "Thragueopresa"
+    },
+    "d51269cf-a333-4a64-94cd-245798d840d2": {
+      "name": "Gargarote Ancião"
+    },
+    "304c635c-de4d-46ee-8ab0-e5c4d55b61b3": {
+      "name": "Vorme de Pelakka"
+    },
+    "213c9202-b6f4-43ab-b57f-b97a1da5e263": {
+      "name": "Aranha Gigante"
     }
   }
 }

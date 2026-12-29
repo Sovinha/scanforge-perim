@@ -3,8 +3,18 @@ import { convertBrlToGold } from './economy';
 import { legalLettersOf } from './legality';
 import type { CardDef, CardType, ManaColor } from './types';
 
+/** Faces split like the English ones: " // " in the name, a line with "//" in the text. */
+export interface CardPt {
+  name: string;
+  text: string;
+  /** The text is not an official printing. */
+  auto?: boolean;
+}
+
 export interface ScryfallCardRaw {
   name: string;
+  /** Added by our server: Portuguese name and text (see cardsPt.ts). */
+  pt?: CardPt;
   flavor_name?: string;
   mana_cost?: string;
   cmc?: number;
@@ -223,9 +233,8 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
       ? (raw.produced_mana && raw.produced_mana.length > 0
           ? raw.produced_mana
           : raw.color_identity ?? [])
-      : (raw.colors && raw.colors.length > 0
-          ? raw.colors
-          : raw.color_identity ?? []);
+      : // Colorless is a color of its own: an artifact with {R} in its text is not red.
+        (raw.colors ?? face?.colors ?? raw.color_identity ?? []);
   const colors: ManaColor[] = Array.from(
     new Set(
       rawColors.filter(
@@ -250,18 +259,24 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
   const usd = Number.parseFloat(raw.prices?.usd ?? '0');
   const realBrlRef = Number.isFinite(usd) && usd > 0 ? Math.max(1, Math.round(usd * 5.6)) : 4;
   const goldPrice = convertBrlToGold(realBrlRef);
+  // Vehicles and Spacecraft print their size too, though they are not creatures yet.
+  const sized = /\b(?:Vehicle|Spacecraft)\b/.test(frontTypeLine);
   const power =
-    type === 'CREATURE'
+    sized
+      ? parseStat(raw.power ?? face?.power)
+      : type === 'CREATURE'
       ? parseStat(raw.power ?? face?.power) ?? (typeLine.toLowerCase().includes('planeswalker') ? 0 : 2)
       : undefined;
   const toughness =
-    type === 'CREATURE'
+    sized
+      ? parseStat(raw.toughness ?? face?.toughness)
+      : type === 'CREATURE'
       ? parseStat(raw.toughness ?? face?.toughness) ?? (typeLine.toLowerCase().includes('planeswalker') ? 4 : 2)
       : undefined;
 
   const card: CardDef = {
     id: slugifyCardId(raw.name),
-    name: raw.name,
+    name: raw.pt?.name ?? raw.name,
     colors,
     manaCost,
     cmc: Math.max(0, Math.round(raw.cmc ?? 0)),
@@ -286,7 +301,7 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
   const back: CardBack | undefined =
     twoSided && other?.name && other.type_line
       ? {
-          name: other.name,
+          name: raw.pt?.name.split(' // ')[1] ?? other.name,
           typeLine: other.type_line,
           oracleText: other.oracle_text ?? '',
           type: backType,
@@ -295,8 +310,8 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
             ...printedOn(other.oracle_text),
             ...['Planeswalker', 'Artifact'].filter((k) => other.type_line!.includes(k)),
           ],
-          power: backType === 'CREATURE' ? (parseStat(other.power) ?? 0) : undefined,
-          toughness: backType === 'CREATURE' ? (parseStat(other.toughness) ?? 1) : undefined,
+          power: backType === 'CREATURE' ? (parseStat(other.power) ?? 0) : parseStat(other.power),
+          toughness: backType === 'CREATURE' ? (parseStat(other.toughness) ?? 1) : parseStat(other.toughness),
           loyalty: parseStat(other.loyalty),
           imageSmall: other.image_uris?.small ?? other.image_uris!.normal!,
           imageNormal: other.image_uris!.normal!,
@@ -306,6 +321,8 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
 
   return {
     ...(back ? { back } : {}),
+    ...(raw.pt?.text ? { textPt: raw.pt.text } : {}),
+    ...(raw.pt?.text && raw.pt.auto ? { textAuto: true } : {}),
     card,
     exactName: raw.name,
     imageSmall: uris.small ?? uris.normal,
@@ -322,6 +339,8 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
         [
           raw.name,
           raw.flavor_name,
+          raw.pt?.name,
+          raw.pt?.name.split(' // ')[0],
           raw.name.includes(' // ') ? raw.name.split(' // ')[0].trim() : undefined,
         ].filter((s): s is string => Boolean(s))
       )

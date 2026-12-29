@@ -127,6 +127,8 @@ export function getAbilityDisplay(ab: ParsedActivatedAbility): AbilityDisplay {
     .filter(Boolean)
     .join(', ');
   const effect = describeEffect(ab);
+  // The card's own words already bring its limits ("only once each turn").
+  if (ab.textPt) return { cost: cost || 'Grátis', title: effect.title, detail: ab.textPt };
   return {
     cost: cost || 'Grátis',
     title: effect.title,

@@ -89,11 +89,14 @@ export function isLegalCommanderCard(cardId: string): {
     return { legal: false, reason: `${card.name} está banida em Commander.` };
   }
   if (/can be your commander/i.test(getDynamicCardRecord(id)?.oracleText ?? '')) return { legal: true };
-  const isCreature = card.type === 'CREATURE' && !isPlaneswalkerCard(card);
+  // Rule 903.3 also takes legendary Vehicles, and Spacecraft with power and toughness.
+  const line = (getDynamicCardRecord(id)?.typeLine ?? '').split('//')[0];
+  const isCreature =
+    (card.type === 'CREATURE' && !isPlaneswalkerCard(card)) || /\bVehicle\b/.test(line) || (/\bSpacecraft\b/.test(line) && card.power !== undefined);
   if (!isCreature || !isLegendaryCardId(id)) {
     return {
       legal: false,
-      reason: `${card.name} não pode ser comandante: precisa ser criatura lendária ou dizer na carta que pode.`,
+      reason: `${card.name} não pode ser comandante: precisa ser criatura (ou veículo) lendária, ou dizer na carta que pode.`,
     };
   }
   return { legal: true };

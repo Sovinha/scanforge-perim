@@ -445,3 +445,17 @@ npm run build        # Gera o build otimizado de produção
 - Corrigido: Delver of Secrets voava antes de se transformar; criatura com "uma mana de qualquer cor" aparecia na mesa como habilidade nao suportada.
 - Regra 903.9b: comandante devolvido para a mao fica na mao (sem taxa); o dono pode mandar para a zona de comando (op COMMANDER_HOME). Antes ia sempre para a zona e ficava mais caro.
 - test:printed cobre tudo isso. Entre as 8.000 cartas mais jogadas em Commander, cerca de 3.600 ainda tem alguma linha com aviso. As mais comuns: Convocar, Cascata, Infectar, olhar o topo do grimorio.
+
+[REGRAS] COMMANDER CONFERIDO POR SIMULACAO (29/12/2026)
+- scripts/fuzz-duels.ts joga partidas com cartas sorteadas entre as reais e confere regras a cada passo (comandante em um lugar so, dano, taxa, lenda, 0/0, cartas que somem). Uso: npx tsx scripts/fuzz-duels.ts <cards.json> 60 <semente> COMMANDER | COMMANDER_4 | STANDARD. SHOW=1 repete uma partida.
+- Corrigido: comandante com X, com lampejo, exilado e devolvido, roubado ou transformado; dano de comandante conta para o dono; cartas de quem foi eliminado saem da mesa (mesa de 4); regra da lenda em fichas; criatura 0/0 morre; veiculos usam o tamanho impresso e os lendarios podem ser comandante; IA respondia sem parar em alguns casos.
+- Corrigido: 81 criaturas (conceder, licids, frente criatura e verso aura) so podiam ser conjuradas se ja houvesse criatura na mesa.
+- Novas: Convocar, Improvisar, Rajada (cascade), Infectar, Definhar (wither), Fracao de segundo, Modular, Afinidade por outros tipos.
+- test:commander cobre isso. Parceiro (dois comandantes) ainda nao existe no site.
+
+[CARTAS] PORTUGUES EM TODAS AS CARTAS (29/12/2026)
+- src/data/cardsPt.json.gz: nome e texto de 33.443 cartas. 17.177 com texto oficial; 24.776 com nome em portugues. As outras nunca sairam no idioma: o nome fica em ingles e o texto e montado com pedacos das cartas oficiais (portugueseMemory.ts e portuguesePhrases.ts). O zoom da carta avisa quando a traducao e do site.
+- Colecoes novas: rodar npx tsx scripts/sync-portuguese.ts <pasta> (1 a 2 min depois de baixar; apagar oracle.json e pt.jsonl da pasta para baixar de novo). Palavras novas: portugueseGlossary.ts.
+- So o servidor le esse arquivo (cardsPt.ts). Ele junta o portugues nas respostas de /api/scryfall e /api/scryfall-resolve. Cartas ja salvas no navegador pedem o seu em /api/cards-pt.
+- O motor continua lendo o texto em ingles. exactName e sempre o nome em ingles; card.name e o da tela.
+- Habilidades e gatilhos mostram a linha da propria carta (printedLinePt.ts); sem ela, a descricao gerada por abilityScriptText.ts.

@@ -218,7 +218,7 @@ export function CollectionBrowser() {
   const filteredCards = useMemo(() => {
     const q = query.trim().toLowerCase();
     return cards.filter((card) => {
-      if (q && !card.name.toLowerCase().includes(q) && !card.typeLine.toLowerCase().includes(q)) {
+      if (q && ![card.name, card.namePt].some((n) => n?.toLowerCase().includes(q)) && !card.typeLine.toLowerCase().includes(q)) {
         return false;
       }
       if (typeFilter !== 'ALL' && card.primaryType !== typeFilter) return false;
@@ -248,10 +248,10 @@ export function CollectionBrowser() {
   const handleAddToActiveDeck = async (card: CatalogCardView) => {
     if (!activeDeck) return;
     const localId = card.playableInEngine && card.localCardId ? card.localCardId : undefined;
-    if (!localId) showToast(`Buscando ${card.name}.`);
+    if (!localId) showToast(`Buscando ${card.namePt ?? card.name}.`);
     const cardId = localId ?? (await fetchOfficialCards([card.name])).get(card.name)?.id;
     if (!cardId) {
-      showToast(`Não consegui trazer ${card.name} agora. Tente de novo.`);
+      showToast(`Não consegui trazer ${card.namePt ?? card.name} agora. Tente de novo.`);
       return;
     }
     const isCommander = /commander/i.test(activeDeck.format);
@@ -259,7 +259,7 @@ export function CollectionBrowser() {
     const inDeck = activeDeck.entries.find((e) => e.cardId === cardId)?.qty ?? 0;
     const inSide = (activeDeck.sideboard ?? []).find((r) => r.cardId === cardId)?.qty ?? 0;
     if (inDeck + inSide >= maxCopies || (isCommander && activeDeck.commanderCardId === cardId)) {
-      showToast(`${activeDeck.name} já tem todas as cópias permitidas de ${card.name}.`);
+      showToast(`${activeDeck.name} já tem todas as cópias permitidas de ${card.namePt ?? card.name}.`);
       return;
     }
     saveDeck({
@@ -270,7 +270,7 @@ export function CollectionBrowser() {
           : [...activeDeck.entries, { cardId, qty: 1 }],
     });
     playSfx('CLICK');
-    showToast(`+1 ${card.name} em ${activeDeck.name}`);
+    showToast(`+1 ${card.namePt ?? card.name} em ${activeDeck.name}`);
   };
 
   const handleToggleFavorite = (card: CatalogCardView) => {
@@ -567,7 +567,7 @@ export function CollectionBrowser() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={card.imageUrl}
-                    alt={card.name}
+                    alt={card.namePt ?? card.name}
                     loading="lazy"
                     decoding="async"
                     className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
@@ -600,7 +600,7 @@ export function CollectionBrowser() {
 
                 <div className="flex flex-1 flex-col justify-between gap-1 p-2">
                   <p className="truncate font-display text-xs font-bold text-[#f4e8ca]">
-                    {card.name}
+                    {card.namePt ?? card.name}
                   </p>
                   <div className="flex items-center justify-between gap-1 text-[10px]">
                     <span
@@ -640,7 +640,7 @@ export function CollectionBrowser() {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={selectedCard.imageUrl}
-                alt={selectedCard.name}
+                alt={selectedCard.namePt ?? selectedCard.name}
                 className="w-full object-contain"
               />
             </div>
@@ -650,7 +650,7 @@ export function CollectionBrowser() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="font-display text-lg font-extrabold text-[#f6e4ba]">
-                      {selectedCard.name}
+                      {selectedCard.namePt ?? selectedCard.name}
                     </h2>
                     <p className="text-xs text-slate-400">
                       {selectedCard.typeLine} · {selectedCard.setName} (
@@ -685,8 +685,8 @@ export function CollectionBrowser() {
                   )}
                 </div>
 
-                <div className="game-parchment-dark max-h-44 overflow-y-auto rounded-[6px] p-3 text-xs leading-relaxed text-slate-200">
-                  {selectedCard.oracleText || 'Sem texto de regra disponível.'}
+                <div className="game-parchment-dark max-h-44 overflow-y-auto whitespace-pre-line rounded-[6px] p-3 text-xs leading-relaxed text-slate-200">
+                  {selectedCard.textPt || selectedCard.oracleText || 'Sem texto de regra disponível.'}
                 </div>
               </div>
 

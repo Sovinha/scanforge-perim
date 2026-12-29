@@ -155,7 +155,8 @@ check('o que funciona não ganha aviso', () => {
 check('linha passiva que ninguém faz ganha aviso', () => {
   const line = 'Creatures your opponents control enter tapped.';
   assert.deepEqual(getUnplayedText(make('Teste Virado', 'Enchantment', '{W}', line)), [line]);
-  assert.deepEqual(getUnplayedText(make('Teste Convocar', 'Creature — Elf', '{6}{G}', 'Convoke\nReach', { power: '5', toughness: '5', keywords: ['Convoke', 'Reach'] })), ['Convoke']);
+  assert.deepEqual(getUnplayedText(make('Teste Convocar', 'Creature — Elf', '{6}{G}', 'Convoke\nReach', { power: '5', toughness: '5', keywords: ['Convoke', 'Reach'] })), []);
+  assert.deepEqual(getUnplayedText(make('Teste Evoluir', 'Creature — Elf', '{1}{G}', 'Evolve', { power: '1', toughness: '1', keywords: ['Evolve'] })), ['Evolve']);
   const first = 'The first creature spell you cast each turn costs {2} less to cast.';
   assert.deepEqual(getUnplayedText(make('Teste Primeira', 'Artifact', '{2}', first)), [first]);
   const equip = 'Equipped creature gets +1/+1 for each artifact you control.';

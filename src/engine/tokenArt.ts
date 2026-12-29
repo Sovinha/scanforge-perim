@@ -1,3 +1,4 @@
+import creatureTypesPt from '../data/creatureTypesPt.json';
 import type { CardDef } from './types';
 
 /**
@@ -145,6 +146,9 @@ const PT_SUBTYPE_TO_EN: Record<string, string> = {
   ouro: 'Gold',
 };
 
+/** Official names, from scripts/sync-portuguese.ts. */
+const TYPES_PT = creatureTypesPt as Record<string, string>;
+
 export const TOKEN_SUBTYPE_PT: Record<string, string> = {
   soldier: 'Soldado',
   zombie: 'Zumbi',
@@ -198,7 +202,7 @@ function normalizeText(raw: string): string {
 export function localizeTokenSubtype(subtype: string | undefined): string {
   if (!subtype) return '';
   const key = normalizeText(subtype);
-  return TOKEN_SUBTYPE_PT[key] ?? subtype;
+  return TOKEN_SUBTYPE_PT[key] ?? TYPES_PT[key] ?? subtype;
 }
 
 /**

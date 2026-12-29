@@ -1,5 +1,6 @@
 'use client';
 
+import type { CardPt } from './scryfallCard';
 import setsIndexData from '@/data/sets.index.json';
 import { getCardRulesText } from './cardRules';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
@@ -30,6 +31,9 @@ export interface CatalogCardView {
   manaCost: string;
   rarity: string;
   oracleText: string;
+  /** Name and text to show. The English name still identifies the card. */
+  namePt?: string;
+  textPt?: string;
   power?: string;
   toughness?: string;
   imageUrl: string;
@@ -41,7 +45,7 @@ export interface CatalogCardView {
 
 export const SETS_INDEX: SetIndexEntry[] = setsIndexData as SetIndexEntry[];
 
-const DB_NAME = 'scanforge-full-catalog-v2';
+const DB_NAME = 'scanforge-full-catalog-v3';
 const DB_VERSION = 1;
 const STORE_NAME = 'sets';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -185,6 +189,7 @@ export async function getOfflineCachedSetCodes(): Promise<string[]> {
 }
 
 interface ScryfallCardJson {
+  pt?: CardPt;
   id: string;
   name: string;
   set: string;
@@ -252,6 +257,8 @@ function mapScryfallCard(raw: ScryfallCardJson, setEntry?: SetIndexEntry): Catal
     manaCost: raw.mana_cost ?? face?.mana_cost ?? '',
     rarity: raw.rarity ?? 'common',
     oracleText,
+    namePt: raw.pt?.name,
+    textPt: raw.pt?.text,
     power: raw.power ?? face?.power,
     toughness: raw.toughness ?? face?.toughness,
     imageUrl,

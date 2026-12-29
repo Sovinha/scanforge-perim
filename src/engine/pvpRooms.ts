@@ -718,7 +718,7 @@ function play(room: PvpRoom, slot: Slot, body: PvpAction): ArenaDuelState | stri
       );
     }
     case 'cast_commander':
-      return did(arenaCastCommanderSmart(s, me), 'Não dá para conjurar o comandante agora.');
+      return did(arenaCastCommanderSmart(s, me, x), 'Não dá para conjurar o comandante agora.');
     case 'cast_adventurer':
       return did(arenaCastAdventurerSmart(s, me, String(body.cardId ?? '')), 'Não dá para conjurar esta criatura agora.');
     case 'play_graveyard': {

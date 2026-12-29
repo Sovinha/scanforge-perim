@@ -11,6 +11,7 @@ interface FoundCard {
   id: string;
   name: string;
   printed_name?: string;
+  pt?: { name: string };
   type_line?: string;
   legalities?: Record<string, string>;
   image_uris?: { normal?: string };
@@ -28,7 +29,8 @@ const SHOWN = 8;
 async function searchCards(q: string): Promise<FoundCard[]> {
   const res = await fetch(`/api/scryfall?q=${encodeURIComponent(q)}&order=name&unique=cards`);
   if (!res.ok) throw new Error(String(res.status));
-  return ((await res.json()) as { data?: FoundCard[] }).data ?? [];
+  const found = ((await res.json()) as { data?: FoundCard[] }).data ?? [];
+  return found.map((c) => ({ ...c, printed_name: c.printed_name ?? c.pt?.name }));
 }
 
 function CardVerdict({ card }: { card: FoundCard }) {

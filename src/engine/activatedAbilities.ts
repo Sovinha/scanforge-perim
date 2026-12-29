@@ -15,6 +15,7 @@ import {
 } from './abilityScript';
 import { nameSourceAsTilde } from './cardScripts';
 import { parseRevealUntil } from './oracleEffects';
+import { printedLinePt } from './printedLinePt';
 
 export type ActivatedEffectKind =
   | 'DAMAGE_CREATURES_COUNT'
@@ -47,6 +48,8 @@ export interface ParsedActivatedAbility {
   id: string;
   costText: string;
   effectText: string;
+  /** The effect as the Portuguese card has it. */
+  textPt?: string;
   shortLabel: string;
   manaCost: string;
   requiresTap: boolean;
@@ -467,6 +470,11 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
   }
 
   UNSUPPORTED_CACHE.set(card.id, unsupported);
+  for (const ab of out) {
+    const whole = printedLinePt(card, (en) => en.includes(`${ab.costText}: ${ab.effectText.split('\n')[0]}`));
+    const colon = whole?.indexOf(': ') ?? -1;
+    if (whole && colon > 0) ab.textPt = whole.slice(colon + 2);
+  }
   ABILITY_CACHE.set(card.id, out);
   return out;
 }
