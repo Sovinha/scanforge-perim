@@ -4,6 +4,8 @@ import { CAREER_LEAGUES, getCareerLevel } from '@/engine/career/careerProgress';
 import { getCareerEdition } from '@/engine/career/careerEditions';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
+import { describeCareerBoon } from '@/engine/career/careerTower';
+import { listBoons } from './TowerPoster';
 import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
 
 /** What the duel changed in the career, shown on the end-of-game screen. */
@@ -84,10 +86,15 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
           </li>
         )}
         {result.trophy && <li className="text-[#f2cf84]">Troféu: {result.trophy.label}</li>}
-        {result.rift && (
+        {result.tower && (
           <li className="text-[#f2cf84]">
-            Andar {result.rift.floor} da Porta da Torre vencido
-            {result.rift.boosters > 0 && `: ${result.rift.boosters === 1 ? '1 booster grátis' : `${result.rift.boosters} boosters grátis`} na aba Boosters`}
+            Andar {result.tower.floor} da Torre vencido. Guardado para a próxima vitória fora dela: {describeCareerBoon(result.tower.boon)}
+          </li>
+        )}
+        {result.boonsUsed && (
+          <li className="text-[#f2cf84]">
+            Bônus da Torre usado: {listBoons(result.boonsUsed)}
+            {Boolean(result.boonGold) && ` (${result.boonGold} Gold incluídos)`}
           </li>
         )}
         {result.bossEdition && (

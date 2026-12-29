@@ -29,7 +29,7 @@ import {
   loadClaimedMasteryLevels,
   markMasteryLevelClaimed,
 } from '@/engine/mastery';
-import { loadTowerState } from '@/engine/roguelikeTower';
+import { loadTowerRecord } from '@/engine/career/careerStorage';
 import { loadDraftState } from '@/engine/boosterDraft';
 import { PLAYER_AVATAR_CARDS } from '@/engine/playerAvatar';
 import { playSfx } from '@/engine/sfx';
@@ -73,13 +73,13 @@ export default function ProfilePage() {
   );
 
   const [claimedMastery, setClaimedMastery] = useState<number[]>([]);
-  const [towerBestFloor, setTowerBestFloor] = useState(0);
+  const [towerRecord, setTowerRecord] = useState({ best: 0, old: 0 });
   const [draftWins, setDraftWins] = useState(0);
   const [draftTrophies, setDraftTrophies] = useState(0);
 
   useEffect(() => {
     setClaimedMastery(loadClaimedMasteryLevels());
-    setTowerBestFloor(loadTowerState().meta.bestFloor);
+    setTowerRecord(loadTowerRecord());
     const dMeta = loadDraftState().meta;
     setDraftWins(dMeta.totalMatchWins);
     setDraftTrophies(dMeta.trophies30);
@@ -90,7 +90,8 @@ export default function ProfilePage() {
     completedStoryCount: completedStoryChapterIds.length,
     scansCount: scans.length,
     rankedPoints: rankedPips * 10,
-    towerBestFloor,
+    // Whoever got there in the old tower keeps the achievement.
+    towerBestFloor: Math.max(towerRecord.best, towerRecord.old),
     draftMatchWins: draftWins,
     draftTrophies,
     secret6StarCleared,
@@ -313,7 +314,7 @@ export default function ProfilePage() {
         </NamePlate>
         <p className="mb-4 text-sm text-slate-300">
           {duelHistory.length > 0 ? `${historyWinrate}% de vitórias nos últimos ${duelHistory.length} duelos. ` : ''}
-          Melhor andar da torre: {towerBestFloor} de 100. Troféus de draft: {draftTrophies}.
+          Melhor andar da torre: {towerRecord.best} de 50. Troféus de draft: {draftTrophies}.
         </p>
         <ul className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {achievements.map((ach) => {

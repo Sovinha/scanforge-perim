@@ -22,7 +22,7 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: "ScanForge: Planeswalker's Perim",
   description:
-    'Mesa de duelo estilo MTG Arena com cartas originais de Magic, Draft & Selado, Torre 100 Andares, 9 Eras de História e IA DeepSeek.',
+    'Mesa de duelo estilo MTG Arena com cartas originais de Magic, Draft & Selado, Carreira com Torre de 50 andares, 9 Eras de História e IA DeepSeek.',
   manifest: '/manifest.json',
   icons: {
     icon: '/icon-perim.svg',

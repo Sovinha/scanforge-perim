@@ -28,7 +28,7 @@ const MODES = [
   { href: '/duel', title: 'Mesa de duelo', description: 'Jogue contra a IA em 1v1, 2v2 ou mesa de quatro.', art: "Duelist's Heritage" },
   { href: '/pvp', title: 'PvP online', description: 'Crie uma sala e desafie um amigo.', art: 'Lightning Bolt' },
   { href: '/draft', title: 'Draft e Selado', description: 'Abra boosters e monte o deck na hora.', art: 'Ponder' },
-  { href: '/tower', title: 'Torre', description: '100 andares, cada vez mais difíceis.', art: 'Reliquary Tower' },
+  { href: '/career?tab=tower', title: 'Torre', description: '50 guardiões contra o seu deck da carreira.', art: 'Reliquary Tower' },
   { href: '/story', title: 'Modo História', description: 'Reviva as grandes guerras do Magic, da Guerra dos Irmãos à Guerra da Centelha.', art: 'Nicol Bolas, Dragon-God', wide: true },
   { href: '/play', title: 'Mapa de Perim', description: 'Explore regiões e capture cartas.', art: 'Expedition Map' },
   { href: '/deckbuilder', title: 'Decks', description: `${TOP200_ARCHETYPES.length} arquétipos prontos para copiar.`, art: 'Open the Armory' },

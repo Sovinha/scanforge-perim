@@ -61,7 +61,8 @@ export function getCareerEventTerms(
   event: CareerEventDef
 ): { entryCost: number; rewardGold: number; difficulty: DuelDifficulty } {
   const league = getCareerLeague(save);
-  const bonus = event.type === 'SHOP_TABLE' ? 0 : league.difficultyBonus;
+  // The tower has its own staircase of difficulty.
+  const bonus = event.type === 'SHOP_TABLE' || event.type === 'RIFT' ? 0 : league.difficultyBonus;
   const hardness = getCareerHardness(save);
   const festival = getCareerFestival(save.weekKey).id;
   const party =
@@ -358,6 +359,9 @@ export const CAREER_ACHIEVEMENTS: ReadonlyArray<CareerAchievement> = [
   { id: 'story-10', title: 'Lenda das eras', description: 'Derrote 10 chefes da história na carreira.', target: 10, reward: { boosters: 3 }, progress: (s) => s.bossesBeaten?.length ?? 0 },
   { id: 'friend-1', title: 'Gente de confiança', description: 'Chegue a 2 corações com alguém da cidade.', target: 40, reward: { gold: 40 }, progress: (s) => Math.max(0, ...Object.values(s.bonds ?? {}).map((b) => b.points)) },
   { id: 'friend-5', title: 'A cidade inteira', description: 'Some 15 corações com os moradores.', target: 15, reward: { gold: 100, boosters: 2 }, progress: (s) => Object.values(s.bonds ?? {}).reduce((n, b) => n + Math.floor(b.points / 20), 0) },
+  { id: 'tower-10', title: 'Primeiro bloco', description: 'Vença o andar 10 da Torre.', target: 10, reward: { gold: 100 }, progress: (s) => s.tower?.best ?? 0 },
+  { id: 'tower-30', title: 'Acima das nuvens', description: 'Vença o andar 30 da Torre.', target: 30, reward: { gold: 200, boosters: 2 }, progress: (s) => s.tower?.best ?? 0 },
+  { id: 'tower-50', title: 'Topo do mundo', description: 'Vença os 50 andares da Torre.', target: 50, reward: { gold: 500, boosters: 5 }, progress: (s) => s.tower?.best ?? 0 },
   { id: 'cards-150', title: 'Biblioteca', description: 'Tenha 150 cartas diferentes.', target: 150, reward: { gold: 80 }, progress: (s) => Object.keys(s.collection).length },
   { id: 'missions-15', title: 'Rotina de campeão', description: 'Conclua 15 missões diárias.', target: 15, reward: { boosters: 1 }, progress: stat('missionsDone') },
 ];

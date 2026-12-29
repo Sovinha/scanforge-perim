@@ -11,7 +11,7 @@ export * from './careerCast';
 export * from './careerNemesis';
 export * from './careerTrades';
 export * from './careerBosses';
-export * from './careerRift';
+export * from './careerTower';
 export * from './careerEvents';
 export * from './careerSeason';
 export * from './careerScout';

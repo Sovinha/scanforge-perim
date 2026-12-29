@@ -8,6 +8,7 @@ import {
 import { CAREER_HARDNESS } from './careerCalendar';
 import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
+import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
 import type { CareerClub, CareerSave } from './careerTypes';
 
 const VALID_ARENA_FORMATS: ReadonlyArray<ArenaFormat> = ['1V1', '2V2', 'FFA4'];
@@ -46,6 +47,21 @@ function sanitizeBonds(raw: CareerSave['bonds']): NonNullable<CareerSave['bonds'
     };
   }
   return out;
+}
+
+function sanitizeTower(input: Partial<CareerSave>): Pick<CareerSave, 'tower' | 'boons'> {
+  // The weekly door of five floors became the tower: its progress counts as the first floors.
+  const old = (input as { rift?: { floor?: unknown } }).rift?.floor;
+  const raw = input.tower ?? (typeof old === 'number' && old > 0 ? { floor: old, best: old, clears: 0 } : undefined);
+  const whole = (value: unknown, max: number) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : 0);
+  const floor = whole(raw?.floor, CAREER_TOWER_FLOORS);
+  return {
+    tower: raw ? { floor, best: Math.max(floor, whole(raw.best, CAREER_TOWER_FLOORS)), clears: whole(raw.clears, 999) } : undefined,
+    boons: (Array.isArray(input.boons) ? input.boons : [])
+      .filter((b) => b && CAREER_BOON_KINDS.includes(b.kind) && whole(b.amount, 500) > 0)
+      .slice(0, 200)
+      .map((b) => ({ floor: whole(b.floor, CAREER_TOWER_FLOORS), kind: b.kind, amount: whole(b.amount, 500) })),
+  };
 }
 
 /** A damaged season sheet is dropped: a fresh one is built from the save. */
@@ -179,10 +195,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     partner: getCareerCastMember(input.partner)?.id,
     tradesDone: stringList(input.tradesDone).slice(0, 40),
     bossesBeaten: stringList(input.bossesBeaten),
-    rift:
-      typeof input.rift?.weekKey === 'string'
-        ? { weekKey: input.rift.weekKey, floor: Math.max(0, Math.floor(numberOr(input.rift.floor, 0))) }
-        : undefined,
+    ...sanitizeTower(input),
     club: sanitizeClub(input.club),
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),
@@ -207,6 +220,17 @@ export function loadCareerSave(): CareerSave | null {
     return normalizeCareerSave(JSON.parse(raw));
   } catch {
     return null;
+  }
+}
+
+/** Best floor of the career tower, and the record of the separate tower that existed before it. */
+export function loadTowerRecord(): { best: number; old: number } {
+  const best = loadCareerSave()?.tower?.best ?? 0;
+  try {
+    const old = Number(JSON.parse(window.localStorage.getItem('scanforge-tower-run-v1') ?? '{}')?.meta?.bestFloor);
+    return { best, old: Number.isFinite(old) ? old : 0 };
+  } catch {
+    return { best, old: 0 };
   }
 }
 

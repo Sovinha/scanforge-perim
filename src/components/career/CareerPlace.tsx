@@ -38,7 +38,7 @@ import { BossPoster, EventPoster } from './CareerHub';
 import { CareerDialog } from './CareerDialog';
 import { CupPoster, SeasonGoals } from './CareerSeason';
 import { CareerTrades } from './CareerTrades';
-import { RiftPoster } from './RiftPoster';
+import { TowerPoster } from './TowerPoster';
 import { WeeklyBoard } from './WeeklyBoard';
 import { Gold, ProgressBar, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
 
@@ -58,7 +58,7 @@ export interface CareerPlaceActions {
   onResumeMatch: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
-  onOpenTab: (tab: 'market' | 'cards' | 'circuit') => void;
+  onOpenTab: (tab: 'market' | 'cards' | 'circuit' | 'tower') => void;
 }
 
 interface CareerPlaceProps extends CareerPlaceActions {
@@ -166,7 +166,7 @@ function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTab }: Career
         {rival && <BossPoster save={save} event={rival} onStart={() => onStartEvent(rival.id)} />}
         {posters(['DUEL_1V1'])}
         <div className="lg:col-span-3">
-          <RiftPoster save={save} onStart={onStartEvent} />
+          <TowerPoster save={save} onOpen={() => onOpenTab('tower')} />
         </div>
       </div>
     );

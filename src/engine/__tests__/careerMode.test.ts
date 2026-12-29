@@ -100,7 +100,19 @@ import {
 } from '../career';
 import { arenaAdvanceUntilPlayerTurn, arenaAssignBlockers, arenaDeclareAttackers, arenaPassTurn, arenaPlayLand, arenaResolveCombat, createArenaDuel, type ArenaPermanent } from '../arenaDuel';
 import type { ModifierRank, TableEffects } from '../towerModifiers';
-import { CAREER_RIFT_FLOORS, getCareerRiftEffects, getCareerRiftEvent, getCareerRiftFloor } from '../career';
+import {
+  CAREER_TOWER_FLOORS,
+  getCareerMatchXp,
+  getCareerTowerEffects,
+  getCareerTowerEvent,
+  getCareerTowerExtraLife,
+  getCareerTowerFloor,
+  getCareerTowerOpponent,
+  getCareerTowerProgress,
+  getNextCareerBoons,
+  getTowerDeckTarget,
+  restartCareerTower,
+} from '../career';
 import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import { extractCardId } from '../duelTypes';
 import { STORY_ERAS } from '../story/storyProgress';
@@ -1551,40 +1563,92 @@ console.log('\n[14] Cidade, rival, trocas e chefes');
   check('carreira antiga entra na cidade sem perder nada', upgraded.weekly?.goals.length === 4 && upgraded.gold === base.gold && getCareerTrades(upgraded).length === 4);
 }
 
-// 15. Porta da Torre e os efeitos de mesa que ela usa
-console.log('\n[15] Porta da Torre');
+// 15. Torre de 50 andares, os bônus que ela deixa e os efeitos de mesa
+console.log('\n[15] Torre da carreira');
 {
   const now = new Date('2026-12-28T12:00:00Z');
   const base = refreshCareerWeek(createCareerSave({ formatId: 'STANDARD', basicDeckId: 'MIDRANGE', seed: 77, now }), now);
-  const first = getCareerRiftEvent(base)!;
-  check('a porta só abre depois de duas vitórias', Boolean(getCareerEventLock(base, first)) && !startCareerEvent(base, first.id, now).ok);
-
-  let save: CareerSave = { ...base, wins: 2, gold: 5000 };
-  const play = (current: CareerSave, won: boolean) => {
-    const event = getCareerRiftEvent(current)!;
-    const started = startCareerEvent({ ...current, gold: 5000 }, event.id, now);
+  const play = (current: CareerSave, won: boolean, eventId = getCareerTowerEvent(current)!.id) => {
+    const started = startCareerEvent({ ...current, gold: 5000 }, eventId, now);
     if (!started.ok) throw new Error(started.error);
-    return { event, pending: started.save!.pendingMatch!, result: resolveCareerMatch(started.save!, { won, turns: 8, life: 9 }, now) };
+    return { pending: started.save!.pendingMatch!, result: resolveCareerMatch(started.save!, { won, turns: 8, life: 9 }, now) };
   };
-  const lost = play(save, false);
+  const lost = play(base, false);
   const retry = play(lost.result.save, true);
   check(
-    'perder não derruba: mesmo andar, mesmo rival e mesmos efeitos',
-    getCareerRiftFloor(lost.result.save) === 0 && retry.event.id === lost.event.id && retry.pending.opponent?.id === lost.pending.opponent?.id &&
-      JSON.stringify(retry.pending.tableEffects) === JSON.stringify(lost.pending.tableEffects) && lost.result.rift === undefined
+    'a torre usa o deck da carreira',
+    lost.pending.deckCardIds.length === 60 && base.deck.entries.every((e) => lost.pending.deckCardIds.filter((id) => id === e.cardId).length === e.qty)
   );
-  save = retry.result.save;
-  const credits = save.freeBoosterCredits ?? 0;
-  const climbs = [retry];
-  while (getCareerRiftEvent(save)) {
-    climbs.push(play(save, true));
-    save = climbs.at(-1)!.result.save;
-  }
-  check('cinco vitórias fecham a semana', climbs.length === CAREER_RIFT_FLOORS.length && climbs.every((c, i) => c.result.rift?.floor === i + 1));
-  check('os andares 3 e 5 dão booster', climbs.map((c) => c.result.rift?.boosters).join() === '0,0,1,0,2' && (save.freeBoosterCredits ?? 0) >= credits + 3);
+  check(
+    'perder não derruba: mesmo andar, mesmo guardião e mesmos efeitos',
+    getCareerTowerProgress(lost.result.save) === 0 && retry.pending.opponent?.id === lost.pending.opponent?.id && retry.pending.opponent?.power === lost.pending.opponent?.power &&
+      JSON.stringify(retry.pending.tableEffects) === JSON.stringify(lost.pending.tableEffects) && lost.result.tower === undefined
+  );
+  check('o primeiro andar guarda +10% de Gold', retry.result.tower?.floor === 1 && JSON.stringify(retry.result.save.boons) === JSON.stringify([{ floor: 1, kind: 'GOLD', amount: 10 }]));
+
+  let save = retry.result.save;
+  while (getCareerTowerEvent(save)) save = play(save, true).result.save;
+  check(
+    'cinquenta vitórias chegam ao topo e nenhuma delas gasta bônus',
+    getCareerTowerProgress(save) === CAREER_TOWER_FLOORS && save.boons?.length === CAREER_TOWER_FLOORS && save.trophies.filter((t) => t.eventId.startsWith('career-tower-')).length === 5
+  );
+  const again = restartCareerTower(save);
+  check(
+    'nova subida: do primeiro andar, com guardiões mais fortes e sem perder bônus nem recorde',
+    getCareerTowerProgress(again) === 0 && again.tower?.best === 50 && again.tower.clears === 1 && again.boons?.length === 50 && restartCareerTower(base) === base &&
+      getCareerTowerExtraLife(again, getCareerTowerEvent(again)!)! > (getCareerTowerExtraLife(base, getCareerTowerEvent(base)!) ?? 0)
+  );
   const back = normalizeCareerSave(JSON.parse(JSON.stringify(save)))!;
-  check('a subida sobrevive a salvar e recomeça na outra semana', getCareerRiftFloor(back) === 5 && getCareerRiftFloor({ ...back, weekKey: '2027-W09' }) === 0);
-  check('cada andar tem seus efeitos', new Set(climbs.map((c) => JSON.stringify(getCareerRiftEffects(save, c.event)))).size >= 4);
+  check('torre e bônus sobrevivem a salvar', JSON.stringify([back.tower, back.boons]) === JSON.stringify([save.tower, save.boons]));
+  const { tower: _tower, boons: _boons, ...before } = base;
+  const upgraded = normalizeCareerSave({ ...before, rift: { weekKey: 'x', floor: 3 } })!;
+  check('a porta antiga vira os primeiros andares', getCareerTowerProgress(upgraded) === 3 && upgraded.boons?.length === 0);
+  const broken = normalizeCareerSave({ ...before, tower: { floor: 900, best: -4, clears: 'x' }, boons: [null, { kind: 'NADA', amount: 3 }, { kind: 'GOLD', amount: 1e9, floor: 2 }] })!;
+  check('dados estragados não quebram a torre', broken.tower?.floor === 50 && broken.tower.best === 50 && broken.tower.clears === 0 && broken.boons?.length === 1 && broken.boons[0].amount === 500);
+
+  // Bônus na vitória fora da torre
+  const duel = base.events.find((e) => e.type === 'DUEL_1V1')!;
+  const boons: CareerSave['boons'] = [
+    { floor: 1, kind: 'GOLD', amount: 10 }, { floor: 4, kind: 'GOLD', amount: 50 }, { floor: 2, kind: 'XP', amount: 100 },
+    { floor: 10, kind: 'BOOSTERS', amount: 10 }, { floor: 5, kind: 'FANS', amount: 9 }, { floor: 9, kind: 'MYTHIC', amount: 1 },
+  ];
+  const plain = play(base, true, duel.id);
+  const rich = play({ ...base, boons }, true, duel.id);
+  const added = Math.round(plain.result.goldGained * 0.1);
+  check('Gold: soma a porcentagem sobre tudo o que a vitória pagou', added > 0 && rich.result.goldGained - plain.result.goldGained === added && rich.result.boonGold === added);
+  check('XP em dobro', rich.result.xpGained === 2 * getCareerMatchXp(true, rich.pending.difficulty, 1, 8));
+  check('pacote de 10 boosters', (rich.result.save.freeBoosterCredits ?? 0) - (plain.result.save.freeBoosterCredits ?? 0) === 10);
+  check('torcida e mítica garantida', rich.result.save.fans! - plain.result.save.fans! === 9 && rich.result.save.mythicPity === CAREER_MYTHIC_PITY);
+  check('gasta um de cada tipo, o mais antigo, e guarda o resto', JSON.stringify(rich.result.save.boons) === JSON.stringify([boons![1]]) && getNextCareerBoons(rich.result.save).length === 1);
+  const missed = play({ ...base, boons }, false, duel.id);
+  check('derrota não gasta bônus', missed.result.save.boons?.length === 6 && missed.result.boonsUsed === undefined);
+  const inside = play({ ...base, boons }, true);
+  check('vitória na torre não gasta bônus', inside.result.save.boons?.length === 7 && inside.result.boonsUsed === undefined);
+
+  // Os 50 guardiões
+  const floors = Array.from({ length: CAREER_TOWER_FLOORS }, (_, i) => getCareerTowerFloor(i + 1));
+  check(
+    '50 guardiões com nome e rosto próprios, e os dez estilos em cada bloco',
+    new Set(floors.map((f) => f.guardian.name)).size === 50 && new Set(floors.map((f) => f.guardian.portrait)).size === 50 &&
+      [0, 1, 2, 3, 4].every((b) => new Set(floors.slice(b * 10, b * 10 + 10).map((f) => f.guardian.style)).size === 10)
+  );
+  check('taxa, prêmio e dificuldade nunca diminuem', floors.every((f, i) => i === 0 || (f.fee > floors[i - 1].fee && f.difficulty >= floors[i - 1].difficulty && (floors[i - 1].boss || f.extraLife >= floors[i - 1].extraLife))));
+  check('cada bloco fecha com 10 boosters', floors.filter((f) => f.boss).every((f) => f.boon.kind === 'BOOSTERS' && f.boon.amount === 10));
+  check('os efeitos variam de andar para andar', new Set(floors.map((f) => JSON.stringify(getCareerTowerEffects({ ...base, tower: { floor: f.floor - 1, best: 0, clears: 0 } }, getCareerTowerEvent({ ...base, tower: { floor: f.floor - 1, best: 0, clears: 0 } })!)))).size > 40);
+  for (const formatId of ['STANDARD', 'MODERN', 'PAUPER', 'LEGACY', 'COMMANDER'] as const) {
+    const decks = floors.map(({ floor }) => {
+      const at: CareerSave = { ...base, formatId, tower: { floor: floor - 1, best: 0, clears: 0 } };
+      const guardian = getCareerTowerOpponent(at, getCareerTowerEvent(at)!);
+      return { floor, cards: buildCareerOpponentDeck(guardian, formatId), overall: rateCareerOpponent(guardian, formatId).overall };
+    });
+    const averages = [0, 1, 2, 3, 4].map((b) => decks.slice(b * 10, b * 10 + 10).reduce((n, d) => n + d.overall, 0) / 10);
+    check(
+      `${formatId}: 50 decks diferentes e legais, cada bloco mais forte que o anterior`,
+      new Set(decks.map((d) => [...d.cards].sort().join())).size === 50 && decks.every((d) => d.cards.length === 60 && d.cards.every((id) => isCardLegalInFormat(id, formatId))) &&
+        averages.every((a, i) => i === 0 || a > averages[i - 1]) && decks.every((d) => Math.abs(d.overall - getTowerDeckTarget(d.floor, formatId)) <= 5),
+      averages.join(' ')
+    );
+  }
 
   const table = (mine: string, theirs: string, rank: ModifierRank = 2) => {
     const tableEffects: TableEffects = { player: { id: mine, rank }, rival: { id: theirs, rank } };

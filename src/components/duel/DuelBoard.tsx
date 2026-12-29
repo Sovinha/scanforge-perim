@@ -73,13 +73,6 @@ import {
 } from '@/engine/arenaAutomation';
 import { recordAiMatchOutcome } from '@/engine/aiMemory';
 import {
-  computeRelicTotals,
-  getTowerEncounter,
-  loadTowerState,
-  recordTowerFloorDefeat,
-  recordTowerFloorVictory,
-} from '@/engine/roguelikeTower';
-import {
   getCurrentDraftRound,
   getPlayerDraftDeckCardIds,
   loadDraftState,
@@ -122,6 +115,8 @@ import {
   arenaCrewVehicle,
   arenaCycleCard,
   arenaDeclareAttackers,
+  arenaLandsAllowed,
+  arenaMaxAttackers,
   arenaEquipArtifact,
   arenaMeetsAbilityTiming,
   canUseLoyaltyNow,
@@ -363,11 +358,9 @@ export function DuelBoard() {
   const qStoryChapterId = searchParams.get('storyChapterId');
   const qRanked = searchParams.get('ranked') === '1';
   const isCupMode = searchParams.get('cupMode') === '1';
-  const isTowerMode = searchParams.get('towerMode') === '1';
   const isDraftMode = searchParams.get('draftMode') === '1';
   const isCareerMode = searchParams.get('careerMode') === '1';
   const isAutoStart = searchParams.get('autostart') === '1';
-  const towerAutoStartedRef = useRef(false);
   const draftAutoStartedRef = useRef(false);
   const paramAutoStartedRef = useRef(false);
 
@@ -810,7 +803,7 @@ export function DuelBoard() {
 
   // Auto-select a legal format whenever the user switches deck so they never enter an illegal format
   useEffect(() => {
-    if (storyChapter || isTowerMode || isDraftMode || isCareerMode) return;
+    if (storyChapter || isDraftMode || isCareerMode) return;
     const currentIsLegal = eligibleFormats.some((e) => e.format.id === mtgFormat);
     if (!currentIsLegal && eligibleFormats.length > 0) {
       const priority: MtgFormatId[] = [
@@ -825,7 +818,7 @@ export function DuelBoard() {
         eligibleFormats[0].format.id;
       setMtgFormat(best);
     }
-  }, [activeDeck?.id, eligibleFormats, isCareerMode, mtgFormat, storyChapter, isTowerMode, isDraftMode]);
+  }, [activeDeck?.id, eligibleFormats, isCareerMode, mtgFormat, storyChapter, isDraftMode]);
   const playerAvatarId = useGameStore((s) => s.playerAvatarId);
 
   const selectedChallenger = useMemo(
@@ -930,7 +923,7 @@ export function DuelBoard() {
             );
           }
           setSelectedAttackers((prev) =>
-            prev.includes(cur.permId) ? prev : [...prev, cur.permId]
+            prev.includes(cur.permId) || prev.length >= arenaMaxAttackers(arena, 'PLAYER') ? prev : [...prev, cur.permId]
           );
         } else {
           // Dropped back on own side -> deselect attacker if it was selected
@@ -1173,9 +1166,7 @@ export function DuelBoard() {
           resolveCareerOutcome(true, arena.turn, arena.seats.PLAYER.life);
         } else {
           addBoosterTokens(bonusTokens);
-          if (isTowerMode) {
-            recordTowerFloorVictory(arena.seats.PLAYER.life);
-          } else if (isDraftMode) {
+          if (isDraftMode) {
             recordDraftMatchResult(true);
           } else if (isRankedMode && !storyChapter) {
             recordRankedResult(true);
@@ -1190,9 +1181,7 @@ export function DuelBoard() {
       } else {
         const rNpc = findRegionNpcById(arena.primaryOpponent.id);
         recordDuelDefeat(arena.primaryOpponent.id, Boolean(rNpc?.isRival));
-        if (isTowerMode && isFirstTimeLogging) {
-          recordTowerFloorDefeat();
-        } else if (isDraftMode && isFirstTimeLogging) {
+        if (isDraftMode && isFirstTimeLogging) {
           recordDraftMatchResult(false);
         } else if (isRankedMode && !storyChapter && isFirstTimeLogging) {
           recordRankedResult(false);
@@ -1207,7 +1196,6 @@ export function DuelBoard() {
     isCareerMode,
     isDraftMode,
     isRankedMode,
-    isTowerMode,
     recordDuelDefeat,
     recordRankedResult,
     storyChapter,
@@ -1226,15 +1214,6 @@ export function DuelBoard() {
   };
 
   const startArenaMatch = () => {
-    const towerState = isTowerMode ? loadTowerState() : null;
-    const activeTowerRun =
-      towerState?.run && towerState.run.active && towerState.run.phase === 'READY'
-        ? towerState.run
-        : null;
-    const towerEnc = activeTowerRun
-      ? getTowerEncounter(activeTowerRun.floor)
-      : null;
-
     const draftState = isDraftMode ? loadDraftState().draft : null;
     const activeDraftMatch =
       draftState && draftState.phase === 'TOURNAMENT'
@@ -1248,13 +1227,9 @@ export function DuelBoard() {
     const rawDeckCardIds =
       activeCareer && careerPending
         ? careerPending.deckCardIds
-        : activeTowerRun
-          ? activeTowerRun.deckEntries.flatMap((e) =>
-              Array.from({ length: e.qty }, () => e.cardId)
-            )
-          : activeDraftMatch && draftState
-            ? getPlayerDraftDeckCardIds(draftState)
-            : buildPlayerDeckIds();
+        : activeDraftMatch && draftState
+          ? getPlayerDraftDeckCardIds(draftState)
+          : buildPlayerDeckIds();
 
     // Outside the career every card may be used: the deck goes to the table exactly as built.
     // Only the story, which opens with any deck, completes one that is not legal yet.
@@ -1266,22 +1241,11 @@ export function DuelBoard() {
     const resolvedMtgFormat: MtgFormatId =
       activeCareer && careerPending
         ? careerPending.mtgFormat
-        : activeTowerRun
-          ? 'LEGACY'
-          : activeDraftMatch
-            ? 'CASUAL'
-            : mtgFormat;
+        : activeDraftMatch
+          ? 'CASUAL'
+          : mtgFormat;
 
-    const effectiveOpponent = towerEnc
-      ? {
-          ...primaryOpponent,
-          id: `tower-floor-${towerEnc.floor}`,
-          name: towerEnc.enemyName,
-          title: towerEnc.enemyTitle,
-          aiProfile: towerEnc.enemyProfile,
-          rewardGold: towerEnc.rewardCoinsBase,
-        }
-      : activeDraftMatch
+    const effectiveOpponent = activeDraftMatch
         ? {
             ...primaryOpponent,
             id: activeDraftMatch.bot.id,
@@ -1326,18 +1290,16 @@ export function DuelBoard() {
           format:
             activeCareer && careerPending
               ? careerPending.arenaFormat
-              : activeTowerRun || activeDraftMatch || activeCupRound || isRankedMode
+              : activeDraftMatch || activeCupRound || isRankedMode
                 ? '1V1'
                 : format,
           difficulty: activeCareer && careerPending
             ? careerPending.difficulty
-            : towerEnc
-              ? towerEnc.difficulty
-              : activeDraftMatch
-                ? activeDraftMatch.round.difficulty
-                : isRankedMode
-                  ? rankedStatus.aiDifficultyStars
-                  : difficulty,
+            : activeDraftMatch
+              ? activeDraftMatch.round.difficulty
+              : isRankedMode
+                ? rankedStatus.aiDifficultyStars
+                : difficulty,
           startingLifeMode: resolvedMtgFormat === 'COMMANDER' ? 'COMMANDER_40' : 'STANDARD',
           playerCommanderId:
             activeCareer && careerSave
@@ -1352,36 +1314,20 @@ export function DuelBoard() {
           activeLocation: null,
           mode: activeCupRound ? 'CUP' : 'FREE',
           mtgFormat: resolvedMtgFormat,
-          enableTowerModifiers: Boolean(activeTowerRun),
           tableEffects: activeCareer ? careerPending?.tableEffects : undefined,
           requireCoinFlip: true,
         });
 
-    if (activeTowerRun && towerEnc) {
-      const relicTotals = computeRelicTotals(activeTowerRun.relicIds);
-      const bossBonus =
-        towerEnc.kind !== 'NORMAL' ? relicTotals.bossExtraHp : 0;
-      const pHp = Math.max(1, activeTowerRun.hp + bossBonus);
-      const aiHp = 20 + towerEnc.enemyLifeBonus;
-      fresh.seats.PLAYER.life = pHp;
-      fresh.seats.PLAYER.maxLife = pHp;
-      if (fresh.seats.AI_1) {
-        fresh.seats.AI_1.life = aiHp;
-        fresh.seats.AI_1.maxLife = aiHp;
-      }
-      fresh.startingHpBySeat = {
-        ...fresh.startingHpBySeat,
-        PLAYER: pHp,
-        AI_1: aiHp,
-      };
-    }
-
-    // Story bosses of the career start with more life.
+    // Story bosses and tower guardians start with more life.
     if (careerPending?.rivalLife && fresh.seats.AI_1) {
       const life = fresh.seats.AI_1.life + careerPending.rivalLife;
       fresh.seats.AI_1.life = life;
       fresh.seats.AI_1.maxLife = life;
       fresh.startingHpBySeat = { ...fresh.startingHpBySeat, AI_1: life };
+    }
+    const face = careerPending?.opponent?.portrait;
+    if (face && fresh.seats.AI_1) {
+      fresh.seats.AI_1.portraitUrl = getCharacterPortraitUrl(careerPending!.opponent!.id, face);
     }
     // The log line was written before those totals.
     fresh.log = fresh.log.map((line) =>
@@ -1392,11 +1338,9 @@ export function DuelBoard() {
     setPlayedDeckName(
       activeCareer && careerSave
         ? 'Deck da carreira'
-        : activeTowerRun
-          ? `Torre: ${activeTowerRun.starterName}`
-          : activeDraftMatch
-            ? 'Deck do Draft'
-            : (activeDeck?.name ?? 'Deck')
+        : activeDraftMatch
+          ? 'Deck do Draft'
+          : (activeDeck?.name ?? 'Deck')
     );
 
     defeatLoggedRef.current = false;
@@ -1407,7 +1351,7 @@ export function DuelBoard() {
 
     // Initialize Match Series (MD1 / MD3 / MD5) & optional 15-card Sideboard
     const activeSeriesFormat: MatchSeriesFormat =
-      activeTowerRun || activeCupRound || isRankedMode || activeCareer
+      activeCupRound || isRankedMode || activeCareer
         ? 'BO1'
         : seriesFormat;
     const playerSb =
@@ -1444,16 +1388,6 @@ export function DuelBoard() {
     setArena(fresh);
     playSfx('PORTAL');
   };
-
-  useEffect(() => {
-    if (!isTowerMode || arena || towerAutoStartedRef.current) return;
-    const tRun = loadTowerState().run;
-    if (tRun && tRun.active && tRun.phase === 'READY') {
-      towerAutoStartedRef.current = true;
-      startArenaMatch();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isTowerMode, arena]);
 
   useEffect(() => {
     if (!isDraftMode || arena || draftAutoStartedRef.current) return;
@@ -2633,7 +2567,9 @@ export function DuelBoard() {
           setSelectedAttackers((prev) =>
             prev.includes(perm.instanceId)
               ? prev.filter((id) => id !== perm.instanceId)
-              : [...prev, perm.instanceId]
+              : prev.length >= arenaMaxAttackers(arena, 'PLAYER')
+                ? prev
+                : [...prev, perm.instanceId]
           );
           if (!selectedAttackers.includes(perm.instanceId)) askAbility();
           return;
@@ -3767,7 +3703,7 @@ export function DuelBoard() {
                       isPlayerMain &&
                       arena.stack.length === 0 &&
                       card.type === 'LAND' &&
-                      seat.landsPlayedThisTurn < 1;
+                      seat.landsPlayedThisTurn < arenaLandsAllowed(arena, 'PLAYER');
                     const isCounterspellCard = isPureCounterspell(card);
                     const hasEnemyOnStack = arena.stack.some(
                       (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
@@ -3850,8 +3786,10 @@ export function DuelBoard() {
                           : !isPlayerMain && (card.type === 'LAND' || !hasFlashSpeedForSeat(arena, 'PLAYER', card))
                             ? 'Só no seu turno, fora do combate.'
                             : card.type === 'LAND'
-                              ? seat.landsPlayedThisTurn >= 1
-                                ? 'Você já baixou um terreno neste turno.'
+                              ? arenaLandsAllowed(arena, 'PLAYER') === 0
+                                ? 'Solo Petrificado: sem terrenos neste turno.'
+                                : seat.landsPlayedThisTurn >= arenaLandsAllowed(arena, 'PLAYER')
+                                ? 'Você já baixou o que podia de terrenos neste turno.'
                                 : 'Espere a pilha resolver.'
                               : arena.stack.length > 0 && !hasFlashSpeedForSeat(arena, 'PLAYER', card)
                                 ? 'Espere a pilha resolver.'
@@ -5084,6 +5022,7 @@ export function DuelBoard() {
                           setSelectedAttackers(
                             playerSeat.battlefield
                               .filter((p) => arenaCanAttack(p, arena))
+                              .slice(0, arenaMaxAttackers(arena, 'PLAYER'))
                               .map((p) => p.instanceId)
                           );
                         }}
@@ -5787,17 +5726,6 @@ export function DuelBoard() {
                   {arena.winnerTeam === 'A' ? 'Continuar a história' : 'Voltar ao capítulo'}
                 </GameButton>
               )}
-              {isTowerMode && (
-                <Link
-                  href="/tower"
-                  onClick={() => playSfx('PORTAL')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
-                >
-                  {arena.winnerTeam === 'A'
-                    ? 'Escolher a carta e ir à loja'
-                    : 'Voltar à torre'}
-                </Link>
-              )}
               {isDraftMode && (
                 <Link
                   href="/draft"
@@ -5809,11 +5737,11 @@ export function DuelBoard() {
               )}
               {isCareerMode && (
                 <Link
-                  href="/career"
+                  href={careerResult?.eventType === 'RIFT' ? '/career?tab=tower' : '/career'}
                   onClick={() => playSfx('PORTAL')}
                   className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
                 >
-                  Voltar ao circuito
+                  {careerResult?.eventType === 'RIFT' ? 'Voltar à torre' : 'Voltar à carreira'}
                 </Link>
               )}
               {!isCareerMode && arena.winnerTeam === 'A' && !arena.bountyClaimed && (
@@ -5910,7 +5838,7 @@ export function DuelBoard() {
                 <History className="h-3.5 w-3.5" />
                 Histórico
               </GameButton>
-              {!isCareerMode && !isTowerMode && !isDraftMode && (
+              {!isCareerMode && !isDraftMode && (
                 <GameButton
                   variant="secondary"
                   size="sm"

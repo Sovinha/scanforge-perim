@@ -9,7 +9,6 @@ const ROUTE_MANA: Record<string, SiteMana> = {
   '/': 'M',
   '/career': 'W',
   '/story': 'U',
-  '/tower': 'B',
   '/duel': 'R',
   '/pvp': 'R',
   '/draft': 'G',

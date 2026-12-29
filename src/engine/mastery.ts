@@ -91,7 +91,7 @@ export function buildAchievements(input: {
       id: 'ach-tower-climber',
       icon: '🔥',
       title: 'Desafiante da Torre',
-      description: 'Alcance o Andar 10 (1º Chefe) na Torre do Aether.',
+      description: 'Vença o andar 10 da Torre, dentro da carreira.',
       target: 10,
       current: Math.min(10, input.towerBestFloor),
     },

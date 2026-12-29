@@ -88,7 +88,7 @@ const STAT_LIMITS: Record<Exclude<keyof CloudProfileStats, 'rankTier'>, number> 
   xp: 10_000_000,
   storyCompletedCount: 200,
   collectionCount: 200_000,
-  bestTowerFloor: 100,
+  bestTowerFloor: 50,
 };
 
 /** The leaderboard is public, so only known tiers and sane whole numbers get in. */

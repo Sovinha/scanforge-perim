@@ -51,8 +51,8 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     kind: 'FIXED',
     tiers: {
       1: '+1 terreno adicional/turno',
-      2: '+2 terrenos adicionais/turno (2º entra virado)',
-      3: '+3 terrenos adicionais/turno (2º e 3º virados)',
+      2: '+2 terrenos adicionais/turno (os extras entram virados)',
+      3: '+3 terrenos adicionais/turno (os extras entram virados)',
     },
   },
   {
@@ -559,9 +559,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'PULSE',
     tiers: {
-      1: 'Descarta 1 carta (piso de 1 carta na mão)',
-      2: 'Descarta 2 cartas (piso de 1 carta na mão)',
-      3: 'Descarta 3 cartas (piso de 1 carta na mão)',
+      1: 'Descarta a última carta da mão (sobra ao menos 1)',
+      2: 'Descarta as 2 últimas cartas da mão (sobra ao menos 1)',
+      3: 'Descarta as 3 últimas cartas da mão (sobra ao menos 1)',
     },
   },
   {
@@ -617,18 +617,10 @@ function rollTrueRandom(): number {
   return Math.random();
 }
 
-export function rollRankForSlot(slot: 1 | 2 | 3): ModifierRank {
+/** Strength of the mid-match anomaly: 1★ 35%, 2★ 40%, 3★ 25%. */
+export function rollAnomalyRank(): ModifierRank {
   const r = rollTrueRandom();
-  if (slot === 3) {
-    // Slot 3 (mid-match drama): 1★ 35% · 2★ 40% · 3★ 25%
-    if (r < 0.35) return 1;
-    if (r < 0.75) return 2;
-    return 3;
-  }
-  // Slots 1 & 2: 1★ 55% · 2★ 30% · 3★ 15%
-  if (r < 0.55) return 1;
-  if (r < 0.85) return 2;
-  return 3;
+  return r < 0.35 ? 1 : r < 0.75 ? 2 : 3;
 }
 
 /**
@@ -681,38 +673,6 @@ function makeRolled(
   };
 }
 
-/**
- * Truly random initial roll for Slots 1 (PLAYER) & 2 (AI_1) at Turn 0.
- * - 50/50 Positive/Negative per slot.
- * - Fairness guard: prevents rolling a 3★ Negative against a 3★ Positive in the opening setup!
- */
-export function rollInitialTowerModifiers(
-  playerSeatId: SeatId = 'PLAYER',
-  opponentSeatId: SeatId = 'AI_1'
-): TowerMatchModifiersState {
-  const used = new Set<string>();
-
-  const p1Polarity: ModifierPolarity = rollTrueRandom() < 0.5 ? 'POSITIVE' : 'NEGATIVE';
-  const def1 = pickRandomModifier(used, playerSeatId, p1Polarity);
-  used.add(def1.id);
-  const rank1 = rollRankForSlot(1);
-
-  const p2Polarity: ModifierPolarity = rollTrueRandom() < 0.5 ? 'POSITIVE' : 'NEGATIVE';
-  const def2 = pickRandomModifier(used, opponentSeatId, p2Polarity);
-  used.add(def2.id);
-  let rank2 = rollRankForSlot(2);
-
-  // Fairness balance: avoid 3★ Negative vs 3★ Positive in opening setup
-  if (rank1 === 3 && rank2 === 3 && def1.polarity !== def2.polarity) {
-    rank2 = 2;
-  }
-
-  return openTowerModifiers(
-    makeRolled(1, def1, rank1, playerSeatId, 0),
-    makeRolled(2, def2, rank2, opponentSeatId, 0)
-  );
-}
-
 function openTowerModifiers(slot1: RolledTowerModifier, slot2: RolledTowerModifier): TowerMatchModifiersState {
   const targetModes: Array<'PURE_RANDOM' | 'LEADER' | 'TRAILING'> = [
     'PURE_RANDOM',
@@ -747,7 +707,7 @@ export function rollMidMatchAnomaly(
 
   const used = new Set<string>([mods.slot1.modifierId, mods.slot2.modifierId]);
   const polarity: ModifierPolarity = rollTrueRandom() < 0.5 ? 'POSITIVE' : 'NEGATIVE';
-  const rank = rollRankForSlot(3);
+  const rank = rollAnomalyRank();
 
   // Unpredictable Target Selection based on secret per-match mode
   const sorted = [...seatLives].sort((a, b) => b.life - a.life);

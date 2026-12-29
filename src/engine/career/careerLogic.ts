@@ -36,7 +36,15 @@ import {
   refreshCareerDaily,
 } from './careerProgress';
 import { getCareerCardPool } from './careerPool';
-import { CAREER_RIFT_UNLOCK_WINS, climbCareerRift, getCareerRiftEffects, getCareerRiftEvent } from './careerRift';
+import { CAREER_MYTHIC_PITY } from './careerShop';
+import {
+  climbCareerTower,
+  getCareerTowerEffects,
+  getCareerTowerEvent,
+  getCareerTowerExtraLife,
+  getCareerTowerOpponent,
+  getNextCareerBoons,
+} from './careerTower';
 import {
   advanceCareerCup,
   bookCareerGold,
@@ -53,6 +61,7 @@ import { bodyValue, fillDeckPlan, fitToPower, planSize, scalePlan, type DeckPlan
 import { createCareerSeed } from './careerRng';
 import type {
   CareerBasicDeckId,
+  CareerBoonKind,
   CareerDeckState,
   CareerEventDef,
   CareerEventStartResult,
@@ -362,8 +371,8 @@ export function getCareerEventById(
 ): CareerEventDef | undefined {
   const cup = getCareerCupEvent(save);
   if (cup?.id === eventId) return cup;
-  const rift = getCareerRiftEvent(save);
-  if (rift?.id === eventId) return rift;
+  const tower = getCareerTowerEvent(save);
+  if (tower?.id === eventId) return tower;
   return save.events.find((event) => event.id === eventId) ?? getCareerStoryBoss(save, eventId)?.event ?? getCareerFriendlyEvent(save, eventId);
 }
 
@@ -397,9 +406,6 @@ export const CAREER_BOSS_UNLOCK_WINS = 3;
 
 /** Why the event cannot be entered right now (gold aside), or null when it is open. */
 export function getCareerEventLock(save: CareerSave, event: CareerEventDef): string | null {
-  if (event.type === 'RIFT') {
-    return save.wins < CAREER_RIFT_UNLOCK_WINS ? `A porta se abre para quem já venceu ${CAREER_RIFT_UNLOCK_WINS} duelos na carreira.` : null;
-  }
   if (event.type !== 'RIVAL_BOSS') return null;
   if (save.wins < CAREER_BOSS_UNLOCK_WINS) {
     return `O rival só aceita desafio de quem já venceu ${CAREER_BOSS_UNLOCK_WINS} duelos.`;
@@ -418,6 +424,7 @@ export function getCareerEventOpponent(
   const { difficulty } = getCareerEventTerms(save, event);
   const boss = event.type === 'STORY_BOSS' ? getCareerStoryBoss(save, event.id) : undefined;
   if (boss) return { ...getCareerBossOpponent(save, boss), difficulty };
+  if (event.type === 'RIFT') return getCareerTowerOpponent(save, event);
   if (event.type === 'FRIENDLY') {
     const friend = getCareerCastOpponent(save, event.id.slice(FRIENDLY_PREFIX.length));
     if (friend) return friend;
@@ -426,8 +433,8 @@ export function getCareerEventOpponent(
   if (event.type === 'RIVAL_BOSS' || (event.type === 'CUP' && event.id.endsWith(`-${CAREER_CUP_STAGES.length - 1}`))) {
     return getCareerNemesis(save).opponent;
   }
-  // Other cup rivals and the tower guardians are drawn once and wait for the player.
-  const draw = event.type === 'CUP' ? 'cup' : event.type === 'RIFT' ? 'rift' : save.played;
+  // Other cup rivals are drawn once and wait for the player.
+  const draw = event.type === 'CUP' ? 'cup' : save.played;
   const base = pickCareerOpponent(`${event.id}:${draw}:${save.rngSeed}`, difficulty);
   const { id, name, title, style, seed } = base;
   return { id, name, title, style, difficulty: base.difficulty, seed };
@@ -482,8 +489,8 @@ export function startCareerEvent(
   const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
     type: event.type,
-    rivalLife: getCareerStoryBoss(refreshed, event.id)?.extraLife,
-    tableEffects: getCareerRiftEffects(refreshed, event),
+    rivalLife: getCareerStoryBoss(refreshed, event.id)?.extraLife ?? getCareerTowerExtraLife(refreshed, event),
+    tableEffects: getCareerTowerEffects(refreshed, event),
     label: event.label,
     arenaFormat: event.arenaFormat,
     mtgFormat: refreshed.formatId,
@@ -654,6 +661,11 @@ export function resolveCareerMatch(
   const isFast = won && result.turns > 0 && result.turns <= FAST_WIN_TURNS;
   const postRoll = rollPostMatchEvent(save.rngSeed, save.rngCursor, won);
   const nextStreak = won ? save.streak + 1 : 0;
+  const isTower = eventType === 'RIFT';
+  const towerBoss = isTower && /-[1-5]0$/.test(pending.eventId);
+  // Tower bonuses wait for a win outside it; a Gold bonus is not wasted on a duel without a prize.
+  const boonsUsed = won && !isTower ? getNextCareerBoons(save).filter((b) => b.kind !== 'GOLD' || pending.rewardGold > 0) : [];
+  const boonAmount = (kind: CareerBoonKind) => boonsUsed.find((b) => b.kind === kind)?.amount ?? 0;
 
   // Gold
   const dailyBonus =
@@ -662,20 +674,22 @@ export function resolveCareerMatch(
   const fansBefore = save.fans ?? 20;
   const fans = Math.max(
     0,
-    Math.min(100, fansBefore + (won ? (nextStreak >= 3 ? 3 : 2) + (isBoss ? 3 : 0) : -1))
+    Math.min(100, fansBefore + (won ? (nextStreak >= 3 ? 3 : 2) + (isBoss ? 3 : 0) + boonAmount('FANS') : -1))
   );
   const sponsorBonus = won && fans >= 50 ? Math.floor(pending.rewardGold * CAREER_FANS_BONUS) : 0;
   const challengeMet = isCareerChallengeMet(pending.challenge, result);
   const challengeGold = challengeMet ? (pending.challenge?.gold ?? 0) : 0;
-  const goldGained = won
+  const winnings = won
     ? pending.rewardGold +
       postRoll.event.goldDelta +
       dailyBonus +
-      stakePayout +
       (save.bonusNextWinGold ?? 0) +
       sponsorBonus +
       challengeGold
     : 0;
+  // The percentage covers everything won, except the player's own bet coming back doubled.
+  const boonGold = Math.max(0, Math.round((winnings * boonAmount('GOLD')) / 100));
+  const goldGained = winnings + stakePayout + boonGold;
   const sponsorPerWin = won ? (club.sponsor?.perWin ?? 0) : 0;
 
   // Season: every duel is one round, and the rivals play theirs at the same time.
@@ -715,7 +729,7 @@ export function resolveCareerMatch(
       label: `Campeão da Temporada ${season.index} · Liga ${league.name}`,
       earnedAt: now.toISOString(),
     };
-  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY') {
+  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && (!isTower || towerBoss)) {
     trophy = {
       id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
       eventId: pending.eventId,
@@ -725,7 +739,7 @@ export function resolveCareerMatch(
   }
 
   const xpBefore = save.xp ?? 0;
-  const xpGained = getCareerMatchXp(won, pending.difficulty, nextStreak, result.turns);
+  const xpGained = Math.round(getCareerMatchXp(won, pending.difficulty, nextStreak, result.turns) * (1 + boonAmount('XP') / 100));
 
   let next: CareerSave = {
     ...save,
@@ -761,7 +775,10 @@ export function resolveCareerMatch(
     freeBoosterCredits:
       (save.freeBoosterCredits ?? 0) +
       (won && postRoll.event.grantBooster ? 1 : 0) +
-      (won && isBoss ? 1 : 0),
+      (won && isBoss ? 1 : 0) +
+      boonAmount('BOOSTERS'),
+    boons: boonsUsed.length > 0 ? save.boons?.filter((b) => !boonsUsed.includes(b)) : save.boons,
+    mythicPity: boonAmount('MYTHIC') > 0 ? CAREER_MYTHIC_PITY : save.mythicPity,
     bonusNextWinGold: won ? 0 : (save.bonusNextWinGold ?? 0),
     bossClearedWeek: won && isBoss ? save.weekKey : save.bossClearedWeek,
     fans,
@@ -785,8 +802,7 @@ export function resolveCareerMatch(
   if (cupStage?.boosters) {
     next = { ...next, freeBoosterCredits: (next.freeBoosterCredits ?? 0) + cupStage.boosters };
   }
-  const climbed = won && eventType === 'RIFT' ? climbCareerRift(next, pending.eventId) : undefined;
-  const climb = climbed && climbed.save !== next ? climbed : undefined;
+  const climb = won && isTower ? climbCareerTower(next, pending.eventId) : null;
   if (climb) next = climb.save;
   next = bookCareerGold(next, 'DUELS', goldGained);
   next = bookCareerGold(next, 'SPONSOR', sponsorPerWin);
@@ -814,7 +830,7 @@ export function resolveCareerMatch(
       CHALLENGE: challengeMet ? 1 : 0,
       NEMESIS: won && isNemesis ? 1 : 0,
       STORY_BOSS: won && storyBoss ? 1 : 0,
-      RIFT: won && eventType === 'RIFT' ? 1 : 0,
+      RIFT: won && isTower ? 1 : 0,
     });
   }
   const weeklyCompleted = (next.weekly?.goals ?? [])
@@ -904,6 +920,7 @@ export function resolveCareerMatch(
   return {
     save: next,
     won,
+    eventType,
     goldGained,
     goldSpent: pending.entryCost,
     dailyBonus,
@@ -913,7 +930,9 @@ export function resolveCareerMatch(
     xpBefore,
     weeklyCompleted,
     bossEdition,
-    rift: climb && next.rift ? { floor: next.rift.floor, boosters: climb.boosters } : undefined,
+    tower: climb ? { floor: climb.floor, boon: climb.boon } : undefined,
+    boonsUsed: boonsUsed.length > 0 ? boonsUsed : undefined,
+    boonGold: boonGold || undefined,
     farewell: friend
       ? { id: friend.id, name: friend.name, text: won ? friend.afterWin : friend.afterLoss }
       : isNemesis

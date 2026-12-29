@@ -98,7 +98,6 @@ import {
   getSeatCadenceRank,
   getSeatModifierRank,
   buildTableModifiers,
-  rollInitialTowerModifiers,
   type TableEffects,
   rollMidMatchAnomaly,
   type TowerMatchModifiersState,
@@ -1055,7 +1054,6 @@ export interface CreateArenaDuelOptions {
   exactRivalDeck?: boolean;
   mtgFormat?: MtgFormatId;
   twoHeadedGiant?: boolean;
-  enableTowerModifiers?: boolean;
   storyChapterId?: string;
   requireCoinFlip?: boolean;
   customAlly?: StoryCharacterDef;
@@ -4813,7 +4811,6 @@ export function createArenaDuel({
   rulesMode = 'OFFICIAL_MTG',
   mtgFormat,
   twoHeadedGiant = false,
-  enableTowerModifiers = false,
   tableEffects,
   exactRivalDeck = false,
   storyChapterId,
@@ -5136,9 +5133,7 @@ export function createArenaDuel({
   }
 
   const freeMulliganAvailable = isCommander40 || format !== '1V1';
-  const towerModifiers =
-    (tableEffects && buildTableModifiers(tableEffects)) ||
-    (enableTowerModifiers ? rollInitialTowerModifiers('PLAYER', 'AI_1') : undefined);
+  const towerModifiers = (tableEffects && buildTableModifiers(tableEffects)) || undefined;
 
   if (towerModifiers) {
     const s1 = towerModifiers.slot1;
@@ -5599,6 +5594,18 @@ export function arenaPlayerKeepHand(
   };
 }
 
+/** Land drops of the turn: one, plus the table effects of the tower (none under a full Solo Petrificado). */
+export function arenaLandsAllowed(state: ArenaDuelState, seatId: SeatId): number {
+  if (getSeatModifierRank(state.towerModifiers, seatId, 'N02', state.turn) === 3) return 0;
+  return 1 + getSeatModifierRank(state.towerModifiers, seatId, 'P01', state.turn);
+}
+
+/** How many creatures this seat may send in one combat (Fadiga de Marcha). */
+export function arenaMaxAttackers(state: ArenaDuelState, seatId: SeatId): number {
+  const rank = getSeatModifierRank(state.towerModifiers, seatId, 'N03', state.turn);
+  return rank > 0 ? 4 - rank : Infinity;
+}
+
 export function arenaPlayLand(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -5609,9 +5616,7 @@ export function arenaPlayLand(
   const seat = state.seats[seatId];
   const p01Rank = getSeatModifierRank(state.towerModifiers, seatId, 'P01', state.turn);
   const n02Rank = getSeatModifierRank(state.towerModifiers, seatId, 'N02', state.turn);
-  if (n02Rank === 3) return state; // N02 3★: cannot play lands this turn
-  const maxLandsPerTurn = 1 + p01Rank;
-  if (seat.landsPlayedThisTurn >= maxLandsPerTurn) return state;
+  if (seat.landsPlayedThisTurn >= arenaLandsAllowed(state, seatId)) return state;
 
   const idx = seat.hand.indexOf(cardInstanceId);
   if (idx < 0) return state;
@@ -8436,19 +8441,12 @@ export function arenaDeclareAttackers(
 ): ArenaDuelState {
   if (state.winnerTeam || state.stack.length > 0) return state;
   let active = state.seats[state.activeSeatId];
-  const n03Rank = getSeatModifierRank(
-    state.towerModifiers,
-    state.activeSeatId,
-    'N03',
-    state.turn
-  );
-  const maxAttackers = n03Rank > 0 ? Math.max(1, 4 - n03Rank) : 99;
   let valid = attackerIds
     .filter((id) => {
       const p = active.battlefield.find((x) => x.instanceId === id);
       return p ? arenaCanAttack(p, state) : false;
     })
-    .slice(0, maxAttackers);
+    .slice(0, arenaMaxAttackers(state, state.activeSeatId));
 
   const taxNotes: string[] = [];
   const attackTax = getAttackTaxPerCreature(state, defenderSeatId);

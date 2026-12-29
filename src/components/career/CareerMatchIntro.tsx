@@ -8,7 +8,7 @@ import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
-import { TableEffectList } from './RiftPoster';
+import { NextWinBonus, TableEffectList } from './TowerPoster';
 import { Gold, Stars } from './careerUi';
 
 interface CareerMatchIntroProps {
@@ -119,6 +119,7 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
           </p>
         )}
         {pending.tableEffects && <TableEffectList effects={pending.tableEffects} className="mt-4" />}
+        {pending.type !== 'RIFT' && <NextWinBonus save={save} className="mx-auto mt-4 w-fit" />}
         {pending.challenge && (
           <p className="mx-auto mt-4 inline-flex items-center gap-2 rounded-lg bg-sky-950/60 px-4 py-2 text-[15px] text-sky-100 ring-1 ring-sky-400/30">
             <Target className="h-4 w-4" aria-hidden="true" />

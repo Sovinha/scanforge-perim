@@ -36,7 +36,6 @@ import {
   ALL_TOWER_MODIFIERS,
   NEGATIVE_TOWER_MODIFIERS,
   POSITIVE_TOWER_MODIFIERS,
-  rollInitialTowerModifiers,
 } from '../towerModifiers';
 import {
   buildLegalNpcDeckForFormat,
@@ -482,20 +481,12 @@ function runOfficialMtgRulesTests() {
   assert.equal(POSITIVE_TOWER_MODIFIERS.length, 25, 'Devem existir 25 modificadores positivos (P01–P25)');
   assert.equal(NEGATIVE_TOWER_MODIFIERS.length, 25, 'Devem existir 25 modificadores negativos (N01–N25)');
   assert.equal(ALL_TOWER_MODIFIERS.length, 50, 'Total de 50 modificadores da Torre');
-  for (let i = 0; i < 40; i += 1) {
-    const rolled = rollInitialTowerModifiers('PLAYER', 'AI_1');
-    assert.notEqual(rolled.slot1.modifierId, rolled.slot2.modifierId, 'Slots 1 e 2 nunca repetem o mesmo modificador');
-    assert.ok(
-      !(rolled.slot1.rank === 3 && rolled.slot2.rank === 3 && rolled.slot1.polarity !== rolled.slot2.polarity),
-      'Guarda de equilíbrio: nunca 3★ Negativo contra 3★ Positivo no setup inicial'
-    );
-  }
   const towerDuel = createArenaDuel({
     format: '1V1',
     difficulty: 2,
     startingLifeMode: 'STANDARD',
     rulesMode: 'OFFICIAL_MTG',
-    enableTowerModifiers: true,
+    tableEffects: { player: { id: 'P10', rank: 1 }, rival: { id: 'N10', rank: 1 } },
     playerDeckCardIds: Array(40).fill('plains'),
     primaryOpponent: SEED_NPCS[0],
     activeLocation: null,

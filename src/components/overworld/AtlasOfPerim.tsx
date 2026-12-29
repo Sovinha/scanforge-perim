@@ -388,7 +388,7 @@ export function AtlasOfPerim() {
                 Montar Deck
               </Link>
               <Link
-                href="/tower"
+                href="/career?tab=tower"
                 onClick={() => playSfx('CLICK')}
                 className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#d6a954]/50"
               >

@@ -11,7 +11,6 @@ import {
 } from 'lucide-react';
 import { STORAGE_KEY, useGameStore } from '@/store/useGameStore';
 import { getRankedStatus } from '@/engine/ranked';
-import { loadTowerState, saveTowerState, type TowerPersistedPayload } from '@/engine/roguelikeTower';
 import { loadCareerSave, normalizeCareerSave, saveCareerSave } from '@/engine/career';
 import { NamePlate } from '@/components/ui/ManaPentagon';
 import { GameButton, GamePanel } from '@/components/ui/GameControls';
@@ -166,8 +165,7 @@ export function CloudAccountPanel() {
       const rawMain = localStorage.getItem(STORAGE_KEY);
       const parsedMain = rawMain ? JSON.parse(rawMain) : null;
       const rank = getRankedStatus(rankedPips);
-      const tower = loadTowerState();
-      const towerBest = tower.meta.bestFloor;
+      const career = loadCareerSave();
       const totalLosses = duelHistory.filter((d) => !d.won).length;
 
       const res = await fetch('/api/cloud-save', {
@@ -177,8 +175,7 @@ export function CloudAccountPanel() {
           saveData: {
             mainSave: parsedMain,
             // Empty ones go as null and the server keeps what it already has.
-            careerSave: loadCareerSave(),
-            towerSave: tower.run || tower.meta.totalRuns > 0 ? tower : null,
+            careerSave: career,
             savedAt: Date.now(),
           },
           stats: {
@@ -192,7 +189,7 @@ export function CloudAccountPanel() {
             xp,
             storyCompletedCount: completedStoryChapterIds.length,
             collectionCount: scans.length,
-            bestTowerFloor: towerBest,
+            bestTowerFloor: career?.tower?.best ?? 0,
           },
         }),
       });
@@ -201,7 +198,7 @@ export function CloudAccountPanel() {
         setErrorMsg(data.error ?? 'Não foi possível salvar na nuvem.');
       } else {
         setNotice(
-          'Coleção, carreira e torre salvas na nuvem. Placar atualizado.'
+          'Coleção e carreira salvas na nuvem. Placar atualizado.'
         );
         void fetchSessionAndBoard();
       }
@@ -221,11 +218,11 @@ export function CloudAccountPanel() {
       const data = (await res.json()) as {
         ok?: boolean;
         error?: string;
-        saveData?: { mainSave?: unknown; careerSave?: unknown; towerSave?: unknown } | null;
+        saveData?: { mainSave?: unknown; careerSave?: unknown } | null;
       };
       const stored = data.saveData;
       // Someone who only played the career has no main save yet.
-      if (!res.ok || !data.ok || !(stored?.mainSave || stored?.careerSave || stored?.towerSave)) {
+      if (!res.ok || !data.ok || !(stored?.mainSave || stored?.careerSave)) {
         setErrorMsg(
           data.error ?? 'Nenhum save encontrado na nuvem ainda para esta conta.'
         );
@@ -233,7 +230,6 @@ export function CloudAccountPanel() {
         if (stored.mainSave) localStorage.setItem(STORAGE_KEY, JSON.stringify(stored.mainSave));
         const career = normalizeCareerSave(stored.careerSave);
         if (career) saveCareerSave(career);
-        if (stored.towerSave) saveTowerState(stored.towerSave as TowerPersistedPayload);
         setNotice('Save baixado da nuvem! Recarregando seu perfil...');
         setTimeout(() => window.location.reload(), 650);
       }

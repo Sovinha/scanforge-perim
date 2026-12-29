@@ -19,7 +19,6 @@ const NAV_ITEMS = [
   { href: '/', label: 'Início', art: 'Command Tower' },
   { href: '/career', label: 'Carreira', art: 'Gideon Blackblade' },
   { href: '/story', label: 'História', art: 'Weatherlight' },
-  { href: '/tower', label: 'Torre', art: 'Nicol Bolas, Dragon-God' },
   { href: '/draft', label: 'Draft', art: 'Jace, the Mind Sculptor' },
   { href: '/duel', label: 'Mesa', art: 'Arid Mesa' },
   { href: '/pvp', label: 'PvP', art: 'Chandra, Torch of Defiance' },

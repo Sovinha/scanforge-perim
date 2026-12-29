@@ -68,6 +68,15 @@ export interface CareerGoal {
   done: boolean;
 }
 
+export type CareerBoonKind = 'GOLD' | 'BOOSTERS' | 'XP' | 'FANS' | 'MYTHIC';
+
+/** Bonus earned on a tower floor. GOLD and XP are percentages. */
+export interface CareerBoon {
+  floor: number;
+  kind: CareerBoonKind;
+  amount: number;
+}
+
 export type CareerSponsorId = 'SAFE' | 'WINS' | 'BOLD';
 
 export interface CareerCupState {
@@ -209,9 +218,9 @@ export interface CareerPendingMatch {
   eventId: string;
   /** Kept here because the board may change week before the duel ends. */
   type?: CareerEventType;
-  /** Extra starting life of a story boss. */
+  /** Extra starting life of a story boss or tower guardian. */
   rivalLife?: number;
-  /** Announced effects of a tower door table. */
+  /** Announced effects of a tower table. */
   tableEffects?: TableEffects;
   label: string;
   arenaFormat: ArenaFormat;
@@ -251,6 +260,7 @@ export interface CareerPendingMatch {
     signature?: string[];
     /** Card whose art is the face, for people without a fixed portrait. */
     portrait?: string;
+    taste?: number;
   };
 }
 
@@ -312,8 +322,10 @@ export interface CareerSave {
   tradesDone?: string[];
   /** Story chapters whose villain was beaten in this career. */
   bossesBeaten?: string[];
-  /** Floors of the tower door beaten in that week. */
-  rift?: { weekKey: string; floor: number };
+  /** Current climb of the tower: floors beaten in it, the record, and how many times it was finished. */
+  tower?: { floor: number; best: number; clears: number };
+  /** Tower bonuses waiting for a win outside it, oldest first. */
+  boons?: CareerBoon[];
   /** League index (0 Bronze .. 5 Mítica); moves at the end of a season. */
   league?: number;
   xp?: number;
@@ -413,6 +425,7 @@ export interface CareerEventStartResult {
 export interface CareerMatchResolveResult {
   save: CareerSave;
   won: boolean;
+  eventType?: CareerEventType;
   goldGained: number;
   goldSpent: number;
   /** Extra Gold granted by the daily first-win bonus (0 when already claimed). */
@@ -434,8 +447,11 @@ export interface CareerMatchResolveResult {
   weeklyCompleted?: string[];
   /** What the opponent says after the duel. */
   farewell?: { id: string; name: string; text: string };
-  /** Floor of the tower door beaten by this duel, and its boosters. */
-  rift?: { floor: number; boosters: number };
+  /** Floor of the tower beaten by this duel, and the bonus it left. */
+  tower?: { floor: number; boon: CareerBoon };
+  /** Tower bonuses this win spent, and the Gold (already in `goldGained`) that came from them. */
+  boonsUsed?: CareerBoon[];
+  boonGold?: number;
   /** Booster edition won from a story boss. */
   bossEdition?: string;
   /** Extra Gold (already in `goldGained`) from the table challenge. */

@@ -31,7 +31,7 @@ import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { WeeklyBoard } from './WeeklyBoard';
-import { RiftPoster } from './RiftPoster';
+import { NextWinBonus, TowerPoster } from './TowerPoster';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
 import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
@@ -43,6 +43,7 @@ interface CareerHubProps {
   onClaimDailyBonus: () => void;
   onSignSponsor: (id: CareerSponsorId) => void;
   onOpenRecaps: () => void;
+  onOpenTower: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
 }
@@ -338,7 +339,7 @@ function Fans({ save }: { save: CareerSave }) {
   );
 }
 
-export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onClaimWeekly, onClaimWeeklyBonus }: CareerHubProps) {
+export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerDayKey();
@@ -360,6 +361,7 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
           >
             Próximo duelo
           </SectionTitle>
+          <NextWinBonus save={save} className="mb-3.5" />
           {pending ? (
             <article className="art-tile flex min-h-[260px] flex-col justify-end p-5 sm:p-6">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -389,7 +391,7 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
                 </div>
               )}
               <div className="sm:col-span-2 2xl:col-span-4">
-                <RiftPoster save={save} onStart={onStartEvent} />
+                <TowerPoster save={save} onOpen={onOpenTower} />
               </div>
               {others.map((event) => (
                 <EventPoster key={event.id} save={save} event={event} onStart={() => onStartEvent(event.id)} />

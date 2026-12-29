@@ -20,6 +20,8 @@ export interface CareerOpponentDef {
   /** Cards this opponent always brings when the format allows them. */
   signature?: string[];
   portrait?: string;
+  /** How far personal taste moves the choice of cards (5 when absent). */
+  taste?: number;
 }
 
 export const OPPONENT_STYLES = [
@@ -182,7 +184,7 @@ export function buildCareerOpponentDeck(
   const target = opponent.power ?? LEVEL_POWER[level - 1];
   const rng = rngFrom(opponent.seed);
   // Two rivals of the same style and level still bring different cards.
-  const taste = new Map(spells.map((card) => [card.id, rng() * 5]));
+  const taste = new Map(spells.map((card) => [card.id, rng() * (opponent.taste ?? 5)]));
   // Beginners do not own the best cards of the format.
   const castable = poolFor(colors);
   const modest = castable.filter((c) => signature.has(c.id) || getCardPower(c) <= target + 14);

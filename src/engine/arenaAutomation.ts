@@ -49,6 +49,7 @@ import {
   canCastSpellAtTarget,
   getArenaPermanentCardDef,
   arenaPassTurn,
+  arenaLandsAllowed,
   arenaPlayLand,
   arenaPushSpellToStack,
   arenaResolveCombat,
@@ -475,7 +476,7 @@ export function arenaExecuteSingleAiStep(
 
   // Stage 1: Play 1 Land
   if (stage === 'LAND') {
-    const land = chooseLandToPlay(seat);
+    const land = seat.landsPlayedThisTurn < arenaLandsAllowed(state, seatId) ? chooseLandToPlay(seat) : undefined;
     if (land) {
       const cardId = extractCardId(land);
       const card = CARDS_BY_ID.get(cardId);
@@ -1467,7 +1468,7 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
   if (state.phase === 'MAIN_1' || state.phase === 'MAIN_2') {
     // Can drop a land?
     if (
-      p.landsPlayedThisTurn < 1 &&
+      p.landsPlayedThisTurn < arenaLandsAllowed(state, 'PLAYER') &&
       p.hand.some((h) => CARDS_BY_ID.get(extractCardId(h))?.type === 'LAND')
     ) {
       return true;
