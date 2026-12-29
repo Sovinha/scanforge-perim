@@ -841,6 +841,7 @@ function runOfficialMtgRulesTests() {
     },
   };
   ntState = arenaResolveTopOfStack(arenaPushSpellToStack(ntState, 'PLAYER', 'sf_the-naked-time'));
+  ntState = arenaResolveHandReveal(ntState, 0);
   const rampedMtn = ntState.seats.PLAYER.battlefield.find((p) => p.cardId === 'mountain');
   assert.ok(rampedMtn, 'The Naked Time Cap. I deve buscar uma Mountain do grimório e colocar no campo');
   assert.equal(rampedMtn.tapped, true, 'Mountain buscada por The Naked Time Cap. I entra virada');
@@ -2122,7 +2123,7 @@ function runOfficialMtgRulesTests() {
   );
   assert.equal(
     charmState.seats.PLAYER.hand.length,
-    handBeforeReversal - 1,
+    handBeforeReversal, // no creature on the table: neither mode has a target, so it stays in hand
     "Airbender's Reversal não deve comprar 2 cartas no fallback em OFFICIAL_MTG"
   );
   console.log('✔ 20. Auditoria Scryfall Commander 1v1 (Mana incolor, Chalice 0, Treasure Map, Menace, Starfall Wipe, Boros Charm 4 dano) OK');

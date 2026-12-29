@@ -4,6 +4,17 @@
  */
 export const ADVENTURE_SUFFIX = '~adv';
 
+/** The other side of a double-faced card, registered as a card of its own that no list shows. */
+export const BACK_SUFFIX = '~back';
+
+export const isBackFace = (cardId: string): boolean => cardId.split('#')[0].endsWith(BACK_SUFFIX);
+
+/** Tokens printed with abilities of their own: everything about them is written in the id. */
+export const TEXT_TOKEN = 'tkx_';
+
+/** Away from the battlefield a double-faced card shows its front (CR 712.8a). */
+export const frontFaceId = (cardId: string): string => (isBackFace(cardId) ? cardId.split('#')[0].slice(0, -BACK_SUFFIX.length) : cardId);
+
 export function isAdventureHalf(cardId: string): boolean {
   return cardId.endsWith(ADVENTURE_SUFFIX);
 }

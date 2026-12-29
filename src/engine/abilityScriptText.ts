@@ -1,6 +1,19 @@
 import { localizeTokenKeywords } from './cardRules';
 import { localizeTokenSubtype } from './tokenArt';
-import type { AbilityScript, CardFilter, PermFilter, ScriptAmount, ScriptOp, ScriptPlayers, ScriptRef } from './abilityScript';
+import type {
+  AbilityCost,
+  AbilityScript,
+  CardFilter,
+  Color,
+  PermFilter,
+  RevealTo,
+  ScriptAmount,
+  ScriptCondition,
+  ScriptCounter,
+  ScriptOp,
+  ScriptPlayers,
+  ScriptRef,
+} from './abilityScript';
 
 /** Portuguese wording of an ability the engine read from the printed text. */
 
@@ -15,31 +28,72 @@ const TYPE_PT: Record<string, [string, string, 'f' | 'm']> = {
   sorcery: ['feitiço', 'feitiços', 'm'],
 };
 
+const COLOR_PT: Record<Color, string> = { W: 'branc', U: 'azul', B: 'pret', R: 'vermelh', G: 'verde' };
+const COUNTER_PT: Record<ScriptCounter, string> = {
+  plusOne: '+1/+1',
+  minusOne: '-1/-1',
+  charge: 'próprio da carta',
+  stun: 'de atordoamento',
+  loyalty: 'de lealdade',
+  shield: 'de escudo',
+};
+
+function colorText(colors: Color[], fem: boolean, plural: boolean): string {
+  return colors
+    .map((c) => {
+      const base = COLOR_PT[c];
+      if (c === 'U') return plural ? 'azuis' : base;
+      return base + (c === 'G' ? '' : fem ? 'a' : 'o') + (plural ? 's' : '');
+    })
+    .join(' ou ');
+}
+
 function noun(filter: PermFilter, plural: boolean): { text: string; fem: boolean } {
   const at = plural ? 1 : 0;
   const names = [
-    ...(filter.allTypes ? [plural ? 'criaturas artefato' : 'criatura artefato'] : []),
+    ...(filter.allTypes ? [filter.allTypes.map((t) => TYPE_PT[t]?.[at] ?? t).reverse().join(' ')] : []),
     ...filter.types.map((t) => TYPE_PT[t]?.[at] ?? t),
     ...filter.subtypes.map((s) => localizeTokenSubtype(s)),
   ];
   const fem = filter.allTypes !== undefined || TYPE_PT[filter.types[0]]?.[2] === 'f' || Boolean(filter.token);
   const s = plural ? 's' : '';
   const o = (fem ? 'a' : 'o') + s;
+  if (filter.anyOf) return { text: filter.anyOf.map((f) => noun(f, plural).text).join(' ou '), fem };
   const text = [
     names.length > 0 ? names.join(' ou ') : filter.token ? `ficha${s}` : `permanente${s}`,
+    names.length > 0 && filter.token ? '(ficha)' : '',
+    filter.colors ? colorText(filter.colors, fem, plural) : '',
+    filter.colorless ? 'incolor' : '',
+    filter.multicolored ? 'multicolorida' : '',
     filter.legendary ? `lendári${o}` : '',
+    filter.basic ? `básico${s}` : '',
     filter.attacking ? `atacante${s}` : '',
     filter.attacking && filter.blocking ? 'ou' : '',
     filter.blocking ? `bloqueador${fem ? 'a' : plural ? 'e' : ''}${s}` : '',
     filter.tapped === true ? `virad${o}` : filter.tapped === false ? `desvirad${o}` : '',
+    filter.equipped ? `equipad${o}` : '',
+    filter.enchanted ? `encantad${o}` : '',
     filter.nonland ? 'que não seja terreno' : '',
     filter.noncreature ? 'que não seja criatura' : '',
+    filter.nonartifact ? 'que não seja artefato' : '',
     filter.nontoken ? 'que não seja ficha' : '',
+    filter.nonbasic ? 'que não seja básico' : '',
+    filter.nonlegendary ? 'que não seja lendária' : '',
+    filter.notColors ? `que não seja ${colorText(filter.notColors, fem, false)}` : '',
+    filter.notSubtypes ? `que não seja ${filter.notSubtypes.map((t) => localizeTokenSubtype(t)).join(' ou ')}` : '',
     filter.maxPower !== undefined ? `com poder ${filter.maxPower} ou menos` : '',
     filter.minPower !== undefined ? `com poder ${filter.minPower} ou mais` : '',
+    filter.maxToughness !== undefined ? `com resistência ${filter.maxToughness} ou menos` : '',
+    filter.minToughness !== undefined ? `com resistência ${filter.minToughness} ou mais` : '',
     filter.maxMv !== undefined ? `com valor de mana ${filter.maxMv} ou menos` : '',
+    filter.minMv !== undefined ? `com valor de mana ${filter.minMv} ou mais` : '',
+    filter.mv !== undefined ? `com valor de mana ${filter.mv}` : '',
     filter.withKeyword ? `com ${localizeTokenKeywords([filter.withKeyword]).join('')}` : '',
     filter.withoutKeyword ? `sem ${localizeTokenKeywords([filter.withoutKeyword]).join('')}` : '',
+    filter.counter ? `com marcador${filter.counter === 'ANY' ? '' : ` ${COUNTER_PT[filter.counter]}`}` : '',
+    filter.enteredThisTurn ? 'que entrou neste turno' : '',
+    filter.chosen ? 'do tipo escolhido' : '',
+    filter.dealtDamage ? 'que sofreu dano neste turno' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -49,173 +103,606 @@ function noun(filter: PermFilter, plural: boolean): { text: string; fem: boolean
 const owner = (filter: PermFilter) =>
   filter.controller === 'YOU' ? ' que você controla' : filter.controller === 'OPPONENT' ? ' de um oponente' : '';
 
-function amountText(value: ScriptAmount): { n: string; tail: string } {
+function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScript): string {
+  const of = (what: string, fallback: string) => `${what} de ${value.ref ? refText(value.ref, script) : fallback}`;
+  const those = value.filter ? `${noun(value.filter, true).text}${owner(value.filter)}` : 'permanentes';
+  switch (value.of) {
+    case 'COUNT':
+      return `o número de ${those}`;
+    case 'HAND':
+      return 'o número de cartas na sua mão';
+    case 'OPPONENT_HAND':
+      return 'o número de cartas na mão do oponente';
+    case 'GRAVEYARD':
+      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : 'no seu cemitério'}`;
+    case 'GRAVEYARD_TYPES':
+      return 'o número de tipos de carta no seu cemitério';
+    case 'SOURCE_POWER':
+      return 'o poder desta criatura';
+    case 'X':
+      return 'o valor pago em X';
+    case 'EVENT':
+      return 'a quantidade do que aconteceu';
+    case 'DONE':
+      return 'a quantidade afetada por este efeito';
+    case 'POWER':
+      return of('o poder', 'criatura');
+    case 'TOUGHNESS':
+      return of('a resistência', 'criatura');
+    case 'MANA_VALUE':
+      return of('o valor de mana', 'carta');
+    case 'SACRIFICED_POWER':
+      return 'o poder da criatura sacrificada';
+    case 'SACRIFICED_TOUGHNESS':
+      return 'a resistência da criatura sacrificada';
+    case 'SACRIFICED_MV':
+      return 'o valor de mana do que foi sacrificado';
+    case 'GREATEST_TOUGHNESS':
+      return `a maior resistência entre ${those}`;
+    case 'GREATEST_POWER':
+      return `o maior poder entre ${those}`;
+    case 'TOTAL_POWER':
+      return `o poder somado de ${those}`;
+    case 'GREATEST_MV':
+      return `o maior valor de mana entre ${those}`;
+    case 'LIFE':
+      return 'o total de vida';
+    case 'COUNTERS':
+      return of(`o número de marcadores ${COUNTER_PT[value.counter ?? 'plusOne']}`, 'esta carta');
+    case 'OPPONENTS':
+      return 'o número de oponentes';
+    case 'DEVOTION':
+      return 'a sua devoção';
+    case 'DOMAIN':
+      return 'o número de tipos de terreno básico que você controla';
+    case 'OPPONENT_LIFE':
+      return 'a vida do oponente';
+    case 'OPPONENT_POISON':
+      return 'os marcadores de veneno do oponente';
+    case 'DIFFERENT_POWERS':
+      return 'o número de poderes diferentes entre as suas criaturas';
+    case 'CARD_MV':
+      return 'o valor de mana da carta revelada';
+    case 'COUNTERED_MV':
+      return 'o valor de mana da mágica anulada';
+    case 'DIFFERENT_NAMES':
+      return `o número de nomes diferentes entre ${those}`;
+    case 'COLORS':
+      return 'o número de cores entre os seus permanentes';
+    case 'SPELLS_CAST':
+      return 'o número de mágicas que você conjurou neste turno';
+    case 'CARDS_DRAWN':
+      return 'o número de cartas que você comprou neste turno';
+    case 'CREATURES_DIED':
+      return 'o número de criaturas que morreram neste turno';
+    case 'LIFE_GAINED':
+      return 'a vida que você ganhou neste turno';
+    case 'LIFE_LOST':
+      return 'a vida perdida neste turno';
+  }
+}
+
+function amountText(value: ScriptAmount, script: AbilityScript): { n: string; tail: string } {
   if (typeof value === 'number') return { n: String(value), tail: '' };
+  if (value.of === 'X' && Math.abs(value.times) === 1 && !value.half && !value.plus) return { n: 'X', tail: '' };
   const times = Math.abs(value.times) > 1 ? `${Math.abs(value.times)} vezes ` : '';
-  const what =
-    value.of === 'HAND'
-      ? 'o número de cartas na sua mão'
-      : value.of === 'GRAVEYARD'
-        ? 'o número de cartas no seu cemitério'
-        : value.of === 'SOURCE_POWER'
-          ? 'o poder desta criatura'
-          : 'filter' in value
-            ? `o número de ${noun(value.filter, true).text}${owner(value.filter)}`
-            : '';
-  return { n: 'X', tail: `, em que X é ${times}${what}` };
+  const half = value.half ? 'metade de ' : '';
+  const plus = value.plus ? ` ${value.plus > 0 ? 'mais' : 'menos'} ${Math.abs(value.plus)}` : '';
+  return { n: 'X', tail: `, em que X é ${half}${times}${kindOfAmount(value, script)}${plus}` };
+}
+
+function targetText(script: AbilityScript, slot: number): string {
+  const wanted = script.targets[slot];
+  if (!wanted) return 'o alvo';
+  const upTo = wanted.optional ? 'até ' : '';
+  const player = wanted.players === 'OPPONENT' ? 'oponente alvo' : 'jogador alvo';
+  if (!wanted.filter) return `${upTo}${wanted.optional ? 'um' : 'o'} ${player}`;
+  const { text, fem } = noun(wanted.filter, false);
+  const article = wanted.optional ? (fem ? 'uma ' : 'um ') : fem ? 'a ' : 'o ';
+  const perm = `${upTo}${wanted.filter.other ? (fem ? 'outra ' : 'outro ') : article}${text} alvo${owner(wanted.filter)}`;
+  return wanted.players ? `${perm} ou ${player}` : perm;
+}
+
+/** "a criatura alvo e o terreno alvo"; equal targets are said once, with how many. */
+function slotsText(script: AbilityScript, slots: number[]): string {
+  const counts = new Map<string, number>();
+  for (const slot of slots) counts.set(targetText(script, slot), (counts.get(targetText(script, slot)) ?? 0) + 1);
+  return [...counts].map(([text, n]) => (n > 1 ? `${text} (${n} alvos)` : text)).join(' e ');
 }
 
 function refText(ref: ScriptRef, script: AbilityScript): string {
-  if (ref.ref === 'SELF') return 'esta carta';
-  if (ref.ref === 'TARGET') {
-    const filter = script.target?.filter;
-    if (!filter) return 'o alvo';
-    const { text, fem } = noun(filter, false);
-    return `${script.target?.optional ? 'até ' : ''}${filter.other ? (fem ? 'outra ' : 'outro ') : fem ? 'a ' : 'o '}${text} alvo${owner(filter)}`;
+  switch (ref.ref) {
+    case 'SELF':
+      return 'esta carta';
+    case 'TARGET':
+      return slotsText(script, ref.slots ?? [0]);
+    case 'EVENT':
+      return 'aquele permanente';
+    case 'ATTACHED':
+      return 'o permanente anexado';
+    case 'OTHER':
+      return 'a outra criatura';
+    case 'CREATED':
+      return 'o que foi criado';
+    case 'EACH': {
+      const { text, fem } = noun(ref.filter, true);
+      const of = ref.of ? ` (${who(ref.of, script)})` : owner(ref.filter);
+      return `${ref.filter.other ? (fem ? 'as outras ' : 'os outros ') : fem ? 'as ' : 'os '}${text}${of}`;
+    }
   }
-  const { text, fem } = noun(ref.filter, true);
-  return `${ref.filter.other ? (fem ? 'as outras ' : 'os outros ') : fem ? 'as ' : 'os '}${text}${owner(ref.filter)}`;
 }
 
 function who(players: ScriptPlayers, script: AbilityScript): string {
   if (players === 'YOU') return 'você';
   if (players === 'EACH_OPPONENT') return 'cada oponente';
   if (players === 'EACH_PLAYER') return 'cada jogador';
-  return script.target?.players === 'OPPONENT' ? 'o oponente alvo' : 'o jogador alvo';
+  if (players === 'EVENT') return 'aquele jogador';
+  if (players === 'COUNTERED') return 'quem conjurou a mágica anulada';
+  if ('slot' in players) {
+    const wanted = script.targets[players.slot];
+    return `${wanted?.optional ? 'até um' : 'o'} ${wanted?.players === 'OPPONENT' ? 'oponente' : 'jogador'} alvo`;
+  }
+  return `quem controla ${refText(players.controllerOf, script)}`;
 }
 
-function cardText(filter: CardFilter): string {
+function cardText(filter: CardFilter, plural = false): string {
   const names = [
+    ...(filter.allTypes ? [filter.allTypes.map((t) => TYPE_PT[t]?.[0] ?? t).reverse().join(' ')] : []),
     ...filter.types.map((t) => TYPE_PT[t]?.[0] ?? t),
     ...filter.subtypes.map((s) => localizeTokenSubtype(s)),
   ].join(' ou ');
-  const kind = `${names}${filter.basic ? ' básico' : ''}${filter.permanent ? 'permanente' : ''}`;
-  return `carta${kind ? ` de ${kind}` : ''}${filter.maxMv !== undefined ? ` com valor de mana ${filter.maxMv} ou menos` : ''}`;
+  const kind = [names, filter.basic ? 'básico' : '', filter.permanent ? 'permanente' : ''].filter(Boolean).join(' ');
+  return [
+    plural ? 'cartas' : 'carta',
+    kind ? `de ${kind}` : '',
+    filter.legendary ? 'lendária' : '',
+    filter.colors ? colorText(filter.colors, true, false) : '',
+    filter.nonland ? 'que não seja terreno' : '',
+    filter.noncreature ? 'que não seja criatura' : '',
+    filter.maxMv !== undefined ? `com valor de mana ${filter.maxMv} ou menos` : '',
+    filter.minMv !== undefined ? `com valor de mana ${filter.minMv} ou mais` : '',
+    filter.mv !== undefined ? `com valor de mana ${filter.mv}` : '',
+    filter.maxPower !== undefined ? `com poder ${filter.maxPower} ou menos` : '',
+    filter.multicolored ? 'multicolorida' : '',
+    filter.colorless ? 'incolor' : '',
+    filter.historic ? 'histórica' : '',
+    filter.withX ? 'com X no custo' : '',
+    filter.name ? `chamada ${filter.name}` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 const cards = (n: string) => (n === '1' ? '1 carta' : `${n} cartas`);
 const signed = (value: ScriptAmount) => {
-  const { n } = amountText(value);
-  if (typeof value === 'number') return value < 0 ? n : `+${n}`;
-  return value.times < 0 ? `-${n}` : `+${n}`;
+  if (typeof value === 'number') return value < 0 ? String(value) : `+${value}`;
+  return value.times < 0 ? '-X' : '+X';
 };
+
+function conditionText(cond: ScriptCondition, script: AbilityScript): string {
+  const not = 'not' in cond && cond.not ? 'não ' : '';
+  switch (cond.is) {
+    case 'ALL':
+      return cond.of.map((c) => conditionText(c, script)).join(' e ');
+    case 'ANY':
+      return cond.of.map((c) => conditionText(c, script)).join(' ou ');
+    case 'NOT':
+      return `não for verdade que ${conditionText(cond.of, script)}`;
+    case 'COMPARE': {
+      const what = typeof cond.amount === 'number' ? String(cond.amount) : kindOfAmount(cond.amount, script);
+      const say = (v: ScriptAmount) => (typeof v === 'number' ? String(v) : kindOfAmount(v, script));
+      if (cond.min !== undefined && cond.max !== undefined) return `${what} for exatamente ${say(cond.min)}`;
+      return cond.min !== undefined ? `${what} for ${say(cond.min)} ou mais` : `${what} for ${say(cond.max ?? 0)} ou menos`;
+    }
+    case 'MATCHES':
+      return `${refText(cond.ref, script)} ${not}for ${noun(cond.filter, false).text}${owner(cond.filter)}`;
+    case 'ATTACKED_THIS_TURN':
+      return `esta criatura ${not}tiver atacado neste turno`;
+    case 'YOUR_TURN':
+      return `${not}for o seu turno`;
+    case 'KICKED':
+      return `o reforço ${not}tiver sido pago`;
+    case 'RAID':
+      return `você ${not}tiver atacado neste turno`;
+    case 'MORBID':
+      return `${not}tiver morrido uma criatura neste turno`;
+    case 'REVOLT':
+      return `${not}tiver saído um permanente seu neste turno`;
+    case 'WAS_CAST':
+      return `${not}tiver sido conjurada`;
+    case 'MONARCH':
+      return `você ${not}for o monarca`;
+    case 'COMMANDER':
+      return `você ${not}controlar um comandante`;
+    case 'MAIN_PHASE':
+      return `${not}for uma fase principal`;
+    case 'TOP_CARD':
+      return 'a carta do topo do seu grimório for do tipo pedido';
+    case 'BEFORE_COMBAT':
+      return 'for antes do combate';
+    case 'IN_COMBAT':
+      return 'for durante o combate';
+    case 'NO_SPELLS_LAST_TURN':
+      return 'ninguém tiver conjurado mágicas no turno anterior';
+    case 'TWO_SPELLS_LAST_TURN':
+      return 'alguém tiver conjurado duas ou mais mágicas no turno anterior';
+    case 'SOURCE_TAPPED':
+      return `esta carta ${not}estiver virada`;
+    case 'SOURCE_ATTACKING':
+      return `esta carta ${not}estiver atacando`;
+    case 'SOURCE_HERE':
+      return `esta carta ${not}estiver no campo`;
+  }
+}
+
+/** "{1}{G}, virar, sacrificar uma criatura". */
+export function describeCost(cost: AbilityCost): string {
+  const some = (n: number, filter: PermFilter) => {
+    const { text, fem } = noun({ ...filter, controller: undefined, other: undefined }, n > 1);
+    return n > 1 ? `${n} ${text}` : `${filter.other ? (fem ? 'outra' : 'outro') : fem ? 'uma' : 'um'} ${text}`;
+  };
+  return [
+    cost.mana ? `pagar ${cost.mana}` : '',
+    cost.tap ? 'virar esta carta' : '',
+    cost.untap ? 'desvirar esta carta' : '',
+    cost.life > 0 ? `pagar ${cost.life} de vida` : '',
+    cost.energy ? `pagar ${cost.energy} de energia` : '',
+    cost.sacrificeSelf ? 'sacrificar esta carta' : '',
+    cost.exileSelf ? 'exilar esta carta' : '',
+    cost.bounceSelf ? 'devolver esta carta para a mão' : '',
+    cost.sacrifice ? `sacrificar ${some(cost.sacrifice.count, cost.sacrifice.filter)}` : '',
+    cost.bounce ? `devolver para a mão ${some(cost.bounce.count, cost.bounce.filter)}` : '',
+    cost.tapOthers ? `virar ${some(cost.tapOthers.count, cost.tapOthers.filter)}` : '',
+    cost.discardHand ? 'descartar a mão' : '',
+    cost.discard > 0 ? `descartar ${cost.discard > 1 ? `${cost.discard} ` : ''}${cardText(cost.discardFilter ?? { types: [], subtypes: [] }, cost.discard > 1)}` : '',
+    cost.removeCounters ? `tirar ${cost.removeCounters.count} marcador(es) ${COUNTER_PT[cost.removeCounters.counter]}` : '',
+    cost.addCounters ? `pôr ${cost.addCounters.count} marcador(es) ${COUNTER_PT[cost.addCounters.counter]} nesta carta` : '',
+    cost.exileFromGraveyard
+      ? `exilar do seu cemitério ${cost.exileFromGraveyard.count} ${cardText(cost.exileFromGraveyard.filter, cost.exileFromGraveyard.count > 1)}`
+      : '',
+    cost.mill ? `triturar ${cards(String(cost.mill))}` : '',
+  ]
+    .filter(Boolean)
+    .map((part, i) => (i === 0 ? part[0].toUpperCase() + part.slice(1) : part))
+    .join(', ');
+}
+
+const lines = (ops: ScriptOp[], script: AbilityScript) => ops.map((op) => describeOp(op, script)[1]).join('; ');
 
 /** [short label for the button, full sentence] */
 function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
+  const amount = (value: ScriptAmount) => amountText(value, script);
+  const on = (ref: ScriptRef) => refText(ref, script);
+  const many = (ref: ScriptRef) => ref.ref === 'EACH' || (ref.ref === 'TARGET' && (ref.slots?.length ?? 1) > 1);
   switch (op.op) {
     case 'TOKEN': {
-      const { n, tail } = amountText(op.amount);
-      const { power, toughness, subtype, keywords } = op.token;
+      const { n, tail } = amount(op.amount);
+      const { power, toughness, subtype, keywords, size } = op.token;
+      const sized = size === undefined ? { n: '', tail: '' } : amount(size);
+      const stats = size === undefined ? `${power}/${toughness}` : `${sized.n}/${sized.n}`;
       const kind = localizeTokenSubtype(subtype);
       const kws = keywords.length > 0 ? ` com ${localizeTokenKeywords(keywords).join(' e ')}` : '';
+      const own = op.token.text ? ` com "${op.token.text}"` : '';
+      const state = op.attacking ? ' virada(s) e atacando' : op.tapped ? ' virada(s)' : '';
+      const by = op.who && op.who !== 'YOU' ? `${who(op.who, script)} ` : '';
       return [
-        `Criar ${n} ${kind} ${power}/${toughness}`,
-        `cria ${n} ficha${n === '1' ? '' : 's'} de ${kind} ${power}/${toughness}${kws}${op.tapped ? ' virada(s)' : ''}${tail}`,
+        `Criar ${n} ${kind} ${stats}`,
+        `${by}cria ${n} ficha${n === '1' ? '' : 's'} de ${kind} ${stats}${kws}${own}${state}${tail || sized.tail}`,
       ];
     }
     case 'ARTIFACT_TOKEN': {
-      const { n, tail } = amountText(op.amount);
+      const { n, tail } = amount(op.amount);
       const kind = localizeTokenSubtype(op.kind[0] + op.kind.slice(1).toLowerCase());
-      return [`Criar ${n} ${kind}`, `cria ${n} ficha${n === '1' ? '' : 's'} de ${kind}${tail}`];
+      const by = op.who && op.who !== 'YOU' ? `${who(op.who, script)} ` : '';
+      return [`Criar ${n} ${kind}`, `${by}cria ${n} ficha${n === '1' ? '' : 's'} de ${kind}${tail}`];
+    }
+    case 'COPY_TOKEN': {
+      const { n, tail } = amount(op.amount);
+      const kws = op.keywords.length > 0 ? ` com ${localizeTokenKeywords(op.keywords).join(' e ')}` : '';
+      return ['Criar cópia', `cria ${n} ficha${n === '1' ? '' : 's'} que é cópia de ${on(op.on)}${kws}${tail}`];
     }
     case 'COUNTERS': {
-      const { n, tail } = amountText(op.amount);
-      const kind = { plusOne: '+1/+1', minusOne: '-1/-1', charge: 'de carga', stun: 'de atordoamento' }[op.counter];
-      const label = `${n} marcador${n === '1' ? '' : 'es'} ${kind}`;
-      return [label, `coloca ${label} em ${refText(op.on, script)}${tail}`];
+      const { n, tail } = amount(op.amount);
+      const label = `${n} marcador${n === '1' ? '' : 'es'} ${COUNTER_PT[op.counter]}`;
+      return [label, `coloca ${label} em ${on(op.on)}${tail}`];
     }
+    case 'REMOVE_COUNTERS': {
+      const { n, tail } = op.amount === 'ALL' ? { n: 'todos os', tail: '' } : amount(op.amount);
+      return ['Tirar marcadores', `tira ${n} marcador(es) ${COUNTER_PT[op.counter]} de ${on(op.on)}${tail}`];
+    }
+    case 'DOUBLE_COUNTERS':
+      return ['Dobrar marcadores', `dobra os marcadores +1/+1 de ${on(op.on)}`];
     case 'KEYWORD_COUNTER': {
       const kw = localizeTokenKeywords([op.keyword]).join('');
-      return [`Marcador de ${kw}`, `coloca um marcador de ${kw} em ${refText(op.on, script)}`];
+      return [`Marcador de ${kw}`, `coloca um marcador de ${kw} em ${on(op.on)}`];
     }
     case 'PUMP': {
       const kws = localizeTokenKeywords(op.keywords).join(' e ');
       const stats = op.power === 0 && op.toughness === 0 ? '' : `${signed(op.power)}/${signed(op.toughness)}`;
       const gain = [stats, kws].filter(Boolean).join(' e ');
-      const plural = op.on.ref === 'EACH' ? 'recebem' : 'recebe';
-      return [`${gain} no turno`, `${refText(op.on, script)} ${plural} ${gain} até o fim do turno${amountText(op.power).tail || amountText(op.toughness).tail}`];
+      const until = op.forever ? '' : ' até o fim do turno';
+      return [`${gain}${op.forever ? '' : ' no turno'}`, `${on(op.on)} ${many(op.on) ? 'recebem' : 'recebe'} ${gain}${until}${amount(op.power).tail || amount(op.toughness).tail}`];
+    }
+    case 'DOUBLE_POWER':
+      return ['Dobrar poder', `dobra o poder${op.toughness ? ' e a resistência' : ''} de ${on(op.on)} até o fim do turno`];
+    case 'SET_BASE': {
+      const stats = `${amount(op.power).n}/${amount(op.toughness).n}`;
+      return [`Virar ${stats}`, `${on(op.on)} tem base ${stats} até o fim do turno${amount(op.power).tail}`];
+    }
+    case 'LOSE_KEYWORDS': {
+      const what = op.keywords === 'ALL' ? 'todas as habilidades' : localizeTokenKeywords(op.keywords).join(' e ');
+      return ['Perder habilidades', `${on(op.on)} perde ${what} até o fim do turno`];
     }
     case 'RESTRICT': {
-      const what = op.what === "Can't Block" ? 'bloquear' : 'ser bloqueada';
-      return [`Não pode ${what}`, `${refText(op.on, script)} não pode ${what} neste turno`];
+      const what: Record<string, string> = {
+        "Can't Block": 'não pode bloquear neste turno',
+        "Can't Attack": 'não pode atacar neste turno',
+        "Can't Attack|Can't Block": 'não pode atacar nem bloquear neste turno',
+        "Can't Be Blocked": 'não pode ser bloqueada neste turno',
+        Menace: 'só pode ser bloqueada por duas ou mais criaturas',
+        'Must Attack': 'ataca neste turno se puder',
+        'Must Be Blocked': 'precisa ser bloqueada neste turno, se possível',
+        'Skip Untap': 'não desvira na próxima vez',
+      };
+      const text = what[op.what] ?? op.what;
+      return [text[0].toUpperCase() + text.slice(1).replace(' neste turno', ''), `${on(op.on)} ${text}`];
     }
     case 'DRAW':
     case 'DISCARD':
     case 'MILL': {
-      const { n, tail } = amountText(op.amount);
+      const { n, tail } = amount(op.amount);
       const verb = { DRAW: ['Comprar', 'compra'], DISCARD: ['Descartar', 'descarta'], MILL: ['Triturar', 'tritura'] }[op.op];
-      return [`${verb[0]} ${cards(n)}`, `${who(op.who, script)} ${verb[1]} ${cards(n)}${tail}`];
+      return [`${verb[0]} ${cards(n)}`, `${who(op.who, script)} ${verb[1]} ${cards(n)}${op.random ? ' ao acaso' : ''}${tail}`];
     }
     case 'GAIN_LIFE':
     case 'LOSE_LIFE': {
-      const { n, tail } = amountText(op.amount);
+      const { n, tail } = amount(op.amount);
       const gain = op.op === 'GAIN_LIFE';
       return [`${gain ? 'Ganhar' : 'Perder'} ${n} de vida`, `${who(op.who, script)} ${gain ? 'ganha' : 'perde'} ${n} de vida${tail}`];
     }
+    case 'DISCARD_HAND':
+      return ['Descartar a mão', `${who(op.who, script)} descarta a mão`];
+    case 'SET_LIFE': {
+      const { n, tail } = amount(op.amount);
+      return [`Vida vira ${n}`, `a vida passa a ser ${n}: ${who(op.who, script)}${tail}`];
+    }
+    case 'POISON':
+    case 'ENERGY': {
+      const { n, tail } = amount(op.amount);
+      const kind = op.op === 'POISON' ? 'de veneno' : 'de energia';
+      return [`${n} ${kind}`, `${who(op.who, script)} recebe ${n} marcador(es) ${kind}${tail}`];
+    }
+    case 'TAKE_FROM_HAND': {
+      const end = { GRAVEYARD: 'e a descarta', EXILE: 'e a exila', NOWHERE: '' }[op.to];
+      return ['Olhar a mão', `${who(op.who, script)} revela a mão${end ? `; você escolhe uma ${cardText(op.filter)} ${end}` : ''}`];
+    }
     case 'DAMAGE': {
-      const { n, tail } = amountText(op.amount);
-      const any = script.target?.players && script.target.filter;
-      const to = typeof op.to === 'string' ? (op.to === 'TARGET' && any ? 'qualquer alvo permitido' : who(op.to, script)) : refText(op.to, script);
-      return [`${n} de dano`, `causa ${n} de dano a: ${to}${tail}`];
+      const { n, tail } = amount(op.amount);
+      const to = op.to === 'ANY' ? slotsText(script, op.slots ?? [0]) : typeof op.to === 'object' && 'ref' in op.to ? on(op.to) : who(op.to, script);
+      return [`${n} de dano`, `${op.by ? `${on(op.by)} ` : ''}causa ${n} de dano a: ${to}${tail}${op.exileIfDies ? ' (se morrer, é exilada)' : ''}`];
     }
     case 'DESTROY':
-      return ['Destruir', `destrói ${refText(op.on, script)}`];
+      return ['Destruir', `destrói ${on(op.on)}`];
     case 'EXILE':
-      return ['Exilar', `exila ${refText(op.on, script)}`];
+      return ['Exilar', `exila ${on(op.on)}`];
     case 'SACRIFICE':
-      return ['Sacrificar', `sacrifica ${refText(op.on, script)}`];
+      return ['Sacrificar', `sacrifica ${on(op.on)}`];
     case 'BOUNCE':
-      return ['Devolver à mão', `devolve ${refText(op.on, script)} para a mão do dono`];
+      return ['Devolver à mão', `devolve ${on(op.on)} para a mão do dono`];
     case 'TAP':
-      return ['Virar', `vira ${refText(op.on, script)}`];
+      return ['Virar', `vira ${on(op.on)}`];
     case 'UNTAP':
-      return ['Desvirar', `desvira ${refText(op.on, script)}`];
-    case 'FIGHT':
-      return ['Lutar', `esta criatura luta com ${refText(op.on, script)}`];
+      return ['Desvirar', `desvira ${on(op.on)}`];
+    case 'REGENERATE':
+      return ['Regenerar', `regenera ${on(op.on)}`];
+    case 'GOAD':
+      return ['Provocar', `${on(op.on)} precisa atacar no próximo turno`];
+    case 'PHASE_OUT':
+      return ['Sair de fase', `${on(op.on)} sai de fase`];
+    case 'REMOVE_FROM_COMBAT':
+      return ['Tirar do combate', `tira ${on(op.on)} do combate`];
+    case 'TUCK':
+      return ['Pôr no grimório', `põe ${on(op.on)} ${{ TOP: 'no topo do', BOTTOM: 'no fundo do', SHUFFLE: 'embaralhado no' }[op.to]} grimório do dono`];
+    case 'BLINK':
+      return ['Exilar e devolver', `exila ${on(op.on)} e devolve ao campo${op.later ? ' no fim do turno' : ''}`];
+    case 'EXILE_UNTIL_LEAVES':
+      return ['Exilar', `exila ${on(op.on)} até esta carta sair do campo`];
+    case 'LEAVE_AT_END':
+      return ['Sai no fim do turno', `no fim do turno, ${on(op.on)} ${{ SACRIFICE: 'é sacrificado', EXILE: 'é exilado', HAND: 'volta para a mão' }[op.to]}`];
+    case 'GAIN_CONTROL':
+      return [op.who ? 'Dar o controle' : 'Tomar o controle', `${who(op.who ?? 'YOU', script)} passa a controlar ${on(op.on)}${{ TURN: ' até o fim do turno', FOREVER: '', SOURCE: ' enquanto esta carta estiver no campo' }[op.until]}`];
+    case 'FIGHT': {
+      const mine = op.by ? on(op.by) : 'esta criatura';
+      return op.biteOnly ? ['Causar dano', `${mine} causa dano igual ao próprio poder a ${on(op.on)}`] : ['Lutar', `${mine} luta com ${on(op.on)}`];
+    }
+    case 'ATTACH':
+      return ['Anexar', `anexa ${op.what ? on(op.what) : 'esta carta'} a ${on(op.on)}`];
+    case 'EDICT': {
+      const { n, tail } = amount(op.amount);
+      if (op.to === 'HAND') return ['Devolver à mão', `${who(op.who, script)} devolve para a mão ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];
+      return ['Forçar sacrifício', `${who(op.who, script)} sacrifica ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];
+    }
     case 'SCRY':
-      return [`Vidência ${op.amount}`, `você faz vidência ${op.amount}`];
-    case 'SURVEIL':
-      return [`Vigiar ${op.amount}`, `você vigia ${op.amount}`];
-    case 'IMPULSE':
-      return ['Exilar e jogar', `exila ${cards(String(op.amount))} do topo do seu grimório; você pode jogar neste turno`];
-    case 'LOOK':
-      return [
-        `Olhar ${cards(String(op.amount))}`,
-        `olha ${cards(String(op.amount))} do topo do grimório, põe 1 na mão e o resto ${op.rest === 'GRAVEYARD' ? 'no cemitério' : 'no fundo'}`,
-      ];
+    case 'SURVEIL': {
+      const { n, tail } = amount(op.amount);
+      return op.op === 'SCRY' ? [`Vidência ${n}`, `você faz vidência ${n}${tail}`] : [`Vigiar ${n}`, `você vigia ${n}${tail}`];
+    }
+    case 'IMPULSE': {
+      const { n, tail } = amount(op.amount);
+      return ['Exilar e jogar', `exila ${cards(n)} do topo do seu grimório; você pode jogar ${op.until ? 'até o fim do seu próximo turno' : 'neste turno'}${tail}`];
+    }
+    case 'LOOK': {
+      const { n, tail } = amount(op.amount);
+      const what = op.filter ? `até ${op.take ?? 1} ${cardText(op.filter)}` : String(op.take ?? 1);
+      const to = (op.to ?? 'HAND') === 'HAND' ? 'na mão' : 'no campo';
+      return [`Olhar ${cards(n)}`, `olha ${cards(n)} do topo do grimório, põe ${what} ${to} e o resto ${op.rest === 'GRAVEYARD' ? 'no cemitério' : 'no fundo'}${tail}`];
+    }
     case 'MOVE_CARD': {
       const to = {
-        HAND: 'para a sua mão',
+        HAND: 'para a mão',
         BATTLEFIELD: 'para o campo',
         BATTLEFIELD_TAPPED: 'virada para o campo',
         EXILE: 'para o exílio',
         LIBRARY_BOTTOM: 'para o fundo do grimório',
+        LIBRARY_TOP: 'para o topo do grimório',
+        LIBRARY_SHUFFLE: 'embaralhada no grimório',
+        GRAVEYARD: 'para o cemitério',
       }[op.to];
       const from = {
         LIBRARY: 'procura no grimório',
-        GRAVEYARD: 'escolhe no seu cemitério',
-        HAND: 'escolhe na sua mão',
+        GRAVEYARD: 'escolhe no próprio cemitério',
+        HAND: 'escolhe na própria mão',
         ANY_GRAVEYARD: 'escolhe em um cemitério',
+        OPPONENT_GRAVEYARD: 'escolhe no cemitério de um oponente',
       }[op.from];
-      const title = { LIBRARY: 'Buscar carta', GRAVEYARD: 'Recuperar carta', HAND: 'Baixar da mão', ANY_GRAVEYARD: 'Exilar do cemitério' }[op.from];
-      return [title, `${from} ${op.amount > 1 ? `até ${op.amount}×` : 'uma'} ${cardText(op.filter)}, que vai ${to}`];
+      const title = { LIBRARY: 'Buscar carta', GRAVEYARD: 'Recuperar carta', HAND: 'Usar carta da mão', ANY_GRAVEYARD: 'Carta do cemitério', OPPONENT_GRAVEYARD: 'Carta do cemitério' }[op.from];
+      const { n, tail } = amount(op.amount);
+      const count = op.all ? 'todas as' : n === '1' ? 'uma' : `até ${n}`;
+      return [title, `${op.who && op.who !== 'YOU' ? `${who(op.who, script)} ` : ''}${from} ${count} ${cardText(op.filter, count !== 'uma')}, que vai ${to}${tail}`];
     }
+    case 'RETURN_SELF':
+      return ['Voltar', `esta carta volta do cemitério para ${op.to === 'HAND' ? 'a mão do dono' : 'o campo'}${op.counters ? ` com ${op.counters} marcador(es) +1/+1` : ''}`];
     case 'EXILE_GRAVEYARD':
       return ['Exilar cemitério', `exila o cemitério: ${who(op.who, script)}`];
+    case 'EXILE_TOP': {
+      const { n, tail } = amount(op.amount);
+      return ['Exilar do grimório', `${who(op.who, script)} exila ${cards(n)} do topo do grimório${tail}`];
+    }
+    case 'SHUFFLE':
+      return ['Embaralhar', `${who(op.who, script)} embaralha o grimório`];
+    case 'WHEEL': {
+      const { n, tail } = amount(op.draw);
+      return ['Trocar a mão', `${who(op.who, script)} ${op.into === 'GRAVEYARD' ? 'descarta a mão' : 'embaralha a mão e o cemitério no grimório'} e compra ${cards(n)}${tail}`];
+    }
     case 'ANIMATE': {
       const kws = op.keywords.length > 0 ? ` com ${localizeTokenKeywords(op.keywords).join(' e ')}` : '';
-      const stats = op.power === undefined ? '' : ` ${op.power}/${op.toughness}`;
-      return [`Virar criatura${stats}`, `esta carta é uma criatura${stats}${kws} até o fim do turno`];
+      const stats = op.power === undefined ? '' : ` ${amount(op.power).n}/${amount(op.toughness ?? op.power).n}`;
+      return [`Virar criatura${stats}`, `${on(op.on ?? { ref: 'SELF' })} é uma criatura${stats}${kws}${op.forever ? '' : ' até o fim do turno'}`];
     }
     case 'ADAPT':
-      return [`Adaptar ${op.amount}`, `se não tiver marcadores +1/+1, recebe ${op.amount}`];
+      return [`Adaptar ${amount(op.amount).n}`, `se não tiver marcadores +1/+1, recebe ${amount(op.amount).n}`];
+    case 'MONSTROSITY':
+      return [`Monstruosidade ${amount(op.amount).n}`, `se não for monstruosa, recebe ${amount(op.amount).n} marcador(es) +1/+1 e vira monstruosa`];
+    case 'BOLSTER':
+      return [`Fortalecer ${amount(op.amount).n}`, `${amount(op.amount).n} marcador(es) +1/+1 na sua criatura de menor resistência`];
+    case 'AMASS':
+      return [`Reunir ${amount(op.amount).n}`, `põe ${amount(op.amount).n} marcador(es) +1/+1 no seu Exército (ou cria um)`];
+    case 'DISCOVER':
+      return [`Descobrir ${amount(op.amount).n}`, `revela até achar uma carta de valor ${amount(op.amount).n} ou menos e a conjura de graça`];
+    case 'CASCADE':
+      return ['Cascata', 'revela até achar uma carta mais barata e a conjura de graça'];
     case 'PROLIFERATE':
       return ['Proliferar', 'mais um marcador de cada tipo em quem já tem'];
+    case 'POPULATE':
+      return ['Povoar', 'cria uma cópia de uma ficha de criatura sua'];
+    case 'EXTRA_TURN':
+      return ['Turno extra', `${who(op.who ?? 'YOU', script)} joga mais um turno depois deste`];
+    case 'EXTRA_COMBAT':
+      return ['Combate extra', 'há uma fase de combate adicional'];
+    case 'EXTRA_LAND':
+      return ['Terreno extra', 'você pode baixar mais um terreno neste turno'];
+    case 'FOG':
+      return ['Prevenir combate', 'previne todo o dano de combate neste turno'];
+    case 'FLIP_FACE':
+      return ['Transformar', `transforma ${on(op.on)}`];
+    case 'RETURN_TRANSFORMED':
+      return ['Transformar', `exila ${on(op.on)} e devolve ao campo com o outro lado para cima`];
+    case 'DELAY': {
+      const when = { UPKEEP: 'no começo do próximo turno', YOUR_UPKEEP: 'no começo do seu próximo turno', YOUR_MAIN: 'na sua próxima fase principal', YOUR_END_STEP: 'no fim do seu próximo turno', END_STEP: 'no começo da próxima etapa final', END_COMBAT: 'no fim do combate' }[op.at];
+      return [describeOp(op.then[0], script)[0], `${when}: ${lines(op.then, script)}`];
+    }
+    case 'SWITCH_PT':
+      return ['Trocar poder e resistência', `troca o poder e a resistência de ${on(op.on)} até o fim do turno`];
+    case 'FLIP':
+      return [op.clash ? 'Duelar' : 'Jogar a moeda', `${op.clash ? 'compara o valor de mana do topo dos grimórios com um oponente' : 'joga uma moeda'}${op.win.length > 0 ? `; se ganhar: ${lines(op.win, script)}` : ''}${op.lose.length > 0 ? `; se perder: ${lines(op.lose, script)}` : ''}`];
+    case 'MONARCH':
+      return ['Virar monarca', `${who(op.who, script)} se torna o monarca`];
+    case 'SHIELD': {
+      const { n, tail } = amount(op.amount);
+      return [`Prevenir ${n} de dano`, `previne os próximos ${n} de dano a ${op.on === 'YOU' ? 'você' : op.on === 'ANY' ? slotsText(script, op.slots ?? [0]) : on(op.on)} neste turno${tail}`];
+    }
+    case 'DIES_TO_EXILE':
+      return ['Exilar se morrer', `se ${on(op.on)} fosse morrer neste turno, é exilada`];
+    case 'REVEAL_TOP': {
+      const to = (where: RevealTo) =>
+        ({ HAND: 'vai para a mão', BATTLEFIELD: 'entra em campo', BATTLEFIELD_TAPPED: 'entra em campo virada', GRAVEYARD: 'vai para o cemitério', BOTTOM: 'vai para o fundo', TOP: 'fica no topo' })[where];
+      return ['Revelar o topo', `revela a carta do topo do seu grimório; ${op.filter ? `se for ${cardText(op.filter)}, ela ${op.optional ? 'pode: ' : ''}${to(op.yes)}; se não, ${to(op.no)}` : `ela ${to(op.yes)}`}`];
+    }
+    case 'ORDER_TOP':
+      return ['Ordenar o topo', `olha ${cards(amount(op.amount).n)} do topo do seu grimório e as devolve na ordem que quiser`];
+    case 'SPLIT': {
+      const { n } = amount(op.amount);
+      const among = slotsText(script, op.slots);
+      return op.what === 'DAMAGE' ? [`Dividir ${n} de dano`, `divide ${n} de dano entre ${among}`] : [`Dividir ${n} marcadores`, `divide ${n} marcadores +1/+1 entre ${among}`];
+    }
+    case 'RETARGET':
+      return ['Mudar o alvo', `muda o alvo de uma mágica${op.abilities ? ' ou habilidade' : ''} com um único alvo`];
+    case 'SILENCE':
+      return ['Impedir mágicas', `seus oponentes não podem conjurar mágicas${op.filter ? ' que não sejam de criatura' : ''} neste turno`];
+    case 'EMBLEM':
+      return ['Emblema', `você recebe um emblema: “${op.text.replace(/~/g, 'este emblema')}”`];
+    case 'FLASH_TURN':
+      return ['Lampejo neste turno', 'você pode conjurar mágicas neste turno como se tivessem lampejo'];
+    case 'PROTECT':
+      return ['Proteção contra uma cor', `${on(op.on)} ganha proteção contra a cor que você escolher até o fim do turno`];
+    case 'PEEK':
+      return ['Olhar o topo', `olha a carta do topo do grimório: ${who(op.who, script)}`];
+    case 'CHOOSE_TYPE':
+      return ['Escolher um tipo de criatura', `escolha um tipo de criatura; ${lines(op.then, script)}`];
+    case 'LEVEL':
+      return [`Nível ${op.level}`, `sobe para o nível ${op.level}`];
+    case 'FREE_CAST':
+      return ['Conjurar de graça', `você pode conjurar da mão uma ${cardText(op.filter)} sem pagar o custo`];
+    case 'WIN':
+      return ['Vencer', 'você vence o jogo'];
+    case 'LOSE_GAME':
+      return ['Perder', `${who(op.who, script)} perde o jogo`];
+    case 'EXPLORE':
+      return ['Explorar', `${on(op.on)} explora`];
+    case 'CONNIVE':
+      return ['Conspirar', `${on(op.on)} conspira: compra e descarta, com marcador +1/+1 se não descartar terreno`];
+    case 'PREVENT':
+      return ['Prevenir dano', `previne o dano causado a ${op.on === 'YOU' ? 'você' : on(op.on)} neste turno`];
+    case 'ADD_MANA': {
+      const { n, tail } = amount(op.amount);
+      if (op.perColor) return ['Gerar mana', op.perColor === 'EACH' ? 'gera uma mana de cada cor entre os seus permanentes' : 'gera mana de uma cor à escolha, igual à sua devoção a ela'];
+      return ['Gerar mana', op.mana ? `gera ${op.mana}${n === '1' ? '' : ` (${n} vezes)`}${tail}` : `gera ${n} mana de uma cor à escolha${tail}`];
+    }
+    case 'COUNTER_SPELL': {
+      const pay = op.pay === undefined ? '' : `, a menos que o dono pague {${amount(op.pay).n}}${amount(op.pay).tail}`;
+      if (op.bounce) return ['Devolver mágica', 'devolve a mágica do oponente para a mão do dono'];
+      return ['Anular', `anula a ${op.abilities === 'ONLY' ? 'habilidade' : op.abilities ? 'mágica ou habilidade' : 'mágica'} do oponente${pay}`];
+    }
+    case 'COPY_SPELL': {
+      const { n, tail } = amount(op.amount);
+      return ['Copiar mágica', `copia ${op.what === 'STACK' ? 'a mágica instantânea ou feitiço da pilha' : 'esta mágica'}${n === '1' ? '' : ` ${n} vezes`}${tail}`];
+    }
+    case 'IF': {
+      const cond = conditionText(op.cond, script);
+      const then = lines(op.then, script);
+      const otherwise = lines(op.else, script);
+      const title = describeOp(op.then[0] ?? op.else[0], script)[0];
+      if (!then) return [title, `a menos que: ${cond}, ${otherwise}`];
+      return [title, `se ${cond}: ${then}${otherwise ? `; se não: ${otherwise}` : ''}`];
+    }
+    case 'MAY': {
+      const then = lines(op.then, script);
+      const otherwise = lines(op.else, script);
+      const cost = op.cost ? describeCost(op.cost) : '';
+      const lower = cost ? cost[0].toLowerCase() + cost.slice(1) : '';
+      const by = op.who && op.who !== 'YOU' ? who(op.who, script) : 'você';
+      const first = op.then[0] ?? op.else[0];
+      const offer = [lower, then].filter(Boolean).join(' para: ');
+      return [first ? describeOp(first, script)[0] : cost, `${by} pode ${(by === 'você' ? offer.replace(/^você /, '') : offer) || 'aceitar'}${otherwise ? `; se não: ${otherwise}` : ''}`];
+    }
+    case 'CHOOSE':
+      return ['Escolher um efeito', `escolha um: ${op.modes.map((m) => lines(m.script.ops, m.script)).join(' • ')}`];
   }
 }
 
 export function describeAbilityScript(script: AbilityScript): { title: string; detail: string } {
   const parts = script.ops.map((op) => describeOp(op, script));
+  if (parts.length === 0) return { title: '', detail: '' };
   const detail = parts.map(([, text]) => text[0].toUpperCase() + text.slice(1)).join('. ');
   return { title: parts.slice(0, 2).map(([title], i) => (i === 0 ? title : title.toLowerCase())).join(' e '), detail: `${detail}.` };
 }

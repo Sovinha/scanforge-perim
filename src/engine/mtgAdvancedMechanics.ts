@@ -318,6 +318,8 @@ export function isVorinclexTransformCard(card: CardDef): boolean {
 
 export function getTransformActivationCost(card: CardDef): string | null {
   if (isVorinclexTransformCard(card)) return '{6}{G}{G}';
+  // With the other face known it is an ability like any other.
+  if (getDynamicCardRecord(card.id)?.back) return null;
   const { oracle } = getOracleAndType(card);
   const m = oracle.match(
     /((?:\{[0-9WUBRGC]\})+)\s*:\s*exile\b.*?\btransformed/i

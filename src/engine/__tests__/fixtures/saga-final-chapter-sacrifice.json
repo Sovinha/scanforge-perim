@@ -57,7 +57,8 @@
     { "op": "passTurn" },
     { "op": "passTurn" },
     { "op": "passTurn" },
-    { "op": "passTurn" }
+    { "op": "passTurn" },
+    { "op": "resolveTopOfStack" }
   ],
   "assertions": [
     { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 1, "message": "Apenas a ficha Goblin deve restar em campo" },

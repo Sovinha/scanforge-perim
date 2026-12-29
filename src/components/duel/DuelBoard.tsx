@@ -55,6 +55,9 @@ import {
   arenaLevelUpClassSmart,
   arenaCastFromGraveyardSmart,
   arenaPushSpellToStackSmart,
+  arenaActivateZoneAbilitySmart,
+  getAbilityMaxX,
+  getSpellMaxX,
   arenaStepStack,
   arenaCastAdventurerSmart,
   arenaUseHandPlaySmart,
@@ -99,6 +102,14 @@ import {
   entersWithoutTarget,
   getHandPlays,
   getTriggerTargetChoice,
+  arenaBeginCombat,
+  castCostBlock,
+  describeCastCost,
+  getSpellModeChoices,
+  getSpellScript,
+  getSpellTargets,
+  zoneAbilityBlock,
+  type SpellModeChoice,
   isLegalAbilityTarget,
   type HandPlay,
   arenaCanAttack,
@@ -173,6 +184,7 @@ import {
   getUnsupportedAbilities,
   makeAbilityCostCard,
   parseCardActivatedAbilities,
+  getZoneAbilities,
   type ParsedActivatedAbility,
 } from '@/engine/activatedAbilities';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
@@ -221,6 +233,7 @@ import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
 import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
 import { LoyaltySheet } from '@/components/duel/LoyaltyUi';
+import { XValuePicker } from '@/components/duel/XValuePicker';
 import { ManaText } from '@/components/duel/ManaText';
 import { TowerEffectsPanel, TowerRulesReveal } from '@/components/duel/TowerEffectsPanel';
 import { getAbilityDisplay, getManaAbilityLabel, getRulesLines } from '@/engine/abilityText';
@@ -294,14 +307,35 @@ const PHASE_ORDER: DuelPhase[] = [
   'END',
 ];
 
+/** A spell being cast: each answer (mode, X, target) is added until nothing is left to ask. */
+interface SpellCast {
+  handId: string;
+  card: CardDef;
+  /** Set when casting from the graveyard with Flashback. */
+  graveyardIndex?: number;
+  /** Set when it is an Adventure, Evoke, kicker and the like. */
+  play?: HandPlay;
+  modeIndex?: number;
+  xValue?: number;
+}
+
+/** What is waiting for the player to say how much X is. */
+type PendingX = { max: number; card: CardDef } & (
+  | { kind: 'SPELL'; cast: SpellCast }
+  | { kind: 'ABILITY'; permId: string; zone?: { index: number }; ability: ParsedActivatedAbility }
+  | { kind: 'LOYALTY'; permId: string; ability: PlaneswalkerAbilityOption }
+);
+
 type PendingTarget =
   | {
       kind: 'SPELL';
       cardInstanceId: string;
       card: CardDef;
       allowFace: boolean;
+      allowOwnFace?: boolean;
       allowFriendlyCreature?: boolean;
       chosenModeIndex?: number;
+      xValue?: number;
       /** Set when casting from the graveyard with Flashback. */
       graveyardIndex?: number;
       /** Set when it is an Adventure, Evoke and the like. */
@@ -323,10 +357,14 @@ type PendingTarget =
       ability: PlaneswalkerAbilityOption;
       targets: ArenaTarget[];
       allowFace: boolean;
+      xValue?: number;
     }
   | {
       kind: 'ACTIVATED_ABILITY';
       permId: string;
+      /** The card is in the hand or the graveyard, at this place. */
+      zone?: { index: number };
+      xValue?: number;
       card: CardDef;
       ability: ParsedActivatedAbility;
       allowFace: boolean;
@@ -491,12 +529,8 @@ export function DuelBoard() {
   const [customArchetypeId, setCustomArchetypeId] = useState<string>(
     qArchetypeId ?? ''
   );
-  const [pendingModalSpell, setPendingModalSpell] = useState<{
-    graveyardIndex?: number;
-    handId: string;
-    card: CardDef;
-    modes: OracleSpellMode[];
-  } | null>(null);
+  const [pendingModalSpell, setPendingModalSpell] = useState<(SpellCast & { modes: SpellModeChoice[] }) | null>(null);
+  const [pendingX, setPendingX] = useState<PendingX | null>(null);
   const [scryDecisions, setScryDecisions] = useState<
     Record<number, 'TOP' | 'BOTTOM' | 'GRAVEYARD'>
   >({});
@@ -935,14 +969,13 @@ export function DuelBoard() {
           if (arena.activeSeatId === 'PLAYER' && arena.phase === 'MAIN_1') {
             setArena((prev) =>
               prev && prev.phase === 'MAIN_1'
-                ? {
+                ? arenaBeginCombat({
                     ...prev,
-                    phase: 'COMBAT_DECLARE_ATTACKERS',
                     log: [
                       ...prev.log,
                       `⚔️ Combate: atacante direcionado para ${prev.seats[dropSeat]?.name}.`,
                     ],
-                  }
+                  })
                 : prev
             );
           }
@@ -1709,14 +1742,12 @@ export function DuelBoard() {
         setArena(arenaPassTurn(arena));
         return;
       }
-      setArena({
-        ...arena,
-        phase: 'COMBAT_DECLARE_ATTACKERS',
-        log: [
-          ...arena.log,
-          `⚔️ Combate: clique nas suas criaturas e ataque ${arena.seats[targetSeatId]?.name}.`,
-        ],
-      });
+      setArena(
+        arenaBeginCombat({
+          ...arena,
+          log: [...arena.log, `⚔️ Combate: clique nas suas criaturas e ataque ${arena.seats[targetSeatId]?.name}.`],
+        })
+      );
       return;
     }
 
@@ -1756,7 +1787,7 @@ export function DuelBoard() {
   const goToForcedAttack = () => {
     if (!arena || mustAttack === 0) return false;
     setDropNotice(`Investida Forçada: ataque com ${mustAttack} ${mustAttack === 1 ? 'criatura' : 'criaturas'} neste turno.`);
-    if (arena.phase === 'MAIN_1') setArena({ ...arena, phase: 'COMBAT_DECLARE_ATTACKERS' });
+    if (arena.phase === 'MAIN_1') setArena(arenaBeginCombat(arena));
     return true;
   };
 
@@ -1842,7 +1873,7 @@ export function DuelBoard() {
     if (!arena || !pendingTarget) return;
     const aimed =
       pendingTarget.kind === 'ACTIVATED_ABILITY'
-        ? makeAbilityCostCard(pendingTarget.ability)
+        ? makeAbilityCostCard(pendingTarget.ability, pendingTarget.xValue)
         : pendingTarget.kind === 'SPELL' && !pendingTarget.play && pendingTarget.graveyardIndex === undefined
           ? pendingTarget.card
           : null;
@@ -1856,7 +1887,17 @@ export function DuelBoard() {
       setArena(arenaChooseTriggerTarget(arena, pendingTarget.itemId, target));
     } else if (pendingTarget.kind === 'SPELL' && pendingTarget.play) {
       playSfx('SPELL');
-      setArena(arenaUseHandPlaySmart(arena, 'PLAYER', pendingTarget.cardInstanceId, pendingTarget.play, target));
+      setArena(
+        arenaUseHandPlaySmart(
+          arena,
+          'PLAYER',
+          pendingTarget.cardInstanceId,
+          pendingTarget.play,
+          target,
+          pendingTarget.chosenModeIndex,
+          pendingTarget.xValue
+        )
+      );
     } else if (pendingTarget.kind === 'SPELL' && pendingTarget.graveyardIndex !== undefined) {
       playSfx('SPELL');
       setArena(
@@ -1866,7 +1907,8 @@ export function DuelBoard() {
           pendingTarget.graveyardIndex,
           'FLASHBACK',
           target,
-          pendingTarget.chosenModeIndex
+          pendingTarget.chosenModeIndex,
+          pendingTarget.xValue
         )
       );
     } else if (pendingTarget.kind === 'LOYALTY') {
@@ -1877,7 +1919,8 @@ export function DuelBoard() {
           'PLAYER',
           pendingTarget.permId,
           pendingTarget.ability.mode,
-          target
+          target,
+          pendingTarget.xValue
         )
       );
     } else if (pendingTarget.kind === 'SPELL') {
@@ -1888,8 +1931,14 @@ export function DuelBoard() {
           'PLAYER',
           pendingTarget.cardInstanceId,
           target,
-          pendingTarget.chosenModeIndex
+          pendingTarget.chosenModeIndex,
+          pendingTarget.xValue
         )
+      );
+    } else if (pendingTarget.kind === 'ACTIVATED_ABILITY' && pendingTarget.zone) {
+      playSfx('SPELL');
+      setArena(
+        arenaActivateZoneAbilitySmart(arena, 'PLAYER', pendingTarget.zone.index, pendingTarget.ability, target, pendingTarget.xValue)
       );
     } else if (pendingTarget.kind === 'ACTIVATED_ABILITY') {
       playSfx('SPELL');
@@ -1899,7 +1948,8 @@ export function DuelBoard() {
           'PLAYER',
           pendingTarget.permId,
           pendingTarget.ability,
-          target
+          target,
+          pendingTarget.xValue
         )
       );
     } else {
@@ -1909,34 +1959,125 @@ export function DuelBoard() {
     setPendingTarget(null);
   };
 
-  const useHandPlay = (handId: string, play: HandPlay) => {
+  /** Asks what is still open about a spell (mode, then X, then target) and casts it once nothing is. */
+  const beginSpell = (cast: SpellCast) => {
     if (!arena) return;
+    const { handId, card, graveyardIndex, play, modeIndex, xValue } = cast;
     setHandSheet(null);
-    const req = play.kind === 'CYCLING' || play.kind === 'SUSPEND' ? 'NONE' : getArenaSpellTargetKind(play.card, { rulesMode: arena.rulesMode });
-    if (req === 'NONE') {
-      playSfx('SPELL');
-      setArena(arenaUseHandPlaySmart(arena, 'PLAYER', handId, play));
+    setZoneViewer(null);
+    const isSpell = card.type === 'INSTANT' || card.type === 'SORCERY';
+    const modes = isSpell && modeIndex === undefined ? getSpellModeChoices(card) : [];
+    if (modes.length >= 2) {
+      playSfx('CLICK');
+      setPendingModalSpell({ ...cast, modes });
       return;
     }
+    const cost = graveyardIndex !== undefined ? (getFlashbackCost(arena, 'PLAYER', card) ?? '') : (play?.cost ?? card.manaCost.split('//')[0]);
+    if (xValue === undefined && /\{X\}/i.test(cost)) {
+      playSfx('CLICK');
+      setPendingX({
+        kind: 'SPELL',
+        cast,
+        card,
+        max: Math.max(0, getSpellMaxX(arena, 'PLAYER', card, graveyardIndex === undefined ? handId : undefined, cost)),
+      });
+      return;
+    }
+    const req = getArenaSpellTargetKind(card, { rulesMode: arena.rulesMode, modeIndex });
+    if (req === 'NONE') {
+      playSfx('SPELL');
+      setArena(
+        play
+          ? arenaUseHandPlaySmart(arena, 'PLAYER', handId, play, undefined, modeIndex, xValue)
+          : graveyardIndex !== undefined
+            ? arenaCastFromGraveyardSmart(arena, 'PLAYER', graveyardIndex, 'FLASHBACK', undefined, modeIndex, xValue)
+            : arenaPushSpellToStackSmart(arena, 'PLAYER', handId, undefined, modeIndex, xValue)
+      );
+      return;
+    }
+    const faces = req === 'SCRIPT' ? getSpellTargets(arena, 'PLAYER', card, modeIndex).filter((t) => t.face) : [];
     playSfx('CLICK');
     setPendingTarget({
       kind: 'SPELL',
       cardInstanceId: handId,
-      card: play.card,
+      card,
       play,
-      allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER',
-      allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE',
+      graveyardIndex,
+      chosenModeIndex: modeIndex,
+      xValue,
+      allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER' || faces.some((t) => t.seatId !== 'PLAYER'),
+      allowOwnFace: faces.some((t) => t.seatId === 'PLAYER'),
+      allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE' || req === 'SCRIPT',
     });
+  };
+
+  /** Same for an activated ability, from the battlefield, the hand or the graveyard. */
+  const beginAbility = (source: { permId: string; card: CardDef; zone?: { index: number } }, ability: ParsedActivatedAbility, xValue?: number) => {
+    if (!arena) return;
+    setHandSheet(null);
+    setZoneViewer(null);
+    if (xValue === undefined && /\{X\}/i.test(ability.manaCost)) {
+      playSfx('CLICK');
+      setPendingX({ kind: 'ABILITY', ...source, ability, max: Math.max(0, getAbilityMaxX(arena, 'PLAYER', ability)) });
+      return;
+    }
+    if (ability.targetMode === 'NONE') {
+      playSfx('SPELL');
+      setArena(
+        source.zone
+          ? arenaActivateZoneAbilitySmart(arena, 'PLAYER', source.zone.index, ability, undefined, xValue)
+          : arenaActivateCardAbilitySmart(arena, 'PLAYER', source.permId, ability, undefined, xValue)
+      );
+      return;
+    }
+    playSfx('CLICK');
+    setPendingTarget({
+      kind: 'ACTIVATED_ABILITY',
+      ...source,
+      ability,
+      xValue,
+      allowFace: ability.targetMode === 'ANY_TARGET' || Boolean(ability.script?.target?.players),
+    });
+  };
+
+  const pickX = (x: number) => {
+    if (!pendingX) return;
+    setPendingX(null);
+    if (pendingX.kind === 'SPELL') beginSpell({ ...pendingX.cast, xValue: x });
+    else if (pendingX.kind === 'ABILITY') beginAbility(pendingX, pendingX.ability, x);
+    else activateLoyaltyAbility(pendingX.permId, pendingX.card, pendingX.ability, x);
+  };
+
+  const useHandPlay = (handId: string, play: HandPlay) => {
+    if (!arena) return;
+    setHandSheet(null);
+    if (play.ability) {
+      beginAbility({ permId: '', card: play.card, zone: { index: arena.seats.PLAYER.hand.indexOf(handId) } }, play.ability);
+      return;
+    }
+    if (play.kind === 'CYCLING' || play.kind === 'SUSPEND') {
+      playSfx('SPELL');
+      setArena(arenaUseHandPlaySmart(arena, 'PLAYER', handId, play));
+      return;
+    }
+    beginSpell({ handId, card: play.card, play });
   };
 
   /** Loyalty abilities ask for their target first, unless there is nothing to choose. */
   const activateLoyaltyAbility = (
     permId: string,
     card: CardDef,
-    ability: PlaneswalkerAbilityOption
+    ability: PlaneswalkerAbilityOption,
+    xValue?: number
   ) => {
     if (!arena) return;
     setPendingPlaneswalker(null);
+    if (ability.x && xValue === undefined) {
+      playSfx('CLICK');
+      const loyalty = arena.seats.PLAYER.battlefield.find((p) => p.instanceId === permId)?.counters.loyalty ?? 0;
+      setPendingX({ kind: 'LOYALTY', permId, card, ability, max: loyalty });
+      return;
+    }
     const targets = getLoyaltyAbilityTargets(arena, 'PLAYER', permId, ability.description);
     if (targets.length > 1 || targets.some((t) => t.permanentId)) {
       playSfx('CLICK');
@@ -1946,39 +2087,16 @@ export function DuelBoard() {
         card,
         ability,
         targets,
+        xValue,
         allowFace: targets.some((t) => t.face && t.seatId !== 'PLAYER'),
       });
       return;
     }
     playSfx('MUGIC');
-    applyArenaUpdate(arenaActivateLoyalty(arena, 'PLAYER', permId, ability.mode, targets[0]));
+    applyArenaUpdate(arenaActivateLoyalty(arena, 'PLAYER', permId, ability.mode, targets[0], xValue));
   };
 
-  const castFlashback = (graveyardIndex: number, card: CardDef) => {
-    if (!arena) return;
-    setZoneViewer(null);
-    const modes = parseOracleSpellModes(card);
-    if (modes.length >= 2) {
-      playSfx('CLICK');
-      setPendingModalSpell({ handId: card.id, card, modes, graveyardIndex });
-      return;
-    }
-    const req = getArenaSpellTargetKind(card, { rulesMode: arena.rulesMode });
-    if (req === 'NONE') {
-      playSfx('SPELL');
-      setArena(arenaCastFromGraveyardSmart(arena, 'PLAYER', graveyardIndex, 'FLASHBACK'));
-      return;
-    }
-    playSfx('CLICK');
-    setPendingTarget({
-      kind: 'SPELL',
-      cardInstanceId: card.id,
-      card,
-      allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER',
-      allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE',
-      graveyardIndex,
-    });
-  };
+  const castFlashback = (graveyardIndex: number, card: CardDef) => beginSpell({ handId: card.id, card, graveyardIndex });
 
   const handleClaimVictory = () => {
     if (!arena || arena.winnerTeam !== 'A' || arena.bountyClaimed) return;
@@ -2728,8 +2846,9 @@ export function DuelBoard() {
         !isPreGamePending &&
         !arena.winnerTeam &&
         !canFirebreathe
-          ? parseCardActivatedAbilities(card).filter((ab) =>
-              arenaCanAffordActivatedAbility(arena, 'PLAYER', perm, ab)
+          ? parseCardActivatedAbilities(card).filter(
+              // A Class shows its next level in a button of its own.
+              (ab) => ab.script?.ops[0]?.op !== 'LEVEL' && arenaCanAffordActivatedAbility(arena, 'PLAYER', perm, ab)
             )
           : [];
 
@@ -2855,18 +2974,7 @@ export function DuelBoard() {
               if (ab.requiresTap || ab.requiresSacrificeSelf) {
                 setSelectedAttackers((prev) => prev.filter((id) => id !== perm.instanceId));
               }
-              if (ab.targetMode === 'NONE') {
-                act(() => arenaActivateCardAbilitySmart(arena, 'PLAYER', perm.instanceId, ab))();
-                return;
-              }
-              playSfx('CLICK');
-              setPendingTarget({
-                kind: 'ACTIVATED_ABILITY',
-                permId: perm.instanceId,
-                card,
-                ability: ab,
-                allowFace: ab.targetMode === 'ANY_TARGET' || Boolean(ab.script?.target?.players),
-              });
+              beginAbility({ permId: perm.instanceId, card }, ab);
             },
           });
         }
@@ -3769,7 +3877,10 @@ export function DuelBoard() {
                       arena.stack.length === 0 &&
                       card.type === 'LAND' &&
                       seat.landsPlayedThisTurn < arenaLandsAllowed(arena, 'PLAYER');
-                    const isCounterspellCard = isPureCounterspell(card);
+                    const isReadSpell = getSpellScript(card) !== null;
+                    const isCounterspellCard = !isReadSpell && isPureCounterspell(card);
+                    // A spell read from its text knows by itself whether anything on the table or the stack is a legal target.
+                    const noLegalChoice = isReadSpell && !canCastSpellAtTarget(arena, 'PLAYER', card);
                     const hasEnemyOnStack = arena.stack.some(
                       (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
                     );
@@ -3777,6 +3888,7 @@ export function DuelBoard() {
                       !arena.winnerTeam &&
                       !isPreGamePending &&
                       card.type !== 'LAND' &&
+                      !noLegalChoice &&
                       ((isPlayerMain && arena.stack.length === 0) ||
                         (hasFlashSpeedForSeat(arena, 'PLAYER', card) &&
                           (!isCounterspellCard || hasEnemyOnStack))) &&
@@ -3799,40 +3911,7 @@ export function DuelBoard() {
                         return;
                       }
                       if (canCast) {
-                        setHandSheet(null);
-                        const modalModes =
-                          card.type === 'INSTANT' || card.type === 'SORCERY'
-                            ? parseOracleSpellModes(card)
-                            : [];
-                        if (modalModes.length >= 2) {
-                          playSfx('CLICK');
-                          setPendingModalSpell({
-                            handId,
-                            card,
-                            modes: modalModes,
-                          });
-                          return;
-                        }
-                        const req = getArenaSpellTargetKind(card, {
-                          rulesMode: arena.rulesMode,
-                        });
-                        if (req === 'NONE') {
-                          playSfx('SPELL');
-                          setArena(
-                            arenaPushSpellToStackSmart(arena, 'PLAYER', handId)
-                          );
-                        } else {
-                          playSfx('CLICK');
-                          setPendingTarget({
-                            kind: 'SPELL',
-                            cardInstanceId: handId,
-                            card,
-                            allowFace:
-                              req === 'ENEMY_CREATURE_OR_FACE' ||
-                              req === 'ENEMY_PLAYER',
-                            allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE',
-                          });
-                        }
+                        beginSpell({ handId, card });
                       } else {
                         setHoveredCard((prev) =>
                           prev?.card.id === card.id
@@ -3858,13 +3937,16 @@ export function DuelBoard() {
                                 : 'Espere a pilha resolver.'
                               : arena.stack.length > 0 && !hasFlashSpeedForSeat(arena, 'PLAYER', card)
                                 ? 'Espere a pilha resolver.'
+                                : noLegalChoice
+                                ? (castCostBlock(arena, 'PLAYER', card) ?? 'Não há alvo válido agora.')
                                 : card.manaCost
                                   ? (arenaTowerCastBlock(arena, 'PLAYER', card) ?? 'Falta mana.')
                                   : 'Esta carta não tem custo de mana: use a outra opção.';
                     const playBlock = canUseAnother ? undefined : normalBlock;
                     const playFromHand = () => {
                       const noTarget = canCast && entersWithoutTarget(arena, 'PLAYER', card);
-                      if (!canUseAnother && !noTarget && !(canCast && handPlays.length > 0)) {
+                      const extraCost = canCast ? describeCastCost(arena, 'PLAYER', card) : null;
+                      if (!canUseAnother && !noTarget && !extraCost && !(canCast && handPlays.length > 0)) {
                         castNormally();
                         return;
                       }
@@ -3888,7 +3970,7 @@ export function DuelBoard() {
                           cost: card.manaCost.split('//')[0].trim(),
                           warning: noTarget
                             ? 'Não há alvo válido na mesa agora: a carta entra, mas o efeito de entrada não acontece.'
-                            : undefined,
+                            : (extraCost ?? undefined),
                           reason: normalBlock,
                           use: castNormally,
                         });
@@ -4782,6 +4864,8 @@ export function DuelBoard() {
               )}
               {(pendingTarget.kind === 'ACTIVATED_ABILITY'
                 ? pendingTarget.ability.script?.target?.players === 'ANY'
+                : pendingTarget.kind === 'SPELL'
+                ? pendingTarget.allowOwnFace
                 : (pendingTarget.kind === 'LOYALTY' || pendingTarget.kind === 'TRIGGER') &&
                   pendingTarget.targets.some((t) => t.face && t.seatId === 'PLAYER')) && (
                   <button
@@ -5361,6 +5445,26 @@ export function DuelBoard() {
                                 Desent. {ueCost}
                               </button>
                             )}
+                            {(isOwnGy ? getZoneAbilities(c) : [])
+                              .filter((ab) => ab.zone === 'GRAVEYARD')
+                              .map((ab) => {
+                                const why =
+                                  zoneAbilityBlock(arena, 'PLAYER', gid, ab) ??
+                                  (getAbilityMaxX(arena, 'PLAYER', ab) < 0 ? 'Falta mana.' : null);
+                                return (
+                                  <button
+                                    key={ab.id}
+                                    type="button"
+                                    disabled={why !== null}
+                                    title={why ?? undefined}
+                                    onClick={() => beginAbility({ permId: '', card: c, zone: { index: i } }, ab)}
+                                    className="rounded bg-teal-700 px-1.5 py-1 text-left text-[11px] leading-snug text-white hover:bg-teal-600 disabled:opacity-50"
+                                  >
+                                    <ManaText text={`${getAbilityDisplay(ab).cost ?? ''} ${getAbilityDisplay(ab).title}`.trim()} />
+                                    {why && <span className="block text-amber-200">{why}</span>}
+                                  </button>
+                                );
+                              })}
                             {escInfo && (
                               <button
                                 type="button"
@@ -6000,11 +6104,7 @@ export function DuelBoard() {
             </div>
             <div className="mt-3 space-y-2">
               {pendingModalSpell.modes.map((m, idx) => {
-                const isCounter = m.actions.some((a) => a.kind === 'COUNTER_SPELL');
-                const hasEnemyOnStack = arena.stack.some(
-                  (s) => s.kind !== 'ABILITY' && s.controller !== 'PLAYER' && !s.countered
-                );
-                const disabled = isCounter && !hasEnemyOnStack;
+                const disabled = !canCastSpellAtTarget(arena, 'PLAYER', pendingModalSpell.card, undefined, idx);
                 return (
                   <button
                     key={`${m.label}_${idx}`}
@@ -6012,47 +6112,9 @@ export function DuelBoard() {
                     disabled={disabled}
                     onClick={() => {
                       if (disabled) return;
-                      const modeTargetKind = getArenaSpellTargetKind(
-                        pendingModalSpell.card,
-                        { modeIndex: idx, rulesMode: arena.rulesMode }
-                      );
-                      if (modeTargetKind !== 'NONE') {
-                        playSfx('CLICK');
-                        setPendingTarget({
-                          kind: 'SPELL',
-                          cardInstanceId: pendingModalSpell.handId,
-                          card: pendingModalSpell.card,
-                          allowFace:
-                            modeTargetKind === 'ENEMY_CREATURE_OR_FACE' ||
-                            modeTargetKind === 'ENEMY_PLAYER',
-                          allowFriendlyCreature:
-                            modeTargetKind === 'FRIENDLY_CREATURE' || modeTargetKind === 'ANY_CREATURE',
-                          chosenModeIndex: idx,
-                          graveyardIndex: pendingModalSpell.graveyardIndex,
-                        });
-                        setPendingModalSpell(null);
-                        return;
-                      }
-                      playSfx('SPELL');
-                      setArena(
-                        pendingModalSpell.graveyardIndex !== undefined
-                          ? arenaCastFromGraveyardSmart(
-                              arena,
-                              'PLAYER',
-                              pendingModalSpell.graveyardIndex,
-                              'FLASHBACK',
-                              undefined,
-                              idx
-                            )
-                          : arenaPushSpellToStackSmart(
-                              arena,
-                              'PLAYER',
-                              pendingModalSpell.handId,
-                              undefined,
-                              idx
-                            )
-                      );
+                      const { modes: _modes, ...cast } = pendingModalSpell;
                       setPendingModalSpell(null);
+                      beginSpell({ ...cast, modeIndex: idx });
                     }}
                     className={`w-full rounded-xl border p-3 text-left transition-all ${
                       disabled
@@ -6062,9 +6124,9 @@ export function DuelBoard() {
                   >
                     <p className="font-display text-xs font-extrabold text-amber-200">
                       • {m.label}
-                      {disabled ? ' (sem mágica inimiga na pilha)' : ''}
+                      {disabled ? (m.counters ? ' (nada para anular na pilha)' : ' (sem alvo agora)') : ''}
                     </p>
-                    <p className="mt-0.5 text-[11px] leading-snug text-slate-200">
+                    <p className="mt-0.5 text-[13px] leading-snug text-slate-200">
                       {m.text}
                     </p>
                   </button>
@@ -6181,6 +6243,39 @@ export function DuelBoard() {
               : false;
             return { hid, idx, card, eligible };
           });
+          if (rev.action === 'OWN_OPTION') {
+            return (
+              <div className="fixed inset-0 z-[82] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={rev.sourceCardName}
+                  className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-400/70 bg-well/98 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.92)]"
+                >
+                  <p className="text-[13px] font-bold text-amber-300">{rev.sourceCardName}</p>
+                  <h3 className="mt-1 text-[15px] font-bold leading-snug text-white">
+                    <ManaText text={rev.title ?? 'Escolha uma opção.'} />
+                  </h3>
+                  <div className="mt-3 space-y-2">
+                    {(rev.options ?? []).map((option, i) => (
+                      <button
+                        key={`${option.label}_${i}`}
+                        type="button"
+                        data-hover-card-id={option.cardId}
+                        onClick={() => {
+                          playSfx('CLICK');
+                          setArena(arenaResolveHandReveal(arena, i));
+                        }}
+                        className="w-full rounded-xl border border-amber-400/45 bg-amber-500/10 p-3 text-left text-[14px] leading-snug text-slate-100 hover:border-amber-300 hover:bg-amber-500/20"
+                      >
+                        <ManaText text={option.label} />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          }
           const hasAnyEligible = handEntries.some((e) => e.eligible);
           const own = rev.action.startsWith('OWN_');
           const actionVerb =
@@ -6203,7 +6298,7 @@ export function DuelBoard() {
                       {own ? 'Sua escolha' : '👁️ Mão Revelada'} · {rev.sourceCardName}
                     </p>
                     <h3 className="font-display text-base sm:text-lg font-extrabold text-white">
-                      {rev.zone ? { LIBRARY: 'Seu grimório', HAND: 'Sua mão', GRAVEYARD: 'Seu cemitério', ANY_GRAVEYARD: 'Cemitérios' }[rev.zone] : rev.cards ? 'Topo do seu grimório' : own ? 'Sua mão' : `Mão de ${targetSeat.name}`} ({handEntries.length}{' '}
+                      {rev.zone ? { LIBRARY: 'Seu grimório', HAND: 'Sua mão', GRAVEYARD: 'Seu cemitério', ANY_GRAVEYARD: 'Cemitérios', OPPONENT_GRAVEYARD: 'Cemitério do rival', LOOKED: 'Topo do seu grimório' }[rev.zone] : rev.cards ? 'Topo do seu grimório' : own ? 'Sua mão' : `Mão de ${targetSeat.name}`} ({handEntries.length}{' '}
                       {handEntries.length === 1 ? 'carta' : 'cartas'})
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-300">
@@ -6214,7 +6309,7 @@ export function DuelBoard() {
                             rev.action === 'OWN_DISCARD'
                               ? 'descartar'
                               : rev.action === 'OWN_ZONE'
-                                ? { HAND: 'pôr na mão', BATTLEFIELD: 'pôr no campo', BATTLEFIELD_TAPPED: 'pôr no campo, virada', EXILE: 'exilar', LIBRARY_BOTTOM: 'pôr no fundo do grimório' }[rev.to ?? 'HAND']
+                                ? { HAND: 'pôr na mão', BATTLEFIELD: 'pôr no campo', BATTLEFIELD_TAPPED: 'pôr no campo, virada', EXILE: 'exilar', LIBRARY_BOTTOM: 'pôr no fundo do grimório', LIBRARY_TOP: 'pôr no topo do grimório', LIBRARY_SHUFFLE: 'embaralhar no grimório', GRAVEYARD: 'pôr no cemitério' }[rev.to ?? 'HAND']
                               : rev.action === 'OWN_TO_TOP'
                                 ? 'pôr no topo do grimório'
                                 : rev.action === 'OWN_LOOKED'
@@ -6337,6 +6432,10 @@ export function DuelBoard() {
           actions={abilityPrompt.actions}
           onClose={closeAbilityPrompt}
         />
+      )}
+
+      {pendingX && arena && (
+        <XValuePicker key={pendingX.card.id} cardName={pendingX.card.name} max={pendingX.max} onPick={pickX} onClose={() => setPendingX(null)} />
       )}
 
       {handSheet && arena && (

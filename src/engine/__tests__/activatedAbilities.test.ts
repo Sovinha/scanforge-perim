@@ -35,6 +35,7 @@ registerDynamicCards([
   real('sf_t-vault', 'Mutavault', 'Land', "{T}: Add {C}.\n{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land."),
   real('sf_t-tapper', 'Test Heritage', 'Creature — Elf', 'Tap two untapped Elves you control: Draw a card.', 1),
   real('sf_t-omens', 'Test Oracle', 'Creature — Human Wizard', '{2}: Scry 2, then draw a card. Activate only once each turn.', 1),
+  real('sf_t-odd', 'Test Oddity', 'Creature — Elf', '{G}: The next frobnicated spell you cast this turn has rampage 7.\n{T}: You gain 1 life.', 1),
   real('sf_t-stone', 'Mind Stone', 'Artifact', '{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.'),
 ], false);
 
@@ -45,16 +46,19 @@ const face = (seatId: SeatId): ArenaTarget => ({ seatId, face: true });
 const get = (s: ArenaDuelState, seat: SeatId, id: string) => s.seats[seat].battlefield.find((p) => p.instanceId === id);
 const mana = (s: ArenaDuelState, seat: SeatId) => Object.values(s.seats[seat].manaPool).reduce((a, b) => a + b, 0);
 /** Pays for the ability; the state comes back untouched when it was refused. */
-const pay = (s: ArenaDuelState, seat: SeatId, id: string, target?: ArenaTarget) => {
+const pay = (s: ArenaDuelState, seat: SeatId, id: string, target?: ArenaTarget, nth = 0) => {
   const p = get(s, seat, id)!;
-  return duel.arenaActivateCardAbility(s, seat, id, ability(p.cardId).id, target);
+  return duel.arenaActivateCardAbility(s, seat, id, ability(p.cardId, nth).id, target);
 };
-const use = (s: ArenaDuelState, seat: SeatId, id: string, target?: ArenaTarget) => {
-  const paid = pay(s, seat, id, target);
+const use = (s: ArenaDuelState, seat: SeatId, id: string, target?: ArenaTarget, nth = 0) => {
+  const paid = pay(s, seat, id, target, nth);
   assert.notEqual(paid, s, 'a habilidade foi recusada');
-  return duel.arenaResolveWholeStack(paid);
+  // Step by step, as on screen: resolving everything at once would answer the questions too.
+  let next = paid;
+  for (let i = 0; i < 20 && next.stack.length > 0; i += 1) next = duel.arenaResolveTopOfStack(next);
+  return next;
 };
-const refused = (s: ArenaDuelState, seat: SeatId, id: string, target?: ArenaTarget) => assert.equal(pay(s, seat, id, target), s);
+const refused = (s: ArenaDuelState, seat: SeatId, id: string, target?: ArenaTarget, nth = 0) => assert.equal(pay(s, seat, id, target, nth), s);
 const table = (seat: SeatId, own: object, foe: object = {}, extra: Partial<ArenaDuelState> = {}) =>
   scene(seat === 'PLAYER' ? own : foe, seat === 'PLAYER' ? foe : own, { turn: 3, activeSeatId: seat, ...extra });
 
@@ -144,12 +148,12 @@ const CHECKS: Record<string, (seat: SeatId) => void> = {
     assert.deepEqual([[...s.seats[seat].hand].sort(), s.seats[seat].graveyard, s.seats[seat].deck], [['sf_t-krenko', 'shock'], ['sf_t-elf'], ['shock']]);
   },
   'bônus para o tipo inteiro, só até o fim do turno'(seat) {
-    const s = use(table(seat, { battlefield: [perm('z', 'sf_t-ezuri', seat), perm('e', 'sf_t-elf', seat), perm('g', 'sf_t-goblin', seat)] }), seat, 'z');
+    const s = use(table(seat, { battlefield: [perm('z', 'sf_t-ezuri', seat), perm('e', 'sf_t-elf', seat), perm('g', 'sf_t-goblin', seat)] }), seat, 'z', undefined, 1);
     assert.deepEqual(['z', 'e', 'g'].map((id) => get(s, seat, id)!.tempPowerMod), [3, 3, 0]);
     assert.equal(duel.arenaHasKeyword(get(s, seat, 'e')!, 'trample'), true);
     assert.equal(get(duel.arenaPassTurn(s), seat, 'e')!.tempPowerMod, 0);
     assert.equal(120 - mana(s, seat), 5);
-    refused({ ...s, seats: { ...s.seats, [seat]: { ...s.seats[seat], manaPool: NO_MANA } } }, seat, 'z');
+    refused({ ...s, seats: { ...s.seats, [seat]: { ...s.seats[seat], manaPool: NO_MANA } } }, seat, 'z', undefined, 1);
   },
   'terreno que vira criatura ataca e volta a ser terreno'(seat) {
     const foe = other(seat);
@@ -197,10 +201,10 @@ console.log('[1] Habilidades na mesa, dos dois lados');
 for (const [label, run] of Object.entries(CHECKS)) for (const seat of ['PLAYER', 'AI_1'] as SeatId[]) check(`${label} (${seat})`, () => withSeed(5, () => run(seat)));
 
 console.log('[2] O que ainda não é lido fica avisado, nunca vira outra coisa');
-check('Regenerate aparece como não suportada e a outra habilidade continua valendo', () => {
-  const ezuri = CARDS_BY_ID.get('sf_t-ezuri')!;
-  assert.equal(parseCardActivatedAbilities(ezuri).length, 1);
-  assert.deepEqual(getUnsupportedAbilities(ezuri).map((u) => u.cost), ['{G}']);
+check('uma habilidade não lida aparece como não suportada e a outra continua valendo', () => {
+  const odd = CARDS_BY_ID.get('sf_t-odd')!;
+  assert.equal(parseCardActivatedAbilities(odd).length, 1);
+  assert.deepEqual(getUnsupportedAbilities(odd).map((u) => u.cost), ['{G}']);
 });
 check('mana não vira botão de habilidade', () => assert.equal(parseCardActivatedAbilities(CARDS_BY_ID.get('sf_t-stone')!).length, 1));
 

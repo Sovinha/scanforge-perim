@@ -864,9 +864,9 @@ test('Mass Polymorph troca todas; Synthetic Destiny só devolve no passo final',
 });
 test('Jace: +1 deixa escolher a carta que vai para o fundo; −3 troca uma criatura sua', () => {
   let s = loyal(board({ battlefield: [jace()], hand: ['opt#1'], deck: DECK }), 0);
-  assert.equal(s.pendingHandReveal?.action, 'OWN_TO_BOTTOM');
+  assert.deepEqual([s.pendingHandReveal?.action, s.pendingHandReveal?.to], ['OWN_ZONE', 'LIBRARY_BOTTOM']);
   s = duel.arenaResolveHandReveal(s, 0);
-  assert.deepEqual([s.pendingHandReveal, s.seats.PLAYER.hand.length, s.seats.PLAYER.deck.at(-1)], [null, 2, 'opt#1']);
+  assert.deepEqual([s.pendingHandReveal, s.seats.PLAYER.hand.length, s.seats.PLAYER.deck.at(-1)], [null, 2, 'opt']);
   const start = board({ battlefield: [jace(), goblin()], deck: ['mountain', 'sf_elspeth-sun-s-champion'] });
   const text = getPlaneswalkerAbilities(CARDS_BY_ID.get('sf_jace-multiverse-architect')!, 'OFFICIAL_MTG')[1].description;
   assert.deepEqual(getLoyaltyAbilityTargets(start, 'PLAYER', 'pw', text), [{ seatId: 'PLAYER', permanentId: 'g' }]);
@@ -1016,10 +1016,11 @@ test('Ulamog: quem conjura escolhe os dois alvos, terreno incluído', () => {
   for (const permanentId of ['m', 'x']) {
     const choice = duel.getTriggerTargetChoice(s, 'PLAYER')!;
     assert.ok(choice.targets.some((t) => t.permanentId === permanentId));
-    s = duel.arenaResolveTopOfStack(duel.arenaChooseTriggerTarget(s, choice.itemId, { seatId: 'AI_1', permanentId }));
+    s = duel.arenaChooseTriggerTarget(s, choice.itemId, { seatId: 'AI_1', permanentId });
   }
+  s = duel.arenaResolveTopOfStack(s);
   assert.deepEqual(s.seats.AI_1.battlefield.map((p) => p.instanceId), ['f']);
-  assert.equal(s.highlights.triggersFired, 2);
+  assert.equal(s.highlights.triggersFired, 1, 'uma habilidade só, com dois alvos');
 });
 test('Sacerdote Banidor destruído por Polymorph devolve o Ulamog ao dono', () => {
   let s = board(

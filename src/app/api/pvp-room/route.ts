@@ -14,6 +14,7 @@ import {
   arenaPushSpellToStack,
   arenaGetEffectiveStats,
   getArenaSpellTargetKind,
+  getSpellTargets,
   isPermanentCurrentlyCreature,
   arenaResolveCombat,
   arenaResolveTopOfStack,
@@ -459,7 +460,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'A partida não está em andamento.' }, { status: 400 });
   }
 
-  let next = room.state;
+  // Online rooms have no screen for a question asked in the middle of an effect: those are answered by themselves.
+  let next: ArenaDuelState = { ...room.state, unattended: true };
 
   if (action === 'concede') {
     const winnerTeam = seatId === 'PLAYER' ? 'B' : 'A';
@@ -484,9 +486,13 @@ export async function POST(req: Request) {
         arenaCanPayMana(next.seats[seatId].manaPool, cardDef, next, 0, seatId) !== null
           ? next
           : arenaAutoTapAll(next, seatId);
-      let target = resolveTarget(next, body.targetPermId, oppSeatId);
-      if (
-        getArenaSpellTargetKind(cardDef, { rulesMode: next.rulesMode }) === 'FRIENDLY_CREATURE' &&
+      const kind = getArenaSpellTargetKind(cardDef, { rulesMode: next.rulesMode });
+      let target: ArenaTarget | undefined = resolveTarget(next, body.targetPermId, oppSeatId);
+      if (kind === 'SCRIPT' && !target.permanentId) {
+        // Nothing chosen: the opponent only when the text allows it.
+        target = getSpellTargets(next, seatId, cardDef).find((t) => t.face && t.seatId === oppSeatId);
+      } else if (
+        kind === 'FRIENDLY_CREATURE' &&
         target.seatId !== seatId
       ) {
         const board = next;
@@ -538,7 +544,7 @@ export async function POST(req: Request) {
   }
 
   // Online rooms have no response window for triggers: they resolve with the action that caused them.
-  next = arenaSettleNewTriggers(room.state, next);
+  next = { ...arenaSettleNewTriggers(room.state, next), unattended: room.state.unattended };
   room.state = next;
   if (next.winnerTeam) {
     if (next.winnerTeam === 'A') room.hostWins += 1;

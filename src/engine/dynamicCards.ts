@@ -1,8 +1,24 @@
 import standardCardsJson from '@/data/cards.standard.json';
-import { frontCardId, textOfHalf } from './cardFaces';
+import { BACK_SUFFIX, frontCardId, isBackFace, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import type { CardDef } from './types';
+
+/** The other side of a double-faced card. */
+export interface CardBack {
+  name: string;
+  typeLine: string;
+  oracleText: string;
+  type: CardDef['type'];
+  colors: CardDef['colors'];
+  keywords: string[];
+  power?: number;
+  toughness?: number;
+  loyalty?: number;
+  imageSmall: string;
+  imageNormal: string;
+  imageArtCrop: string;
+}
 
 export interface DynamicMtgCardRecord {
   card: CardDef;
@@ -21,6 +37,95 @@ export interface DynamicMtgCardRecord {
   textPt?: string;
   /** Exact requested names, flavor_name (UB/Omenpaths), and front-face aliases */
   aliases?: string[];
+  back?: CardBack;
+}
+
+export interface TextToken {
+  name: string;
+  colors: CardDef['colors'];
+  power: number;
+  toughness: number;
+  keywords: string[];
+  artifact?: boolean;
+  text: string;
+}
+
+export const textTokenId = (t: TextToken): string =>
+  TEXT_TOKEN + encodeURIComponent(JSON.stringify([t.name, t.colors, t.power, t.toughness, t.keywords, t.artifact ? 1 : 0, t.text]));
+
+/** A token with abilities is read like any card. A saved duel only keeps the id, so the card is rebuilt from it. */
+export function ensureTextToken(cardId: string): CardDef | undefined {
+  const known = CARDS_BY_ID.get(cardId);
+  if (known || !cardId.startsWith(TEXT_TOKEN)) return known;
+  let parts: [string, CardDef['colors'], number, number, string[], number, string];
+  try {
+    parts = JSON.parse(decodeURIComponent(cardId.slice(TEXT_TOKEN.length)));
+  } catch {
+    return undefined;
+  }
+  const [name, colors, power, toughness, keywords, artifact, text] = parts;
+  const card: CardDef = {
+    id: cardId,
+    name,
+    tokenSubtype: name,
+    colors,
+    manaCost: '',
+    cmc: 0,
+    type: 'CREATURE',
+    power,
+    toughness,
+    keywords: artifact ? [...keywords, 'Artifact'] : keywords,
+    rulesId: /^\{T\}: Add /m.test(text) ? 'TAP_ADD_ANY_COLOR' : 'VANILLA_KEYWORDS',
+    realBrlRef: 0,
+    goldPrice: 0,
+    tierCap: 'COMMON',
+    regionTag: 'TOKEN',
+  };
+  dynamicById.set(cardId, {
+    card,
+    exactName: name,
+    imageSmall: '',
+    imageNormal: '',
+    imageArtCrop: '',
+    setCode: '',
+    collectorNumber: '',
+    oracleText: text,
+    typeLine: `Token ${artifact ? 'Artifact ' : ''}Creature — ${name}`,
+    aliases: [],
+  });
+  (CARDS_BY_ID as Map<string, CardDef>).set(cardId, card);
+  return card;
+}
+
+function registerBack(rec: DynamicMtgCardRecord, back: CardBack): void {
+  const card: CardDef = {
+    ...rec.card,
+    id: rec.card.id + BACK_SUFFIX,
+    name: back.name,
+    type: back.type,
+    colors: back.colors,
+    keywords: back.keywords,
+    power: back.power,
+    toughness: back.toughness,
+    manaCost: '',
+    rulesId: 'VANILLA_KEYWORDS',
+  };
+  dynamicById.set(card.id, {
+    ...rec,
+    card,
+    exactName: back.name,
+    imageSmall: back.imageSmall,
+    imageNormal: back.imageNormal,
+    imageArtCrop: back.imageArtCrop,
+    oracleText: back.oracleText,
+    typeLine: back.typeLine,
+    startingLoyalty: back.loyalty,
+    textPt: rec.textPt?.split('\n//\n')[1],
+    aliases: [],
+    back: undefined,
+  });
+  (CARDS_BY_ID as Map<string, CardDef>).set(card.id, card);
+  setDynamicScryfallImage(card.id, back.name, { small: back.imageSmall, normal: back.imageNormal, artCrop: back.imageArtCrop });
 }
 
 const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
@@ -113,7 +218,9 @@ export function registerDynamicCards(
       legal: rec.legal ?? prev?.legal,
       textPt: rec.textPt ?? prev?.textPt,
       aliases: mergedAliases,
+      ...((rec.back ?? prev?.back) ? { back: rec.back ?? prev?.back } : {}),
     };
+    if (mergedRec.back) registerBack(mergedRec, mergedRec.back);
     dynamicById.set(rec.card.id, mergedRec);
     indexAliases(mergedRec);
 
@@ -138,7 +245,7 @@ export function registerDynamicCards(
   }
 
   if (persist && changed && typeof window !== 'undefined') {
-    const serialized = JSON.stringify(Array.from(dynamicById.values()).filter((r) => !BUILT_IN_IDS.has(r.card.id)));
+    const serialized = JSON.stringify(Array.from(dynamicById.values()).filter((r) => !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN)));
     const approxBytes = serialized.length;
     if (approxBytes > DYNAMIC_STORAGE_SOFT_CAP_BYTES && approxBytes > lastPersistedApproxBytes) {
       // Soft cap: keep this session's cards in memory instead of silently
@@ -168,8 +275,10 @@ export function unregisterDynamicCards(ids: string[]): void {
   let changed = false;
   for (const id of ids) {
     if (!dynamicById.has(id) || BUILT_IN_IDS.has(id)) continue;
-    dynamicById.delete(id);
-    (CARDS_BY_ID as Map<string, CardDef>).delete(id);
+    for (const face of [id, id + BACK_SUFFIX]) {
+      dynamicById.delete(face);
+      (CARDS_BY_ID as Map<string, CardDef>).delete(face);
+    }
     const idx = ALL_CARDS.findIndex((c) => c.id === id);
     if (idx >= 0) ALL_CARDS.splice(idx, 1);
     changed = true;
@@ -198,7 +307,7 @@ export function hydrateDynamicCardsFromStorage(): number {
 
 export function getDynamicCardOracleText(cardId: string): string | undefined {
   const rec = dynamicById.get(frontCardId(cardId));
-  return rec && textOfHalf(cardId, rec.oracleText, rec.typeLine);
+  return rec && (rec.back ? rec.oracleText.split('\n//\n')[0] : textOfHalf(cardId, rec.oracleText, rec.typeLine));
 }
 
 export function getDynamicCardRecord(cardId: string): DynamicMtgCardRecord | undefined {

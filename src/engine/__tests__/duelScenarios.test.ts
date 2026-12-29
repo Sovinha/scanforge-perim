@@ -99,7 +99,6 @@ const SCENARIOS: Scenario[] = [
       const trace = new DuelTrace(scene({ hand: [`${ULAMOG}#1`] }, { battlefield: rivalBoard() }))
         .do('Jogador conjura Ulamog', cast('PLAYER', `${ULAMOG}#1`))
         .do('Jogador escolhe o terreno', choose(at('AI_1', 'montanha')))
-        .resolve()
         .do('Jogador escolhe o Sol Ring', choose(at('AI_1', 'anel')))
         .resolve(true);
       return {
@@ -108,7 +107,7 @@ const SCENARIOS: Scenario[] = [
           assert.deepEqual(trace.field('AI_1'), ['serra-angel']);
           assert.deepEqual(trace.zone('AI_1', 'exile'), ['mountain', 'sol-ring']);
           assert.deepEqual(trace.field('PLAYER'), [ULAMOG]);
-          assert.equal(summaryOf(trace).triggersFired, 2);
+          assert.equal(summaryOf(trace).triggersFired, 1);
         },
       };
     },
@@ -134,7 +133,6 @@ const SCENARIOS: Scenario[] = [
       assert.ok(spell);
       trace
         .do('Jogador escolhe o anjo', choose(at('AI_1', 'anjo')))
-        .resolve()
         .do('Jogador escolhe o Sol Ring', choose(at('AI_1', 'anel')))
         .resolve()
         .do('Rival responde com Counterspell', cast('AI_1', 'counterspell#1'))

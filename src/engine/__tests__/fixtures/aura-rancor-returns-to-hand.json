@@ -67,7 +67,8 @@
     { "op": "resolveTopOfStack" },
     { "op": "declareAttackers", "attackerIds": ["p_champ"], "defenderSeatId": "AI_1" },
     { "op": "assignBlockers", "blockerPairs": [{ "attackerId": "p_champ", "blockerId": "p_titan" }] },
-    { "op": "resolveCombat" }
+    { "op": "resolveCombat" },
+    { "op": "resolveTopOfStack" }
   ],
   "assertions": [
     { "path": "seats.PLAYER.battlefield.length", "op": "eq", "value": 0, "message": "Criatura morta e Aura devolvida à mão deixam o campo vazio" },

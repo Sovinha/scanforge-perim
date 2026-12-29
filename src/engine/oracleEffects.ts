@@ -1,5 +1,6 @@
 import type { CardDef } from './types';
 import { getCardRulesText } from './cardRules';
+import { getCardScripts, getUnscriptedText } from './cardScripts';
 import { getDynamicCardRecord } from './dynamicCards';
 import { isLegendaryCardId, isPlaneswalkerCard } from './officialMtgRules';
 import { localizeTokenSubtype } from './tokenArt';
@@ -72,8 +73,9 @@ export interface OracleSpellMode {
   actions: OracleEffectAction[];
 }
 
+/** Printed text for the readers in this file, without the lines cardScripts.ts already runs. */
 export function getFullOracleText(card: CardDef): string {
-  return getCardRulesText(card) ?? '';
+  return getUnscriptedText(card, getCardRulesText(card) ?? '');
 }
 
 /**
@@ -609,6 +611,8 @@ export function parseOracleSpellModes(card: CardDef): OracleSpellMode[] {
  */
 export function isPureCounterspell(card: CardDef): boolean {
   if (card.rulesId === 'COUNTER_TARGET_SPELL') return true;
+  const scripted = card.type === 'INSTANT' || card.type === 'SORCERY' ? getCardScripts(card).spell : null;
+  if (scripted) return scripted.every((m) => m.script.ops.some((o) => o.op === 'COUNTER_SPELL'));
   const modes = parseOracleSpellModes(card);
   if (modes.length === 0) return false;
   return modes.every((m) => m.actions.some((a) => a.kind === 'COUNTER_SPELL'));

@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
+import { refreshStatics } from '../statics';
 import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from '../catalog';
+import { arenaResolveHandReveal } from '../arenaDuel';
+import { getCardScripts } from '../cardScripts';
 import { registerDynamicCards } from '../dynamicCards';
 import {
   parseEndStepLoseDraw,
@@ -19,7 +22,7 @@ import { getTokenArtUrl } from '../tokenArt';
 import { getCardRulesText } from '../cardRules';
 import {
   arenaAssignBlockers,
-  arenaGetEffectiveStats,
+  arenaGetEffectiveStats as readStats,
   arenaHasKeyword,
   arenaPushSpellToStack,
   canCastSpellAtTarget,
@@ -43,6 +46,13 @@ import {
   arenaResolveCombat,
   arenaPassTurn,
 } from './helpers/settled';
+
+/** Tables here are set up by hand: real play works the continuous bonuses out again after every action. */
+const arenaGetEffectiveStats: typeof readStats = (state, perm) => {
+  const next = refreshStatics(state);
+  const same = next.seatOrder.flatMap((sid) => next.seats[sid].battlefield).find((p) => p.instanceId === perm.instanceId);
+  return readStats(next, same ?? perm);
+};
 
 function makePerm(
   id: string,
@@ -708,11 +718,11 @@ function runCardEffectsAudit(): void {
   assert.equal(conniveAbility!.ownTurnOnly, true, 'Ativar apenas durante seu turno');
 
   const georgiouDef = CARDS_BY_ID.get('sf_georgiou')!;
-  const endStep = parseEndStepLoseDraw(georgiouDef);
+  const georgiouScript = getCardScripts(georgiouDef);
   assert.deepEqual(
-    endStep,
-    { lifeLoss: 3, draw: 1, createTokensIfZeroLife: 10 },
-    'Gatilho de etapa final de Georgiou deve ser registrado'
+    [parseEndStepLoseDraw(georgiouDef), georgiouScript.triggers.map((t) => t.events.map((e) => e.on)), georgiouScript.unread],
+    [null, [['END_STEP']], []],
+    'Gatilho de etapa final de Georgiou deve ser lido uma única vez, pelo leitor novo'
   );
   assert.equal(cardPreventsZeroLifeLoss(georgiouDef), true);
 
@@ -1272,8 +1282,8 @@ function runCardEffectsAudit(): void {
   const blinkCard = CARDS_BY_ID.get('sf_test-blink')!;
   assert.equal(
     getArenaSpellTargetKind(blinkCard),
-    'FRIENDLY_CREATURE',
-    'Blink deve exigir alvo em criatura própria (FRIENDLY_CREATURE)'
+    'SCRIPT',
+    'Blink deve exigir alvo, lido do próprio texto'
   );
   const baseForBlink = makeDuel();
   let blinkDuel: ArenaDuelState = {
@@ -1332,6 +1342,8 @@ function runCardEffectsAudit(): void {
   const handBeforeResto = restoDuel.seats.PLAYER.hand.length;
   restoDuel = arenaPushSpellToStack(restoDuel, 'PLAYER', 'sf_test-resto#r1');
   restoDuel = arenaResolveTopOfStack(restoDuel);
+  assert.equal(restoDuel.pendingHandReveal?.action, 'OWN_OPTION', '"you may": o jogador responde');
+  restoDuel = arenaResolveTopOfStack(arenaResolveHandReveal(restoDuel, 0));
   assert.ok(
     restoDuel.seats.PLAYER.battlefield.some((p) => p.cardId === 'sf_test-resto'),
     'Restoration Angel deve entrar em campo'
@@ -1711,7 +1723,8 @@ function runCardEffectsAudit(): void {
       seatId: 'PLAYER',
       permanentId: 'sram',
     });
-    d = arenaResolveTopOfStack(d);
+    // Sram's own cast trigger sits above the Aura.
+    while (d.stack.length > 0) d = arenaResolveTopOfStack(d);
     const aura = d.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_rancor')!;
     assert.equal(aura.attachedToPermId, 'sram', 'Rancor deve anexar à criatura alvo');
     const sram = d.seats.PLAYER.battlefield.find((p) => p.instanceId === 'sram')!;
@@ -1804,7 +1817,7 @@ function runCardEffectsAudit(): void {
     assert.ok(!d.seats.AI_1.battlefield.some((p) => p.instanceId === 'sheo'));
     assert.ok(d.seats.AI_1.exile.includes('sf_sheoldred'));
     const orPerm = d.seats.PLAYER.battlefield.find((p) => p.cardId === 'sf_oblivion-ring')!;
-    assert.equal(orPerm.exiledReturnCardId, 'sf_sheoldred');
+    assert.equal(orPerm.holding?.[0]?.cardId, 'sf_sheoldred');
 
     d = {
       ...d,
@@ -2153,8 +2166,8 @@ function runCardEffectsAudit(): void {
       },
     };
     d = arenaPushSpellToStack(d, 'PLAYER', 'sf_colossus-hammer#h1');
-    assert.equal(d.stack.length, 1);
-    d = arenaResolveTopOfStack(d);
+    assert.equal(d.stack.length, 2, 'Colossus Hammer e o gatilho de compra do Sram');
+    while (d.stack.length > 0) d = arenaResolveTopOfStack(d);
     const hammer = d.seats.PLAYER.battlefield.find(
       (p) => p.cardId === 'sf_colossus-hammer'
     )!;
@@ -2188,7 +2201,7 @@ function runCardEffectsAudit(): void {
       },
     };
     flash = arenaPushSpellToStack(flash, 'PLAYER', 'sf_colossus-hammer#h2');
-    assert.equal(flash.stack.length, 1, "Sigarda's Aid dá Flash aos Equipamentos");
+    assert.ok(flash.stack.some((i) => i.cardId.startsWith('sf_colossus-hammer')), "Sigarda's Aid dá Flash aos Equipamentos");
 
     // Sem Sigarda's Aid, conjurar Equipamento fora do Main deve falhar
     let noFlash: ArenaDuelState = {
@@ -2226,7 +2239,7 @@ function runCardEffectsAudit(): void {
         },
       };
       h = arenaPushSpellToStack(h, 'PLAYER', 'sf_colossus-hammer#h4');
-      h = arenaResolveTopOfStack(h);
+      while (h.stack.length > 0) h = arenaResolveTopOfStack(h);
       const hm = h.seats.PLAYER.battlefield.find(
         (p) => p.cardId === 'sf_colossus-hammer'
       )!;

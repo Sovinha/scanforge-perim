@@ -4,11 +4,14 @@ import { getCardRulesText } from './cardRules';
 import { getDynamicCardOracleText, getDynamicCardRecord } from './dynamicCards';
 import {
   parseAbilityCost,
+  makeScript,
   parseAbilityScript,
   splitLimits,
   type AbilityCost,
   type AbilityScript,
+  type ScriptCondition,
 } from './abilityScript';
+import { nameSourceAsTilde } from './cardScripts';
 import { parseRevealUntil } from './oracleEffects';
 
 export type ActivatedEffectKind =
@@ -64,9 +67,18 @@ export interface ParsedActivatedAbility {
   /** The whole printed cost: sacrifices, discards, counters, creatures to tap... */
   cost?: AbilityCost;
   script?: AbilityScript;
+  /** "Activate only if ...". */
+  condition?: ScriptCondition;
+  /** Used from the hand (the card is discarded) or from the graveyard, never from the battlefield. */
+  zone?: 'HAND' | 'GRAVEYARD';
+  /** Where the card itself goes to pay for it. */
+  selfCost?: 'DISCARD' | 'EXILE';
+  /** Costs {1} less for each legendary creature you control. */
+  legendDiscount?: boolean;
 }
 
 const ABILITY_CACHE = new Map<string, ParsedActivatedAbility[]>();
+const ZONE_CACHE = new Map<string, ParsedActivatedAbility[]>();
 /** Printed abilities the table can't run yet: shown to the player as such, never half-done. */
 const UNSUPPORTED_CACHE = new Map<string, Array<{ cost: string; text: string }>>();
 
@@ -85,17 +97,6 @@ function isEquipLine(line: string): boolean {
 
 function stripReminderText(text: string): string {
   return text.replace(/\([^)]*\)/g, ' ').replace(/[^\S\n]+/g, ' ').trim();
-}
-
-/** The card naming itself, by full name, short name or "this creature", becomes "~". */
-function nameSourceAsTilde(card: CardDef, text: string): string {
-  const full = [getDynamicCardRecord(card.id)?.exactName, card.name]
-    .flatMap((n) => (n ? [n.split(' //')[0].trim()] : []))
-    .flatMap((n) => [n, n.split(',')[0]])
-    .sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const name of new Set(full)) if (name.length > 2) out = out.split(name).join('~');
-  return out.replace(/\bthis (?:creature|artifact|enchantment|vehicle|equipment|land|permanent|token|aura|case|spacecraft)\b/gi, '~');
 }
 
 const N = '(?:\\d+)';
@@ -298,6 +299,10 @@ function classifyEffect(effectRaw: string): {
  * Extracts all executable non-mana, non-loyalty activated abilities from ANY MTG card
  * (both built-in catalog cards and dynamically imported Scryfall cards like Stadium Headliner).
  */
+/** Only makes mana and aims at nothing: it never waits on the stack (CR 605.3b). */
+export const isManaScript = (ability: ParsedActivatedAbility): boolean =>
+  Boolean(ability.script && ability.script.targets.length === 0 && ability.script.ops.length > 0 && ability.script.ops.every((op) => op.op === 'ADD_MANA'));
+
 export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbility[] {
   const cached = ABILITY_CACHE.get(card.id);
   if (cached) return cached;
@@ -353,7 +358,8 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
   }
 
   // Parse Oracle text lines for ANY Scryfall-imported card (e.g. Stadium Headliner, Ghost Vacuum, Soulstone Sanctuary, etc.)
-  const oracle = getDynamicCardOracleText(card.id) ?? getCardRulesText(card) ?? '';
+  // Only the face that is up; the other one is a card of its own. Bullets belong to the line above them.
+  const oracle = (getDynamicCardOracleText(card.id)?.split('\n//\n')[0] ?? getCardRulesText(card) ?? '').replace(/\n(?=•)/g, '\u0001');
   // The catalog's own wording is not always official text, so the older reader still covers it.
   const catalogText = !getDynamicCardOracleText(card.id) && !getCanonicalCardData(card.id)?.oracleText;
   if (out.length === 0 && oracle.includes(':')) {
@@ -377,26 +383,36 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       if (colonIdx <= 0 || colonIdx > 160) continue;
 
       const costPart = line.slice(0, colonIdx).trim();
-      const effectPart = line.slice(colonIdx + 1).trim();
-      if (!effectPart || isPureManaAbility(effectPart)) continue;
+      const effectPart = line.slice(colonIdx + 1).replace(/\u0001/g, '\n').trim();
+      // Mana from tapping is dealt with by the lands and mana rocks; "Sacrifice a creature: Add {C}{C}" is an ability like any other.
+      const freeMana = isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && !/\{T\}/.test(costPart);
+      if (!effectPart || (isPureManaAbility(effectPart) && !freeMana)) continue;
       // "Enchanted creature has "{T}: ..."" and "Equipped creature has ..." belong to another permanent.
       if (/["“”]/.test(costPart)) continue;
 
       const exhaust = /^exhaust — /i.test(costPart);
       const plainCost = nameSourceAsTilde(card, costPart.replace(/^[A-Z][\w' ]+ — (?=\{|[a-z])/i, ''));
       // Used from the hand or the graveyard, never from the battlefield.
-      if (/discard this card|this card from your graveyard/i.test(plainCost)) continue;
+      if (OFF_BOARD_COST.test(plainCost) || RETURNS_FROM_GRAVEYARD.test(effectPart)) {
+        if (!getZoneAbilities(card).some((a) => a.effectText === effectPart)) unsupported.push({ cost: costPart, text: effectPart });
+        continue;
+      }
       const effect = nameSourceAsTilde(card, effectPart);
       // Its own button on the table (see getTransformActivationCost and getStationThreshold).
-      if (/^transform ~/i.test(effect)) continue;
+      if (/^transform ~|\btransformed\b/i.test(effect) && (!getDynamicCardRecord(card.id)?.back || /^vorinclex/i.test(card.name))) continue;
 
       const looksLikeCost = /^(?:\{|sacrifice |pay |discard |tap |remove |exile |put |return )/i.test(plainCost);
       const cost = parseAbilityCost(plainCost);
       const legacy = classifyEffect(effectPart);
+      const level = effect.match(/^Level (\d)$/)?.[1];
       const limits = splitLimits(effect);
-      const boastsOrWaterbends = /^(?:boast|waterbend|power-up|cohort|forecast)\b/i.test(costPart);
+      // "Activate only if this creature attacked this turn and only once each turn."
+      const boast = /^boast\b/i.test(costPart);
+      const boastsOrWaterbends = /^(?:waterbend|power-up|cohort|forecast)\b/i.test(costPart);
       const exact = legacy && limits && EXACT[legacy.effectKind]?.test(limits.text) ? legacy : null;
-      const script = !exact && limits ? parseAbilityScript(limits.text) : null;
+      const script = level
+        ? makeScript([{ op: 'LEVEL', level: Number(level) }], [])
+        : !exact && limits ? parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(plainCost) }) : null;
       const loose = !exact && !script && legacy && catalogText ? legacy : null;
       const classified = exact ?? (script ? null : loose);
 
@@ -429,14 +445,17 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         powerMod: classified?.powerMod,
         toughnessMod: classified?.toughnessMod,
         keyword: classified?.keyword,
-        sorceryOnly: limits?.sorcery ?? (/activate only as a sorcery/i.test(effectPart) || undefined),
+        sorceryOnly: level ? true : limits?.sorcery ?? (/activate only as a sorcery/i.test(effectPart) || undefined),
         ownTurnOnly:
           limits?.ownTurn ??
           (/activate only during your turn|ative apenas durante o seu turno/i.test(effectPart) || undefined),
-        oncePerTurn: limits?.oncePerTurn,
+        oncePerTurn: boast || limits?.oncePerTurn,
         once: exhaust || limits?.once || undefined,
         cost,
         script: script ?? undefined,
+        condition: level ? undefined : boast
+            ? { is: 'ATTACKED_THIS_TURN' }
+            : limits?.condition,
       });
     }
   }
@@ -445,6 +464,92 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
   ABILITY_CACHE.set(card.id, out);
   return out;
 }
+
+/** Mark on a cost: {1} less for each legendary creature its player controls. */
+export const LEGEND_DISCOUNT = 'LEGEND_DISCOUNT';
+
+const OFF_BOARD_COST = /discard (?:this card|~)$|exile (?:this card|~) from your graveyard|return (?:this card|~) from your graveyard/i;
+const RETURNS_FROM_GRAVEYARD = /^return (?:this card|~) from your graveyard to /i;
+
+/** Keywords that are abilities of the card while it is in the hand or the graveyard, in plain words. */
+const ZONE_KEYWORDS: Array<[RegExp, (m: RegExpMatchArray) => { cost: string; text: string; label: string }]> = [
+  [
+    /^reinforce (\d+)—((?:\{[^}]+\})+)/i,
+    (m) => ({ cost: `${m[2]}, Discard this card`, text: `Put ${m[1] === '1' ? 'a +1/+1 counter' : `${m[1]} +1/+1 counters`} on target creature.`, label: 'Reforçar criatura' }),
+  ],
+  [
+    /^(basic land|plains|island|swamp|mountain|forest|land|artifact land|[a-z]+)cycling ((?:\{[^}]+\})+)/i,
+    (m) => ({ cost: `${m[2]}, Discard this card`, text: `Search your library for a ${m[1]} card, reveal it, put it into your hand, then shuffle.`, label: 'Reciclar por busca' }),
+  ],
+  [
+    /^scavenge ((?:\{[^}]+\})+)/i,
+    (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Put a number of +1/+1 counters on target creature equal to ~'s power. Activate only as a sorcery.", label: 'Necrofagia' }),
+  ],
+  [
+    /^embalm ((?:\{[^}]+\})+)/i,
+    (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Create a token that's a copy of ~. Activate only as a sorcery.", label: 'Embalsamar' }),
+  ],
+];
+
+/** Abilities used while the card is in the hand (Channel, Bloodrush, Reinforce) or in the graveyard. */
+export function getZoneAbilities(card: CardDef): ParsedActivatedAbility[] {
+  const cached = ZONE_CACHE.get(card.id);
+  if (cached) return cached;
+  const out: ParsedActivatedAbility[] = [];
+  const oracle = getDynamicCardOracleText(card.id)?.split('\n//\n')[0];
+  for (const line of oracle ? stripReminderText(oracle).split('\n').map((l) => l.trim()) : []) {
+    const known = ZONE_KEYWORDS.map(([rx, build]) => ({ m: line.match(rx), build })).find(({ m }) => m);
+    const at = line.indexOf(':');
+    if (!known && (at <= 0 || at > 160 || /^(?:when|whenever|at the beginning|if )/i.test(line) || /["“”]/.test(line.slice(0, at)))) continue;
+    const { cost: costText, text, label } = known
+      ? known.build(known.m!)
+      : { cost: line.slice(0, at).trim(), text: line.slice(at + 1).trim(), label: '' };
+    const plain = nameSourceAsTilde(card, costText.replace(/^[A-Z][\w' ]+ — ?(?=\{|[A-Za-z])/, '')).replace(/this card/gi, '~');
+    const legendDiscount = / ?This ability costs \{1\} less to activate for each legendary creature you control\.?/i;
+    const effect = nameSourceAsTilde(card, text.replace(legendDiscount, ''));
+    const returns = RETURNS_FROM_GRAVEYARD.test(effect);
+    if (!OFF_BOARD_COST.test(plain) && !returns) continue;
+    const fromHand = /discard ~$/i.test(plain);
+    const selfCost = fromHand ? 'DISCARD' : /exile ~ from your graveyard/i.test(plain) ? 'EXILE' : undefined;
+    const rest = plain
+      .split(/, (?:and )?/)
+      .filter((part) => !/^(?:discard ~|exile ~ from your graveyard)$/i.test(part.trim()))
+      .join(', ');
+    const cost = parseAbilityCost(rest || '{0}');
+    const limits = splitLimits(effect);
+    const script = limits && parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(rest) });
+    // Tapping or sacrificing itself makes no sense away from the battlefield: some other wording.
+    if (!cost || !script || cost.tap || cost.untap || cost.sacrificeSelf || cost.exileSelf || cost.bounceSelf || cost.removeCounters || cost.addCounters) continue;
+    if (limits.oncePerTurn || limits.once || (!selfCost && !returns)) continue;
+    out.push({
+      id: `${card.id}_zone_${out.length}`,
+      costText,
+      effectText: text,
+      shortLabel: label || (fromHand ? 'Da mão' : 'Do cemitério'),
+      manaCost: cost.mana,
+      requiresTap: false,
+      requiresSacrificeSelf: false,
+      lifeCost: cost.life,
+      effectKind: 'SCRIPT',
+      targetMode: script.target ? 'SCRIPT_TARGET' : 'NONE',
+      amount: 1,
+      sorceryOnly: limits.sorcery,
+      ownTurnOnly: limits.ownTurn,
+      cost,
+      script,
+      condition: limits.condition,
+      ...(legendDiscount.test(text) ? { legendDiscount: true } : {}),
+      zone: fromHand ? 'HAND' : 'GRAVEYARD',
+      selfCost,
+    });
+  }
+  ZONE_CACHE.set(card.id, out);
+  return out;
+}
+
+/** The ability behind an item on the stack, wherever its card was. */
+export const findActivatedAbility = (card: CardDef, id: string | undefined): ParsedActivatedAbility | undefined =>
+  parseCardActivatedAbilities(card).find((a) => a.id === id) ?? getZoneAbilities(card).find((a) => a.id === id);
 
 /** Printed abilities of this card the table can't run yet. */
 export function getUnsupportedAbilities(card: CardDef): Array<{ cost: string; text: string }> {
@@ -456,7 +561,7 @@ export function getUnsupportedAbilities(card: CardDef): Array<{ cost: string; te
  * Builds a synthetic CardDef with the ability's manaCost so `planSmartAutoTap`
  * can verify affordability and auto-tap lands cleanly!
  */
-export function makeAbilityCostCard(ability: ParsedActivatedAbility): CardDef {
+export function makeAbilityCostCard(ability: ParsedActivatedAbility, x = 0): CardDef {
   const colors: ManaColor[] = [];
   for (const raw of ability.manaCost.match(/\{([WUBRG])(?:[/P][WUBRG]?)?\}/gi) ?? []) {
     const c = raw.slice(1, 2).toUpperCase() as ManaColor;
@@ -466,10 +571,10 @@ export function makeAbilityCostCard(ability: ParsedActivatedAbility): CardDef {
     id: ability.id,
     name: ability.shortLabel,
     colors: colors.length > 0 ? colors : ['C'],
-    manaCost: ability.manaCost,
+    manaCost: ability.manaCost.replace(/\{X\}/gi, x > 0 ? `{${x}}` : ''),
     cmc: 0,
     type: 'INSTANT',
-    keywords: [],
+    keywords: ability.legendDiscount ? [LEGEND_DISCOUNT] : [],
     rulesId: 'VANILLA_KEYWORDS',
     realBrlRef: 0,
     goldPrice: 0,

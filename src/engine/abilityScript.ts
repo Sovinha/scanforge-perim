@@ -1,8 +1,11 @@
 /**
- * Strict reader for the effect and the cost of activated abilities ("{T}: Create X 1/1 red
- * Goblin creature tokens, where X is ..."). Every word has to be understood: a sentence that is
- * only partly known gives `null`, so an ability never does something its text doesn't say.
+ * Strict reader for effects and costs in official English text ("Create X 1/1 red Goblin creature
+ * tokens, where X is ..."). Every word has to be understood: a sentence that is only partly known
+ * gives `null`, so a card never does something its text doesn't say. Spells, activated and
+ * triggered abilities and loyalty abilities all use it.
  */
+
+export type Color = 'W' | 'U' | 'B' | 'R' | 'G';
 
 export interface PermFilter {
   /** Any of these card types; empty = any permanent. */
@@ -16,92 +19,329 @@ export interface PermFilter {
   blocking?: boolean;
   nonland?: boolean;
   noncreature?: boolean;
+  nonartifact?: boolean;
   nontoken?: boolean;
   token?: boolean;
   legendary?: boolean;
+  nonlegendary?: boolean;
+  basic?: boolean;
+  nonbasic?: boolean;
   /** All of these types at once ("artifact creature"). */
   allTypes?: string[];
+  /** Any of these colors. */
+  colors?: Color[];
+  notColors?: Color[];
+  colorless?: boolean;
+  multicolored?: boolean;
+  notSubtypes?: string[];
   maxPower?: number;
   minPower?: number;
-  maxMv?: number;
+  maxToughness?: number;
+  minToughness?: number;
+  maxMv?: number | 'X';
+  minMv?: number;
+  mv?: number | 'X';
   withKeyword?: string;
   withoutKeyword?: string;
+  /** Has at least one counter of this kind. */
+  counter?: ScriptCounter | 'ANY';
+  equipped?: boolean;
+  enchanted?: boolean;
+  enteredThisTurn?: boolean;
+  attackedThisTurn?: boolean;
+  /** Has no counters at all. */
+  noCounters?: boolean;
+  dealtDamage?: boolean;
+  /** Of the creature type chosen for the source; false: of any other type. */
+  chosen?: boolean;
+  /** Also has this creature type. */
+  ofType?: string;
+  /** Fits any of these ("artifact, enchantment, or nonbasic land"). */
+  anyOf?: PermFilter[];
 }
 
 export interface CardFilter {
   types: string[];
   subtypes: string[];
   basic?: boolean;
-  maxMv?: number;
+  maxMv?: number | 'X';
+  minMv?: number;
+  mv?: number | 'X';
   permanent?: boolean;
+  noncreature?: boolean;
+  nonland?: boolean;
+  legendary?: boolean;
+  colors?: Color[];
+  allTypes?: string[];
+  maxPower?: number;
+  minPower?: number;
+  /** Printed English name. */
+  name?: string;
+  multicolored?: boolean;
+  colorless?: boolean;
+  /** Artifact, legendary or Saga. */
+  historic?: boolean;
+  /** {X} in its mana cost. */
+  withX?: boolean;
+  /** Of the creature type chosen for the source. */
+  chosen?: boolean;
 }
+
+export type ScriptCounter = 'plusOne' | 'minusOne' | 'charge' | 'stun' | 'loyalty' | 'shield';
+
+export type AmountKind =
+  | 'COUNT'
+  | 'HAND'
+  | 'GRAVEYARD'
+  | 'SOURCE_POWER'
+  | 'X'
+  /** "That much": what the event was worth (damage dealt, life gained, cards drawn...). */
+  | 'EVENT'
+  | 'POWER'
+  | 'TOUGHNESS'
+  | 'MANA_VALUE'
+  | 'SACRIFICED_POWER'
+  | 'SACRIFICED_TOUGHNESS'
+  | 'SACRIFICED_MV'
+  | 'GREATEST_POWER'
+  | 'GREATEST_TOUGHNESS'
+  | 'TOTAL_POWER'
+  | 'GREATEST_MV'
+  | 'LIFE'
+  | 'COUNTERS'
+  | 'OPPONENTS'
+  | 'DEVOTION'
+  | 'DOMAIN'
+  | 'SPELLS_CAST'
+  | 'CARDS_DRAWN'
+  | 'CREATURES_DIED'
+  | 'LIFE_GAINED'
+  | 'LIFE_LOST'
+  | 'OPPONENT_HAND'
+  | 'OPPONENT_POISON'
+  | 'OPPONENT_LIFE'
+  | 'DIFFERENT_POWERS'
+  | 'GRAVEYARD_TYPES'
+  | 'COLORS'
+  /** Mana value of the card this effect revealed. */
+  | 'CARD_MV'
+  | 'COUNTERED_MV'
+  /** Different names among the permanents of `filter`. */
+  | 'DIFFERENT_NAMES'
+  /** What an earlier part of the same effect did ("for each creature destroyed this way"). */
+  | 'DONE';
 
 export type ScriptAmount =
   | number
-  | { of: 'COUNT'; filter: PermFilter; times: number }
-  | { of: 'HAND' | 'GRAVEYARD' | 'SOURCE_POWER'; times: number };
+  | {
+      of: AmountKind;
+      times: number;
+      plus?: number;
+      half?: 'UP' | 'DOWN';
+      filter?: PermFilter;
+      cards?: CardFilter;
+      ref?: ScriptRef;
+      counter?: ScriptCounter;
+      colors?: Color[];
+      /** GRAVEYARD of every player. */
+      all?: boolean;
+    };
 
-export type ScriptRef = { ref: 'SELF' } | { ref: 'TARGET' } | { ref: 'EACH'; filter: PermFilter };
-export type ScriptPlayers = 'YOU' | 'EACH_OPPONENT' | 'EACH_PLAYER' | 'TARGET';
+export type ScriptRef =
+  | { ref: 'SELF' }
+  /** Chosen targets, by their place in `AbilityScript.targets`; none = the first one. */
+  | { ref: 'TARGET'; slots?: number[] }
+  | { ref: 'EACH'; filter: PermFilter; of?: ScriptPlayers; upTo?: ScriptAmount }
+  /** The other permanent the trigger was about. */
+  | { ref: 'EVENT' }
+  /** The creature on the other side: blocked, blocking or dealt combat damage. */
+  | { ref: 'OTHER' }
+  /** What this Aura or Equipment is attached to. */
+  | { ref: 'ATTACHED' }
+  /** What an earlier part of the effect put onto the battlefield. */
+  | { ref: 'CREATED' };
+
+export type ScriptPlayers =
+  | 'YOU'
+  | 'EACH_OPPONENT'
+  | 'EACH_PLAYER'
+  /** The player the trigger was about: attacked, damaged, whose turn it is, who cast the spell. */
+  | 'EVENT'
+  /** Whoever cast the spell this effect just countered. */
+  | 'COUNTERED'
+  | { slot: number }
+  | { controllerOf: ScriptRef };
 
 export interface ScriptToken {
   power: number;
   toughness: number;
+  /** Takes the place of the printed numbers ("X/X"). */
+  size?: ScriptAmount;
   subtype: string;
   keywords: string[];
+  colors?: Color[];
   artifact?: boolean;
+  enchantment?: boolean;
+  /** Abilities of its own, in quotes on the card. */
+  text?: string;
 }
 
+export type ScriptZone = 'LIBRARY' | 'GRAVEYARD' | 'HAND' | 'ANY_GRAVEYARD' | 'OPPONENT_GRAVEYARD';
+export type ScriptDestination =
+  | 'HAND'
+  | 'BATTLEFIELD'
+  | 'BATTLEFIELD_TAPPED'
+  | 'EXILE'
+  | 'LIBRARY_BOTTOM'
+  | 'LIBRARY_TOP'
+  | 'LIBRARY_SHUFFLE'
+  | 'GRAVEYARD';
+
+export type RevealTo = 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED' | 'GRAVEYARD' | 'BOTTOM' | 'TOP';
+
 export type ScriptOp =
-  | { op: 'TOKEN'; amount: ScriptAmount; token: ScriptToken; tapped?: boolean }
-  | { op: 'ARTIFACT_TOKEN'; amount: ScriptAmount; kind: string; tapped?: boolean }
-  | { op: 'COUNTERS'; amount: ScriptAmount; counter: 'plusOne' | 'minusOne' | 'charge' | 'stun'; on: ScriptRef }
+  | { op: 'TOKEN'; amount: ScriptAmount; token: ScriptToken; tapped?: boolean; attacking?: boolean; who?: ScriptPlayers }
+  | { op: 'ARTIFACT_TOKEN'; amount: ScriptAmount; kind: string; tapped?: boolean; who?: ScriptPlayers }
+  | { op: 'COPY_TOKEN'; amount: ScriptAmount; on: ScriptRef; keywords: string[]; tapped?: boolean; attacking?: boolean; nonlegendary?: boolean }
+  | { op: 'COUNTERS'; amount: ScriptAmount; counter: ScriptCounter; on: ScriptRef }
+  | { op: 'REMOVE_COUNTERS'; amount: ScriptAmount | 'ALL'; counter: ScriptCounter; on: ScriptRef }
+  | { op: 'DOUBLE_COUNTERS'; on: ScriptRef }
   | { op: 'KEYWORD_COUNTER'; keyword: string; on: ScriptRef }
-  | { op: 'PUMP'; power: ScriptAmount; toughness: ScriptAmount; keywords: string[]; on: ScriptRef }
-  | { op: 'RESTRICT'; what: "Can't Be Blocked" | "Can't Block"; on: ScriptRef }
-  | { op: 'DRAW' | 'DISCARD' | 'MILL' | 'GAIN_LIFE' | 'LOSE_LIFE'; amount: ScriptAmount; who: ScriptPlayers }
-  | { op: 'DAMAGE'; amount: ScriptAmount; to: ScriptPlayers | ScriptRef }
-  | { op: 'DESTROY' | 'EXILE' | 'BOUNCE' | 'TAP' | 'UNTAP' | 'SACRIFICE'; on: ScriptRef }
-  | { op: 'FIGHT'; on: ScriptRef }
-  | { op: 'SCRY' | 'SURVEIL'; amount: number }
-  | { op: 'IMPULSE'; amount: number }
-  | { op: 'LOOK'; amount: number; rest: 'BOTTOM' | 'GRAVEYARD' }
+  | { op: 'PUMP'; power: ScriptAmount; toughness: ScriptAmount; keywords: string[]; on: ScriptRef; forever?: boolean }
+  | { op: 'SWITCH_PT'; on: ScriptRef }
+  | { op: 'DOUBLE_POWER'; on: ScriptRef; toughness?: boolean }
+  | { op: 'SET_BASE'; power: ScriptAmount; toughness: ScriptAmount; on: ScriptRef; keywords: string[] }
+  | { op: 'LOSE_KEYWORDS'; keywords: string[] | 'ALL'; on: ScriptRef }
+  | { op: 'RESTRICT'; what: string; on: ScriptRef }
+  | { op: 'DRAW' | 'DISCARD' | 'MILL' | 'GAIN_LIFE' | 'LOSE_LIFE'; amount: ScriptAmount; who: ScriptPlayers; random?: boolean }
+  | { op: 'DISCARD_HAND'; who: ScriptPlayers }
+  | { op: 'SET_LIFE'; amount: ScriptAmount; who: ScriptPlayers }
+  | { op: 'POISON' | 'ENERGY'; amount: ScriptAmount; who: ScriptPlayers }
+  /** Look at a hand and take a card from it. */
+  | { op: 'TAKE_FROM_HAND'; who: ScriptPlayers; filter: CardFilter; to: 'GRAVEYARD' | 'EXILE' | 'NOWHERE' }
+  | { op: 'DAMAGE'; amount: ScriptAmount; to: ScriptPlayers | ScriptRef | 'ANY'; slots?: number[]; by?: ScriptRef; exileIfDies?: boolean }
+  | { op: 'DESTROY' | 'EXILE' | 'BOUNCE' | 'TAP' | 'UNTAP' | 'SACRIFICE' | 'REGENERATE' | 'GOAD' | 'PHASE_OUT' | 'REMOVE_FROM_COMBAT'; on: ScriptRef; noRegen?: boolean }
+  | { op: 'TUCK'; to: 'TOP' | 'BOTTOM' | 'SHUFFLE'; on: ScriptRef }
+  | { op: 'BLINK'; on: ScriptRef; later?: boolean; tapped?: boolean; yours?: boolean }
+  | { op: 'EXILE_UNTIL_LEAVES'; on: ScriptRef }
+  | { op: 'LEAVE_AT_END'; to: 'SACRIFICE' | 'EXILE' | 'HAND'; on: ScriptRef }
+  | { op: 'GAIN_CONTROL'; who?: ScriptPlayers; on: ScriptRef; until: 'TURN' | 'FOREVER' | 'SOURCE' }
+  | { op: 'FIGHT'; on: ScriptRef; by?: ScriptRef; biteOnly?: boolean }
+  | { op: 'ATTACH'; on: ScriptRef; what?: ScriptRef }
+  /** Gives up permanents of their choice: sacrificed, or returned to hand. */
+  | { op: 'EDICT'; who: ScriptPlayers; filter: PermFilter; amount: ScriptAmount; to?: 'HAND' }
+  | { op: 'SCRY' | 'SURVEIL'; amount: ScriptAmount }
+  | { op: 'IMPULSE'; amount: ScriptAmount; until?: 'NEXT_TURN' }
+  | { op: 'LOOK'; amount: ScriptAmount; rest: 'BOTTOM' | 'GRAVEYARD'; take?: number; filter?: CardFilter; to?: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'; all?: boolean }
   | {
       op: 'MOVE_CARD';
-      from: 'LIBRARY' | 'GRAVEYARD' | 'HAND' | 'ANY_GRAVEYARD';
-      to: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED' | 'EXILE' | 'LIBRARY_BOTTOM';
+      from: ScriptZone;
+      to: ScriptDestination;
       filter: CardFilter;
-      amount: number;
+      amount: ScriptAmount;
       optional?: boolean;
+      /** "Search your library and/or graveyard". */
+      orGraveyard?: boolean;
+      /** Everything that fits, without choosing. */
+      all?: boolean;
+      /** Shares a basic land type with what this effect already put into play. */
+      like?: boolean;
+      who?: ScriptPlayers;
+      keywords?: string[];
     }
+  | { op: 'RETURN_SELF'; to: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'; counters?: number; counter?: ScriptCounter }
   | { op: 'EXILE_GRAVEYARD'; who: ScriptPlayers }
-  | { op: 'ANIMATE'; power?: number; toughness?: number; keywords: string[] }
-  | { op: 'ADAPT'; amount: number }
-  | { op: 'PROLIFERATE' };
+  | { op: 'EXILE_TOP'; amount: ScriptAmount; who: ScriptPlayers }
+  | { op: 'SHUFFLE'; who: ScriptPlayers }
+  | { op: 'WHEEL'; who: ScriptPlayers; into: 'LIBRARY' | 'GRAVEYARD'; draw: ScriptAmount }
+  | { op: 'ANIMATE'; power?: ScriptAmount; toughness?: ScriptAmount; keywords: string[]; on?: ScriptRef; forever?: boolean }
+  | { op: 'ADAPT' | 'MONSTROSITY' | 'BOLSTER' | 'AMASS' | 'DISCOVER' | 'CASCADE'; amount: ScriptAmount }
+  | { op: 'EXTRA_TURN'; who?: ScriptPlayers }
+  | { op: 'PROLIFERATE' | 'POPULATE' | 'EXTRA_COMBAT' | 'FOG' | 'WIN' | 'EXTRA_LAND' }
+  | { op: 'EXPLORE' | 'CONNIVE'; on: ScriptRef; amount?: ScriptAmount }
+  | { op: 'PREVENT'; on: ScriptRef | 'YOU' }
+  | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH' }
+  | { op: 'LOSE_GAME'; who: ScriptPlayers }
+  /** Waits for a step that comes later. */
+  | { op: 'DELAY'; at: 'UPKEEP' | 'YOUR_UPKEEP' | 'YOUR_MAIN' | 'YOUR_END_STEP' | 'END_STEP' | 'END_COMBAT'; then: ScriptOp[] }
+  | { op: 'FLIP'; win: ScriptOp[]; lose: ScriptOp[]; clash?: boolean }
+  | { op: 'MONARCH'; who: ScriptPlayers }
+  /** Prevents the next N damage this turn. */
+  | { op: 'SHIELD'; amount: ScriptAmount; on: ScriptRef | 'YOU' | 'ANY'; slots?: number[] }
+  | { op: 'DIES_TO_EXILE'; on: ScriptRef }
+  /** Shows the top card: `yes` when it fits, `no` when it doesn't. */
+  | { op: 'REVEAL_TOP'; filter?: CardFilter; yes: RevealTo; no: RevealTo; optional?: boolean; who?: ScriptPlayers }
+  /** The top cards go back in any order. */
+  | { op: 'ORDER_TOP'; amount: ScriptAmount }
+  /** "Divided as you choose among": each chosen target gets at least one. */
+  | { op: 'SPLIT'; what: 'DAMAGE' | 'COUNTERS'; amount: ScriptAmount; slots: number[] }
+  /** "Change the target of target spell or ability with a single target." */
+  | { op: 'RETARGET'; abilities: boolean }
+  /** Until end of turn: opponents can't cast, or your spells have flash. */
+  | { op: 'SILENCE'; filter?: 'NONCREATURE' }
+  | { op: 'FLASH_TURN' }
+  /** The card keeps what the emblem says: see `emblems` in cardScripts.ts. */
+  | { op: 'EMBLEM'; text: string }
+  | { op: 'PROTECT'; on: ScriptRef }
+  | { op: 'PEEK'; who: ScriptPlayers }
+  | { op: 'LEVEL'; level: number }
+  /** "Choose a creature type. ...": `then` is about that type. */
+  | { op: 'CHOOSE_TYPE'; then: ScriptOp[] }
+  | { op: 'FREE_CAST'; filter: CardFilter }
+  /** Exiles it and returns it with the other face up. */
+  | { op: 'RETURN_TRANSFORMED'; on: ScriptRef; yours: boolean }
+  | { op: 'FLIP_FACE'; on: ScriptRef }
+  | { op: 'COUNTER_SPELL'; filter: string; pay?: ScriptAmount; exile?: boolean; abilities?: boolean | 'ONLY'; to?: 'HAND' | 'LIBRARY_TOP'; bounce?: boolean }
+  | { op: 'COPY_SPELL'; what: 'SELF' | 'EVENT' | 'STACK'; amount: ScriptAmount }
+  | { op: 'IF'; cond: ScriptCondition; then: ScriptOp[]; else: ScriptOp[] }
+  /** "You may [pay cost]. If you do, ...": `else` runs when the player declines or can't pay. */
+  | { op: 'MAY'; cost?: AbilityCost; then: ScriptOp[]; else: ScriptOp[]; who?: ScriptPlayers; text: string }
+  | { op: 'CHOOSE'; modes: Array<{ label: string; script: AbilityScript }> };
+
+export type ScriptCondition =
+  | { is: 'COMPARE'; amount: ScriptAmount; min?: ScriptAmount; max?: ScriptAmount }
+  /** What the top card of your library is, seen as the effect runs. */
+  | { is: 'TOP_CARD'; filter: CardFilter }
+  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
+  | { is: 'MATCHES'; ref: ScriptRef; filter: PermFilter; not?: boolean }
+  | { is: 'ALL' | 'ANY'; of: ScriptCondition[] }
+  | { is: 'NOT'; of: ScriptCondition };
 
 export interface ScriptTarget {
   /** Permanent that may be chosen; absent when only players can. */
   filter?: PermFilter;
   players?: 'ANY' | 'OPPONENT';
   optional?: boolean;
+  /** Helps or harms whoever is chosen: how rivals pick by themselves. */
+  mood?: 'GOOD' | 'BAD';
 }
 
 export interface AbilityScript {
   ops: ScriptOp[];
+  targets: ScriptTarget[];
+  /** The first of `targets`, the one chosen when the spell or ability is announced. */
   target?: ScriptTarget;
 }
 
 export interface AbilityCost {
   mana: string;
   tap: boolean;
+  untap?: boolean;
   sacrificeSelf: boolean;
   exileSelf: boolean;
+  bounceSelf?: boolean;
   life: number;
+  energy?: number;
   sacrifice?: { filter: PermFilter; count: number };
+  bounce?: { filter: PermFilter; count: number };
   discard: number;
   discardFilter?: CardFilter;
-  removeCounters?: { counter: 'plusOne' | 'charge'; count: number };
+  discardHand?: boolean;
+  removeCounters?: { counter: ScriptCounter; count: number };
+  addCounters?: { counter: ScriptCounter; count: number };
   tapOthers?: { filter: PermFilter; count: number };
+  exileFromGraveyard?: { filter: CardFilter; count: number };
+  mill?: number;
 }
 
 export interface AbilityLimits {
@@ -110,37 +350,66 @@ export interface AbilityLimits {
   sorcery?: boolean;
   oncePerTurn?: boolean;
   once?: boolean;
+  condition?: ScriptCondition;
 }
 
-const NUMBERS: Record<string, number> = {
+export const NUMBERS: Record<string, number> = {
   a: 1, an: 1, one: 1, another: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fifteen: 15, twenty: 20,
 };
-const NUM = '(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|x|\\d+)';
+export const NUM = '(?:a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fifteen|twenty|x|\\d+)';
 
 const KEYWORDS = [
   'flying', 'first strike', 'double strike', 'deathtouch', 'haste', 'hexproof', 'indestructible',
-  'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'defender', 'prowess', 'shroud',
+  'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'defender', 'prowess', 'shroud', 'infect', 'wither',
+  'fear', 'intimidate', 'shadow', 'skulk', 'horsemanship', 'changeling', 'flash', 'exalted', 'persist', 'undying',
+  'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk',
+  'protection from (?:white|blue|black|red|green|artifacts|creatures|everything)',
 ];
-const KW = `(?:${KEYWORDS.join('|')})`;
-const KW_LIST = `${KW}(?:(?:, and |, | and )${KW})*`;
-const titleCase = (text: string) => text.replace(/\b\w/g, (c) => c.toUpperCase());
-const keywordsOf = (list: string) => [...list.toLowerCase().matchAll(new RegExp(KW, 'g'))].map((m) => titleCase(m[0]));
+export const KW = `(?:${KEYWORDS.join('|')})`;
+export const KW_LIST = `${KW}(?:(?:, and |, | and )${KW})*`;
+export const titleCase = (text: string) => text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+export const keywordsOf = (list: string) => [...list.toLowerCase().matchAll(new RegExp(KW, 'g'))].map((m) => titleCase(m[0]));
 
 const TYPES = ['creature', 'artifact', 'enchantment', 'land', 'planeswalker', 'battle'];
 const ARTIFACT_TOKENS = ['Treasure', 'Food', 'Clue', 'Blood', 'Map', 'Junk', 'Powerstone', 'Gold', 'Lander'];
+export const COLORS: Record<string, Color> = { white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' };
+const COLOR = '(?:white|blue|black|red|green)';
 
-function singular(word: string): string {
+export function singular(word: string): string {
   if (/^elves$/i.test(word)) return 'Elf';
   if (/^(?:dwar|wol|wer?ewol)ves$/i.test(word)) return word.replace(/ves$/, 'f');
-  if (/^(?:mice|oxen|fish|sheep|merfolk|kithkin|eldrazi|samurai|plains)$/i.test(word)) {
-    return /^mice$/i.test(word) ? 'Mouse' : /^oxen$/i.test(word) ? 'Ox' : word;
+  if (/^(?:mice|oxen|fish|sheep|merfolk|kithkin|eldrazi|samurai|plains|pegasus|homunculi|cyclops|sphinxes|foxes|phyrexian|octopuses)$/i.test(word)) {
+    const odd: Record<string, string> = { mice: 'Mouse', oxen: 'Ox', homunculi: 'Homunculus', sphinxes: 'Sphinx', foxes: 'Fox', octopuses: 'Octopus' };
+    return odd[word.toLowerCase()] ?? word;
   }
-  if (/(?:allies|faeries|harpies|mercenaries|pegasi)$/i.test(word)) {
-    return /^faeries$/i.test(word) ? 'Faerie' : word.replace(/ies$/i, 'y');
+  if (/(?:allies|faeries|harpies|mercenaries|pegasi|zombies|equipment|locus|treasuries)$/i.test(word)) {
+    if (/^faeries$/i.test(word)) return 'Faerie';
+    if (/^zombies$/i.test(word)) return 'Zombie';
+    if (/^(?:equipment|locus)$/i.test(word)) return word;
+    return /^pegasi$/i.test(word) ? 'Pegasus' : word.replace(/ies$/i, 'y');
   }
   if (/(?:ss|us)$/i.test(word)) return word;
   return word.replace(/s$/, '');
 }
+
+const COUNTER_NAMES: Record<string, ScriptCounter> = {
+  '+1/+1': 'plusOne', '-1/-1': 'minusOne', stun: 'stun', loyalty: 'loyalty', shield: 'shield',
+};
+/** Counters that only their own card reads share one number on the table. */
+const OTHER_COUNTERS =
+  'charge|time|oil|story|quest|age|storage|verse|lore|page|brick|fade|ice|depletion|level|study|ki|spore|blood|bounty|growth|hatchling|omen|plan|point|rust|soul|training|wish|egg|dream|doom|gold|ingredient|knowledge|mining|music|experience|burden|landmark|luck|net|petal|plague|pressure|strife|tide|tower|velocity|wind|hour|crystal|corpse|collection|book|arrow|aim|flame|fuse|fungus|gem|glyph|hoofprint|hope|intervention|isolation|judgment|manabond|matrix|pain|phylactery|pin|polyp|scream|shell|shred|silver|sleep|slumber|spite|task|treasure|theft|trap|unity|vitality|void|vortex|winch' +
+  '|acorn|aegis|arrowhead|awakening|bait|blaze|blessing|blight|bloodstain|brain|bribery|cage|carrion|cell' +
+  '|chorus|coin|component|conqueror|contested|corruption|credit|croak|cube|currency|death|defense' +
+  '|delay|descent|despair|devotion|different|discovery|divinity|duty|echo|elixir|enlightened|eon|eyeball' +
+  '|fate|feather|feeding|fellowship|filibuster|film|fire|flood|foreshadow|fury|ghostform|harmony|healing' +
+  '|hit|hone|hourglass|hunger|impostor|incarnation|incubation|infection|influence|ingenuity|invasion|javelin' +
+  '|kick|loot|magnet|manifestation|mannequin|memory|mine|mire|muster|necrodermis|nest|night|odor|ore|palliation' +
+  '|paralyzation|peace|petrification|phyresis|plot|possession|prey|promotion|pupa|rally|rejection|reprieve' +
+  '|rev|revival|ribbon|rope|saurian|skewer|sleight|slime|soot|stash|supply|suspect|takeover|unlock|valor' +
+  '|vow|wage|wreck';
+const COUNTER = `(?:\\+1/\\+1|-1/-1|stun|loyalty|shield|${OTHER_COUNTERS})`;
+const counterOf = (word: string): ScriptCounter => COUNTER_NAMES[word.toLowerCase()] ?? 'charge';
 
 /** "other Goblins you control", "tapped creature an opponent controls", "artifact or enchantment"... */
 export function parsePermFilter(raw: string): PermFilter | null {
@@ -153,15 +422,36 @@ export function parsePermFilter(raw: string): PermFilter | null {
     apply(m);
     return true;
   };
+  text = text.replace(/^noncreature (\w+) or noncreature /i, 'noncreature $1 or ');
+  const n = (word: string): number | 'X' => (/^x$/i.test(word) ? 'X' : (NUMBERS[word.toLowerCase()] ?? Number(word)));
   for (let again = true; again; ) {
     again =
+      cut(/ (?:that aren't|that isn't|not) of the chosen type$/i, () => (filter.chosen = false)) ||
+      cut(/ of the chosen type$/i, () => (filter.chosen = true)) ||
       cut(/ you control$/i, () => (filter.controller = 'YOU')) ||
-      cut(/ (?:an opponent controls|your opponents control|you don't control|that player controls)$/i, () => (filter.controller = 'OPPONENT')) ||
+      cut(/ (?:an opponent controls|your opponents control|you don't control|that player controls|defending player controls|opponents control|each opponent controls|they control)$/i, () => (filter.controller = 'OPPONENT')) ||
+      cut(/ (?:on )?the battlefield$/i, () => undefined) ||
       cut(/ with power (\d+) or less$/i, (m) => (filter.maxPower = Number(m[1]))) ||
       cut(/ with power (\d+) or greater$/i, (m) => (filter.minPower = Number(m[1]))) ||
-      cut(/ with mana value (\d+) or less$/i, (m) => (filter.maxMv = Number(m[1]))) ||
-      cut(new RegExp(` with (${KW})$`, 'i'), (m) => (filter.withKeyword = titleCase(m[1].toLowerCase()))) ||
-      cut(new RegExp(` without (${KW})$`, 'i'), (m) => (filter.withoutKeyword = titleCase(m[1].toLowerCase())));
+      cut(/ with toughness (\d+) or less$/i, (m) => (filter.maxToughness = Number(m[1]))) ||
+      cut(/ with toughness (\d+) or greater$/i, (m) => (filter.minToughness = Number(m[1]))) ||
+      cut(/ with mana value (\d+|x) or less$/i, (m) => (filter.maxMv = n(m[1]))) ||
+      cut(/ with mana value (\d+) or greater$/i, (m) => (filter.minMv = Number(m[1]))) ||
+      cut(/ with mana value (\d+|x)$/i, (m) => (filter.mv = n(m[1]))) ||
+      cut(new RegExp(` with (?:(?:a|an|one or more) )?(${COUNTER} )?counters? on (?:it|them)$`, 'i'), (m) => (filter.counter = m[1] ? counterOf(m[1].trim()) : 'ANY')) ||
+      cut(/ that entered(?: the battlefield)? this turn$/i, () => (filter.enteredThisTurn = true)) ||
+      cut(/ that was dealt damage this turn$/i, () => (filter.dealtDamage = true)) ||
+      cut(/ that attacked this turn$/i, () => (filter.attackedThisTurn = true)) ||
+      cut(/ with no counters on (?:it|them)$/i, () => (filter.noCounters = true)) ||
+      cut(/ that(?:'s| is) (attacking|blocking|tapped|legendary)$/i, (m) => {
+        if (/attack/i.test(m[1])) filter.attacking = true;
+        else if (/block/i.test(m[1])) filter.blocking = true;
+        else if (/tap/i.test(m[1])) filter.tapped = true;
+        else filter.legendary = true;
+      }) ||
+      cut(/ that(?:'s| is) enchanted$/i, () => (filter.enchanted = true)) ||
+      cut(new RegExp(` with (${KW})$`, 'i'), (m) => (filter.withKeyword = titleCase(m[1]))) ||
+      cut(new RegExp(` without (${KW})$`, 'i'), (m) => (filter.withoutKeyword = titleCase(m[1])));
   }
   for (let again = true; again; ) {
     again =
@@ -174,23 +464,43 @@ export function parsePermFilter(raw: string): PermFilter | null {
       }) ||
       cut(/^attacking /i, () => (filter.attacking = true)) ||
       cut(/^blocking /i, () => (filter.blocking = true)) ||
-      cut(/^nonland /i, () => (filter.nonland = true)) ||
-      cut(/^noncreature /i, () => (filter.noncreature = true)) ||
-      cut(/^nontoken /i, () => (filter.nontoken = true)) ||
+      cut(/^equipped /i, () => (filter.equipped = true)) ||
+      cut(/^enchanted /i, () => (filter.enchanted = true)) ||
+      cut(/^nonland,? /i, () => (filter.nonland = true)) ||
+      cut(/^noncreature,? /i, () => (filter.noncreature = true)) ||
+      cut(/^nonartifact,? /i, () => (filter.nonartifact = true)) ||
+      cut(/^nontoken,? /i, () => (filter.nontoken = true)) ||
+      cut(/^nonlegendary,? /i, () => (filter.nonlegendary = true)) ||
+      cut(/^nonbasic /i, () => (filter.nonbasic = true)) ||
+      cut(/^basic /i, () => (filter.basic = true)) ||
+      cut(/^colorless /i, () => (filter.colorless = true)) ||
+      cut(/^multicolored /i, () => (filter.multicolored = true)) ||
+      cut(new RegExp(`^non(${COLOR}),? `, 'i'), (m) => (filter.notColors = [...(filter.notColors ?? []), COLORS[m[1].toLowerCase()]])) ||
+      cut(/^[Nn]on-([A-Z][a-z]+),? /, (m) => (filter.notSubtypes = [...(filter.notSubtypes ?? []), m[1]])) ||
+      cut(new RegExp(`^(${COLOR}(?:(?:, or |, | or | and )${COLOR})*) `, 'i'), (m) => {
+        filter.colors = [...m[1].toLowerCase().matchAll(new RegExp(COLOR, 'g'))].map((c) => COLORS[c[0]]);
+      }) ||
       cut(/^legendary /i, () => (filter.legendary = true));
   }
   if (/^permanents?$/i.test(text)) return filter;
   if (/^tokens?$/i.test(text)) return { ...filter, token: true };
-  if (/^artifact creatures?$/i.test(text)) return { ...filter, allTypes: ['artifact', 'creature'] };
-  if (/^enchantment creatures?$/i.test(text)) return { ...filter, allTypes: ['enchantment', 'creature'] };
-  const words = text.split(/, or |, and |, | and\/or | or | and /).filter(Boolean);
+  if (/^creature tokens?$/i.test(text)) return { ...filter, types: ['creature'], token: true };
+  const pair = text.match(/^(artifact|enchantment|land) (creature)s?$/i);
+  if (pair) return { ...filter, allTypes: [pair[1].toLowerCase(), 'creature'] };
+  const words = text.split(/, and\/or |, or |, and |, | and\/or | or | and /).filter(Boolean);
   if (words.length === 0) return null;
+  // "artifact, enchantment, or nonbasic land": some of the words carry their own restriction.
+  if (words.length > 1 && words.some((w) => / /.test(w) && /^(?:non|legendary |basic |tapped |untapped |attacking |blocking )/i.test(w))) {
+    const anyOf = words.map((w) => parsePermFilter(w));
+    return anyOf.every((f): f is PermFilter => f !== null) ? { ...filter, anyOf } : null;
+  }
   for (const word of words) {
     const type = TYPES.find((t) => word.toLowerCase() === t || word.toLowerCase() === `${t}s`);
     if (type) filter.types.push(type);
     else {
-      const sub = word.match(/^([A-Z][a-z]+)(?: creatures?)?$/);
-      if (!sub) return null;
+      const sub = word.match(/^([A-Z][a-z]+)(?: (?:creatures?|permanents?|tokens?|lands?|planeswalkers?|artifacts?|enchantments?))?$/);
+      if (!sub || /^(?:Each|All|Any|That|This|Those|Target|The|Card|Cards|Spell|Spells|Player|Players|Opponent|Opponents)$/.test(sub[1])) return null;
+      if (/ tokens?$/.test(word)) filter.token = true;
       filter.subtypes.push(singular(sub[1]));
     }
   }
@@ -201,307 +511,1277 @@ export function parsePermFilter(raw: string): PermFilter | null {
 export function parseCardFilter(raw: string): CardFilter | null {
   const filter: CardFilter = { types: [], subtypes: [] };
   let text = raw.trim();
-  const mv = text.match(/ with mana value (\d+) or less$/i);
-  if (mv) {
-    filter.maxMv = Number(mv[1]);
-    text = text.slice(0, -mv[0].length);
-  }
+  const n = (word: string): number | 'X' => (/^x$/i.test(word) ? 'X' : Number(word));
+  const cut = (rx: RegExp, apply: (m: RegExpMatchArray) => void): void => {
+    const m = text.match(rx);
+    if (!m) return;
+    text = text.replace(rx, '').trim();
+    apply(m);
+  };
+  cut(/ of the chosen type$/i, () => (filter.chosen = true));
+  cut(/(?:^| )with mana value (\d+|x) or less$/i, (m) => (filter.maxMv = n(m[1])));
+  cut(/(?:^| )with mana value (\d+) or greater$/i, (m) => (filter.minMv = Number(m[1])));
+  cut(/(?:^| )with mana value (\d+|x)$/i, (m) => (filter.mv = n(m[1])));
+  cut(/(?:^| )with power (\d+) or less$/i, (m) => (filter.maxPower = Number(m[1])));
+  cut(/(?:^| )with power (\d+) or greater$/i, (m) => (filter.minPower = Number(m[1])));
+  if (/^land with a basic land type$/i.test(text.replace(/ cards?(?= with)/i, ''))) return { ...filter, subtypes: ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] };
+  cut(/ with \{X\} in (?:its|their) mana costs?$/i, () => (filter.withX = true));
   text = text.replace(/ ?\bcards?$/i, '').trim();
-  if (/^basic /i.test(text)) {
-    filter.basic = true;
-    text = text.replace(/^basic /i, '');
-  }
+  cut(/^multicolored ?/i, () => (filter.multicolored = true));
+  cut(/^colorless ?/i, () => (filter.colorless = true));
+  cut(/^historic ?/i, () => (filter.historic = true));
+  cut(/^basic (?=\S)/i, () => (filter.basic = true));
+  cut(/^noncreature,? ?/i, () => (filter.noncreature = true));
+  cut(/^nonland,? ?/i, () => (filter.nonland = true));
+  cut(/^noncreature,? ?/i, () => (filter.noncreature = true));
+  cut(/^legendary ?/i, () => (filter.legendary = true));
+  cut(new RegExp(`^(${COLOR}(?:(?:, or |, | or )${COLOR})*) ?`, 'i'), (m) => {
+    filter.colors = [...m[1].toLowerCase().matchAll(new RegExp(COLOR, 'g'))].map((c) => COLORS[c[0]]);
+  });
   if (!text) return filter;
+  cut(/ permanent$/i, () => (filter.permanent = true));
   if (/^permanent$/i.test(text)) return { ...filter, permanent: true };
-  for (const word of text.split(/, or |, | or /)) {
-    const low = word.toLowerCase();
-    if ([...TYPES, 'instant', 'sorcery'].includes(low)) filter.types.push(low);
-    else if (/^[A-Z][a-z]+$/.test(word)) filter.subtypes.push(singular(word));
+  if (/^artifact creature$/i.test(text)) return { ...filter, allTypes: ['artifact', 'creature'] };
+  for (const word of text.split(/, and\/or |, or |, and |, | and\/or | or | and /)) {
+    const low = word.toLowerCase().replace(/s$/, '');
+    if ([...TYPES, 'instant'].includes(low)) filter.types.push(low);
+    else if (low === 'sorcery' || low === 'sorcerie') filter.types.push('sorcery');
+    else if (/^[A-Z][a-z]+(?: creature)?$/.test(word)) filter.subtypes.push(singular(word.split(' ')[0]));
     else return null;
   }
   return filter;
 }
 
+/** What a sentence can point back to. */
 interface Context {
-  target?: ScriptTarget;
+  targets: ScriptTarget[];
   x?: ScriptAmount;
+  /** "it", "that creature", "them". */
+  last?: ScriptRef;
+  /** "that player", "they". */
+  lastPlayer?: ScriptPlayers;
+  /** Has {X} in its cost. */
+  hasX: boolean;
+  isSpell: boolean;
+  trigger: boolean;
+  /** A card was just revealed: "its mana value" is about it. */
+  revealed?: boolean;
+  /** A spell was just countered: "its controller" is about it. */
+  countered?: boolean;
+  /** Text in quotes, kept apart while the sentence around it is read. */
+  quotes?: string[];
 }
 
-function parseCount(raw: string): ScriptAmount | null {
+export interface ReadOptions {
+  /** The cost has {X}. */
+  hasX?: boolean;
+  /** An instant or sorcery: "~" is the spell itself. */
+  isSpell?: boolean;
+  /** "it" at the start means this. */
+  subject?: ScriptRef;
+  player?: ScriptPlayers;
+  trigger?: boolean;
+}
+
+const save = (ctx: Context): Context => ({ ...ctx, targets: [...ctx.targets] });
+const restore = (ctx: Context, from: Context): null => {
+  Object.assign(ctx, from, { targets: [...from.targets] });
+  for (const key of ['x', 'last', 'lastPlayer', 'revealed', 'countered'] as const) if (from[key] === undefined) delete ctx[key];
+  return null;
+};
+
+function parseCount(raw: string, ctx: Context): ScriptAmount | null {
   const text = raw.trim();
-  if (/^cards in your hand$/i.test(text)) return { of: 'HAND', times: 1 };
-  if (/^cards in your graveyard$/i.test(text)) return { of: 'GRAVEYARD', times: 1 };
+  if (/^cards? in your hand$/i.test(text)) return { of: 'HAND', times: 1 };
+  if (/^cards? in (?:that player's|their) hand$/i.test(text)) return { of: 'OPPONENT_HAND', times: 1 };
+  if (/^cards? in target (?:opponent|player)'s hand$/i.test(text)) return parsePlayers(text.replace(/^cards? in |'s hand$/gi, ''), ctx) && { of: 'OPPONENT_HAND', times: 1 };
+  const yard = text.match(/^(.*?)cards? in (your|all|each opponent's) graveyards?$/i);
+  if (yard) {
+    const cards = parseCardFilter(yard[1]);
+    if (!cards) return null;
+    if (/opponent/i.test(yard[2])) return null;
+    return { of: 'GRAVEYARD', times: 1, ...(yard[1].trim() ? { cards } : {}), ...(/all/i.test(yard[2]) ? { all: true } : {}) };
+  }
+  if (/^card types? among cards in your graveyard$/i.test(text)) return { of: 'GRAVEYARD_TYPES', times: 1 };
+  if (/^opponents?(?: you have)?$/i.test(text)) return { of: 'OPPONENTS', times: 1 };
+  if (/^basic land types? among lands you control$/i.test(text)) return { of: 'DOMAIN', times: 1 };
+  if (/^colors? among permanents you control$/i.test(text)) return { of: 'COLORS', times: 1 };
+  if (/^(?:spells?|other spells?) you've cast this turn$/i.test(text)) return { of: 'SPELLS_CAST', times: 1, ...(/other/i.test(text) ? { plus: -1 } : {}) };
+  if (/^cards? you've drawn this turn$/i.test(text)) return { of: 'CARDS_DRAWN', times: 1 };
+  if (/^creatures? that died this turn$/i.test(text)) return { of: 'CREATURES_DIED', times: 1 };
+  if (/^(?:creatures?|permanents?|cards?|lands?|artifacts?|nonland cards?) (?:destroyed|exiled|discarded|sacrificed|returned|put into (?:your|a) graveyard|milled|drawn|tapped) this way$/i.test(text)) return { of: 'DONE', times: 1 };
+  const counters = text.match(new RegExp(`^(${COUNTER}) counters? on (~|it|that creature|enchanted creature)$`, 'i'));
+  if (counters) {
+    const ref = parseRef(counters[2], ctx);
+    return ref && { of: 'COUNTERS', times: 1, counter: counterOf(counters[1]), ref };
+  }
+  const named = text.match(/^(.+?) with different names$/i);
+  if (named) {
+    const among = parsePermFilter(named[1]);
+    return among && { of: 'DIFFERENT_NAMES', filter: among, times: 1 };
+  }
   const filter = parsePermFilter(text);
   return filter ? { of: 'COUNT', filter, times: 1 } : null;
 }
 
-/** "the number of Goblins you control", "~'s power". */
-function parseQuantity(raw: string): ScriptAmount | null {
-  const text = raw.trim();
-  if (/^(?:~'s|its) power$/i.test(text)) return { of: 'SOURCE_POWER', times: 1 };
-  const m = text.match(/^the number of (.+)$/i);
-  return m ? parseCount(m[1]) : null;
+/** "the number of Goblins you control", "~'s power", "half your life total, rounded up". */
+function parseQuantity(raw: string, ctx: Context): ScriptAmount | null {
+  const text = raw.trim().replace(/^equal to /i, '');
+  let m: RegExpMatchArray | null;
+  if (/^(?:\d+|x)$/i.test(text)) return amountOf(text, ctx);
+  if ((m = text.match(/^(\d+|one|two|three) plus (.+)$/i)) || (m = text.match(/^(.+) plus (\d+|one|two|three)$/i))) {
+    const first = /^(?:\d+|one|two|three)$/i.test(m[1]);
+    const inner = parseQuantity(first ? m[2] : m[1], ctx);
+    const plus = NUMBERS[(first ? m[1] : m[2]).toLowerCase()] ?? Number(first ? m[1] : m[2]);
+    return inner && typeof inner !== 'number' ? { ...inner, plus: (inner.plus ?? 0) + plus } : null;
+  }
+  if ((m = text.match(/^(twice|three times) (.+)$/i))) {
+    const inner = parseQuantity(m[2], ctx);
+    return inner && typeof inner !== 'number' ? { ...inner, times: inner.times * (/twice/i.test(m[1]) ? 2 : 3) } : null;
+  }
+  if ((m = text.match(/^half (.+?),? rounded (up|down)$/i))) {
+    const inner = parseQuantity(m[1], ctx);
+    return inner && typeof inner !== 'number' ? { ...inner, half: m[2].toUpperCase() as 'UP' | 'DOWN' } : null;
+  }
+  if (/^~'s power$/i.test(text)) return { of: 'SOURCE_POWER', times: 1 };
+  if (/^(?:its|that card's|the revealed card's) mana value$/i.test(text) && ctx.revealed) return { of: 'CARD_MV', times: 1 };
+  if (/^(?:its|that spell's) mana value$/i.test(text) && ctx.countered) return { of: 'COUNTERED_MV', times: 1 };
+  if ((m = text.match(/^(its|that (?:creature|card|permanent|spell|artifact)'s|the exiled (?:creature|card)'s|the destroyed creature's|~'s|enchanted creature's|equipped creature's) (power|toughness|mana value)$/i))) {
+    const ref = /^~/.test(m[1])
+      ? ({ ref: 'SELF' } as const)
+      : /enchanted|equipped/i.test(m[1])
+        ? ({ ref: 'ATTACHED' } as const)
+        : (ctx.last ?? ({ ref: 'SELF' } as const));
+    if (ref.ref === 'SELF' && /^power$/i.test(m[2])) return { of: 'SOURCE_POWER', times: 1 };
+    return { of: /power/i.test(m[2]) ? 'POWER' : /tough/i.test(m[2]) ? 'TOUGHNESS' : 'MANA_VALUE', times: 1, ref };
+  }
+  if ((m = text.match(/^the sacrificed (?:creature|artifact|permanent)'s (power|toughness|mana value)$/i))) {
+    return { of: /power/i.test(m[1]) ? 'SACRIFICED_POWER' : /tough/i.test(m[1]) ? 'SACRIFICED_TOUGHNESS' : 'SACRIFICED_MV', times: 1 };
+  }
+  if ((m = text.match(/^the greatest (power|toughness|mana value) among (.+)$/i)) || (m = text.match(/^the (total power) of (.+)$/i))) {
+    const filter = parsePermFilter(m[2]);
+    return filter && { of: /mana/i.test(m[1]) ? 'GREATEST_MV' : /^tough/i.test(m[1]) ? 'GREATEST_TOUGHNESS' : /total/i.test(m[1]) ? 'TOTAL_POWER' : 'GREATEST_POWER', times: 1, filter };
+  }
+  if (/^your life total$/i.test(text)) return { of: 'LIFE', times: 1 };
+  if (/^(?:the (?:amount of )?(?:damage|life)[^,.]*(?:dealt|gained|lost)[^,.]*|that (?:much|many|damage))$/i.test(text)) {
+    if (/this turn/i.test(text)) return { of: /gained/i.test(text) ? 'LIFE_GAINED' : 'LIFE_LOST', times: 1 };
+    return ctx.trigger ? { of: 'EVENT', times: 1 } : { of: 'DONE', times: 1 };
+  }
+  if ((m = text.match(new RegExp(`^your devotion to (${COLOR})(?: and (?:to )?(${COLOR}))?$`, 'i')))) {
+    return { of: 'DEVOTION', times: 1, colors: [m[1], m[2]].filter(Boolean).map((c) => COLORS[c.toLowerCase()]) };
+  }
+  m = text.match(/^the (?:total )?number of (.+)$/i);
+  return m ? parseCount(m[1], ctx) : null;
 }
 
 function amountOf(word: string, ctx: Context): ScriptAmount | null {
   const low = word.toLowerCase();
-  if (low === 'x') return ctx.x ?? null;
+  if (low === 'x') return ctx.x ?? (ctx.hasX ? { of: 'X', times: 1 } : null);
   const n = NUMBERS[low] ?? Number.parseInt(low, 10);
   return Number.isFinite(n) ? n : null;
 }
 
-const fixed = (word: string, ctx: Context): number | null => {
-  const n = amountOf(word, ctx);
-  return typeof n === 'number' ? n : null;
-};
+const negate = (n: ScriptAmount): ScriptAmount =>
+  typeof n === 'number' ? -n : { ...n, times: -n.times, ...(n.plus ? { plus: -n.plus } : {}) };
 
-function setTarget(ctx: Context, target: ScriptTarget): boolean {
-  if (ctx.target) return false;
-  ctx.target = target;
-  return true;
+function addTargets(ctx: Context, target: ScriptTarget, count = 1): number[] {
+  const slots: number[] = [];
+  for (let i = 0; i < count; i += 1) {
+    ctx.targets.push(target);
+    slots.push(ctx.targets.length - 1);
+  }
+  return slots;
 }
 
-/** Who a sentence is about. Registers the ability's (single) target when it names one. */
+const PRONOUN = /^(?:it|him|her|them|they|that (?:creature|permanent|artifact|land|token|planeswalker|enchantment|vehicle)|those (?:creatures|tokens|permanents|lands|artifacts)|the (?:token|tokens|copy|creature)|each of (?:them|those creatures)|both creatures)$/i;
+
+/** Which permanents a sentence is about. Adds the targets it names. */
 function parseRef(raw: string, ctx: Context): ScriptRef | null {
-  const text = raw.trim();
-  if (text === '~') return { ref: 'SELF' };
-  if (/^(?:it|that (?:creature|permanent|artifact|land))$/i.test(text)) return { ref: ctx.target ? 'TARGET' : 'SELF' };
-  const t = text.match(/^(up to one )?(other |another )?target (.+)$/i);
+  const text = raw.trim().replace(/^each of (?=(?:up to )?(?:one|two|three|four|x)\b)/i, '').replace(/^(.+) each$/i, '$1');
+  const keep = (ref: ScriptRef | null): ScriptRef | null => {
+    if (ref) ctx.last = ref;
+    return ref;
+  };
+  if (text === '~') return keep({ ref: 'SELF' });
+  if (/^(?:~ and (?:that|the other) creature)$/i.test(text)) return null;
+  if (PRONOUN.test(text)) return ctx.last ?? (ctx.isSpell ? null : { ref: 'SELF' });
+  if (/^(?:enchanted|equipped|fortified) (?:creature|permanent|land|artifact|planeswalker)$/i.test(text)) return keep({ ref: 'ATTACHED' });
+  const either = text.match(/^one or two (other )?target (.+)$/i);
+  if (either) {
+    const filter = parsePermFilter(`${either[1] ?? ''}${either[2]}`);
+    return filter && keep({ ref: 'TARGET', slots: [...addTargets(ctx, { filter }), ...addTargets(ctx, { filter, optional: true })] });
+  }
+  const theirs = text.match(/^(?:each |all )?(.+?) (target player|target opponent) controls$/i);
+  if (theirs && !/^(?:target|up to|a|an|another) /i.test(theirs[1])) {
+    const filter = parsePermFilter(theirs[1]);
+    const of = filter && parsePlayers(theirs[2], ctx);
+    return filter && of && keep({ ref: 'EACH', filter, of });
+  }
+  const any = text.match(/^any number of (other )?target (.+)$/i);
+  if (any) {
+    const filter = parsePermFilter(`${any[1] ?? ''}${any[2]}`);
+    return filter && keep({ ref: 'TARGET', slots: addTargets(ctx, { filter, optional: true }, 6) });
+  }
+  const t = text.match(new RegExp(`^(up to (${NUM}) |(${NUM}) )?(other |another )?target (.+)$`, 'i'));
   if (t) {
-    const filter = parsePermFilter(`${t[2] ? 'other ' : ''}${t[3]}`);
-    return filter && setTarget(ctx, { filter, optional: Boolean(t[1]) || undefined }) ? { ref: 'TARGET' } : null;
+    const amount = t[1] ? amountOf(t[2] ?? t[3], ctx) : 1;
+    if (typeof amount !== 'number' || amount > 6) return null;
+    // "target creature and up to one other target creature": handled as two references by the caller.
+    if (/\btarget\b/i.test(t[5])) return null;
+    const filter = parsePermFilter(`${t[4] ? 'other ' : ''}${t[5]}`);
+    return filter && keep({ ref: 'TARGET', slots: addTargets(ctx, { filter, optional: Boolean(t[2]) || undefined }, amount) });
   }
   const each = text.match(/^(?:each|all) (.+)$/i);
   if (each) {
     const filter = parsePermFilter(each[1]);
-    return filter && { ref: 'EACH', filter };
+    if (filter && / that player controls$/i.test(each[1]) && ctx.lastPlayer) {
+      const { controller: _any, ...rest } = filter;
+      return keep({ ref: 'EACH', filter: rest, of: ctx.lastPlayer });
+    }
+    return filter && keep({ ref: 'EACH', filter });
   }
   // "Creatures you control", "Other Dragons you control": plural without an article.
-  if (/ (?:you control|your opponents control)$/i.test(text) && !/^(?:a|an|the|target) /i.test(text)) {
+  if (/ (?:you control|your opponents control|you don't control)$/i.test(text) && !/^(?:a|an|the|target|one|two|three|another|up) /i.test(text)) {
     const filter = parsePermFilter(text);
-    return filter && { ref: 'EACH', filter };
+    return filter && keep({ ref: 'EACH', filter });
+  }
+  if (/^(?:attacking|blocking) [A-Z][a-z]+s$/.test(text)) {
+    const filter = parsePermFilter(text);
+    return filter && keep({ ref: 'EACH', filter });
+  }
+  if (/^(?:attacking|blocking|nonland|other|white|black|red|blue|green)? ?creatures(?: (?:with|without) .+)?$/i.test(text)) {
+    const filter = parsePermFilter(text);
+    return filter && keep({ ref: 'EACH', filter });
   }
   return null;
 }
 
 function parsePlayers(raw: string, ctx: Context): ScriptPlayers | null {
   const text = raw.trim().toLowerCase();
+  const keep = (p: ScriptPlayers): ScriptPlayers => {
+    if (p !== 'YOU') ctx.lastPlayer = p;
+    return p;
+  };
   if (text === '' || text === 'you') return 'YOU';
-  if (text === 'each opponent') return 'EACH_OPPONENT';
-  if (text === 'each player') return 'EACH_PLAYER';
-  if (text === 'that player') return ctx.target?.players ? 'TARGET' : null;
-  if (text === 'target player') return setTarget(ctx, { players: 'ANY' }) ? 'TARGET' : null;
-  if (text === 'target opponent') return setTarget(ctx, { players: 'OPPONENT' }) ? 'TARGET' : null;
+  if (/^(?:each opponent|your opponents|each other player)$/.test(text)) return keep('EACH_OPPONENT');
+  if (text === 'each player') return keep('EACH_PLAYER');
+  if (text === 'that player' && !ctx.lastPlayer && ctx.last?.ref === 'TARGET') return keep({ controllerOf: ctx.last });
+  if (/^(?:that player|they|the player)$/.test(text) || (text === 'them' && !ctx.last)) return ctx.lastPlayer ?? null;
+  if (text === 'defending player') return ctx.trigger ? keep('EVENT') : null;
+  if (text === 'target player') return keep({ slot: addTargets(ctx, { players: 'ANY' })[0] });
+  if (text === 'target opponent') return keep({ slot: addTargets(ctx, { players: 'OPPONENT' })[0] });
+  if (/^(?:its|that (?:creature|permanent|spell|land|artifact)'s|their) (?:controller|owner)$/.test(text)) {
+    if (ctx.countered) return keep('COUNTERED');
+    return ctx.last || !ctx.isSpell ? keep({ controllerOf: ctx.last ?? { ref: 'SELF' } }) : null;
+  }
+  if (/^~'s controller$/.test(text)) return 'YOU';
+  if (/^(?:enchanted|equipped) (?:creature|permanent|land)'s controller$/.test(text)) return keep({ controllerOf: { ref: 'ATTACHED' } });
   return null;
 }
 
-function parseTokens(text: string, ctx: Context): ScriptOp | null {
-  const m = text.match(new RegExp(`^create (${NUM}) (tapped )?(.+)$`, 'i'));
+const COLORS_LIST = '(?:white|blue|black|red|green|colorless)';
+
+function parseTokens(raw: string, ctx: Context): ScriptOp[] | null {
+  let text = raw;
+  let who: ScriptPlayers | undefined;
+  const by = text.match(/^(.+?) creates? (.+)$/i);
+  if (by && !/^create /i.test(text)) {
+    const p = parsePlayers(by[1], ctx);
+    if (!p) return null;
+    who = p === 'YOU' ? undefined : p;
+    text = `create ${by[2]}`;
+  }
+  let extra: ScriptOp[] = [];
+  let attacking = false;
+  const oneOf = text.match(/^create (?:your choice of )?(a \w+ token) or (a \w+ token)$/i);
+  if (oneOf) {
+    const modes = [oneOf[1], oneOf[2]].map((t) => ({ label: t, ops: parseTokens(`create ${t}`, ctx) }));
+    if (modes.some((x) => !x.ops)) return null;
+    return [{ op: 'CHOOSE', modes: modes.map(({ label, ops }) => ({ label, script: { ops: ops!, targets: [] } })) }];
+  }
+  text = text.replace(/ (?:that's|that are) tapped and attacking(?: that (?:player|opponent)(?: or a planeswalker they control)?)?$/i, () => {
+    attacking = true;
+    return '';
+  });
+  let m = text.match(new RegExp(`^create (a token that's a copy|(${NUM}) tokens that are copies) of (.+?)(, except (?:it|the token) isn't legendary)?(?:, except (?:it|the token) has (${KW}))?$`, 'i'));
+  if (m) {
+    const on = parseRef(m[3], ctx);
+    const amount = m[2] ? amountOf(m[2], ctx) : 1;
+    if (!on || amount === null) return null;
+    ctx.last = { ref: 'CREATED' };
+    return [{ op: 'COPY_TOKEN', amount, on, keywords: m[5] ? keywordsOf(m[5]) : [], ...(m[4] ? { nonlegendary: true } : {}), ...(attacking ? { tapped: true, attacking } : {}) }];
+  }
+  m = text.match(new RegExp(`^create (${NUM}|that many) (tapped )?(.+)$`, 'i'));
   if (!m) return null;
-  const amount = amountOf(m[1], ctx);
+  let amount = /that many/i.test(m[1]) ? parseQuantity('that many', ctx) : amountOf(m[1], ctx);
+  let body = m[3];
+  const equal = m[3].match(/^(.+?) equal to (.+)$/i);
+  if (equal && /^number of /i.test(m[3])) {
+    const qty = m[3].match(/^number of (.+?tokens?(?: with .+?)?) equal to (.+)$/i);
+    if (!qty) return null;
+    amount = parseQuantity(qty[2], ctx);
+    body = qty[1];
+  }
   if (amount === null) return null;
-  const tapped = m[2] ? true : undefined;
-  const plain = m[3].match(/^(\w+) tokens?$/);
-  if (plain) return ARTIFACT_TOKENS.includes(plain[1]) ? { op: 'ARTIFACT_TOKEN', amount, kind: plain[1].toUpperCase(), tapped } : null;
-  const colors = '(?:white|blue|black|red|green|colorless)';
-  const c = m[3].match(
+  const tapped = m[2] || attacking ? true : undefined;
+  // "a Food token and a Treasure token"
+  const two = body.match(/^(\w+) token and (?:a|an|one) (tapped )?(\w+) token$/);
+  const plain = body.match(/^(\w+) tokens?$/);
+  if (two && ARTIFACT_TOKENS.includes(two[1]) && ARTIFACT_TOKENS.includes(two[3])) {
+    ctx.last = { ref: 'CREATED' };
+    return [
+      { op: 'ARTIFACT_TOKEN', amount, kind: two[1].toUpperCase(), tapped, who },
+      { op: 'ARTIFACT_TOKEN', amount: 1, kind: two[3].toUpperCase(), who },
+    ];
+  }
+  if (plain) {
+    if (!ARTIFACT_TOKENS.includes(plain[1])) return null;
+    ctx.last = { ref: 'CREATED' };
+    return [{ op: 'ARTIFACT_TOKEN', amount, kind: plain[1].toUpperCase(), tapped, who }];
+  }
+  const c = body.match(
     new RegExp(
-      `^(\\d+)/(\\d+) ${colors}(?:(?:, and |, | and )${colors})* ([A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)*) (artifact |enchantment )?creature tokens?(?: with (${KW_LIST}))?$`
+      `^(legendary )?(\\d+|X)/(\\d+|X) (${COLORS_LIST}(?:(?:, and |, | and )${COLORS_LIST})*) ([A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)*) (artifact |enchantment )?creature tokens?(?: named [A-Z][\\w ,'-]+?)?(?: with (${KW_LIST})(?= and §|$))?(?: (?:with|and) §(\\d)§)?$`
     )
   );
   if (!c) return null;
-  return {
+  const isX = c[2] === 'X' || c[3] === 'X';
+  const size = isX ? amountOf('x', ctx) : undefined;
+  if (isX && (size === null || c[2] !== c[3])) return null;
+  ctx.last = { ref: 'CREATED' };
+  const token: ScriptOp = {
     op: 'TOKEN',
     amount,
     tapped,
+    ...(attacking ? { attacking } : {}),
+    ...(who ? { who } : {}),
     token: {
-      power: Number(c[1]),
-      toughness: Number(c[2]),
-      subtype: c[3],
-      artifact: c[4]?.startsWith('artifact') || undefined,
-      keywords: c[5] ? keywordsOf(c[5]) : [],
+      power: isX ? 0 : Number(c[2]),
+      toughness: isX ? 0 : Number(c[3]),
+      ...(size !== undefined && size !== null ? { size } : {}),
+      subtype: c[5],
+      artifact: c[6]?.startsWith('artifact') || undefined,
+      enchantment: c[6]?.startsWith('enchantment') || undefined,
+      colors: [...c[4].matchAll(new RegExp(COLOR, 'g'))].map((x) => COLORS[x[0]]),
+      keywords: c[7] ? keywordsOf(c[7]) : [],
+      ...(c[8] ? { text: ctx.quotes?.[Number(c[8])] } : {}),
     },
   };
+  return [token, ...extra];
 }
 
-function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
-  let text = raw.trim().replace(/^then /i, '').replace(/^until end of turn, (.+)$/i, '$1 until end of turn');
-  if (!text) return [];
-  if (/^it's still an? [a-z]+$/i.test(text)) return [];
-  const saved = { ...ctx };
-  const undo = (): null => {
-    ctx.target = saved.target;
-    ctx.x = saved.x;
-    return null;
-  };
+const DURATION = 'until end of turn';
 
+const RESTRICTIONS: Array<[RegExp, string]> = [
+  [/^can't be blocked this turn$/i, "Can't Be Blocked"],
+  [/^can't be blocked this turn except by two or more creatures$/i, 'Menace'],
+  [/^can't block this turn$/i, "Can't Block"],
+  [/^can't attack this turn$/i, "Can't Attack"],
+  [/^can't attack or block this turn$/i, "Can't Attack|Can't Block"],
+  [/^attacks? this turn if able$/i, 'Must Attack'],
+  [/^must be blocked this turn if able$/i, 'Must Be Blocked'],
+];
+
+const CAN_SCALE = ['TOKEN', 'ARTIFACT_TOKEN', 'COPY_TOKEN', 'COUNTERS', 'DRAW', 'DISCARD', 'MILL', 'GAIN_LIFE', 'LOSE_LIFE', 'DAMAGE', 'SCRY', 'SURVEIL', 'POISON', 'ENERGY', 'EDICT', 'ADD_MANA', 'EXILE_TOP'];
+
+/** "Search your library for ..." up to the shuffle. */
+function parseSearch(text: string, ctx: Context): ScriptOp[] | null {
+  let clean = text;
+  let who: ScriptPlayers | undefined;
+  const theirs = clean.match(/^(.+?) (?:may )?search(?:es)? their library for (.+)$/i);
+  if (theirs) {
+    const p = parsePlayers(theirs[1], ctx);
+    if (!p) return null;
+    who = p;
+    clean = `search your library for ${theirs[2].replace(/\b(put|reveal|shuffle)s\b/gi, '$1')}`;
+  }
+  let m = clean.match(
+    /^search your library for (a|an|up to (?:one|two|three|four|five|six|x)|x) (.*?)cards?( with (?:mana value|power) (?:\d+|x)(?: or (?:less|greater))?| with a basic land type)?,? (?:reveal (?:it|that card|them|those cards), )?(?:and )?put (?:it|that card|them|those cards) (into your hand|onto the battlefield(?: tapped)?|into your graveyard)(?:,? then shuffle| and shuffle)$/i
+  );
+  if (m) {
+    const filter = parseCardFilter(`${m[2].trim()}${m[3] ?? ''}`);
+    const amount = amountOf(m[1].replace(/^up to /i, ''), ctx);
+    if (!filter || amount === null) return null;
+    const to = /hand/i.test(m[4]) ? 'HAND' : /graveyard/i.test(m[4]) ? 'GRAVEYARD' : /tapped/i.test(m[4]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
+    if (to.startsWith('BATTLEFIELD')) ctx.last = { ref: 'CREATED' };
+    return [{ op: 'MOVE_CARD', from: 'LIBRARY', to, filter, amount, optional: true, ...(who ? { who } : {}) }];
+  }
+  m = clean.match(/^search your library and\/or graveyard for (?:a|an) (.*?)card( with mana value \d+ or less)?(?:, reveal it,)? (?:and |then )?put it (into your hand|onto the battlefield(?: tapped)?)$/i);
+  const either = m && parseCardFilter(`${m[1].trim()}${m[2] ?? ''}`);
+  if (m && either) {
+    const to = /hand/i.test(m[3]) ? 'HAND' : /tapped/i.test(m[3]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
+    if (to !== 'HAND') ctx.last = { ref: 'CREATED' };
+    return [{ op: 'MOVE_CARD', from: 'LIBRARY', to, filter: either, amount: 1, optional: true, orGraveyard: true }];
+  }
+  m = clean.match(/^search your library( and\/or graveyard)? for a card named (.+?), (?:reveal it, )?(?:and |then )?put it (into your hand|onto the battlefield(?: tapped)?)(?:,? then shuffle)?$/i);
+  if (m) {
+    const to = /hand/i.test(m[3]) ? 'HAND' : /tapped/i.test(m[3]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
+    if (to !== 'HAND') ctx.last = { ref: 'CREATED' };
+    return [{ op: 'MOVE_CARD', from: 'LIBRARY', to, filter: { types: [], subtypes: [], name: m[2] }, amount: 1, optional: true, ...(m[1] ? { orGraveyard: true } : {}) }];
+  }
+  m = clean.match(/^search your library for (?:a|an) (.*?)card( with (?:mana value|power) (?:\d+|x)(?: or (?:less|greater))?| with a basic land type)?,(?: reveal it,)? then shuffle and put (?:it|that card|the card) on top$/i);
+  if (m) {
+    const filter = parseCardFilter(`${m[1].trim()}${m[2] ?? ''}`);
+    return filter && [{ op: 'MOVE_CARD', from: 'LIBRARY', to: 'LIBRARY_TOP', filter, amount: 1, optional: true }];
+  }
+  m = clean.match(/^search your library for an? (.+?) card and an? (.+?) card, put them onto the battlefield( tapped)?(?:, then shuffle)?$/i);
+  if (m) {
+    const [a, b] = [parseCardFilter(m[1]), parseCardFilter(m[2])];
+    const to = m[3] ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
+    return a && b && [a, b].map((filter): ScriptOp => ({ op: 'MOVE_CARD', from: 'LIBRARY', to, filter, amount: 1, optional: true }));
+  }
+  m = clean.match(/^search your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle$/i);
+  if (m) {
+    const filter: CardFilter = { types: ['land'], subtypes: [], basic: true };
+    return [
+      { op: 'MOVE_CARD', from: 'LIBRARY', to: 'BATTLEFIELD_TAPPED', filter, amount: 1, optional: true },
+      { op: 'MOVE_CARD', from: 'LIBRARY', to: 'HAND', filter, amount: 1, optional: true },
+    ];
+  }
+  return null;
+}
+
+const LANDS = 'plains|island|swamp|mountain|forest';
+
+function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
+  let text = raw
+    .trim()
+    .replace(/^then,? /i, '')
+    .replace(/^this spell (?=deals )/i, '~ ')
+    .replace(/^you (?=(?:return|put|create|exile|search|destroy|tap|untap|attach|transform|copy|counter|add) )/i, '')
+    .replace(/\b(it|they|that creature) also (?=gets?|gains?)/i, '$1 ')
+    .replace(/ until end of combat$/i, ` ${DURATION}`)
+    .replace(/^until end of turn, (.+?)(, where x is .+)?$/i, `$1 ${DURATION}$2`)
+    .replace(/^until your next turn, (.+ (?:gets?|gains?|has|have) .+)$/i, '$1 until your next turn')
+    .replace(/^(.+?) (?:instead|as well|too)$/i, '$1')
+    // "for each creature destroyed this way" needs those words.
+    .replace(/^((?!.*\b(?:for each|number of|equal to) ).+?) this way$/i, '$1')
+    .replace(/protection from each color/i, 'protection from white, protection from blue, protection from black, protection from red, and protection from green')
+    .replace(/^(.+? loses? (?:hexproof|shroud|indestructible|hexproof and shroud|hexproof and indestructible)) and can't have .+?( until end of turn)$/i, '$1$2');
+  if (!text) return [];
+  if (/^(?:it's|they're) still (?:an? )?[a-z]+$/i.test(text)) return [];
+  if (/^(?:it|they|that creature|the creature|this spell|that spell|~|(?:a|the) (?:creature|permanent)s? destroyed this way) can't be (?:regenerated|countered)$/i.test(text)) return [];
+  if (/^this ability (?:costs|triggers) /i.test(text)) return null;
+  if (/^you may choose new targets for (?:the|that) cop(?:y|ies)$/i.test(text)) return [];
+  if (/^(?:you )?(?:reveal|look at) (?:it|that card|your hand)$/i.test(text)) return [];
+  if (/^(?:if you search your library this way, |then that player )?shuffles?$/i.test(text) && !/^shuffle$/i.test(text)) return [];
+  if (/^(?:the|this) damage can't be prevented$/i.test(text)) return [];
+  const saved = save(ctx);
+  const undo = (): null => restore(ctx, saved);
+
+  const later =
+    text.match(/^(.+?) (at the beginning of the next turn's upkeep|at the beginning of your next upkeep|at the beginning of the next end step|at end of combat)$/i) ??
+    text.match(/^(at the beginning of the next turn's upkeep|at the beginning of your next upkeep|at the beginning of the next end step|at end of combat), (.+)$/i);
+  if (later) {
+    const front = /^at /i.test(later[1]) && !/^at /i.test(later[2]);
+    const [what, when] = front ? [later[2], later[1]] : [later[1], later[2]];
+    const leaves = /end step/i.test(when) ? what.match(/^(sacrifice|exile|return) (.+?)(?: to (?:its|their) owner(?:'s|s') hands?)?$/i) : null;
+    if (leaves) {
+      // Belongs to the exile before it (see `parseEffect`).
+      if (/ to the battlefield/i.test(leaves[2])) return undo();
+      const on = parseRef(leaves[2], ctx);
+      return on ? [{ op: 'LEAVE_AT_END', on, to: /^sac/i.test(leaves[1]) ? 'SACRIFICE' : /^exile/i.test(leaves[1]) ? 'EXILE' : 'HAND' }] : undo();
+    }
+    if (when) {
+      const then = parseSentence(what, ctx);
+      const at = /next turn's/i.test(when) ? 'UPKEEP' : /your next/i.test(when) ? 'YOUR_UPKEEP' : /combat/i.test(when) ? 'END_COMBAT' : 'END_STEP';
+      return then && then.length > 0 ? [{ op: 'DELAY', at, then }] : undo();
+    }
+  }
   const where = text.match(/^(.+?),? where x is (.+)$/i);
   if (where) {
-    const x = parseQuantity(where[2]);
-    if (!x) return null;
+    const x = parseQuantity(where[2], ctx);
+    if (!x) return undo();
     ctx.x = x;
     text = where[1];
   }
-  const forEach = text.match(/^(.+) for each (.+)$/i);
-  if (forEach) {
-    const count = parseCount(forEach[2]);
+  if (/^for each color among permanents you control, add one mana of that color$/i.test(text)) return [{ op: 'ADD_MANA', mana: '', amount: 1, perColor: 'EACH' }];
+  const spellBack = text.match(/^return target (.*?)spell to its owner's hand$/i);
+  if (spellBack) {
+    const ops = parseSimple(`counter target ${spellBack[1]}spell`, ctx);
+    return ops?.[0].op === 'COUNTER_SPELL' ? [{ ...ops[0], to: 'HAND', bounce: true }] : undo();
+  }
+  const eachRival = text.match(/^for each opponent, (create .+ attacking that (?:player|opponent)(?: or a planeswalker they control)?)$/i);
+  if (eachRival) {
+    const made = parseTokens(eachRival[1], ctx);
+    return made?.length === 1 && made[0].op === 'TOKEN' ? [{ ...made[0], amount: { of: 'OPPONENTS', times: 1 } }] : undo();
+  }
+  const forEach = text.match(/^(.+?) for each (.+)$/i) ?? text.match(/^for each (.+?), (.+)$/i);
+  if (forEach && !/ gets? [+-]\d+\/[+-]\d+(?: and .*)?(?: until end of turn)? for each /i.test(text)) {
+    const front = /^for each /i.test(text);
+    const countText = front ? forEach[1] : forEach[2];
+    const baseText = front ? forEach[2] : forEach[1];
+    const base = parseSimple(baseText, ctx);
+    const count = parseCount(countText, ctx);
     if (!count || typeof count === 'number') return undo();
-    const base = parseSimple(forEach[1], ctx);
-    if (!base || base.length !== 1 || !('amount' in base[0]) || typeof base[0].amount !== 'number') return undo();
-    if (!['TOKEN', 'ARTIFACT_TOKEN', 'COUNTERS', 'DRAW', 'GAIN_LIFE', 'LOSE_LIFE', 'DAMAGE'].includes(base[0].op)) return undo();
+    if (!base || base.length !== 1 || !('amount' in base[0]) || typeof base[0].amount !== 'number' || !CAN_SCALE.includes(base[0].op)) return undo();
+    // "Draw a card for each creature you control ... Those creatures gain ...".
+    if (!ctx.last && count.of === 'COUNT' && count.filter) ctx.last = { ref: 'EACH', filter: count.filter };
     return [{ ...base[0], amount: { ...count, times: base[0].amount } } as ScriptOp];
   }
+  const forEachPump = text.match(/^(.+?) gets? ([+-])(\d+)\/([+-])(\d+)(?: until end of turn)? for each (.+?)(?: until end of turn)?$/i);
+  if (forEachPump && / until end of turn/i.test(text)) {
+    const on = parseRef(forEachPump[1], ctx);
+    const count = parseCount(forEachPump[6], ctx);
+    if (!on || !count || typeof count === 'number') return undo();
+    const side = (sign: string, n: string): ScriptAmount => (Number(n) === 0 ? 0 : { ...count, times: (sign === '-' ? -1 : 1) * Number(n) });
+    return [{ op: 'PUMP', power: side(forEachPump[2], forEachPump[3]), toughness: side(forEachPump[4], forEachPump[5]), keywords: [], on }];
+  }
 
-  const one = (op: ScriptOp | null): ScriptOp[] | null => (op ? [op] : undo());
+  const one = (op: ScriptOp | null | undefined): ScriptOp[] | null => (op ? [op] : undo());
   let m: RegExpMatchArray | null;
 
-  if (/^create /i.test(text)) return one(parseTokens(text, ctx));
+  if (/^(?:create|.{2,40}? creates?) /i.test(text)) return parseTokens(text, ctx) ?? undo();
+  if (/^investigate$/i.test(text)) return [{ op: 'ARTIFACT_TOKEN', amount: 1, kind: 'CLUE' }];
+  if ((m = text.match(/^(.+?) investigates$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'ARTIFACT_TOKEN', amount: 1, kind: 'CLUE', who });
+  }
+  if (/^clash with (?:an opponent|defending player)$/i.test(text)) return [{ op: 'FLIP', win: [], lose: [], clash: true }];
+  if ((m = text.match(/^switch (.+?)'s power and toughness until end of turn$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'SWITCH_PT', on });
+  }
+  if ((m = text.match(new RegExp(`^untap up to (${NUM}) (.+)$`, 'i'))) && !/^target /i.test(m[2])) {
+    const upTo = amountOf(m[1], ctx);
+    const filter = parsePermFilter(m[2]);
+    return one(upTo !== null && filter ? { op: 'UNTAP', on: { ref: 'EACH', filter: { controller: 'YOU', ...filter, tapped: true }, upTo } } : null);
+  }
+  if ((m = text.match(/^(.+?) can attack this turn as though (?:it|they) didn't have defender$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'LOSE_KEYWORDS', on, keywords: ['Defender'] });
+  }
+  if ((m = text.match(/^(target player|target opponent|that player) gains control of (.+)$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    const on = who && parseRef(m[2], ctx);
+    return one(who && on ? { op: 'GAIN_CONTROL', who, on, until: 'FOREVER' } : null);
+  }
+  if (/^investigate twice$/i.test(text)) return [{ op: 'ARTIFACT_TOKEN', amount: 2, kind: 'CLUE' }];
+  if (/search(?:es)? (?:your|their) library/i.test(text)) return parseSearch(text, ctx) ?? undo();
 
-  if ((m = text.match(new RegExp(`^put (${NUM}) (\\+1/\\+1|-1/-1|charge|stun) counters? on (.+)$`, 'i')))) {
-    const amount = amountOf(m[1], ctx);
+  // ── Counters ──────────────────────────────────────────────────────────────────────────────
+  if ((m = text.match(new RegExp(`^put (${NUM}|that many) (additional )?(${COUNTER}) counters? on (.+)$`, 'i')))) {
+    const amount = /that many/i.test(m[1]) ? parseQuantity('that many', ctx) : amountOf(m[1], ctx);
+    const on = parseRef(m[4], ctx);
+    return one(amount !== null && on ? { op: 'COUNTERS', amount, counter: counterOf(m[3]), on } : null);
+  }
+  if ((m = text.match(new RegExp(`^put a number of (${COUNTER}) counters on (.+?) equal to (.+)$`, 'i')))) {
+    const on = parseRef(m[2], ctx);
+    const amount = on && parseQuantity(m[3], ctx);
+    return one(on && amount ? { op: 'COUNTERS', amount, counter: counterOf(m[1]), on } : null);
+  }
+  if ((m = text.match(new RegExp(`^remove (${NUM}|all) (${COUNTER}) counters? from (.+)$`, 'i')))) {
+    const amount = /all/i.test(m[1]) ? 'ALL' : amountOf(m[1], ctx);
     const on = parseRef(m[3], ctx);
-    const counter = ({ '+1/+1': 'plusOne', '-1/-1': 'minusOne', charge: 'charge', stun: 'stun' } as const)[
-      m[2].toLowerCase() as '+1/+1' | '-1/-1' | 'charge' | 'stun'
-    ];
-    return one(amount !== null && on ? { op: 'COUNTERS', amount, counter, on } : null);
+    return one(amount !== null && on ? { op: 'REMOVE_COUNTERS', amount, counter: counterOf(m[2]), on } : null);
+  }
+  if ((m = text.match(/^double the number of \+1\/\+1 counters on (.+)$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'DOUBLE_COUNTERS', on });
   }
   if ((m = text.match(new RegExp(`^put an? (${KW}) counter on (.+)$`, 'i')))) {
     const on = parseRef(m[2], ctx);
-    return one(on && { op: 'KEYWORD_COUNTER', keyword: titleCase(m[1].toLowerCase()), on });
+    return one(on && { op: 'KEYWORD_COUNTER', keyword: titleCase(m[1]), on });
   }
-  if ((m = text.match(new RegExp(`^(.+?) gets? ([+-])(\\d+|x)/([+-])(\\d+|x)(?: and gains? (${KW_LIST}))? until end of turn$`, 'i')))) {
+
+  // ── Power, toughness and abilities ────────────────────────────────────────────────────────
+  if ((m = text.match(new RegExp(`^(.+?) gets? ([+-])(\\d+|x)/([+-])(\\d+|x)(?:(?: and|,) gains? (${KW_LIST}))? until (?:end of turn|your next turn)$`, 'i'))) && !/ (?:gains?|has|have) /i.test(m[1])) {
     const on = parseRef(m[1], ctx);
     const part = (sign: string, word: string): ScriptAmount | null => {
       const n = amountOf(word, ctx);
-      if (n === null || sign === '+') return n;
-      return typeof n === 'number' ? -n : { ...n, times: -n.times };
+      return n === null || sign === '+' ? n : negate(n);
     };
     const power = part(m[2], m[3]);
     const toughness = part(m[4], m[5]);
     return one(on && power !== null && toughness !== null ? { op: 'PUMP', power, toughness, keywords: m[6] ? keywordsOf(m[6]) : [], on } : null);
   }
-  if ((m = text.match(new RegExp(`^(.+?) gains? (${KW_LIST}) until end of turn$`, 'i')))) {
+  if ((m = text.match(new RegExp(`^(.+?) (?:gains?|has|have) (${KW_LIST})(?: and gets? ([+-](?:\\d+|x))/([+-](?:\\d+|x)))?( until end of turn| until your next turn)?$`, 'i')))) {
     const on = parseRef(m[1], ctx);
-    return one(on && { op: 'PUMP', power: 0, toughness: 0, keywords: keywordsOf(m[2]), on });
+    // Without a duration it stays: "Return target creature card to the battlefield. It gains haste."
+    if (on && !m[5] && on.ref !== 'CREATED') return undo();
+    const part = (word: string | undefined): ScriptAmount | null => {
+      const n = word ? amountOf(word.slice(1), ctx) : 0;
+      return n === null || !word?.startsWith('-') ? n : negate(n);
+    };
+    const [power, toughness] = [part(m[3]), part(m[4])];
+    return one(on && power !== null && toughness !== null ? { op: 'PUMP', power, toughness, keywords: keywordsOf(m[2]), on, ...(m[5] ? {} : { forever: true }) } : null);
   }
-  if ((m = text.match(/^(.+?) can't (be blocked|block) this turn$/i))) {
+  if ((m = text.match(/^double (.+?)'s power(?: and toughness)? until end of turn$/i)) || (m = text.match(/^double the power(?: and toughness)? of (.+?) until end of turn$/i))) {
     const on = parseRef(m[1], ctx);
-    return one(on && { op: 'RESTRICT', what: /^be/i.test(m[2]) ? "Can't Be Blocked" : "Can't Block", on });
+    return one(on && { op: 'DOUBLE_POWER', on, ...(/and toughness/i.test(text) ? { toughness: true } : {}) });
   }
-  if ((m = text.match(new RegExp(`^(.*?) ?\\b(draw|discard|mill)s? (${NUM}) cards?$`, 'i')))) {
+  if ((m = text.match(new RegExp(`^(.+?) (?:has|have) base power and toughness (\\d+|x)/(\\d+|x)(?: and gains? (${KW_LIST}|all creature types))? until end of turn$`, 'i')))) {
+    const on = parseRef(m[1], ctx);
+    const power = amountOf(m[2], ctx);
+    const toughness = amountOf(m[3], ctx);
+    return one(on && power !== null && toughness !== null ? { op: 'SET_BASE', power, toughness, on, keywords: /all creature/i.test(m[4] ?? '') ? ['Changeling'] : m[4] ? keywordsOf(m[4]) : [] } : null);
+  }
+  if ((m = text.match(new RegExp(`^(.+?) loses? (all abilities|${KW_LIST}) until end of turn$`, 'i')))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'LOSE_KEYWORDS', on, keywords: /^all/i.test(m[2]) ? 'ALL' : keywordsOf(m[2]) });
+  }
+  for (const [rx, what] of RESTRICTIONS) {
+    const at = text.search(new RegExp(rx.source.slice(1), 'i'));
+    if (at < 2 || !rx.test(text.slice(at))) continue;
+    const on = parseRef(text.slice(0, at), ctx);
+    return one(on && { op: 'RESTRICT', what, on });
+  }
+  if ((m = text.match(/^(.+?) (?:doesn't|don't) untap during (?:its|their) controller(?:'s|s') next untap steps?$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'RESTRICT', what: 'Skip Untap', on });
+  }
+
+  // ── Cards and life ────────────────────────────────────────────────────────────────────────
+  if (/^(?:.+ )?discards? (?:(?:their|your) hand|all the cards in (?:their|your) hand)$/i.test(text)) {
+    const who = parsePlayers(text.replace(/ ?discards? (?:(?:their|your) hand|all the cards in (?:their|your) hand)$/i, ''), ctx);
+    return one(who && { op: 'DISCARD_HAND', who });
+  }
+  if ((m = text.match(new RegExp(`^(.*?) ?\\b(draw|discard|mill)s? (${NUM}|that many) (?:additional )?cards?( at random)?$`, 'i')))) {
     const who = parsePlayers(m[1], ctx);
-    const amount = amountOf(m[3], ctx);
+    const amount = /that many/i.test(m[3]) ? parseQuantity('that many', ctx) : amountOf(m[3], ctx);
+    return one(who && amount !== null ? { op: m[2].toUpperCase() as 'DRAW' | 'DISCARD' | 'MILL', amount, who, ...(m[4] ? { random: true } : {}) } : null);
+  }
+  if ((m = text.match(/^(.*?) ?\b(draw|discard|mill)s? cards equal to (.+)$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    const amount = parseQuantity(m[3], ctx);
     return one(who && amount !== null ? { op: m[2].toUpperCase() as 'DRAW' | 'DISCARD' | 'MILL', amount, who } : null);
   }
-  if ((m = text.match(new RegExp(`^(.*?) ?\\b(gain|lose)s? (${NUM}) life$`, 'i')))) {
+  if ((m = text.match(new RegExp(`^(.*?) ?\\b(gain|lose)s? (${NUM}|that much) life$`, 'i')))) {
     const who = parsePlayers(m[1], ctx);
-    const amount = amountOf(m[3], ctx);
+    const amount = /that much/i.test(m[3]) ? parseQuantity('that much', ctx) : amountOf(m[3], ctx);
     return one(who && amount !== null ? { op: /^gain/i.test(m[2]) ? 'GAIN_LIFE' : 'LOSE_LIFE', amount, who } : null);
   }
-  if ((m = text.match(/^(you )?(gain|lose) life equal to (.+)$/i))) {
-    const amount = parseQuantity(m[3]);
-    return one(amount !== null ? { op: /^gain/i.test(m[2]) ? 'GAIN_LIFE' : 'LOSE_LIFE', amount, who: 'YOU' } : null);
+  if ((m = text.match(/^(.*?) ?\b(gain|lose)s? life equal to (.+)$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    const amount = parseQuantity(m[3], ctx);
+    return one(who && amount !== null ? { op: /^gain/i.test(m[2]) ? 'GAIN_LIFE' : 'LOSE_LIFE', amount, who } : null);
   }
-  m = text.match(new RegExp(`^(?:~|it) deals (${NUM}) damage to (.+)$`, 'i'));
-  const equal = m ? null : text.match(/^(?:~|it) deals damage equal to (.+?) to (any target|target .+|each .+)$/i);
-  // After a target, "it" may be that target dealing the damage.
-  if ((m || equal) && ctx.target && /^it/i.test(text)) return undo();
+  if ((m = text.match(/^(.+?) loses? half (?:their|your) life,? rounded (up|down)$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'LOSE_LIFE', who, amount: { of: 'LIFE', times: 1, half: m[2].toUpperCase() as 'UP' | 'DOWN' } });
+  }
+  if ((m = text.match(/^(.+?)(?:'s|r) life total becomes (\d+)$/i))) {
+    const who = parsePlayers(m[1].toLowerCase() === 'you' ? 'you' : m[1], ctx);
+    return one(who && { op: 'SET_LIFE', who, amount: Number(m[2]) });
+  }
+  if ((m = text.match(new RegExp(`^(.*?) ?\\bgets? (${NUM}) (poison counters?|experience counters?)$`, 'i')))) {
+    const who = parsePlayers(m[1], ctx);
+    const amount = amountOf(m[2], ctx);
+    return one(who && amount !== null && /poison/i.test(m[3]) ? { op: 'POISON', amount, who } : null);
+  }
+  if ((m = text.match(/^(?:you )?get ((?:\{E\})+)$/i))) return [{ op: 'ENERGY', amount: m[1].length / 3, who: 'YOU' }];
+
+  // ── Damage ────────────────────────────────────────────────────────────────────────────────
+  m = text.match(new RegExp(`^(.+?) deals? (${NUM}|that much) damage to (.+)$`, 'i'));
+  const equal = m ? null : (text.match(/^(.+?) deals? damage equal to (.+?) to (.+)$/i) ?? text.match(/^(.+?) deals? damage to (.+?) equal to (.+)$/i));
   if (m || equal) {
-    const amount = m ? amountOf(m[1], ctx) : parseQuantity(equal![1]);
-    const to = (m ? m[2] : equal![2]).trim();
-    if (amount === null) return undo();
-    if (/^any target$/i.test(to)) {
-      return one(
-        setTarget(ctx, { filter: { types: ['creature', 'planeswalker'], subtypes: [] }, players: 'ANY' })
-          ? { op: 'DAMAGE', amount, to: 'TARGET' }
-          : null
-      );
-    }
-    const both = to.match(/^(each (?:other )?creature)(?: without flying)? and each (player|opponent)$/i);
-    if (both) {
-      const ref = parseRef(to.replace(/ and each (?:player|opponent)$/i, ''), ctx);
+    const subject = (m ?? equal!)[1];
+    const swapped = !m && / deals? damage to /i.test(text);
+    let by: ScriptRef | undefined;
+    if (!/^(?:~|it)$/i.test(subject) || (/^it$/i.test(subject) && ctx.last && ctx.last.ref !== 'SELF')) {
+      const ref = parseRef(subject, ctx);
       if (!ref) return undo();
+      by = ref;
+    }
+    if (by) ctx.last = by;
+    let amount: ScriptAmount | null = m ? (/that much/i.test(m[2]) ? parseQuantity('that much', ctx) : amountOf(m[2], ctx)) : swapped ? null : parseQuantity(equal![2], ctx);
+    const to = (m ? m[3] : swapped ? equal![2] : equal![3]).trim();
+    const done = (op: { to: ScriptPlayers | ScriptRef | 'ANY'; slots?: number[] } | null): ScriptOp[] | null => {
+      if (!op) return undo();
+      if (swapped) amount = parseQuantity(equal![3], by ? { ...ctx, last: by } : ctx);
+      return amount === null ? undo() : [{ op: 'DAMAGE', amount, ...op, ...(by ? { by } : {}) }];
+    };
+    if (!swapped && amount === null) return undo();
+    const ANY: ScriptTarget = { filter: { types: ['creature', 'planeswalker', 'battle'], subtypes: [] }, players: 'ANY' };
+    if (/^(?:any target|any other target)$/i.test(to)) {
+      const slots = addTargets(ctx, ANY);
+      ctx.last = { ref: 'TARGET', slots };
+      return done({ to: 'ANY', slots });
+    }
+    const many = to.match(/^each of (?:up to )?(one|two|three) (?:other )?targets?$/i);
+    if (many) return done({ to: 'ANY', slots: addTargets(ctx, { ...ANY, optional: / up to /i.test(to) || undefined }, NUMBERS[many[1].toLowerCase()]) });
+    const both = to.match(/^(each (?:other )?creature(?: with(?:out)? flying)?) and each (player|opponent|planeswalker)$/i);
+    if (both) {
+      const ref = parseRef(both[1], ctx);
+      if (!ref || amount === null) return undo();
       return [
         { op: 'DAMAGE', amount, to: ref },
-        { op: 'DAMAGE', amount, to: /player/i.test(both[2]) ? 'EACH_PLAYER' : 'EACH_OPPONENT' },
+        /planeswalker/i.test(both[2])
+          ? { op: 'DAMAGE', amount, to: { ref: 'EACH', filter: { types: ['planeswalker'], subtypes: [] } } }
+          : { op: 'DAMAGE', amount, to: /player/i.test(both[2]) ? 'EACH_PLAYER' : 'EACH_OPPONENT' },
       ];
     }
     const planeswalkerToo = to.match(/^target (player|opponent) or planeswalker$/i);
     if (planeswalkerToo) {
       const players = /player/i.test(planeswalkerToo[1]) ? 'ANY' : 'OPPONENT';
-      return one(setTarget(ctx, { filter: { types: ['planeswalker'], subtypes: [] }, players }) ? { op: 'DAMAGE', amount, to: 'TARGET' } : null);
+      const slots = addTargets(ctx, { filter: { types: ['planeswalker'], subtypes: [] }, players });
+      ctx.last = { ref: 'TARGET', slots };
+      ctx.lastPlayer = { slot: slots[0] };
+      return done({ to: 'ANY', slots });
     }
-    const who = parsePlayers(to, ctx) ?? parseRef(to, ctx);
-    return one(who && { op: 'DAMAGE', amount, to: who });
+    if (/^that player or that planeswalker's controller$/i.test(to) && ctx.lastPlayer) return done({ to: ctx.lastPlayer });
+    if (/^itself$/i.test(to)) return done({ to: by ?? { ref: 'SELF' } });
+    const player = parsePlayers(to, ctx);
+    if (player) return done({ to: player });
+    return done(((ref) => ref && { to: ref })(parseRef(to, ctx)));
   }
 
-  if ((m = text.match(/^exile target (.*?)cards? from (a|your) graveyard$/i))) {
-    const filter = parseCardFilter(m[1]);
-    return one(filter && { op: 'MOVE_CARD', from: /your/i.test(m[2]) ? 'GRAVEYARD' : 'ANY_GRAVEYARD', to: 'EXILE', filter, amount: 1 });
+  // ── Zones other than the battlefield ──────────────────────────────────────────────────────
+  if ((m = text.match(new RegExp(`^exile (up to )?(${NUM} )?target (.*?)cards? from (a|a single|your|an opponent's|target player's) graveyard$`, 'i')))) {
+    const filter = parseCardFilter(m[3]);
+    const amount = m[2] ? amountOf(m[2].trim(), ctx) : 1;
+    return one(
+      filter && amount !== null
+        ? { op: 'MOVE_CARD', from: /your/i.test(m[4]) ? 'GRAVEYARD' : /opponent/i.test(m[4]) ? 'OPPONENT_GRAVEYARD' : 'ANY_GRAVEYARD', to: 'EXILE', filter, amount, optional: Boolean(m[1]) || undefined }
+        : null
+    );
   }
-  if ((m = text.match(/^exile (target player|target opponent|each player|each opponent)'s graveyard$/i))) {
+  if ((m = text.match(/^exile (target player|target opponent|each player|each opponent|that player)'s graveyard$/i))) {
     const who = parsePlayers(m[1], ctx);
     return one(who && { op: 'EXILE_GRAVEYARD', who });
   }
+  if (/^exile (?:all graveyards|all cards from all graveyards)$/i.test(text)) return [{ op: 'EXILE_GRAVEYARD', who: 'EACH_PLAYER' }];
+  if ((m = text.match(new RegExp(`^(.+?) exiles? the top (?:(${NUM}) )?cards? of (?:their|your) library$`, 'i')))) {
+    const who = parsePlayers(m[1], ctx);
+    const amount = amountOf(m[2] ?? 'one', ctx);
+    return one(who && who !== 'YOU' && amount !== null ? { op: 'EXILE_TOP', who, amount } : null);
+  }
   if ((m = text.match(new RegExp(`^exile the top (?:(${NUM}) )?cards? of your library$`, 'i')))) {
-    const amount = fixed(m[1] ?? 'one', ctx);
+    const amount = amountOf(m[1] ?? 'one', ctx);
     return one(amount !== null ? { op: 'IMPULSE', amount } : null);
   }
-  if ((m = text.match(/^(?:return|put) (up to one )?(?:other )?target (.*?cards?(?: with mana value \d+ or less)?) from your graveyard (?:to|onto|into|on) (your hand|the battlefield|the battlefield tapped|the bottom of your library)$/i))) {
-    const filter = parseCardFilter(m[2]);
-    const to = /hand/i.test(m[3]) ? 'HAND' : /tapped/i.test(m[3]) ? 'BATTLEFIELD_TAPPED' : /bottom/i.test(m[3]) ? 'LIBRARY_BOTTOM' : 'BATTLEFIELD';
-    return one(filter && { op: 'MOVE_CARD', from: 'GRAVEYARD', to, filter, amount: 1, optional: Boolean(m[1]) || undefined });
-  }
-  if ((m = text.match(/^you may put an? (.*?)card from your hand onto the battlefield( tapped)?$/i))) {
-    const filter = parseCardFilter(m[1]);
-    return one(filter && { op: 'MOVE_CARD', from: 'HAND', to: m[2] ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD', filter, amount: 1, optional: true });
-  }
-
-  if ((m = text.match(/^(destroy|exile|tap|untap|sacrifice) (.+)$/i))) {
-    const on = parseRef(m[2], ctx);
-    const op = m[1].toUpperCase() as 'DESTROY' | 'EXILE' | 'TAP' | 'UNTAP' | 'SACRIFICE';
-    return one(on && !(op === 'SACRIFICE' && on.ref !== 'SELF') ? { op, on } : null);
-  }
-  if ((m = text.match(/^return (.+?) to (?:its|their) owner(?:'s|s') hands?$/i))) {
-    const on = parseRef(m[1], ctx);
-    return one(on && { op: 'BOUNCE', on });
-  }
-  if ((m = text.match(/^~ fights (.+)$/i))) {
-    const on = parseRef(m[1], ctx);
-    return one(on?.ref === 'TARGET' ? { op: 'FIGHT', on } : null);
-  }
-  if ((m = text.match(/^(scry|surveil) (\d+)$/i))) {
-    return [{ op: m[1].toUpperCase() as 'SCRY' | 'SURVEIL', amount: Number(m[2]) }];
-  }
-  if ((m = text.match(/^adapt (\d+)$/i))) return [{ op: 'ADAPT', amount: Number(m[1]) }];
-  if (/^proliferate$/i.test(text)) return [{ op: 'PROLIFERATE' }];
-  if (/^(?:~|it) becomes an artifact creature until end of turn$/i.test(text)) return [{ op: 'ANIMATE', keywords: [] }];
+  const DEST = '(your hand|their hand|its owner\'s hand|their owners\' hands|the battlefield(?: tapped)?(?: under your control)?|(?:the )?bottom of (?:your|its owner\'s|their owners\') library(?: in any order)?|(?:the )?top of (?:your|its owner\'s) library(?: in any order)?|your library|its owner\'s library|their owners\' libraries)';
+  const destination = (word: string): ScriptDestination =>
+    /hand/i.test(word) ? 'HAND' : /bottom/i.test(word) ? 'LIBRARY_BOTTOM' : /top/i.test(word) ? 'LIBRARY_TOP' : /library/i.test(word) ? 'LIBRARY_SHUFFLE' : /tapped/i.test(word) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
   if (
     (m = text.match(
       new RegExp(
-        `^(?:~|it) becomes an? (\\d+)/(\\d+) (?:(?:white|blue|black|red|green|colorless|legendary|and) |, )*(?:[A-Z][A-Za-z'-]+ )*(?:artifact |enchantment )?creature(?: with (${KW_LIST}|all creature types))?(?: in addition to its other types)? until end of turn$`
+        `^(?:return|put|shuffle) (up to )?(${NUM} )?(?:other |another )?target (.*?cards?(?: with (?:mana value|power) (?:\\d+|x)(?: or less)?)?) from (your|a|an opponent's) graveyard (?:to|onto|into|on) ${DEST}(?: with (a|an additional|two|three) \\+1/\\+1 counters? on it)?$`,
+        'i'
       )
     ))
   ) {
+    const filter = parseCardFilter(m[3]);
+    const amount = m[2] ? amountOf(m[2].trim(), ctx) : 1;
+    const to = destination(m[5]);
+    if (!filter || amount === null) return undo();
+    if (to.startsWith('BATTLEFIELD')) ctx.last = { ref: 'CREATED' };
+    const move: ScriptOp = {
+      op: 'MOVE_CARD',
+      from: /your/i.test(m[4]) ? 'GRAVEYARD' : /opponent/i.test(m[4]) ? 'OPPONENT_GRAVEYARD' : 'ANY_GRAVEYARD',
+      to,
+      filter,
+      amount,
+      optional: Boolean(m[1]) || undefined,
+    };
+    if (!m[6]) return [move];
+    return [move, { op: 'COUNTERS', counter: 'plusOne', amount: NUMBERS[m[6].split(' ')[0].toLowerCase()] ?? 1, on: { ref: 'CREATED' } }];
+  }
+  if ((m = text.match(new RegExp(`^return (${NUM}|all) (.*?cards?(?: with mana value (?:\\d+|x)(?: or less)?)?) from your graveyard to ${DEST}$`, 'i')))) {
+    const all = /^all$/i.test(m[1]);
+    const filter = parseCardFilter(m[2]);
+    const amount = all ? 99 : amountOf(m[1], ctx);
+    const to = destination(m[3]);
+    if (to.startsWith('BATTLEFIELD')) ctx.last = { ref: 'CREATED' };
+    return one(filter && amount !== null ? { op: 'MOVE_CARD', from: 'GRAVEYARD', to, filter, amount, ...(all ? { all: true } : {}) } : null);
+  }
+  if ((m = text.match(new RegExp(`^put (a|an|${NUM}|up to one|any number of) (.*?)cards?( with mana value (?:\\d+|x)(?: or less)?)? from your hand onto the battlefield( tapped)?$`, 'i')))) {
+    const filter = parseCardFilter(`${m[2].trim()}${m[3] ?? ''}`);
+    const amount = /any number/i.test(m[1]) ? 99 : amountOf(m[1].replace(/^up to /i, ''), ctx);
+    ctx.last = { ref: 'CREATED' };
+    return one(filter && amount !== null ? { op: 'MOVE_CARD', from: 'HAND', to: m[4] ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD', filter, amount, optional: true } : null);
+  }
+  if ((m = text.match(new RegExp(`^put (a|an|${NUM}) cards? from your hand on (?:the )?(top|bottom) of your library(?: in any order)?$`, 'i')))) {
+    const amount = amountOf(m[1], ctx);
+    return one(amount !== null ? { op: 'MOVE_CARD', from: 'HAND', to: /top/i.test(m[2]) ? 'LIBRARY_TOP' : 'LIBRARY_BOTTOM', filter: { types: [], subtypes: [] }, amount } : null);
+  }
+  if ((m = text.match(/^(?:return (?:~|it|this card)(?: from your graveyard)? to (your hand|its owner's hand|the battlefield(?: tapped)?)(?: under (?:your|its owner's) control)?)(?: with (a|two) ([+-]1\/[+-]1) counters? on it)?$/i)) && (!ctx.last || ctx.last.ref === 'SELF')) {
+    if (/^return ~ to its owner's hand$/i.test(text) || (/hand/i.test(m[1]) && /^return ~ to your hand$/i.test(text))) return [{ op: 'BOUNCE', on: { ref: 'SELF' } }];
+    ctx.last = { ref: 'CREATED' };
+    return [{ op: 'RETURN_SELF', to: /hand/i.test(m[1]) ? 'HAND' : /tapped/i.test(m[1]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD', ...(m[2] ? { counters: NUMBERS[m[2].toLowerCase()], ...(m[3].startsWith('-') ? { counter: 'minusOne' as const } : {}) } : {}) }];
+  }
+  if (/^(?:you )?shuffle(?: your library)?$/i.test(text)) return [{ op: 'SHUFFLE', who: 'YOU' }];
+  if ((m = text.match(/^(each player|you|target player) shuffles? (?:their|your) hand and graveyard into (?:their|your) library$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'WHEEL', who, into: 'LIBRARY', draw: 0 });
+  }
+
+  // ── Permanents ────────────────────────────────────────────────────────────────────────────
+  if ((m = text.match(/^exile (.+?),? then return (?:it|that card|them|those cards) to the battlefield( tapped)? under (your|its owner's|their owners'|their owner's) control$/i))) {
+    const on = parseRef(m[1], ctx);
+    if (!on) return undo();
+    ctx.last = { ref: 'CREATED' };
+    return [{ op: 'BLINK', on, ...(m[2] ? { tapped: true } : {}), ...(/your/i.test(m[3]) ? { yours: true } : {}) }];
+  }
+  if ((m = text.match(/^exile (.+?) until ~ leaves the battlefield$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'EXILE_UNTIL_LEAVES', on });
+  }
+  if (!/ transformed under /i.test(text) && (m = text.match(/^(destroy|exile|tap|untap|sacrifice|regenerate|goad) (.+)$/i))) {
+    const op = m[1].toUpperCase() as 'DESTROY' | 'EXILE' | 'TAP' | 'UNTAP' | 'SACRIFICE' | 'REGENERATE' | 'GOAD';
+    if (op === 'SACRIFICE') {
+      if (/^(?:~|it|them|that token|those tokens|the tokens?)$/i.test(m[2])) {
+        const on = parseRef(m[2], ctx);
+        return one(on && { op, on });
+      }
+      const s = m[2].match(new RegExp(`^(${NUM}|another) (.+)$`, 'i'));
+      const filter = s && parsePermFilter(s[2]);
+      const amount = s && amountOf(/another/i.test(s[1]) ? 'one' : s[1], ctx);
+      return one(filter && amount !== null ? { op: 'EDICT', who: 'YOU', filter: { ...filter, ...(/another/i.test(s![1]) ? { other: true } : {}) }, amount } : null);
+    }
+    const on = parseRef(m[2], ctx);
+    if (on) return [{ op, on }];
+    // "Destroy target artifact and target enchantment".
+    undo();
+    const parts = m[2].split(/(?:,? and |, )(?=(?:up to \w+ )?(?:other )?(?:another )?target )/i);
+    if (parts.length < 2) return undo();
+    const refs = parts.map((p) => parseRef(p, ctx));
+    if (refs.some((r) => !r || r.ref !== 'TARGET')) return undo();
+    const slots = refs.flatMap((r) => (r?.ref === 'TARGET' ? (r.slots ?? [0]) : []));
+    ctx.last = { ref: 'TARGET', slots };
+    return [{ op, on: { ref: 'TARGET', slots } }];
+  }
+  if ((m = text.match(/^(.+?) sacrifices? (.+?)(?: of (?:their|his or her) choice)?$/i))) {
+    const s = m[2].match(new RegExp(`^(${NUM}|another) (.+)$`, 'i'));
+    const who = s && parsePlayers(m[1], ctx);
+    const filter = s && parsePermFilter(s[2]);
+    const amount = s && amountOf(/another/i.test(s[1]) ? 'one' : s[1], ctx);
+    if (filter) delete filter.controller;
+    return one(who && filter && amount !== null ? { op: 'EDICT', who, filter, amount } : null);
+  }
+  if ((m = text.match(/^return (.+?) to (?:(?:its|their) owner(?:'s|s') hands?|your hand)$/i))) {
+    const own = m[1].match(new RegExp(`^(${NUM}|another) (.+ you control)$`, 'i'));
+    if (own) {
+      const filter = parsePermFilter(own[2]);
+      const amount = amountOf(/another/i.test(own[1]) ? 'one' : own[1], ctx);
+      return one(filter && amount !== null ? { op: 'EDICT', who: 'YOU', to: 'HAND', filter: { ...filter, ...(/another/i.test(own[1]) ? { other: true } : {}) }, amount } : null);
+    }
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'BOUNCE', on });
+  }
+  if ((m = text.match(/^put (.+?) (?:on|into) (?:the )?(top|bottom|its owner's library third from the top) of (?:its|their) owner(?:'s|s') librar(?:y|ies)$/i)) || (m = text.match(/^(?:(.+)'s owner) puts it on their choice of the (top) or bottom of their library$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'TUCK', to: /bottom/i.test(m[2]) ? 'BOTTOM' : 'TOP', on });
+  }
+  if ((m = text.match(/^(?:its owner|the owner of (.+?)) shuffles (?:it|~) into their library$/i)) || (m = text.match(/^shuffle (.+?) into (?:its owner's|their owners'|your) librar(?:y|ies)$/i))) {
+    const on = m[1] ? parseRef(m[1], ctx) : (ctx.last ?? null);
+    return one(on && { op: 'TUCK', to: 'SHUFFLE', on });
+  }
+  if ((m = text.match(/^(?:you )?gain control of (.+?)( until end of turn| for as long as you control ~| for as long as ~ remains on the battlefield)?$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'GAIN_CONTROL', on, until: !m[2] ? 'FOREVER' : /turn/i.test(m[2]) ? 'TURN' : 'SOURCE' });
+  }
+  if ((m = text.match(/^(.+?) fights? (.+)$/i))) {
+    const by = /^~$/.test(m[1]) || (/^it$/i.test(m[1]) && (!ctx.last || ctx.last.ref === 'SELF')) ? undefined : parseRef(m[1], ctx);
+    if (by === null) return undo();
+    if (/^each other$/i.test(m[2]) && by?.ref === 'TARGET' && by.slots?.length === 2) {
+      return [{ op: 'FIGHT', by: { ref: 'TARGET', slots: [by.slots[0]] }, on: { ref: 'TARGET', slots: [by.slots[1]] } }];
+    }
+    const on = parseRef(m[2], ctx);
+    return one(on?.ref === 'TARGET' ? { op: 'FIGHT', on, ...(by ? { by } : {}) } : null);
+  }
+  if ((m = text.match(/^choose (target .+)$/i))) {
+    const on = /^target (?:player|opponent)$/i.test(m[1]) ? parsePlayers(m[1], ctx) : parseRef(m[1], ctx);
+    return on ? [] : undo();
+  }
+  if ((m = text.match(/^(.+?) becomes? the monarch$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'MONARCH', who });
+  }
+  if (/^flip a coin$/i.test(text)) return [{ op: 'FLIP', win: [], lose: [] }];
+  if (
+    (m = text.match(new RegExp(`^prevent the next (${NUM}) damage that would be dealt to (.+?) this turn$`, 'i'))) ||
+    (m = text.match(new RegExp(`^prevent the next (${NUM}) damage that would be dealt this turn to (.+)$`, 'i')))
+  ) {
+    const amount = amountOf(m[1], ctx);
+    if (amount === null) return undo();
+    if (/^you$/i.test(m[2])) return [{ op: 'SHIELD', amount, on: 'YOU' }];
+    if (/^any target$/i.test(m[2])) {
+      const slots = addTargets(ctx, { filter: { types: ['creature', 'planeswalker', 'battle'], subtypes: [] }, players: 'ANY' });
+      return [{ op: 'SHIELD', amount, on: 'ANY', slots }];
+    }
+    const on = parseRef(m[2], ctx);
+    return one(on && { op: 'SHIELD', amount, on });
+  }
+  if ((m = text.match(/^exile (.+?), then return (?:it|him|her|them|that card) to the battlefield transformed under (your|its owner's|his owner's|her owner's|their owner's) control$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'RETURN_TRANSFORMED', on, yours: /your/i.test(m[2]) });
+  }
+  if ((m = text.match(/^(?:attach ~|attach it) to (.+)$/i)) && (/^attach ~/i.test(text) || !ctx.last || ctx.last.ref === 'SELF')) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'ATTACH', on });
+  }
+  if ((m = text.match(/^attach (?:it|that equipment|(target equipment(?: you control)?)) to (target .+)$/i)) && (m[1] || ctx.last)) {
+    const what = m[1] ? parseRef(m[1].replace(/equipment/i, 'Equipment'), ctx) : ctx.last;
+    const on = what && parseRef(m[2], ctx);
+    return one(on && what && { op: 'ATTACH', on, what });
+  }
+  if ((m = text.match(new RegExp(`^(.+?) deals? (${NUM}) damage divided as you choose among (.+)$`, 'i'))) || (m = text.match(new RegExp(`^(distribute) (${NUM}) \\+1/\\+1 counters among (.+)$`, 'i')))) {
+    const damage = !/^distribute$/i.test(m[1]);
+    if (damage && !/^(?:~|it|this spell)$/i.test(m[1])) return undo();
+    const total = amountOf(m[2], ctx);
+    const many = m[3].match(/^(one or two|one, two, or three|any number of|up to two|up to three) (?:target )?(.*?)(targets?|creatures?.*)$/i);
+    if (typeof total !== 'number' || !many) return undo();
+    const count = Math.min(total, 6, { 'one or two': 2, 'up to two': 2, 'one, two, or three': 3, 'up to three': 3 }[many[1].toLowerCase()] ?? 6);
+    const plain = /^targets?$/i.test(many[3]);
+    if (plain && (many[2] || !damage)) return undo();
+    const filter = plain ? { types: ['creature', 'planeswalker', 'battle'], subtypes: [] } : parsePermFilter(`${many[2]}${many[3]}`);
+    if (!filter) return undo();
+    const target: ScriptTarget = { filter, ...(plain ? { players: 'ANY' as const } : {}) };
+    const free = /^(?:up to|any)/i.test(many[1]);
+    const slots = Array.from({ length: count }, (_, i) => addTargets(ctx, i > 0 || free ? { ...target, optional: true } : target)[0]);
+    ctx.last = { ref: 'TARGET', slots };
+    return [{ op: 'SPLIT', what: damage ? 'DAMAGE' : 'COUNTERS', amount: total, slots }];
+  }
+  if ((m = text.match(/^(.+?) gains? protection from the color of your choice until end of turn$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'PROTECT', on });
+  }
+  if ((m = text.match(/^change the target of target (spell(?: or ability)?) with a single target$/i))) return [{ op: 'RETARGET', abilities: / or ability/i.test(m[1]) }];
+  if (/^you may choose new targets for target spell(?: or ability)?$/i.test(text)) return [{ op: 'RETARGET', abilities: /ability$/i.test(text) }];
+  if ((m = text.match(/^your opponents can't cast (noncreature )?spells this turn$/i))) return [{ op: 'SILENCE', ...(m[1] ? { filter: 'NONCREATURE' as const } : {}) }];
+  if (/^you may cast spells this turn as though they had flash$/i.test(text)) return [{ op: 'FLASH_TURN' }];
+  if ((m = text.match(/^put all (.*?)cards from all graveyards onto the battlefield under your control$/i))) {
+    const filter = parseCardFilter(m[1].trim());
+    return one(filter && { op: 'MOVE_CARD', from: 'ANY_GRAVEYARD', to: 'BATTLEFIELD', filter, amount: 99, all: true });
+  }
+  if ((m = text.match(new RegExp(`^counter target spell if it's (${COLOR})$`, 'i')))) return parseSimple(`counter target ${m[1]} spell`, ctx);
+  if ((m = text.match(/^(.+?) (?:phases|phase) out$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'PHASE_OUT', on });
+  }
+  if ((m = text.match(/^remove (.+?) from combat$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'REMOVE_FROM_COMBAT', on });
+  }
+  if ((m = text.match(new RegExp(`^(scry|surveil) (\\d+|x)$`, 'i')))) {
+    const amount = amountOf(m[2], ctx);
+    return one(amount !== null ? { op: m[1].toUpperCase() as 'SCRY' | 'SURVEIL', amount } : null);
+  }
+  if ((m = text.match(/^(adapt|monstrosity|bolster|discover|amass(?: zombies| orcs)?) (\d+|x)$/i))) {
+    const amount = amountOf(m[2], ctx);
+    return one(amount !== null ? { op: m[1].split(' ')[0].toUpperCase() as 'ADAPT', amount } : null);
+  }
+  if ((m = text.match(/^(.+?) (explore|connive)s?(?: (\d+))?$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: m[2].toUpperCase() as 'EXPLORE' | 'CONNIVE', on, ...(m[3] ? { amount: Number(m[3]) } : {}) });
+  }
+  if (/^proliferate$/i.test(text)) return [{ op: 'PROLIFERATE' }];
+  if (/^proliferate twice$/i.test(text)) return [{ op: 'PROLIFERATE' }, { op: 'PROLIFERATE' }];
+  if (/^populate$/i.test(text)) return [{ op: 'POPULATE' }];
+  if ((m = text.match(/^transform (.+)$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'FLIP_FACE', on });
+  }
+  if ((m = text.match(new RegExp(`^look at the top card of (your|target player's|target opponent's) library$`, 'i')))) {
+    const who = parsePlayers(/^your$/i.test(m[1]) ? 'you' : m[1].replace(/'s$/, ''), ctx);
+    return one(who && { op: 'PEEK', who });
+  }
+  if ((m = text.match(/^(target player|target opponent|that player|each opponent) reveals (?:their|his or her) hand$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'TAKE_FROM_HAND', who, filter: { types: [], subtypes: [] }, to: 'NOWHERE' });
+  }
+  if (/^(?:you )?take an extra turn after this one$/i.test(text)) return [{ op: 'EXTRA_TURN' }];
+  if ((m = text.match(/^(.+?) takes an extra turn after this one$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'EXTRA_TURN', who });
+  }
+  if (/^after this (?:main )?phase, there is an additional combat phase(?: followed by an additional main phase)?$/i.test(text)) return [{ op: 'EXTRA_COMBAT' }];
+  if (/^prevent all combat damage that would be dealt this turn$/i.test(text)) return [{ op: 'FOG' }];
+  if ((m = text.match(/^prevent all damage that would be dealt to (.+?) this turn$/i))) {
+    if (/^you$/i.test(m[1])) return [{ op: 'PREVENT', on: 'YOU' }];
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'PREVENT', on });
+  }
+  if (/^you may play an additional land this turn$/i.test(text) || /^play an additional land this turn$/i.test(text)) return [{ op: 'EXTRA_LAND' }];
+  if (/^you win the game$/i.test(text)) return [{ op: 'WIN' }];
+  if ((m = text.match(/^(.+?) loses? the game$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'LOSE_GAME', who });
+  }
+  if ((m = text.match(/^add ((?:\{[WUBRGC]\})+)$/i))) return [{ op: 'ADD_MANA', mana: m[1].toUpperCase(), amount: 1 }];
+  if ((m = text.match(/^add (one|two|three|four|five|x) mana (?:of any (?:one )?color|in any combination of colors)$/i))) {
+    const amount = amountOf(m[1], ctx);
+    return one(amount !== null ? { op: 'ADD_MANA', mana: '', amount } : null);
+  }
+  if ((m = text.match(new RegExp(`^add an amount of (\\{[WUBRGC]\\}) equal to (.+)$`, 'i')))) {
+    const amount = parseQuantity(m[2], ctx);
+    return one(amount !== null ? { op: 'ADD_MANA', mana: m[1].toUpperCase(), amount } : null);
+  }
+
+  // ── The stack ─────────────────────────────────────────────────────────────────────────────
+  if ((m = text.match(/^counter (?:target|that) ((?:[a-z, ]+? )??)(spell(?:, activated ability, or triggered ability)?|activated or triggered ability|activated ability|triggered ability)(?: (?:with mana value (?:(\d+) or less|\d+)|an opponent controls|you don't control))?$/i))) {
+    const filter = m[1].trim().toLowerCase();
+    ctx.countered = true;
+    const known = /^(?:(?:noncreature|creature|artifact|enchantment|instant|sorcery|planeswalker|white|blue|black|red|green)(?:, or | or |, | and )?)*$/;
+    if (!known.test(filter)) return undo();
+    // "with mana value N or less" and "with mana value N" are different things.
+    const exact = text.match(/ with mana value (\d+)$/i)?.[1];
+    if (exact) return [{ op: 'COUNTER_SPELL', filter: `${filter} mv=${exact}`.trim() }];
+    return [{ op: 'COUNTER_SPELL', filter: `${filter}${m[3] ? ` mv<=${m[3]}` : ''}`.trim(), ...(/ability/i.test(m[2]) ? { abilities: /spell/i.test(m[2]) ? true : ('ONLY' as const) } : {}) }];
+  }
+  if ((m = text.match(new RegExp(`^copy (target (?:instant|sorcery|instant or sorcery)(?: spell)?(?: you control)?|that spell|it|this spell|~)(?: (twice|${NUM} times))?$`, 'i')))) {
+    const what = /^target/i.test(m[1]) ? 'STACK' : /^(?:this spell|~)$/i.test(m[1]) ? 'SELF' : ctx.trigger ? 'EVENT' : 'STACK';
+    return [{ op: 'COPY_SPELL', what, amount: /twice/i.test(m[2] ?? '') ? 2 : m[2] ? (amountOf(m[2].split(' ')[0], ctx) ?? 1) : 1 }];
+  }
+
+  // ── Becoming a creature ───────────────────────────────────────────────────────────────────
+  if ((m = text.match(/^(~|it|target (?:non\w+ )?(?:artifact|land)(?: you control)?) becomes an artifact creature until end of turn$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'ANIMATE', keywords: [], ...(on.ref === 'SELF' ? {} : { on }) });
+  }
+  if (
+    (m = text.match(
+      new RegExp(
+        `^(.+?) becomes an? (\\d+|x)/(\\d+|x) (?:(?:white|blue|black|red|green|colorless|legendary|and) |, )*(?:[A-Z][A-Za-z'-]+ )*(?:artifact |enchantment )?creature(?: with (${KW_LIST}|all creature types))?(?: in addition to its other (?:types|colors and types))?( until end of turn)?$`,
+        'i'
+      )
+    ))
+  ) {
+    const on = parseRef(m[1], ctx);
+    const power = amountOf(m[2], ctx);
+    const toughness = amountOf(m[3], ctx);
+    if (!on || power === null || toughness === null) return undo();
     return [
-      { op: 'ANIMATE', power: Number(m[1]), toughness: Number(m[2]), keywords: m[3] === 'all creature types' ? ['Changeling'] : m[3] ? keywordsOf(m[3]) : [] },
+      {
+        op: 'ANIMATE',
+        power,
+        toughness,
+        keywords: /all creature types/i.test(m[4] ?? '') ? ['Changeling'] : m[4] ? keywordsOf(m[4]) : [],
+        ...(on.ref === 'SELF' ? {} : { on }),
+        ...(m[5] ? {} : { forever: true }),
+      },
     ];
   }
   return undo();
 }
 
+const LEVELS: Record<string, number> = { ...NUMBERS };
+
+/** "if you control a Dragon", "if you have 10 or less life", "if it was kicked"... without the "if". */
+export function parseCondition(raw: string, ctx: Context): ScriptCondition | null {
+  const text = raw.trim();
+  const num = (w: string) => LEVELS[w.toLowerCase()] ?? Number.parseInt(w, 10);
+  let m: RegExpMatchArray | null;
+  if (/^it's your turn$/i.test(text)) return { is: 'YOUR_TURN' };
+  if (/^it's not your turn$/i.test(text)) return { is: 'YOUR_TURN', not: true };
+  if (/^(?:this spell|~|it) was kicked$/i.test(text) || /^(?:this spell|~|it) was bargained$/i.test(text)) return { is: 'KICKED' };
+  if (/^(?:this spell|~|it) wasn't kicked$/i.test(text)) return { is: 'KICKED', not: true };
+  if (/^you control (?:a|your) commander(?: as you cast this spell)?$/i.test(text)) return { is: 'COMMANDER' };
+  if (/^you cast this spell during your main phase$/i.test(text)) return { is: 'ALL', of: [{ is: 'YOUR_TURN' }, { is: 'MAIN_PHASE' }] };
+  if ((m = text.match(/^its (power|toughness|mana value) is (\d+) or (greater|less)$/i)) && ctx.last) {
+    const filter = parsePermFilter(`permanent with ${m[1]} ${m[2]} or ${m[3]}`);
+    return filter && { is: 'MATCHES', ref: ctx.last, filter };
+  }
+  if ((m = text.match(/^an opponent has (\d+) or less life$/i))) return { is: 'COMPARE', amount: { of: 'OPPONENT_LIFE', times: 1 }, max: Number(m[1]) };
+  if (/^you attacked (?:with a creature )?this turn$/i.test(text)) return { is: 'RAID' };
+  if (/^a creature died this turn$/i.test(text)) return { is: 'MORBID' };
+  if (/^a permanent (?:you controlled )?left the battlefield (?:under your control )?this turn$/i.test(text)) return { is: 'REVOLT' };
+  if (/^you cast (?:it|~)(?: from your hand)?$/i.test(text)) return { is: 'WAS_CAST' };
+  if (/^~ is tapped$/i.test(text)) return { is: 'SOURCE_TAPPED' };
+  if (/^~ is untapped$/i.test(text)) return { is: 'SOURCE_TAPPED', not: true };
+  if (/^~ attacked this turn$/i.test(text)) return { is: 'ATTACKED_THIS_TURN' };
+  if ((m = text.match(new RegExp(`^an opponent has (${NUM}) or more poison counters$`, 'i')))) return { is: 'COMPARE', amount: { of: 'OPPONENT_POISON', times: 1 }, min: num(m[1]) };
+  if (/^you control three or more creatures with different powers$/i.test(text)) return { is: 'COMPARE', amount: { of: 'DIFFERENT_POWERS', times: 1 }, min: 3 };
+  if ((m = text.match(new RegExp(`^(${NUM}) or more (.+?) entered(?: the battlefield)? under your control this turn$`, 'i')))) {
+    const filter = parsePermFilter(m[2]);
+    return filter && { is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { ...filter, controller: 'YOU', enteredThisTurn: true } }, min: num(m[1]) };
+  }
+  if (ctx.lastPlayer && (m = text.match(new RegExp(`^that player has (${NUM}|no) (?:or (more|fewer) )?cards in (?:their )?hand$`, 'i')))) {
+    const n = /^no$/i.test(m[1]) ? 0 : num(m[1]);
+    return { is: 'COMPARE', amount: { of: 'OPPONENT_HAND', times: 1 }, ...(/more/i.test(m[2] ?? '') ? { min: n } : m[2] ? { max: n } : { min: n, max: n }) };
+  }
+  if (/^~ is attacking$/i.test(text)) return { is: 'SOURCE_ATTACKING' };
+  if (/^~ is on the battlefield$/i.test(text)) return { is: 'SOURCE_HERE' };
+  if (/^you're the monarch$/i.test(text)) return { is: 'MONARCH' };
+  if (/^no spells were cast last turn$/i.test(text)) return { is: 'NO_SPELLS_LAST_TURN' };
+  if (/^a player cast two or more spells last turn$/i.test(text)) return { is: 'TWO_SPELLS_LAST_TURN' };
+  if ((m = text.match(/^you (?:have )?(gained|lost) life this turn$/i))) return { is: 'COMPARE', amount: { of: /gain/i.test(m[1]) ? 'LIFE_GAINED' : 'LIFE_LOST', times: 1, ref: { ref: 'SELF' } }, min: 1 };
+  if ((m = text.match(new RegExp(`^you(?:'ve)? gained (\\d+) or more life this turn$`, 'i')))) return { is: 'COMPARE', amount: { of: 'LIFE_GAINED', times: 1 }, min: Number(m[1]) };
+  if (/^an opponent lost life this turn$/i.test(text)) return { is: 'COMPARE', amount: { of: 'LIFE_LOST', times: 1 }, min: 1 };
+  if ((m = text.match(new RegExp(`^you've (cast|drawn) (${NUM}) or more (?:spells|cards) this turn$`, 'i')))) return { is: 'COMPARE', amount: { of: /cast/i.test(m[1]) ? 'SPELLS_CAST' : 'CARDS_DRAWN', times: 1 }, min: num(m[2]) };
+  if (/^you've cast another spell this turn$/i.test(text)) return { is: 'COMPARE', amount: { of: 'SPELLS_CAST', times: 1 }, min: 2 };
+  if ((m = text.match(/^(?:you have|your life total is) (\d+) or (more|less|greater|fewer)(?: life)?$/i))) {
+    return { is: 'COMPARE', amount: { of: 'LIFE', times: 1 }, ...(/more|greater/i.test(m[2]) ? { min: Number(m[1]) } : { max: Number(m[1]) }) };
+  }
+  if ((m = text.match(new RegExp(`^you have (${NUM}|no) (?:or (more|fewer) )?cards in hand$`, 'i')))) {
+    const n = /^no$/i.test(m[1]) ? 0 : num(m[1]);
+    return { is: 'COMPARE', amount: { of: 'HAND', times: 1 }, ...(m[2] && /more/i.test(m[2]) ? { min: n } : m[2] ? { max: n } : { min: n, max: n }) };
+  }
+  if ((m = text.match(new RegExp(`^(?:there are )?(${NUM}) or more (.*?cards?|card types among cards) (?:are )?in your graveyard$`, 'i')))) {
+    if (/card types/i.test(m[2])) return { is: 'COMPARE', amount: { of: 'GRAVEYARD_TYPES', times: 1 }, min: num(m[1]) };
+    const amount = parseCount(`${m[2]} in your graveyard`, ctx);
+    return amount ? { is: 'COMPARE', amount, min: num(m[1]) } : null;
+  }
+  if ((m = text.match(new RegExp(`^(?:there (?:is|are)|~ has) (${NUM}|no) (?:or more )?(${COUNTER}) counters? on (?:it|~)$`, 'i')))) {
+    const n = /^no$/i.test(m[1]) ? 0 : num(m[1]);
+    return { is: 'COMPARE', amount: { of: 'COUNTERS', times: 1, counter: counterOf(m[2]), ref: { ref: 'SELF' } }, ...(n === 0 ? { max: 0 } : { min: n }) };
+  }
+  if ((m = text.match(/^~'s power is (\d+) or (greater|less)$/i))) return { is: 'COMPARE', amount: { of: 'SOURCE_POWER', times: 1 }, ...(/great/i.test(m[2]) ? { min: Number(m[1]) } : { max: Number(m[1]) }) };
+  if ((m = text.match(/^you control (?:a|an|another) (.+)$/i))) {
+    const another = /^you control another /i.test(text);
+    const filter = parsePermFilter(`${another ? 'other ' : ''}${m[1]}`);
+    return filter && { is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { ...filter, controller: 'YOU' } }, min: 1 };
+  }
+  if ((m = text.match(new RegExp(`^you control (${NUM}) or more (.+? with different names)$`, 'i')))) {
+    const amount = parseCount(m[2], ctx);
+    return amount === null ? null : { is: 'COMPARE', amount, min: num(m[1]) };
+  }
+  if ((m = text.match(new RegExp(`^you control (no|${NUM}|exactly one)(?: or (more|fewer))? (.+)$`, 'i')))) {
+    const n = /^no$/i.test(m[1]) ? 0 : /exactly/i.test(m[1]) ? 1 : num(m[1]);
+    const filter = parsePermFilter(m[3]);
+    return filter && Number.isFinite(n)
+      ? { is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { ...filter, controller: 'YOU' } }, ...(m[2] && /more/i.test(m[2]) ? { min: n } : m[2] || n === 0 ? { max: n } : { min: n, max: n }) }
+      : null;
+  }
+  if ((m = text.match(new RegExp(`^an opponent controls (?:a|an|(${NUM}) or more) (.+)$`, 'i')))) {
+    const filter = parsePermFilter(m[2]);
+    return filter && { is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { ...filter, controller: 'OPPONENT' } }, min: m[1] ? num(m[1]) : 1 };
+  }
+  if ((m = text.match(/^(?:an opponent|that player) controls more (creatures|lands) than you$/i))) {
+    const filter = parsePermFilter(m[1])!;
+    return {
+      is: 'COMPARE',
+      amount: { of: 'COUNT', times: 1, filter: { ...filter, controller: 'OPPONENT' } },
+      min: { of: 'COUNT', times: 1, plus: 1, filter: { ...filter, controller: 'YOU' } },
+    };
+  }
+  if ((m = text.match(/^(?:it|that creature|that permanent|that card)(?:'s| is| was| has) (not )?(?:an? )?(.+?)(?: card)?$/i)) && ctx.last && ctx.last.ref !== 'SELF') {
+    const filter = parsePermFilter(/^(?:with|\+1)/i.test(m[2]) ? `creature ${m[2]}` : / (?:creature|permanent|land|artifact)$/i.test(m[2]) || parsePermFilter(m[2]) ? m[2] : `${m[2]} permanent`);
+    return filter && { is: 'MATCHES', ref: ctx.last, filter, ...(m[1] ? { not: true } : {}) };
+  }
+  const joint = text.match(/^(.+?) (and|or) (.+)$/i);
+  if (joint) {
+    const left = parseCondition(joint[1], ctx);
+    const right = left && (parseCondition(joint[3], ctx) ?? parseCondition(`you control ${joint[3]}`, ctx));
+    if (left && right) return { is: /or/i.test(joint[2]) ? 'ANY' : 'ALL', of: [left, right] };
+  }
+  return null;
+}
+
+/** A cost written as an instruction: "pay {2}", "sacrifice a creature", "discard a card". */
+function parsePayment(raw: string): AbilityCost | null {
+  const text = raw.trim().replace(/^pay ((?:\{[^}]+\})+)/i, '$1').replace(/ and pay /i, ', ').replace(/^pay (\d+) life and /i, 'pay $1 life, ');
+  return parseAbilityCost(text);
+}
+
+const isNoCost = (ops: ScriptOp[]) => ops.length > 0;
+
 /** A sentence, or several joined by "and" / "then". */
-function parseSentence(text: string, ctx: Context): ScriptOp[] | null {
+function parseSentence(raw: string, ctx: Context): ScriptOp[] | null {
+  let text = raw
+    .trim()
+    .replace(/^then,? /i, '')
+    // An ability word or the name of a mode says nothing by itself.
+    .replace(/^[A-Z][\w'’!:-]*(?: [\w'’!:-]+){0,6} — (?=[A-Z~])/, '');
+  const saved = save(ctx);
+  let m: RegExpMatchArray | null;
+
+  if ((m = text.match(/^if (.+?), (.+)$/i))) {
+    // The condition itself may have commas: try each one.
+    const body = text.slice(3);
+    for (const at of body.matchAll(/, /g)) {
+      const cond = parseCondition(body.slice(0, at.index), ctx);
+      const then = cond && parseSentence(body.slice(at.index + 2), ctx);
+      if (cond && then) return [{ op: 'IF', cond, then, else: [] }];
+      restore(ctx, saved);
+    }
+    return null;
+  }
+  if ((m = text.match(/^(.+?) unless (.+?) pays? (.+)$/i))) {
+    const then = parseSentence(m[1], ctx);
+    const who = then && parsePlayers(m[2], ctx);
+    if (then && who) {
+      if (then.length === 1 && then[0].op === 'COUNTER_SPELL') {
+        const pay = m[3].match(/^\{(\d+|x)\}(?: for each (.+))?$/i);
+        const each = pay?.[2] ? parseCount(pay[2], ctx) : null;
+        const base = pay ? amountOf(pay[1], ctx) : null;
+        const amount = !pay?.[2] ? base : each && typeof each !== 'number' && typeof base === 'number' ? { ...each, times: base } : null;
+        if (amount !== null) return [{ ...then[0], pay: amount }];
+        return restore(ctx, saved);
+      }
+      const cost = parsePayment(`pay ${m[3]}`);
+      if (cost) return [{ op: 'MAY', cost, then: [], else: then, text: `Pagar ${m[3]}?`, ...(who === 'YOU' ? {} : { who }) }];
+    }
+    return restore(ctx, saved);
+  }
+  if ((m = text.match(/^(.+?) unless you (sacrifice|discard|return) (.+)$/i))) {
+    const then = parseSentence(m[1], ctx);
+    const cost = then && parsePayment(`${m[2]} ${m[3]}`);
+    if (then && cost) return [{ op: 'MAY', cost, then: [], else: then, text: raw }];
+    return restore(ctx, saved);
+  }
+  if ((m = text.match(/^you may cast (?:a|an) (.*?) ?spell( with mana value (?:\d+|x) or less)? from your hand( with mana value (?:\d+|x) or less)? without paying its mana cost$/i))) {
+    const filter = parseCardFilter(`${m[1]}${m[2] ?? m[3] ?? ''}`);
+    return filter && [{ op: 'FREE_CAST', filter: { ...filter, nonland: true } }];
+  }
+  if (/^you may cast spells this turn as though they had flash$/i.test(text)) return parseSimple(text, ctx);
+  // "You may have that player lose 1 life": the same thing said another way round.
+  if ((m = text.match(/^you may have (.+?) (lose|gain|draw|discard|mill|get|deal|become|sacrifice|fight)( .+)$/i))) {
+    const then = parseSentence(`${m[1]} ${m[2]}s${m[3]}`, ctx);
+    return then ? [{ op: 'MAY', then, else: [], text: raw }] : restore(ctx, saved);
+  }
+  if ((m = text.match(/^you may (.+)$/i)) && !/^you may (?:choose new targets|play an additional land|play (?:it|that|those)|cast (?:it|that|those))/i.test(text)) {
+    const then = parseSentence(m[1], ctx);
+    if (then && isNoCost(then)) {
+      // Choosing nothing is already part of these.
+      if (then.length === 1 && then[0].op === 'MOVE_CARD') return [{ ...then[0], optional: true }];
+      return [{ op: 'MAY', then, else: [], text: raw }];
+    }
+    restore(ctx, saved);
+    const cost = parsePayment(m[1]);
+    return cost && [{ op: 'MAY', cost, then: [], else: [], text: raw }];
+  }
+
+  if ((m = text.match(/^(that player|its controller|they) may (pay .+)$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    const cost = who && parsePayment(m[2]);
+    return cost ? [{ op: 'MAY', cost, then: [], else: [], who, text: raw }] : restore(ctx, saved);
+  }
+  if ((m = text.match(/^you and (target opponent|target player|that player|its controller) each (.+)$/i))) {
+    const mine = parseSimple(`you ${m[2]}`, ctx);
+    const theirs = mine && parseSimple(`${m[1]} ${m[2]}`, ctx);
+    return theirs ? [...mine, ...theirs] : restore(ctx, saved);
+  }
+  if ((m = text.match(/^(its controller|that player|target opponent) may draw (up to )?(\w+) cards?( at the beginning of the next turn's upkeep)?$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    const amount = who && amountOf(m[3], ctx);
+    if (!who || typeof amount !== 'number') return restore(ctx, saved);
+    const draw: ScriptOp = { op: 'DRAW', amount, who };
+    return [m[4] ? { op: 'DELAY', at: 'UPKEEP', then: [draw] } : draw];
+  }
   const whole = parseSimple(text, ctx);
   if (whole) return whole;
+  if ((m = text.match(/^(.+?) if (.+)$/i))) {
+    const then = parseSentence(m[1], ctx);
+    const cond = then && parseCondition(m[2].replace(/ instead$/i, ''), ctx);
+    if (then && cond) return [{ op: 'IF', cond, then, else: [] }];
+    restore(ctx, saved);
+  }
   for (const joint of [/, then /gi, /, and /gi, / and /gi, /, /g]) {
     for (const at of text.matchAll(joint)) {
-      const saved = { ...ctx };
-      const left = parseSimple(text.slice(0, at.index), ctx);
-      const right = left && parseSentence(text.slice((at.index ?? 0) + at[0].length), ctx);
+      const mark = save(ctx);
+      const leftText = text.slice(0, at.index);
+      const rightText = text.slice((at.index ?? 0) + at[0].length);
+      const left = parseSimple(leftText, ctx);
+      // "Target player draws a card and loses 1 life", "Target creature gets +1/+1 and can't be blocked".
+      const right =
+        left &&
+        // "..., discards a card" goes on with whoever the sentence was about, never with you.
+        ((/^(?:loses|gains|draws|discards|mills|sacrifices|creates|exiles|gets) /i.test(rightText) ? null : parseSentence(rightText, ctx)) ??
+          (/^(?:loses?|gains?|draws?|discards?|mills?|sacrifices?|creates?|exiles?) /i.test(rightText) && ctx.lastPlayer ? parseSentence(`they ${rightText}`, ctx) : null) ??
+          (/^(?:gains?|gets?|can't|has|have|loses?|becomes?|doesn't|deals?|fights?|explores?|attacks|must) /i.test(rightText) && ctx.last ? parseSentence(`it ${rightText}`, ctx) : null) ??
+          // "Create a 3/3 Wurm token with deathtouch and a 3/3 Wurm token with lifelink".
+          (/^create /i.test(leftText) && /^(?:an?|one|two|three) .*\btokens?\b/i.test(rightText) ? parseSentence(`create ${rightText}`, ctx) : null));
       if (left && right) return [...left, ...right];
-      ctx.target = saved.target;
-      ctx.x = saved.x;
+      restore(ctx, mark);
+      // "gains flying and gets +1/+1 until end of turn": the duration belongs to both halves.
+      if (/ until end of turn$/i.test(rightText) && !/ until end of turn$/i.test(leftText)) {
+        const first = parseSimple(`${leftText} ${DURATION}`, ctx);
+        const second = first && (parseSentence(rightText, ctx) ?? (ctx.last ? parseSentence(`it ${rightText}`, ctx) : null));
+        if (first && second) return [...first, ...second];
+        restore(ctx, mark);
+      }
     }
   }
   return null;
@@ -511,11 +1791,27 @@ function parseSentence(text: string, ctx: Context): ScriptOp[] | null {
 export function splitLimits(effect: string): AbilityLimits | null {
   const out: AbilityLimits = { text: effect };
   out.text = effect
-    .replace(/(?:^|\s*)activate only ([^.]+)\.?/gi, (_, raw: string) => {
-      const what = raw.toLowerCase().trim();
-      for (const part of what.split(/ and only | and /)) {
+    .replace(/ ?any player may activate this ability\.?/i, '')
+    .replace(/(?:^|\s*)activate (?:this ability )?only ([^.]+)\.?/gi, (_, raw: string) => {
+      const what = raw.trim();
+      const cond = what.match(/^if (.+)$/i) ?? what.match(/^as a sorcery and only if (.+)$/i) ?? what.match(/^once each turn and only if (.+)$/i);
+      if (cond) {
+        const parsed = parseCondition(cond[1], blank());
+        if (!parsed) out.text = '\0';
+        else out.condition = parsed;
+        if (/^as a sorcery/i.test(what)) out.sorcery = true;
+        if (/^once each turn/i.test(what)) out.oncePerTurn = true;
+        return parsed ? '' : '\0';
+      }
+      for (const part of what.toLowerCase().split(/ and only | and /)) {
         if (/^as a sorcery$/.test(part)) out.sorcery = true;
         else if (/^during your turn$/.test(part)) out.ownTurn = true;
+        // Nobody acts during the upkeep at this table: the main phase before combat stands for it.
+        else if (/^(?:during your upkeep|during your turn, before attackers are declared)$/.test(part)) {
+          out.ownTurn = true;
+          out.condition = { is: 'BEFORE_COMBAT' };
+        } else if (/^before attackers are declared$/.test(part)) out.condition = { is: 'BEFORE_COMBAT' };
+        else if (/^during combat$/.test(part)) out.condition = { is: 'IN_COMBAT' };
         else if (/^once each turn$/.test(part)) out.oncePerTurn = true;
         else if (/^once$/.test(part)) out.once = true;
         else out.text = '\0';
@@ -526,81 +1822,598 @@ export function splitLimits(effect: string): AbilityLimits | null {
   return out.text.includes('\0') ? null : out;
 }
 
-/** `text` must already name its source as "~" and have no reminder text. */
-export function parseAbilityScript(text: string): AbilityScript | null {
-  const clean = text.trim().replace(/\.$/, '');
-  const ctx: Context = {};
+const blank = (opts: ReadOptions = {}): Context => ({
+  targets: [],
+  hasX: Boolean(opts.hasX),
+  isSpell: Boolean(opts.isSpell),
+  trigger: Boolean(opts.trigger),
+  last: opts.subject,
+  lastPlayer: opts.player,
+});
 
-  const look = clean.match(
-    /^look at the top (\w+) cards of your library\. put one of (?:them|those cards) into your hand and the (?:rest|other) (on the bottom of your library(?: in (?:a random|any) order)?|into your graveyard)$/i
-  );
-  if (look) {
-    const amount = fixed(look[1], ctx);
-    return amount === null ? null : { ops: [{ op: 'LOOK', amount, rest: /graveyard/i.test(look[2]) ? 'GRAVEYARD' : 'BOTTOM' }] };
-  }
-  const search = clean.match(
-    /^search your library for (a|an|up to (?:one|two|three)) (.*?)cards?, (?:reveal (?:it|that card|them|those cards), )?put (?:it|that card|them|those cards) (into your hand|onto the battlefield|onto the battlefield tapped), then shuffle$/i
-  );
-  if (search) {
-    const filter = parseCardFilter(search[2]);
-    const amount = fixed(search[1].replace(/^up to /i, ''), ctx);
-    if (!filter || amount === null) return null;
-    const to = /hand/i.test(search[3]) ? 'HAND' : /tapped/i.test(search[3]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
-    return { ops: [{ op: 'MOVE_CARD', from: 'LIBRARY', to, filter, amount, optional: true }] };
-  }
+export const readCondition = (text: string, opts: ReadOptions = {}): ScriptCondition | null => parseCondition(text, blank(opts));
+export const readAmount = (text: string, opts: ReadOptions = {}): ScriptAmount | null => parseQuantity(text, blank(opts));
 
+/** "Look at the top five cards of your library. You may reveal a creature card ... Put the rest ..." */
+function parseDig(text: string, ctx: Context): { ops: ScriptOp[]; used: number } | null {
+  const sized = text.match(/^((?:look at|reveal) the top x cards of your library), where x is ([^.]+?)(?=\. )/i);
+  if (sized) {
+    const x = parseQuantity(sized[2], ctx);
+    const kept = ctx.x;
+    if (!x) return null;
+    ctx.x = x;
+    const dug = parseDig(sized[1] + text.slice(sized[0].length), ctx);
+    if (dug) return { ...dug, used: dug.used + sized[0].length - sized[1].length };
+    ctx.x = kept;
+    return null;
+  }
+  // Milling and picking among the milled cards is looking at them with the rest going to the graveyard.
+  const mill = text.match(
+    new RegExp(`^(?:you )?mill (${NUM}) cards(?:\\.|, then) you may (?:put|return) (a|an|up to (?:one|two|three)) (.*?)cards? from among (?:them|the milled cards|the cards milled this way|those cards) (?:into|to) your hand(?:\\.|$)`, 'i')
+  );
+  if (mill) {
+    const amount = amountOf(mill[1], ctx);
+    const take = amountOf(mill[2].replace(/^up to /i, ''), ctx);
+    const filter = parseCardFilter(mill[3].trim());
+    return amount !== null && typeof take === 'number' && filter ? { ops: [{ op: 'LOOK', amount, take, filter, rest: 'GRAVEYARD', to: 'HAND' }], used: mill[0].length } : null;
+  }
+  const REST = "(?:the rest|the other|the others)(?: of (?:them|the revealed cards))? (on the bottom of your library(?: in (?:a random|any) order)?|into your graveyard)";
+  const rest = (word: string) => (/graveyard/i.test(word) ? 'GRAVEYARD' : 'BOTTOM');
+  let m = text.match(
+    new RegExp(`^(?:look at|reveal) the top (${NUM}) cards of your library\\. put (${NUM}) of (?:them|those cards) into your hand and ${REST}(?:\\.|$)`, 'i')
+  );
+  if (m) {
+    const amount = amountOf(m[1], ctx);
+    const take = amountOf(m[2], ctx);
+    return amount !== null && typeof take === 'number' ? { ops: [{ op: 'LOOK', amount, take, rest: rest(m[3]) }], used: m[0].length } : null;
+  }
+  const reveal = parseReveal(text, ctx);
+  if (reveal) return reveal;
+  m = text.match(
+    new RegExp(`^reveal the top (${NUM}) cards of your library\\. put all (.*?)cards( with mana value \\d+ or less)? (?:revealed this way|from among them) (into your hand|onto the battlefield(?: tapped)?) and ${REST}(?:\\.|$)`, 'i')
+  );
+  if (m) {
+    const amount = amountOf(m[1], ctx);
+    const filter = parseCardFilter(`${m[2].trim()}${m[3] ?? ''}`);
+    m.splice(3, 1);
+    const to = /hand/i.test(m[3]) ? 'HAND' : /tapped/i.test(m[3]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
+    return amount !== null && filter ? { ops: [{ op: 'LOOK', amount, take: 99, all: true, filter, to, rest: rest(m[4]) }], used: m[0].length } : null;
+  }
+  m = text.match(
+    new RegExp(
+      `^(?:look at|reveal) the top (${NUM}) cards of your library\\. (?:you may )?(?:reveal|put) (a|an|any number of|up to (?:one|two|three|four|five|x)) (.*?)cards?( with mana value (?:\\d+|x) or less)?(?: from among them)?(?:,? (?:and )?put (?:it|them|that card|those cards|the revealed cards?))? (into your hand|onto the battlefield(?: tapped)?)\\. (?:then )?put ${REST}(?:\\.|$)`,
+      'i'
+    )
+  );
+  if (!m) return null;
+  const amount = amountOf(m[1], ctx);
+  const take = /^any/i.test(m[2]) ? 99 : amountOf(m[2].replace(/^up to /i, ''), ctx);
+  const filter = parseCardFilter(`${m[3].trim()}${m[4] ?? ''}`);
+  if (amount === null || typeof take !== 'number' || !filter) return null;
+  return {
+    ops: [{ op: 'LOOK', amount, take, filter, rest: rest(m[6]), to: /hand/i.test(m[5]) ? 'HAND' : /tapped/i.test(m[5]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD' }],
+    used: m[0].length,
+  };
+}
+
+const REVEAL_TO = '(into your hand|onto the battlefield(?: tapped)?|into your graveyard|on the bottom of your library|on top of your library)';
+const revealTo = (word: string | undefined): RevealTo =>
+  !word ? 'TOP' : /hand/i.test(word) ? 'HAND' : /tapped/i.test(word) ? 'BATTLEFIELD_TAPPED' : /battlefield/i.test(word) ? 'BATTLEFIELD' : /graveyard/i.test(word) ? 'GRAVEYARD' : /bottom/i.test(word) ? 'BOTTOM' : 'TOP';
+
+/** The top card alone: "Reveal the top card of your library. If it's a land card, put it ...". */
+function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: number } | null {
+  let m = text.match(/^reveal the top card of your library(?: and|\.|, then) put (?:that card|it) into your hand(?:\.|$)/i);
+  if (m) {
+    ctx.revealed = true;
+    return { ops: [{ op: 'REVEAL_TOP', yes: 'HAND', no: 'HAND' }], used: m[0].length };
+  }
+  m = text.match(/^look at the top card of your library\. you may put (?:that card|it) (into your graveyard|on the bottom of your library)(?:\.|$)/i);
+  if (m) return { ops: [{ op: /graveyard/i.test(m[1]) ? 'SURVEIL' : 'SCRY', amount: 1 }], used: m[0].length };
+  m = text.match(
+    new RegExp(
+      `^(?:reveal|look at) the top card of your library\\. if (?:it's|it is|that card is) (?:a|an) (.*?)card(?: of the chosen type)?, (you may )?(?:reveal it and )?put (?:it|that card) ${REVEAL_TO}(?:\\. otherwise, put (?:it|that card) ${REVEAL_TO}|\\. if you don't put the card (?:into your hand|onto the battlefield), (?:you may )?put it (into your graveyard|on the bottom of your library|into your hand))?(?:\\.|$)`,
+      'i'
+    )
+  );
+  const filter = m && parseCardFilter(m[1].trim());
+  if (!m || !filter) return null;
+  if (/ card of the chosen type, /i.test(m[0])) filter.chosen = true;
+  // "If you don't put it there, you may ..." is one more question than this op can ask.
+  if (m[5] && /, you may put it /i.test(m[0])) return null;
+  ctx.revealed = true;
+  if (/battlefield/i.test(m[3])) ctx.last = { ref: 'CREATED' };
+  return { ops: [{ op: 'REVEAL_TOP', filter, yes: revealTo(m[3]), no: revealTo(m[4] ?? m[5]), ...(m[2] ? { optional: true } : {}) }], used: m[0].length };
+}
+
+/** Whole paragraphs that only make sense read together. */
+const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp[] | null]> = [
+  [
+    /^look at the top card of your library\. you may reveal that card\. if (?:a|an) (.+?)card is revealed this way, ([^.]+)(?:\.|$)/i,
+    (m, ctx) => {
+      const filter = parseCardFilter(m[1].trim());
+      const then = filter && parseEffect(m[2], ctx);
+      return then && filter && [{ op: 'IF', cond: { is: 'TOP_CARD', filter }, then, else: [] }];
+    },
+  ],
+  [
+    /^you may discard up to two cards\. if you do, draw that many cards(?:\.|$)/i,
+    () => {
+      const cost: AbilityCost = { mana: '', tap: false, sacrificeSelf: false, exileSelf: false, life: 0, discard: 1 };
+      const draw = (amount: number): ScriptOp[] => [{ op: 'DRAW', amount, who: 'YOU' }];
+      return [{ op: 'MAY', cost, text: '', then: [{ op: 'MAY', cost, text: '', then: draw(2), else: draw(1) }], else: [] }];
+    },
+  ],
+  [
+    /^(target opponent|target player|each opponent|that player) reveals (?:their|his or her) hand(?:\. you| and you) choose (?:a|an) (.*?)card( with mana value \d+ or (?:less|greater))?(?: from (?:it|among them))?( with mana value \d+ or (?:less|greater))?(?:\. (?:that player|they) discards? that card|\. exile that card| and exile that card)(?:\.|$)/i,
+    (m, ctx) => {
+      const who = parsePlayers(m[1], ctx);
+      const filter = parseCardFilter(`${m[2].trim()}${m[3] ?? m[4] ?? ''}`);
+      return who && filter && [{ op: 'TAKE_FROM_HAND', who, filter, to: /exile/i.test(m[0]) ? 'EXILE' : 'GRAVEYARD' }];
+    },
+  ],
+  [
+    /^look at (target opponent|target player)'s hand(?:\.|$)/i,
+    (m, ctx) => {
+      const who = parsePlayers(m[1], ctx);
+      return who && [{ op: 'TAKE_FROM_HAND', who, filter: { types: [], subtypes: [] }, to: 'NOWHERE' }];
+    },
+  ],
+  [
+    /^exile the top (?:(\w+) )?cards? of your library\. (?:you may play (?:it|that card|those cards|them) (this turn|until end of turn|until your next end step|until the end of your next turn)|(until end of turn|until your next end step|until the end of your next turn), you may play (?:it|that card|those cards|them))(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = amountOf(m[1] ?? 'one', ctx);
+      return amount === null ? null : [{ op: 'IMPULSE', amount, ...(/your next turn/i.test(m[2] ?? m[3] ?? '') ? { until: 'NEXT_TURN' as const } : {}) }];
+    },
+  ],
+  [
+    /^exile (.+?)\. return (?:it|that card|them|those cards) to the battlefield( tapped)? under (?:its|their) owner(?:'s|s') control at the beginning of the next end step(?:\.|$)/i,
+    (m, ctx) => {
+      const on = parseRef(m[1], ctx);
+      return on && [{ op: 'BLINK', on, later: true, ...(m[2] ? { tapped: true } : {}) }];
+    },
+  ],
+  [
+    /^each player (discards their hand|shuffles their hand(?: and graveyard)? into their library), then draws (\w+) cards(?:\.|$)/i,
+    (m, ctx) => {
+      const draw = amountOf(m[2], ctx);
+      return draw === null ? null : [{ op: 'WHEEL', who: 'EACH_PLAYER', into: /shuffle/i.test(m[1]) ? 'LIBRARY' : 'GRAVEYARD', draw }];
+    },
+  ],
+  [
+    /^search your library for (.+?), then shuffle(?: and put that card on top)?(?:\.|$)/i,
+    (m, ctx) => parseSearch(m[0].replace(/\.$/, ''), ctx),
+  ],
+  [
+    /^(target creature you control) deals damage equal to its power to (target (?:creature|creature or planeswalker) (?:you don't control|an opponent controls))(?:\.|$)/i,
+    (m, ctx) => {
+      const by = parseRef(m[1], ctx);
+      const on = by && parseRef(m[2], ctx);
+      return by && on && [{ op: 'FIGHT', by, on, biteOnly: true }];
+    },
+  ],
+  [
+    /^counter target (.*?)spell\. if that spell is countered this way, exile it instead of putting it into its owner's graveyard(?:\.|$)/i,
+    (m, ctx) => {
+      const ops = parseSimple(`counter target ${m[1]}spell`, ctx);
+      return ops && ops[0].op === 'COUNTER_SPELL' ? [{ ...ops[0], exile: true }] : null;
+    },
+  ],
+  [
+    /^counter target (.*?)spell\. if that spell is countered this way, put it (on top of its owner's library|into its owner's hand) instead of into that player's graveyard(?:\.|$)/i,
+    (m, ctx) => {
+      const ops = parseSimple(`counter target ${m[1]}spell`, ctx);
+      return ops && ops[0].op === 'COUNTER_SPELL' ? [{ ...ops[0], to: /hand/i.test(m[2]) ? 'HAND' : 'LIBRARY_TOP' }] : null;
+    },
+  ],
+  [
+    /^the owner of (target .+?) shuffles it into their library, then reveals the top card of their library\. if it's a (.*?)card, they put it onto the battlefield(?:\.|$)/i,
+    (m, ctx) => {
+      const on = parseRef(m[1], ctx);
+      const filter = parseCardFilter(m[2].trim());
+      return on && filter && [{ op: 'TUCK', to: 'SHUFFLE', on }, { op: 'REVEAL_TOP', filter, yes: 'BATTLEFIELD', no: 'TOP', who: { controllerOf: on } }];
+    },
+  ],
+  [
+    /^look at the top (\w+) cards of your library(?:,|\.) (?:then )?put them back in any order(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = amountOf(m[1], ctx);
+      return amount === null ? null : [{ op: 'ORDER_TOP', amount }];
+    },
+  ],
+  [
+    /^choose a color\. add an amount of mana of that color equal to (your devotion to that color|.+?)(?:\.|$)/i,
+    (m, ctx) => {
+      if (/^your devotion/i.test(m[1])) return [{ op: 'ADD_MANA', mana: '', amount: 1, perColor: 'DEVOTION' }];
+      const amount = parseQuantity(m[1], ctx);
+      return amount === null ? null : [{ op: 'ADD_MANA', mana: '', amount }];
+    },
+  ],
+  [
+    /^at the beginning of your next main phase, add an amount of (\{[WUBRGC]\}) equal to (.+?)(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = parseQuantity(m[2], ctx);
+      return amount === null ? null : [{ op: 'DELAY', at: 'YOUR_MAIN', then: [{ op: 'ADD_MANA', mana: m[1].toUpperCase(), amount }] }];
+    },
+  ],
+  [
+    /^search your library for up to two basic land cards that share a land type, put them onto the battlefield tapped, then shuffle(?:\.|$)/i,
+    () => {
+      const land: Extract<ScriptOp, { op: 'MOVE_CARD' }> = { op: 'MOVE_CARD', from: 'LIBRARY', to: 'BATTLEFIELD_TAPPED', filter: { types: ['land'], subtypes: [], basic: true }, amount: 1, optional: true };
+      return [land, { ...land, like: true }];
+    },
+  ],
+  [
+    /^search your library for a card, put (?:it|that card) into your hand, discard a card at random, then shuffle(?:\.|$)/i,
+    () => [
+      { op: 'MOVE_CARD', from: 'LIBRARY', to: 'HAND', filter: { types: [], subtypes: [] }, amount: 1, optional: true },
+      { op: 'DISCARD', amount: 1, who: 'YOU', random: true },
+    ],
+  ],
+  [/^exile the top card of your library\.?$/i, () => [{ op: 'EXILE_TOP', who: 'YOU', amount: 1 }]],
+];
+
+/** The effect of one ability or spell without modes. */
+function parseEffect(text: string, ctx: Context): ScriptOp[] | null {
+  let left = text.trim().replace(/\.$/, '');
   const ops: ScriptOp[] = [];
-  const sentences = clean.split(/\.\s+/);
-  for (let i = 0; i < sentences.length; i += 1) {
-    const parsed = parseSentence(sentences[i], ctx);
-    if (!parsed) return null;
-    for (const op of parsed) {
-      if (op.op !== 'IMPULSE') continue;
-      // Exiling the top card only makes sense here with the permission to play it.
-      if (!/^you may (?:play|cast) (?:it|that card|those cards|them) this turn$/i.test(sentences[i + 1] ?? '')) return null;
-      i += 1;
+  /** Ops of the sentence before this one: "instead", "otherwise" and "if you do" change it. */
+  let previous: ScriptOp[] = [];
+  while (left) {
+    const dig = parseDig(left, ctx);
+    if (dig) {
+      ops.push(...dig.ops);
+      previous = dig.ops;
+      left = left.slice(dig.used).trim();
+      continue;
     }
+    let matched = false;
+    for (const [rx, read] of PARAGRAPHS) {
+      const m = left.match(rx);
+      if (!m) continue;
+      const saved = save(ctx);
+      const parsed = read(m, ctx);
+      if (!parsed) {
+        restore(ctx, saved);
+        continue;
+      }
+      ops.push(...parsed);
+      previous = parsed;
+      left = left.slice(m[0].length).trim();
+      matched = true;
+      break;
+    }
+    if (matched) continue;
+    const end = left.search(/\.\s+/);
+    const sentence = (end < 0 ? left : left.slice(0, end)).trim();
+    left = end < 0 ? '' : left.slice(end + 1).trim();
+    const last = previous[previous.length - 1];
+
+    if (/^if it would leave the battlefield, exile it instead of putting it anywhere else$/i.test(sentence) && ctx.last) {
+      ops.push({ op: 'DIES_TO_EXILE', on: ctx.last });
+      continue;
+    }
+    if (last?.op === 'MAY' && last.who) {
+      const reply = sentence.match(/^if (?:the player|that player|they) (do|does|don't|doesn't), (.+)$/i);
+      const more = reply && parseSentence(reply[2], ctx);
+      if (more) {
+        const merged: ScriptOp = /n't/i.test(reply[1]) ? { ...last, else: [...last.else, ...more] } : { ...last, then: [...last.then, ...more] };
+        ops[ops.length - 1] = merged;
+        previous = [merged];
+        continue;
+      }
+    }
+    let m = sentence.match(/^(?:if|when) you (?:do|can't)(?:n't| not)?, (.+)$/i);
+    if (m) {
+      if (last?.op !== 'MAY' && !/^(?:if|when) you do, /i.test(sentence)) return null;
+      const more = parseSentence(m[1], ctx);
+      if (!more) return null;
+      const negative = /^(?:if|when) you (?:don't|do not|can't)/i.test(sentence);
+      if (last?.op === 'MAY') {
+        const merged: ScriptOp = negative ? { ...last, else: [...last.else, ...more] } : { ...last, then: [...last.then, ...more] };
+        ops[ops.length - 1] = merged;
+        previous = [merged];
+      } else ops.push(...more);
+      continue;
+    }
+    m = sentence.match(/^(?:if|when) you (win|lose) the flip, (.+)$/i) ?? (last?.op === 'FLIP' && last.clash ? sentence.match(/^if you (win), (.+)$/i) : null);
+    if (m) {
+      const more = last?.op === 'FLIP' ? parseSentence(m[2], ctx) : null;
+      if (!more || last?.op !== 'FLIP') return null;
+      const merged: ScriptOp = /win/i.test(m[1]) ? { ...last, win: [...last.win, ...more] } : { ...last, lose: [...last.lose, ...more] };
+      ops[ops.length - 1] = merged;
+      previous = [merged];
+      continue;
+    }
+    if (/^if (?:that creature|that permanent|it|(?:a|that) (?:creature|permanent)(?: or planeswalker)? dealt damage this way) would die this turn, exile it instead$/i.test(sentence.replace(/^if that creature or planeswalker/i, 'if that creature'))) {
+      if (last?.op === 'DAMAGE') ops[ops.length - 1] = { ...last, exileIfDies: true };
+      else if (ctx.last && previous.length > 0) ops.splice(ops.length - previous.length, 0, { op: 'DIES_TO_EXILE', on: ctx.last });
+      else return null;
+      continue;
+    }
+    m = sentence.match(/^otherwise, (.+)$/i);
+    if (m) {
+      const more = last?.op === 'IF' ? parseSentence(m[1], ctx) : null;
+      if (!more || last?.op !== 'IF') return null;
+      ops[ops.length - 1] = { ...last, else: more };
+      previous = [ops[ops.length - 1]];
+      continue;
+    }
+    // "If the gift was promised / If it was kicked, ... instead": takes the place of the sentence before.
+    const instead = sentence.match(/^if (.+?), (?:instead )?(.+?)( instead)?$/i);
+    if (instead && /\binstead\b/i.test(sentence) && previous.length > 0) {
+      const cond = parseCondition(instead[1], ctx);
+      const amended = cond && amend(previous, instead[2], ctx);
+      const then = amended ?? (cond && parseSentence(instead[2], ctx));
+      if (!cond || !then) return null;
+      const merged: ScriptOp = { op: 'IF', cond, then, else: previous };
+      ops.splice(ops.length - previous.length, previous.length, merged);
+      previous = [merged];
+      continue;
+    }
+    const parsed = parseSentence(sentence, ctx);
+    if (!parsed) return null;
+    // Exiling the top card only makes sense with the permission to play it, read above.
+    if (parsed.some((op) => op.op === 'IMPULSE')) return null;
     ops.push(...parsed);
+    if (parsed.length > 0) previous = parsed;
   }
-  return ops.length > 0 ? { ops, target: ctx.target } : null;
+  return ops;
+}
+
+/** "It deals 4 damage instead", "draw two cards instead": the same effect with another number. */
+function amend(previous: ScriptOp[], text: string, ctx: Context): ScriptOp[] | null {
+  const m = text.match(new RegExp(`^(?:it|~|this spell|that creature) (?:deals (${NUM}) damage(?: to (?:it|that creature|that permanent|that player|any target|target creature))?|gets ([+-]\\d+)/([+-]\\d+) until end of turn)$`, 'i'));
+  if (previous.length !== 1) return null;
+  const [op] = previous;
+  const tokens = text.match(new RegExp(`^create (${NUM}) of those tokens$`, 'i'));
+  if (tokens && (op.op === 'COPY_TOKEN' || op.op === 'TOKEN' || op.op === 'ARTIFACT_TOKEN')) {
+    const amount = amountOf(tokens[1], ctx);
+    return amount === null ? null : [{ ...op, amount }];
+  }
+  if (!m) return null;
+  if (m[1] && op.op === 'DAMAGE') {
+    const amount = amountOf(m[1], ctx);
+    return amount === null ? null : [{ ...op, amount }];
+  }
+  return m[2] && op.op === 'PUMP' ? [{ ...op, power: Number(m[2]), toughness: Number(m[3]) }] : null;
+}
+
+/** Shared by targets that rivals pick alone: whether the effect is something you want done to you. */
+function moodOf(ops: ScriptOp[], slot: number): 'GOOD' | 'BAD' | undefined {
+  const hits = (ref: ScriptRef | undefined) => ref?.ref === 'TARGET' && (ref.slots ?? [0]).includes(slot);
+  const player = (who: ScriptPlayers | undefined) => typeof who === 'object' && 'slot' in who && who.slot === slot;
+  for (const op of ops) {
+    if (op.op === 'IF' || op.op === 'MAY') {
+      const inner = moodOf([...op.then, ...op.else], slot);
+      if (inner) return inner;
+      continue;
+    }
+    if (op.op === 'DELAY' || op.op === 'FLIP') {
+      const inner = moodOf(op.op === 'DELAY' ? op.then : [...op.win, ...op.lose], slot);
+      if (inner) return inner;
+      continue;
+    }
+    if (op.op === 'SHIELD' && op.slots?.includes(slot)) return 'GOOD';
+    if (op.op === 'SPLIT' && op.slots.includes(slot)) return op.what === 'DAMAGE' ? 'BAD' : 'GOOD';
+    if (op.op === 'ATTACH' && hits(op.what)) return 'GOOD';
+    if ('who' in op && player(op.who)) return ['MONARCH', 'DRAW', 'GAIN_LIFE', 'TOKEN', 'ARTIFACT_TOKEN', 'ENERGY', 'EXTRA_TURN'].includes(op.op) ? 'GOOD' : 'BAD';
+    if (op.op === 'DAMAGE') {
+      if (op.slots?.includes(slot) || (typeof op.to === 'object' && 'ref' in op.to && hits(op.to)) || (typeof op.to === 'object' && 'slot' in op.to && op.to.slot === slot)) return 'BAD';
+      if (hits(op.by)) return 'GOOD';
+      continue;
+    }
+    if (op.op === 'FIGHT') {
+      if (hits(op.on)) return 'BAD';
+      if (hits(op.by)) return 'GOOD';
+      continue;
+    }
+    if (!('on' in op) || op.on === undefined || typeof op.on === 'string' || !hits(op.on)) continue;
+    const sign = (n: ScriptAmount) => (typeof n === 'number' ? n : n.times);
+    switch (op.op) {
+      case 'COUNTERS':
+        return op.counter === 'minusOne' || op.counter === 'stun' ? 'BAD' : 'GOOD';
+      case 'PUMP':
+        return sign(op.power) + sign(op.toughness) < 0 ? 'BAD' : 'GOOD';
+      case 'KEYWORD_COUNTER':
+      case 'DOUBLE_COUNTERS':
+      case 'DOUBLE_POWER':
+      case 'SWITCH_PT':
+      case 'UNTAP':
+      case 'REGENERATE':
+      case 'BLINK':
+      case 'COPY_TOKEN':
+      case 'ATTACH':
+      case 'EXPLORE':
+      case 'CONNIVE':
+      case 'PREVENT':
+      case 'ANIMATE':
+      case 'PHASE_OUT':
+      case 'PROTECT':
+      case 'SHIELD':
+      case 'FLIP_FACE':
+      case 'RETURN_TRANSFORMED':
+        return 'GOOD';
+      case 'RESTRICT':
+        return op.what === "Can't Be Blocked" || op.what === 'Menace' || op.what === 'Must Be Blocked' ? 'GOOD' : 'BAD';
+      case 'SET_BASE':
+        return sign(op.power) >= 4 ? 'GOOD' : 'BAD';
+      default:
+        return 'BAD';
+    }
+  }
+  return undefined;
+}
+
+export function makeScript(ops: ScriptOp[], targets: ScriptTarget[]): AbilityScript {
+  const read = targets.map((t, i) => {
+    const mood = moodOf(ops, i);
+    return mood ? { ...t, mood } : t;
+  });
+  return { ops, targets: read, ...(read[0] ? { target: read[0] } : {}) };
+}
+
+/** Moves every target slot of `ops` by `by`: used when two modes become one script. */
+function shiftSlots<T>(value: T, by: number): T {
+  if (Array.isArray(value)) return value.map((v) => shiftSlots(v, by)) as T;
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) {
+    out[key] = key === 'slot' ? (v as number) + by : key === 'slots' ? (v as number[]).map((n) => n + by) : shiftSlots(v, by);
+  }
+  if (out.ref === 'TARGET' && out.slots === undefined) out.slots = [by];
+  return out as T;
+}
+
+export interface ScriptMode {
+  label: string;
+  text: string;
+  script: AbilityScript;
+}
+
+const MAX_MODES = 20;
+
+/** "Choose one —", "Choose two —", "Choose one or both —": every legal choice as one mode. */
+export function parseModes(text: string, opts: ReadOptions = {}): ScriptMode[] | null {
+  // "Choose one. If you control a commander as you cast this spell, you may choose both instead."
+  const command = text.match(/^choose one\. if you control a commander as you cast this spell, you may choose both instead\.\s*((?:\s*•[^•]+)+)$/i);
+  if (command) {
+    const modes = parseModes(`Choose one or both —\n${command[1]}`, opts);
+    if (modes?.length !== 3) return null;
+    const at = modes.findIndex((x) => x.label.includes(' + '));
+    const others = modes.filter((_, i) => i !== at);
+    const [first] = others;
+    const both = modes[at];
+    const rest = both.script.ops.slice(first.script.ops.length);
+    // Without a commander this choice is worth its first half.
+    const ops: ScriptOp[] = [...first.script.ops, { op: 'IF', cond: { is: 'COMMANDER' }, then: rest, else: [] }];
+    return [...others, { ...both, label: `${both.label} (com comandante)`, script: makeScript(ops, both.script.targets) }];
+  }
+  const m = text.match(/^choose (one or both|one or more|up to one|up to two|any number|one|two|three)(?:\. you may choose the same mode more than once\.?)? ?(?:—|-)?\s*\n?((?:\s*•[^•]+)+)$/i);
+  if (!m) return null;
+  const bullets = m[2].split('•').map((b) => b.trim()).filter(Boolean);
+  const single: ScriptMode[] = [];
+  for (const body of bullets) {
+    // "Named mode — effect".
+    const named = body.match(/^([A-Z][^—.]{2,40}) — (.+)$/s);
+    const effect = named ? named[2] : body;
+    const script = parseAbilityScript(effect, opts);
+    if (!script) return null;
+    single.push({ label: named ? named[1] : effect.length > 46 ? `${effect.slice(0, 44)}…` : effect.replace(/\.$/, ''), text: effect, script });
+  }
+  const how = m[1].toLowerCase();
+  const repeat = /same mode more than once/i.test(text);
+  const [min, max] = {
+    one: [1, 1], 'up to one': [0, 1], two: [2, 2], three: [3, 3], 'up to two': [0, 2], 'one or both': [1, 2],
+    'one or more': [1, single.length], 'any number': [0, single.length],
+  }[how] as [number, number];
+  const out: ScriptMode[] = [];
+  const pick = (from: number, chosen: ScriptMode[]) => {
+    if (chosen.length >= Math.max(1, min)) out.push(joinModes(chosen));
+    if (chosen.length === max) return;
+    for (let i = from; i < single.length; i += 1) pick(repeat ? i : i + 1, [...chosen, single[i]]);
+  };
+  pick(0, []);
+  return out.length > 0 && out.length <= MAX_MODES ? out : null;
+}
+
+function joinModes(modes: ScriptMode[]): ScriptMode {
+  if (modes.length === 1) return modes[0];
+  const ops: ScriptOp[] = [];
+  const targets: ScriptTarget[] = [];
+  for (const { script } of modes) {
+    ops.push(...shiftSlots(script.ops, targets.length));
+    targets.push(...script.targets);
+  }
+  return { label: modes.map((x) => x.label).join(' + '), text: modes.map((x) => x.text).join(' '), script: makeScript(ops, targets) };
+}
+
+/** `text` must already name its source as "~" and have no reminder text. */
+/** Whether every ability a token would come with is understood; cardScripts.ts, which reads whole cards, fills it in. */
+let readsOwnText: (text: string) => boolean = () => false;
+export const setOwnTextReader = (reader: typeof readsOwnText): void => {
+  readsOwnText = reader;
+};
+
+export function parseAbilityScript(raw: string, opts: ReadOptions = {}): AbilityScript | null {
+  const text = raw.trim();
+  if (!text) return null;
+  if (/^choose /i.test(text) && text.includes('•')) {
+    const modes = parseModes(text, opts);
+    return modes && makeScript([{ op: 'CHOOSE', modes: modes.map(({ label, script }) => ({ label, script })) }], []);
+  }
+  const typed = text.match(/^choose a creature type\. (.+)$/is);
+  if (typed) {
+    const script = parseAbilityScript(typed[1].replace(/ of that type\b/gi, ' of the chosen type'), opts);
+    return script && script.targets.length === 0 ? makeScript([{ op: 'CHOOSE_TYPE', then: script.ops }], []) : null;
+  }
+  const ctx = blank(opts);
+  const quotes: string[] = [];
+  const bare = text.replace(/(creature tokens?(?: named [\w ,'-]+?)?(?: with| with [\w ,]+? and)) ["“]([^"“”]+)["”]/g, (_, head: string, quote: string) => {
+    quotes.push(quote.replace(/~/g, 'this token').replace(/,$/, '.'));
+    // The full stop inside the quotes also ends the sentence.
+    return `${head} §${quotes.length - 1}§${quote.endsWith('.') ? '.' : ''}`;
+  });
+  if (!quotes.every(readsOwnText)) return null;
+  ctx.quotes = quotes;
+  if (bare.includes('•') || /["“”]/.test(bare)) return null;
+  const ops = parseEffect(bare.replace(/\n+/g, ' '), ctx);
+  return ops && ops.length > 0 ? makeScript(ops, ctx.targets) : null;
 }
 
 /** Null when any part of the cost isn't known: an ability is never offered for less than it costs. */
 export function parseAbilityCost(raw: string): AbilityCost | null {
   const cost: AbilityCost = { mana: '', tap: false, sacrificeSelf: false, exileSelf: false, life: 0, discard: 0 };
-  for (const part of raw.split(/, /).map((p) => p.trim())) {
+  const count = (word: string) => NUMBERS[word.toLowerCase()] ?? Number.parseInt(word, 10);
+  for (const part of raw.split(/, (?:and )?/).map((p) => p.trim())) {
     let m: RegExpMatchArray | null;
     if (/^(?:\{[^}]+\})+$/.test(part)) {
       for (const [, sym] of part.matchAll(/\{([^}]+)\}/g)) {
         if (sym.toUpperCase() === 'T') cost.tap = true;
-        else if (/^(?:\d+|[WUBRGC2](?:\/[WUBRGP])*)$/i.test(sym)) cost.mana += `{${sym.toUpperCase()}}`;
+        else if (sym.toUpperCase() === 'Q') cost.untap = true;
+        else if (sym.toUpperCase() === 'E') cost.energy = (cost.energy ?? 0) + 1;
+        else if (/^(?:\d+|X|[WUBRGC2](?:\/[WUBRGP])*)$/i.test(sym)) cost.mana += `{${sym.toUpperCase()}}`;
         else return null;
       }
-    } else if (/^sacrifice ~$/i.test(part)) cost.sacrificeSelf = true;
-    else if (/^exile ~$/i.test(part)) cost.exileSelf = true;
+    } else if (/^sacrifice (?:~|it)$/i.test(part)) cost.sacrificeSelf = true;
+    else if (/^exile (?:~|it)$/i.test(part)) cost.exileSelf = true;
+    else if (/^return ~ to its owner's hand$/i.test(part)) cost.bounceSelf = true;
     else if ((m = part.match(/^pay (\d+) life$/i))) cost.life = Number(m[1]);
+    else if (/^discard your hand$/i.test(part)) cost.discardHand = true;
+    else if ((m = part.match(new RegExp(`^mill (${NUM}) cards?$`, 'i')))) cost.mill = count(m[1]);
     else if ((m = part.match(new RegExp(`^sacrifice (${NUM}|another) (other )?(.+)$`, 'i')))) {
       const filter = parsePermFilter(m[3]);
-      const count = NUMBERS[m[1].toLowerCase()] ?? Number.parseInt(m[1], 10);
-      if (!filter || !count || cost.sacrifice) return null;
-      cost.sacrifice = { filter: { ...filter, other: Boolean(m[2]) || /another/i.test(m[1]) || undefined }, count };
-    } else if ((m = part.match(new RegExp(`^discard (${NUM}) (.*?)cards?$`, 'i')))) {
+      const n = count(m[1]);
+      if (!filter || !n || cost.sacrifice) return null;
+      cost.sacrifice = { filter: { ...filter, other: Boolean(m[2]) || /another/i.test(m[1]) || undefined }, count: n };
+    } else if ((m = part.match(new RegExp(`^return (${NUM}|another) (.+ you control) to (?:its|their) owner(?:'s|s') hands?$`, 'i')))) {
+      const filter = parsePermFilter(m[2]);
+      const n = count(m[1]);
+      if (!filter || !n) return null;
+      cost.bounce = { filter: { ...filter, other: /another/i.test(m[1]) || undefined }, count: n };
+    } else if ((m = part.match(new RegExp(`^discard (${NUM}) (.*?)cards?( at random)?$`, 'i')))) {
       const filter = parseCardFilter(m[2]);
-      const count = NUMBERS[m[1].toLowerCase()] ?? Number.parseInt(m[1], 10);
-      if (!filter || !count) return null;
-      cost.discard = count;
+      const n = count(m[1]);
+      if (!filter || !n) return null;
+      cost.discard = n;
       if (m[2].trim()) cost.discardFilter = filter;
-    } else if ((m = part.match(new RegExp(`^remove (${NUM}) (\\+1/\\+1 |[a-z]+ )counters? from ~$`, 'i')))) {
-      const kind = m[2].trim().toLowerCase();
-      const count = NUMBERS[m[1].toLowerCase()] ?? Number.parseInt(m[1], 10);
-      if (!count || kind === 'loyalty') return null;
-      cost.removeCounters = { counter: kind === '+1/+1' ? 'plusOne' : 'charge', count };
+    } else if ((m = part.match(new RegExp(`^exile (${NUM}) (.*?)cards? from your graveyard$`, 'i')))) {
+      const filter = parseCardFilter(m[2].replace(/^other /i, ''));
+      const n = count(m[1]);
+      if (!filter || !n) return null;
+      cost.exileFromGraveyard = { filter, count: n };
+    } else if ((m = part.match(new RegExp(`^(remove|put) (${NUM}) (${COUNTER}) counters? (?:from|on) ~$`, 'i')))) {
+      const n = count(m[2]);
+      const counter = counterOf(m[3]);
+      if (!n || counter === 'loyalty') return null;
+      cost[/^remove/i.test(m[1]) ? 'removeCounters' : 'addCounters'] = { counter, count: n };
     } else if ((m = part.match(new RegExp(`^tap (${NUM}|another) (other )?untapped (.+)$`, 'i')))) {
       const filter = parsePermFilter(m[3]);
-      const count = NUMBERS[m[1].toLowerCase()] ?? Number.parseInt(m[1], 10);
-      if (!filter || !count) return null;
-      cost.tapOthers = { filter: { ...filter, tapped: false, other: Boolean(m[2]) || /another/i.test(m[1]) || undefined }, count };
+      const n = count(m[1]);
+      if (!filter || !n) return null;
+      cost.tapOthers = { filter: { ...filter, tapped: false, other: Boolean(m[2]) || /another/i.test(m[1]) || undefined }, count: n };
     } else return null;
   }
   return cost;
 }
+
+export { LANDS as BASIC_LAND_WORDS };

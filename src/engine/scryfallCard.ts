@@ -1,4 +1,4 @@
-import type { DynamicMtgCardRecord } from './dynamicCards';
+import type { CardBack, DynamicMtgCardRecord } from './dynamicCards';
 import { convertBrlToGold } from './economy';
 import { legalLettersOf } from './legality';
 import type { CardDef, CardType, ManaColor } from './types';
@@ -28,6 +28,7 @@ export interface ScryfallCardRaw {
     art_crop?: string;
   };
   card_faces?: Array<{
+    colors?: string[];
     name?: string;
     mana_cost?: string;
     type_line?: string;
@@ -149,6 +150,8 @@ function inferRulesIdFromOracle(
   }
 
   if (type === 'ARTIFACT') {
+    // "Sacrifice a creature: Add {C}{C}" is paid for, not tapped for.
+    if (!/\{t\}[^:\n]*: [^\n]*\badd\b/.test(o)) return 'VANILLA_KEYWORDS';
     if (o.includes('add {c}{c}')) return 'TAP_ADD_CC';
     if (o.includes('add one mana of any color') || o.includes('{t}: add')) {
       return 'TAP_ADD_ANY_COLOR';
@@ -215,7 +218,11 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
   );
   if (colors.length === 0) colors.push('C');
 
-  const keywords = new Set<string>(raw.keywords ?? []);
+  // Each side with a picture of its own: a real double-faced card, not a split or Adventure one.
+  const other = raw.card_faces?.[1];
+  const twoSided = !raw.image_uris && Boolean(other?.image_uris?.normal);
+  const printedOn = (text: string | undefined) => (raw.keywords ?? []).filter((k) => new RegExp(`\\b${k}\\b`, 'i').test(text ?? ''));
+  const keywords = new Set<string>(twoSided ? printedOn(face?.oracle_text) : (raw.keywords ?? []));
   if (typeLine.toLowerCase().includes('planeswalker')) {
     keywords.add('Planeswalker');
   }
@@ -258,7 +265,30 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
     regionTag: (raw.set ?? 'MTG').toUpperCase(),
   };
 
+  const backType = mapCardType(other?.type_line ?? '');
+  const back: CardBack | undefined =
+    twoSided && other?.name && other.type_line
+      ? {
+          name: other.name,
+          typeLine: other.type_line,
+          oracleText: other.oracle_text ?? '',
+          type: backType,
+          colors: ((other.colors?.length ? other.colors : ['C']) as ManaColor[]),
+          keywords: [
+            ...printedOn(other.oracle_text),
+            ...['Planeswalker', 'Artifact'].filter((k) => other.type_line!.includes(k)),
+          ],
+          power: backType === 'CREATURE' ? (parseStat(other.power) ?? 0) : undefined,
+          toughness: backType === 'CREATURE' ? (parseStat(other.toughness) ?? 1) : undefined,
+          loyalty: parseStat(other.loyalty),
+          imageSmall: other.image_uris?.small ?? other.image_uris!.normal!,
+          imageNormal: other.image_uris!.normal!,
+          imageArtCrop: other.image_uris?.art_crop ?? other.image_uris!.normal!,
+        }
+      : undefined;
+
   return {
+    ...(back ? { back } : {}),
     card,
     exactName: raw.name,
     imageSmall: uris.small ?? uris.normal,

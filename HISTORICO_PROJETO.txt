@@ -330,3 +330,9 @@ npm run build        # Gera o build otimizado de produção
 - Inspecao estilo Arena (ArenaInspectOverlay + keywordGlossary.ts): carta grande + cartoes escuros explicando Voar, Alcance, Atropelar, Iniciativa, Vigilancia, Toque Mortifero, Escudo etc. em portugues.
 - Pilha brilhante na borda direita com texto de regras, banner central "Escolha bloqueadores." e botao "Sem bloqueios / Para o dano".
 - Validacao 100%: test:smoke (11/11), test:arena (6/6), typecheck (0 erros) e build (2.5s).
+
+[MOTOR DE HABILIDADES] LEITURA E EXECUCAO DO TEXTO OFICIAL DAS CARTAS (29/12/2026)
+- Magicas, habilidades ativadas, desencadeadas e continuas, planeswalkers, Sagas, Classes, Auras, emblemas e fichas com habilidade propria executados pelo texto oficial.
+- 995 das 1.200 cartas mais jogadas lidas por inteiro; o que nao e entendido nao e executado pela metade.
+- Novos: test:realcards (61 testes com cartas reais) e scripts audit-coverage, audit-abilities, read-card e fuzz-duels.
+- O que falta e como continuar: CONTINUAR_MOTOR.md
