@@ -163,7 +163,9 @@ export type RunOp =
   | { op: 'CONNIVED'; seatId: SeatId; permId: string; graveyard: number }
   | { op: 'EXPLORED'; seatId: SeatId; permId: string }
   | { op: 'ORDER_NEXT'; at: number; end: number }
-  | { op: 'PAID'; then: ScriptOp[]; else: ScriptOp[] };
+  | { op: 'PAID'; then: ScriptOp[]; else: ScriptOp[] }
+  /** Whether a commander that went to the hand goes to the command zone instead. */
+  | { op: 'COMMANDER_HOME'; seatId: SeatId; cardId: string };
 
 export interface PendingScript {
   run: ScriptRun;
@@ -705,7 +707,8 @@ function removePermanent(
   state: ArenaDuelState,
   sid: SeatId,
   perm: ArenaPermanent,
-  place: (owner: ArenaSeatState, cardId: string) => Partial<ArenaSeatState>
+  place: (owner: ArenaSeatState, cardId: string) => Partial<ArenaSeatState>,
+  toHand = false
 ): ArenaDuelState {
   const owner = perm.owner ?? sid;
   let next = editSeat(state, sid, { battlefield: state.seats[sid].battlefield.filter((p) => p.instanceId !== perm.instanceId) });
@@ -717,13 +720,15 @@ function removePermanent(
       blockers: next.combat.blockers.filter((b) => b.attackerId !== perm.instanceId && b.blockerId !== perm.instanceId),
     },
   };
-  if (perm.isCommander && next.seats[owner].commanderCardId) next = editSeat(next, owner, { commanderInZone: true });
+  // Rule 903.9b: from the table to the hand or library, the command zone is only an option. Nobody wants the
+  // library, and the hand is better (no tax), so the owner is only asked there (see BOUNCE).
+  if (perm.isCommander && !toHand && next.seats[owner].commanderCardId) next = editSeat(next, owner, { commanderInZone: true });
   else if (!perm.isToken) next = editSeat(next, owner, place(next.seats[owner], extractCardId(leavingCardId(perm))));
   return detachAurasFromTarget(applyLeaveBattlefieldTriggers(next, sid, perm), perm.instanceId);
 }
 
 const bouncePermanent = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent) =>
-  removePermanent(state, sid, perm, (owner, id) => ({ hand: [...owner.hand, id] }));
+  removePermanent(state, sid, perm, (owner, id) => ({ hand: [...owner.hand, id] }), true);
 
 /** Moves a permanent to another player's side of the table. */
 export function changeControl(state: ArenaDuelState, permId: string, to: SeatId, until?: ArenaPermanent['controlUntil']): ArenaDuelState {
@@ -1704,7 +1709,32 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         next = bouncePermanent(next, sid, perm);
         say(`${nameOf(perm)} voltou para a mão de ${next.seats[perm.owner ?? sid].name}.`);
       }
-      return done(found.length);
+      const leaders = found.filter(({ perm }) => perm.isCommander && !perm.isToken);
+      return {
+        ...done(found.length),
+        ...(leaders.length > 0 ? { more: leaders.map(({ sid, perm }): RunOp => ({ op: 'COMMANDER_HOME', seatId: perm.owner ?? sid, cardId: extractCardId(leavingCardId(perm)) })) } : {}),
+      };
+    }
+    case 'COMMANDER_HOME': {
+      const owner = next.seats[op.seatId];
+      const at = owner.hand.map((id) => extractCardId(id)).lastIndexOf(op.cardId);
+      if (at < 0 || owner.commanderCardId !== op.cardId) return { state: next };
+      const name = cardOf(op.cardId)?.name ?? 'Comandante';
+      if (run.answer === undefined) {
+        if (!canAsk(next, op.seatId)) return { state: next };
+        return {
+          state: next,
+          ask: {
+            seatId: op.seatId,
+            title: `${name} voltou para a sua mão. Onde a carta fica?`,
+            options: [{ label: 'Na mão (preço normal)' }, { label: `Na zona de comando${owner.commanderTax > 0 ? ` (+${owner.commanderTax} de taxa)` : ''}` }],
+          },
+        };
+      }
+      if (run.answer !== 1) return { state: next };
+      next = editSeat(next, op.seatId, { hand: owner.hand.filter((_, i) => i !== at), commanderInZone: true });
+      say(`${name} foi para a zona de comando.`);
+      return { state: next };
     }
     case 'TUCK':
       for (const { sid, perm } of perms(op.on)) {
@@ -2498,7 +2528,7 @@ const sideOf = (state: ArenaDuelState, me: SeatId, who: 'YOU' | 'OPPONENT' | 'AN
   who === 'ANY' || (who === 'YOU' ? other === me : state.seats[other].teamId !== state.seats[me].teamId);
 
 /** "A creature spell of the chosen type" for the type `holder` chose. */
-const ofChosenType = (filter: CardFilter, holder: ArenaPermanent | undefined): CardFilter =>
+export const ofChosenType = (filter: CardFilter, holder: ArenaPermanent | undefined): CardFilter =>
   filter.chosen && holder?.chosenType ? { ...filter, chosen: undefined, allTypes: [...(filter.allTypes ?? []), holder.chosenType] } : filter;
 
 /** Whether `event` is what `spec` waits for, seen from `holder`. */

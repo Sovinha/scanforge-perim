@@ -280,6 +280,29 @@ const tests: Array<[string, () => void]> = [
     assert.equal(s.seats.PLAYER.hand.length, 1);
     assert.equal(s.seats.PLAYER.life, 19);
   }],
+  ['Comandante devolvido para a mão fica na mão, sem taxa, ou vai para a zona de comando se o dono quiser', () => {
+    const wydwen = id('wydwen-the-biting-gale');
+    const lead = { commanderCardId: wydwen, commanderInZone: false, commanderTax: 2 };
+    const start = table([on('me', wydwen, 'PLAYER', { isCommander: true })], [], { ...lead, manaPool: LOTS });
+    const asked = duel.arenaResolveTopOfStack(use(start, 'me'));
+    assert.match(asked.pendingHandReveal?.title ?? '', /zona de comando|mão/i, 'o dono escolhe');
+    const kept = duel.arenaResolveHandReveal(asked, 0);
+    assert.equal(kept.seats.PLAYER.commanderInZone, false);
+    assert.equal(kept.seats.PLAYER.hand.length, 1);
+    const back = resolve(duel.arenaPushSpellToStack({ ...kept, seats: { ...kept.seats, PLAYER: { ...kept.seats.PLAYER, manaPool: { ...NO_MANA, U: 1, B: 1, C: 2 } } } }, 'PLAYER', kept.seats.PLAYER.hand[0]));
+    const again = back.seats.PLAYER.battlefield[0];
+    assert.equal(again?.isCommander, true, 'continua sendo o comandante, pelo preço impresso');
+    assert.equal(back.seats.PLAYER.commanderTax, 2, 'conjurar da mão não aumenta a taxa');
+    const home = duel.arenaResolveHandReveal(asked, 1);
+    assert.equal(home.seats.PLAYER.commanderInZone, true);
+    assert.equal(home.seats.PLAYER.hand.length, 0);
+    // Do rival: nada a perguntar, fica na mão.
+    const foe = resolve(cast(table([], [on('foe', wydwen, 'AI_1', { isCommander: true })], { manaPool: LOTS }, lead), id('unsummon'), at('AI_1', 'foe')));
+    assert.equal(foe.seats.AI_1.commanderInZone, false);
+    assert.deepEqual(foe.seats.AI_1.hand, [wydwen]);
+    // Morta, volta para a zona de comando.
+    assert.equal(kill(start, 'PLAYER', 'me').seats.PLAYER.commanderInZone, true);
+  }],
   ['Obyra só conta outra Fada', () => {
     let s = resolve(cast(table([on('me', 'obyra-dreaming-duelist')]), LION));
     assert.equal(s.seats.AI_1.life, 20);

@@ -312,6 +312,8 @@ function runArenaAutomationTests(): void {
     phase: 'COMBAT_DECLARE_ATTACKERS',
     seats: {
       ...combatState.seats,
+      // Gideon não tem vigilância: desvira para atacar de novo.
+      PLAYER: { ...combatState.seats.PLAYER, battlefield: combatState.seats.PLAYER.battlefield.map((p) => ({ ...p, tapped: false })) },
       AI_1: { ...combatState.seats.AI_1, battlefield: [] },
     },
   };

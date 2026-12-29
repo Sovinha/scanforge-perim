@@ -7,10 +7,9 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { getUnsupportedAbilities } from '../src/engine/activatedAbilities';
-import { getCardScripts, isKeywordLine, stripReminder } from '../src/engine/cardScripts';
+import { stripReminder } from '../src/engine/cardScripts';
 import { registerDynamicCards } from '../src/engine/dynamicCards';
-import { readStaticLine } from '../src/engine/staticText';
+import { getUnplayedText } from '../src/engine/unplayedText';
 import { compileScryfallCard, type ScryfallCardRaw } from '../src/engine/scryfallCard';
 
 const LEGENDS: Record<string, string[]> = {
@@ -31,11 +30,6 @@ const LEGENDS: Record<string, string[]> = {
   G: ['Arasta of the Endless Web', 'Dwynen, Gilt-Leaf Daen', 'Rhonas the Indomitable', 'Surrak and Goreclaw', 'Erinis, Gloom Stalker', 'Cazur, Ruthless Stalker', 'Titania, Protector of Argoth', 'Quickbeam, Upstart Ent', 'Jolrael, Mwonvuli Recluse', 'Galadriel, Gift-Giver'],
 };
 
-/** Lines run by older parts of the engine, checked by test:legends. */
-const HANDLED = /(?:power|toughness) is equal to|power and toughness are each equal|can't block\.|^Partner|^Choose a Background|^(?:Ward|Reach|Menace|Hexproof|Protection|Infect)\b/i;
-const readsStatic = (line: string, name: string): boolean =>
-  readStaticLine([name, name.split(',')[0], name.split(' ')[0]].reduce((l, n) => l.replaceAll(n, '~'), stripReminder(line))) !== null;
-
 type PtCard = ScryfallCardRaw & { printed_name?: string; printed_text?: string };
 const HEADERS = { 'User-Agent': 'ScanForgePerim/1.0', Accept: 'application/json' };
 
@@ -55,10 +49,7 @@ async function main() {
       if (!raw?.printed_name || !raw.printed_text || !record) throw new Error(`Sem versão em português: ${name}`);
       if (!record.legal?.includes('C')) throw new Error(`Fora do Commander: ${name}`);
       registerDynamicCards([record], false);
-      const scripts = getCardScripts(record.card);
-      // Static lines nobody runs ("costs {1} less", "can't attack unless") stay in `rest` without a warning.
-      const ignored = scripts.rest.split('\n').filter((l) => l.trim() && l !== '//' && !isKeywordLine(stripReminder(l)) && !/^[^."]+: /.test(l) && !readsStatic(l, name) && !HANDLED.test(l));
-      const unread = [...scripts.unread, ...getUnsupportedAbilities(record.card).map((a) => a.text), ...ignored];
+      const unread = getUnplayedText(record.card);
       if (unread.length > 0) throw new Error(`${name}: ${unread.join(' / ')}`);
       record.card.name = raw.printed_name;
       records.push({ ...record, textPt: stripReminder(raw.printed_text), aliases: [name, raw.printed_name] });

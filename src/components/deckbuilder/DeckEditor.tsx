@@ -575,8 +575,8 @@ function PoolCard({ card, inDeck, limit, owned, onAdd, onInspect }: PoolItemProp
 
 function PoolRow({ card, inDeck, limit, owned, onAdd, onRemove, onInspect }: PoolItemProps) {
   return (
-    <li data-peek-id={card.id} className={`flex gap-3.5 rounded-xl bg-panel p-2.5 ring-1 [content-visibility:auto] [contain-intrinsic-size:auto_104px] ${inDeck > 0 ? 'ring-[#f2cf84]/60' : 'ring-white/[0.07]'}`}>
-      <button type="button" onClick={onInspect} aria-label={`Ler ${card.name}`} className="h-[84px] w-[112px] shrink-0 overflow-hidden rounded-lg">
+    <li data-peek-id={card.id} className={`flex flex-wrap gap-x-3.5 gap-y-2 rounded-xl bg-panel p-2.5 ring-1 sm:flex-nowrap [content-visibility:auto] [contain-intrinsic-size:auto_104px] ${inDeck > 0 ? 'ring-[#f2cf84]/60' : 'ring-white/[0.07]'}`}>
+      <button type="button" onClick={onInspect} aria-label={`Ler ${card.name}`} className="h-[63px] w-[84px] shrink-0 overflow-hidden rounded-lg sm:h-[84px] sm:w-[112px]">
         <CardArt card={card} className="h-full w-full" />
       </button>
       <div className="min-w-0 flex-1">
@@ -589,7 +589,7 @@ function PoolRow({ card, inDeck, limit, owned, onAdd, onRemove, onInspect }: Poo
         </p>
         <RulesText card={card} className="mt-1 text-sm leading-snug text-slate-200" />
       </div>
-      <div className="flex w-[104px] shrink-0 flex-col items-center justify-center gap-1.5">
+      <div className="flex w-full shrink-0 items-center justify-between gap-1.5 sm:w-[104px] sm:flex-col sm:justify-center">
         <div className="flex items-center gap-1">
           <StepButton label={`Tirar ${card.name}`} disabled={inDeck === 0} onClick={() => onRemove?.()}>
             <Minus className="h-4 w-4" />

@@ -155,9 +155,31 @@ export function getCanonicalEnglishName(cardId: string): string | undefined {
   return BY_CARD_ID[cardId]?.exactName;
 }
 
+const PRINTED_KEYWORDS = [
+  'Flying', 'First Strike', 'Double Strike', 'Deathtouch', 'Haste', 'Hexproof', 'Indestructible', 'Lifelink', 'Menace',
+  'Reach', 'Trample', 'Vigilance', 'Defender', 'Prowess', 'Shroud', 'Flash', 'Fear', 'Intimidate', 'Shadow',
+];
+const PRINTED_KEYWORD_LINE = new RegExp(`^(?:${PRINTED_KEYWORDS.join('|')})(?:[,;] (?:${PRINTED_KEYWORDS.join('|')}))*$`, 'i');
+
+/**
+ * The card's keywords as printed: the hand-written list gave some old cards abilities the official
+ * one doesn't have. Labels that aren't rules ("Ramp", "Artifact") stay as they are.
+ */
+export function officialKeywords(listed: readonly string[], oracleText: string): string[] {
+  const front = oracleText.split('\n//\n')[0].replace(/\([^)]*\)/g, '');
+  const printed = front
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => PRINTED_KEYWORD_LINE.test(line))
+    .flatMap((line) => line.split(/[,;] /))
+    .map((word) => PRINTED_KEYWORDS.find((k) => k.toLowerCase() === word.toLowerCase())!);
+  const isRule = (word: string) => PRINTED_KEYWORDS.some((k) => k.toLowerCase() === word.toLowerCase().replace(/_/g, ' '));
+  return [...new Set([...printed, ...listed.filter((word) => !isRule(word))])];
+}
+
 /**
  * Overlays canonical Scryfall printed data onto a catalog card. Engine-only
- * fields (rulesId, prices, regionTag, keywords) are preserved.
+ * fields (rulesId, prices, regionTag) are preserved.
  */
 export function applyCanonicalCardData(card: CardDef): CardDef {
   const canonical = getCanonicalCardData(card.id);
@@ -182,6 +204,7 @@ export function applyCanonicalCardData(card: CardDef): CardDef {
   return {
     ...card,
     ...printedPt,
+    keywords: officialKeywords(card.keywords, canonical.oracleText),
     // Only the front half is the name of the permanent; the full name stays in the exact-name map.
     name: canonical.displayName.split(' // ')[0],
     manaCost: canonical.manaCost || card.manaCost,

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { UnplayedNotice } from '@/components/ui/UnplayedNotice';
 import { getRulesLines } from '@/engine/abilityText';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
@@ -178,6 +179,7 @@ export function ArenaInspectOverlay({
                   )
                 )}
               </div>
+              <UnplayedNotice card={card} className="mt-2" />
             </div>
           </div>
 
@@ -294,6 +296,7 @@ export function ArenaInspectOverlay({
                   )
                 )}
               </div>
+              <UnplayedNotice card={card} className="mt-2" />
 
               {kwEntries.length > 0 && (
                 <div className="space-y-2 border-t border-white/10 pt-2.5">

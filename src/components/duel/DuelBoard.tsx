@@ -3685,7 +3685,7 @@ export function DuelBoard() {
                   className="inline-flex items-center gap-1 rounded-md border border-[#d6a954]/60 bg-[#1f1608]/90 px-2 py-1 font-mono font-bold text-[#f0cb7f]"
                 >
                   <Crown className="h-3 w-3" />
-                  {seat.commanderInZone ? 'COM' : 'Campo'}
+                  {seat.commanderInZone ? 'COM' : seat.battlefield.some((p) => p.isCommander) ? 'Campo' : 'Fora'}
                 </button>
               )}
             </div>

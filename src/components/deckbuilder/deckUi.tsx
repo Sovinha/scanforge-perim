@@ -10,6 +10,7 @@ import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import type { CardDef } from '@/engine/types';
 import { ManaText } from '@/components/duel/ManaText';
+import { UnplayedNotice } from '@/components/ui/UnplayedNotice';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { RARITY_COLOR, RARITY_LABEL } from '@/components/career/careerUi';
 
@@ -346,6 +347,7 @@ export function CardInspector({
             <span style={{ color: RARITY_COLOR[card.tierCap] }}>{RARITY_LABEL[card.tierCap]}</span>
           </p>
           <RulesText card={card} className="mt-4 text-[17px] leading-relaxed text-slate-50" />
+          <UnplayedNotice card={card} className="mt-4" />
           {keywords.length > 0 && (
             <dl className="mt-5 space-y-2.5 border-t border-white/10 pt-4 text-sm leading-relaxed">
               {keywords.map((k) => (

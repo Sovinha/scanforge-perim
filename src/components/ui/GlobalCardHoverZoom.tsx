@@ -10,6 +10,7 @@ import { getRulesLinesPt } from '@/engine/rulesTextPt';
 import { getDynamicCardOracleText } from '@/engine/dynamicCards';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
 import type { CardDef } from '@/engine/types';
+import { UnplayedNotice } from './UnplayedNotice';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { ManaText } from '@/components/duel/ManaText';
 
@@ -187,6 +188,8 @@ export function GlobalCardHoverZoom() {
               <ManaText text={oracle || 'Carta sem habilidades adicionais.'} />
             </p>
           </div>
+
+          <UnplayedNotice card={inspectedCard} />
 
           {/* Keyword Glossary */}
           {kwEntries.length > 0 && (

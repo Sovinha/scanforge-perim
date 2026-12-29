@@ -435,4 +435,13 @@ npm run build        # Gera o build otimizado de produção
 - Comandante de cada deck da temporada: COMMANDERS em careerRoster.ts. Dos decks iniciais: STARTER_COMMANDERS em careerLogic.ts.
 - commanderThemes.ts escolhe as cartas pelo que o comandante faz. Antes, dois decks das mesmas cores tinham 94% das cartas em comum; agora, cerca de 65%. Para baixar mais, e preciso ter mais cartas por cor.
 - Corrigido no motor: criatura que vira para gerar mana (so "Add {G}" e "uma de qualquer cor"; "para cada" e uso restrito aparecem como nao suportados); "se estava atacando" quando a criatura morre em combate; "volta para a mao no proximo fim de turno"; "vida perdida desta forma"; Tesouro, Comida e Pista usados agora contam como sacrificio; Murder e parecidas nao destruiam certas fichas, e trocavam de alvo quando o escolhido saia da mesa.
-- Pendente: algumas cartas antigas do catalogo (catalog.ts e limitedPool.ts) tem palavras-chave que a carta oficial nao tem, como iniciativa na Savannah Lions e vinculo com a vida na Inspiring Overseer.
+- As palavras-chave erradas das cartas antigas foram corrigidas na entrada TEXTO IMPRESSO, abaixo.
+
+[REGRAS] TEXTO IMPRESSO: PALAVRAS-CHAVE OFICIAIS E AVISO DO QUE NAO FUNCIONA (29/12/2026)
+- officialKeywords em cardCanonical.ts: as palavras-chave das cartas antigas saem do texto oficial, nao da lista escrita a mao. Rotulos internos ("Ramp", "Artifact") ficam.
+- getUnplayedText em unplayedText.ts: linhas impressas que a mesa nao faz, ou faz so em parte. Aparecem na ficha da carta (deckbuilder, mercado, draft, trocas), na ficha da mesa e no zoom.
+- Ao ensinar uma linha nova ao motor, tirar o aviso: UNPLAYED_KEYWORD, PLAYED_LINE ou OLD_CARD_GAPS. sync-legends.ts usa a mesma funcao para recusar cartas.
+- Passou a funcionar: desconto e taxa por tribo, tipo escolhido e poder; "custa {X} a menos" pela mesa; terrenos a mais por turno; terreno virado com qualquer condicao que o leitor entenda; sombra, intimidar, esquiva, cavalaria e travessia de terreno.
+- Corrigido: Delver of Secrets voava antes de se transformar; criatura com "uma mana de qualquer cor" aparecia na mesa como habilidade nao suportada.
+- Regra 903.9b: comandante devolvido para a mao fica na mao (sem taxa); o dono pode mandar para a zona de comando (op COMMANDER_HOME). Antes ia sempre para a zona e ficava mais caro.
+- test:printed cobre tudo isso. Entre as 8.000 cartas mais jogadas em Commander, cerca de 3.600 ainda tem alguma linha com aviso. As mais comuns: Convocar, Cascata, Infectar, olhar o topo do grimorio.

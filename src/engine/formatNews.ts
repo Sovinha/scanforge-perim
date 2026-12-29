@@ -120,6 +120,7 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: 'A carta avisa', text: 'A ficha de cada carta mostra o que ainda não funciona no jogo. Descontos de custo, terrenos extras por turno e criaturas difíceis de bloquear agora seguem o texto impresso.', href: '/deckbuilder', linkLabel: 'Abrir o deckbuilder' },
   { date: '2026-12-29', title: '100 criaturas lendárias', text: 'Cada dupla de cores ganhou cinco novos comandantes. Na carreira, os 20 adversários da temporada jogam Commander com líderes diferentes e decks montados em torno deles.', href: '/deckbuilder', linkLabel: 'Montar um deck' },
   { date: '2026-12-29', title: 'Temporada com 20 adversários', text: 'Na carreira, você e mais 20 jogam todos contra todos em 50 dias. Eles também duelam entre si, a tabela muda a cada rodada, e a cada temporada todos trocam de deck.', href: '/career?tab=circuit', linkLabel: 'Ver a tabela' },
   { date: '2026-12-29', title: 'Boosters do seu formato', text: 'A loja da carreira vende só as edições que o formato aceita. Os prêmios de outras edições viram booster à sua escolha.', href: '/career?tab=market', linkLabel: 'Ver os boosters' },

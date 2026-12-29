@@ -19,13 +19,16 @@ import {
 } from './scryfallArt';
 import { ensureTextToken, getDynamicCardRecord } from './dynamicCards';
 import { tapManaOfCreature } from './scryfallCard';
-import type { AbilityCost, AbilityScript, CardFilter, PermFilter, ScriptDestination, ScriptTarget, ScriptZone } from './abilityScript';
+import { parseCardFilter, readAmount, readCondition, type AbilityCost, type AbilityScript, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition, type ScriptDestination, type ScriptTarget, type ScriptZone } from './abilityScript';
 import { describeAbilityScript, describeCost } from './abilityScriptText';
-import { getCardScripts } from './cardScripts';
+import { getCardScripts, nameSourceAsTilde, stripReminder } from './cardScripts';
 import {
+  amountOf,
   applyEntersWith,
   endCopy,
+  holds,
   looseRun,
+  ofChosenType,
   withX as filterWithX,
   runOps,
   ANY_X,
@@ -2598,8 +2601,8 @@ const PRINTED_KEYWORDS_CACHE = new Map<string, string[]>();
 export function getPrintedKeywords(card: CardDef): string[] {
   const cached = PRINTED_KEYWORDS_CACHE.get(card.id);
   if (cached) return cached;
-  const inferred = inferKeywordsFromOracle(getFullOracleText(card));
-  const official = Boolean(getCanonicalCardData(card.id)?.oracleText) && !isPlaneswalkerCard(card);
+  const inferred = inferKeywordsFromOracle(getFullOracleText(card).split('\n//\n')[0]);
+  const official = Boolean(getCanonicalCardData(card.id)) && !isPlaneswalkerCard(card);
   const printed = new Set(inferred.map((k) => k.toLowerCase()));
   const listed = card.keywords.filter((k) => {
     const low = k.toLowerCase().replace(/_/g, ' ');
@@ -2862,6 +2865,8 @@ interface SpellCostModifier {
   who: 'ALL' | 'YOU' | 'OPPONENTS';
   delta: number;
   filters: string[];
+  /** For wording the plain list doesn't cover: "Goblin", "creature ... with power 4 or greater", "of the chosen type". */
+  only?: CardFilter;
 }
 
 const COST_MOD_CACHE = new Map<string, SpellCostModifier[]>();
@@ -2883,13 +2888,13 @@ const COST_FILTER_TYPES = new Set([
 ]);
 
 /** Static "<filter> spells [you/your opponents cast] cost {N} more/less to cast" lines. */
-function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
+export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
   const cached = COST_MOD_CACHE.get(card.id);
   if (cached) return cached;
   const out: SpellCostModifier[] = [];
   for (const line of getFullOracleText(card).split('\n')) {
     const m = line.match(
-      /^([a-z,\s]*?)spells( you cast| your opponents cast| cast by your opponents)? cost \{(\d+)\} (more|less) to cast\.?$/i
+      /^([a-z,'\s]*?)spells( you cast| your opponents cast| cast by your opponents)?( of the chosen type| with (?:power|mana value) \d+ or (?:less|greater))? cost \{(\d+)\} (more|less) to cast\.?$/i
     );
     if (!m) continue;
     const filters = m[1]
@@ -2897,17 +2902,64 @@ function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
       .split(/,|\band\b|\bor\b/)
       .map((w) => w.trim())
       .filter(Boolean);
-    // Tribal or conditional filters are not modelled: ignore the line instead of taxing everything.
-    if (filters.some((f) => !COST_FILTER_TYPES.has(f) && !(f in COST_FILTER_COLORS))) continue;
-    const n = Number.parseInt(m[3], 10) || 0;
+    const plain = !m[3] && filters.every((f) => COST_FILTER_TYPES.has(f) || f in COST_FILTER_COLORS);
+    const only = plain ? null : parseCardFilter(`${m[1].trim()}${m[3] ?? ''}`);
+    // Words nobody understood: leave the line alone instead of taxing everything.
+    if (!plain && (!only || /^(?:the|each|instant and|first)\b/i.test(m[1]))) continue;
+    const n = Number.parseInt(m[4], 10) || 0;
     out.push({
       who: !m[2] ? 'ALL' : /opponents/i.test(m[2]) ? 'OPPONENTS' : 'YOU',
-      delta: m[4].toLowerCase() === 'more' ? n : -n,
-      filters,
+      delta: m[5].toLowerCase() === 'more' ? n : -n,
+      filters: plain ? filters : [],
+      ...(only ? { only } : {}),
     });
   }
   COST_MOD_CACHE.set(card.id, out);
   return out;
+}
+
+/** "This spell costs {1} less to cast for each creature you control", "... {2} less to cast if you control a Wizard". */
+interface OwnDiscount {
+  each: number;
+  amount?: ScriptAmount;
+  condition?: ScriptCondition;
+}
+const OWN_DISCOUNT_CACHE = new Map<string, OwnDiscount[]>();
+
+/** Null when the line isn't about its own cost or isn't understood. */
+export function readOwnDiscount(card: CardDef, printed: string): OwnDiscount | null {
+  const line = nameSourceAsTilde(card, stripReminder(printed)).replace(/\.$/, '');
+  const m = line.match(/^(?:this spell|~) costs \{(\d+|X)\} less to cast(?: (for each|if|as long as) (.+)|, where X is (.+))$/i);
+  // The artifact count has a rule of its own (affinity).
+  if (!m || /^for each artifact you control$/i.test(`${m[2]} ${m[3]}`)) return null;
+  const x = /x/i.test(m[1]);
+  if (m[4]) {
+    const amount = x ? readAmount(m[4]) : null;
+    return amount === null ? null : { each: 1, amount };
+  }
+  if (x) return null;
+  if (/for each/i.test(m[2])) {
+    const amount = readAmount(`the number of ${m[3]}`);
+    return amount === null ? null : { each: Number(m[1]), amount };
+  }
+  const condition = readCondition(m[3]);
+  return condition && { each: Number(m[1]), condition };
+}
+
+function ownDiscount(state: ArenaDuelState, seatId: SeatId, card: CardDef): number {
+  let found = OWN_DISCOUNT_CACHE.get(card.id);
+  if (!found) {
+    found = /costs? \{(?:\d+|X)\} less to cast/i.test(getFullOracleText(card))
+      ? getFullOracleText(card).split('\n').flatMap((l) => readOwnDiscount(card, l) ?? [])
+      : [];
+    OWN_DISCOUNT_CACHE.set(card.id, found);
+  }
+  if (found.length === 0) return 0;
+  const run = looseRun(seatId, card.id);
+  return found.reduce((sum, d) => {
+    if (d.condition && !holds(state, run, d.condition)) return sum;
+    return sum + d.each * (d.amount === undefined ? 1 : Math.max(0, amountOf(state, run, d.amount)));
+  }, 0);
 }
 
 export function spellMatchesCostFilter(card: CardDef, filter: string): boolean {
@@ -3003,7 +3055,10 @@ export function getManaCostOptions(
           for (const mod of parseSpellCostModifiers(src)) {
             if (mod.who === 'YOU' && sid !== casterSeatId) continue;
             if (mod.who === 'OPPONENTS' && (!casterTeam || s.teamId === casterTeam)) continue;
-            if (mod.filters.length === 0 || mod.filters.some((f) => spellMatchesCostFilter(card, f))) {
+            if (mod.only) {
+              const only = ofChosenType(mod.only, p);
+              if (!only.chosen && matchesCardFilter(card.id, only)) delta += mod.delta;
+            } else if (mod.filters.length === 0 || mod.filters.some((f) => spellMatchesCostFilter(card, f))) {
               delta += mod.delta;
             }
           }
@@ -3019,6 +3074,7 @@ export function getManaCostOptions(
       ) {
         delta -= arenaCountArtifacts(state, casterSeatId);
       }
+      delta -= ownDiscount(state, casterSeatId, card);
       // Tezzeret, Master of the Bridge grants affinity to creature and planeswalker spells.
       if (card.type === 'CREATURE' && state.rulesMode === 'OFFICIAL_MTG') {
         const bridges = state.seats[casterSeatId].battlefield.filter(
@@ -3239,12 +3295,28 @@ export function arenaCanBlock(
     ? ''
     : getFullOracleText(CARDS_BY_ID.get(extractCardId(attacker.cardId)) ?? EMPTY_CARD).toLowerCase();
   if (/(?:^|\n)(?:this creature|[^\n.]{1,40}) can't be blocked\.?(?:\n|$)/.test(evasion)) return false;
-  // Fear (702.36): only artifact and/or black creatures can block.
-  if (/(?:^|\n)fear\b/.test(evasion)) {
+  // Fear (702.36) and intimidate (702.13): only artifact creatures, or black ones / ones sharing a color.
+  const fear = arenaHasKeyword(attacker, 'fear') || /(?:^|\n)fear\b/.test(evasion);
+  if (fear || arenaHasKeyword(attacker, 'intimidate')) {
     const bDef = getArenaPermanentCardDef(blocker);
     const isArtifact =
       bDef?.type === 'ARTIFACT' || bDef?.keywords.some((k) => k.toLowerCase() === 'artifact');
-    if (!isArtifact && !bDef?.colors.includes('B')) return false;
+    const colors = getArenaPermanentCardDef(attacker)?.colors.filter((c) => c !== 'C') ?? [];
+    if (!isArtifact && fear && !bDef?.colors.includes('B')) return false;
+    if (!isArtifact && !fear && !colors.some((c) => bDef?.colors.includes(c))) return false;
+  }
+  // Shadow (702.28) works both ways; horsemanship (702.31) only stops blockers without it.
+  if (arenaHasKeyword(attacker, 'shadow') !== arenaHasKeyword(blocker, 'shadow')) return false;
+  if (arenaHasKeyword(attacker, 'horsemanship') && !arenaHasKeyword(blocker, 'horsemanship')) return false;
+  if (state && arenaHasKeyword(attacker, 'skulk') && arenaGetEffectiveStats(state, blocker).power > arenaGetEffectiveStats(state, attacker).power) return false;
+  // Landwalk (702.14).
+  if (state) {
+    const walks = ['plains', 'island', 'swamp', 'mountain', 'forest'].some(
+      (land) =>
+        arenaHasKeyword(attacker, `${land}walk`) &&
+        state.seats[blocker.controller].battlefield.some((p) => !p.isToken && matchesCardFilter(p.cardId, { types: [], subtypes: [land] }))
+    );
+    if (walks) return false;
   }
   if (
     !blocker.isToken &&
@@ -6362,10 +6434,25 @@ function tableRulesLog(mods: TowerMatchModifiersState, playerName: string, rival
   ];
 }
 
+/** Exploration, Azusa: more land drops for as long as the card is on the table. */
+export const EXTRA_LANDS = /(?:^|\n)(You|Each player) may play (an additional land|two additional lands) (?:on|during) each of (?:your|their) turns\./i;
+
 /** Land drops of the turn: one, plus the table effects of the tower (none under a full Solo Petrificado). */
 export function arenaLandsAllowed(state: ArenaDuelState, seatId: SeatId): number {
   if (getSeatModifierRank(state.towerModifiers, seatId, 'N02', state.turn) === 3) return 0;
-  return 1 + getSeatModifierRank(state.towerModifiers, seatId, 'P01', state.turn) + (state.turnFlags.extraLandsBySeat?.[seatId] ?? 0);
+  const extra = state.seatOrder.reduce(
+    (sum, sid) =>
+      state.seats[sid].eliminated
+        ? sum
+        : sum +
+          state.seats[sid].battlefield.reduce((n, p) => {
+            const card = p.isToken ? undefined : getArenaPermanentCardDef(p);
+            const m = card && getFullOracleText(card).match(EXTRA_LANDS);
+            return m && (sid === seatId || /^each player/i.test(m[1])) ? n + (/two/i.test(m[2]) ? 2 : 1) : n;
+          }, 0),
+    0
+  );
+  return 1 + extra + getSeatModifierRank(state.towerModifiers, seatId, 'P01', state.turn) + (state.turnFlags.extraLandsBySeat?.[seatId] ?? 0);
 }
 
 /** How many creatures this seat may send in one combat (Fadiga de Marcha). */
@@ -6462,6 +6549,13 @@ export function arenaPlayLand(
   return orderNewTriggers(state, checkArenaWinner(applyLandfallTriggers(nextState, seatId)));
 }
 
+/** The words of a condition as printed: creature types are told by their capital letter. */
+const printedCase = (card: CardDef, lower: string): string => {
+  const full = getFullOracleText(card);
+  const at = full.toLowerCase().indexOf(lower);
+  return at < 0 ? lower : full.slice(at, at + lower.length);
+};
+
 /** "This land enters tapped [unless ...]" / "you may pay N life" for any imported land. */
 function landEntryRule(
   state: ArenaDuelState,
@@ -6479,6 +6573,9 @@ function landEntryRule(
   const line = text.split('\n').find((l) => /enters(?: the battlefield)? tapped/.test(l));
   if (!line) return { tapped: false, life: 0 };
   const unless = line.match(/unless (.+?)\.?$/)?.[1];
+  const when = line.match(/^if (.+?), [^,]*enters(?: the battlefield)? tapped\.?$/)?.[1];
+  const asked = (unless ?? when) && readCondition(printedCase(card, (unless ?? when)!));
+  if (asked && !/basic lands?|opponents$|other lands/.test(unless ?? '')) return { tapped: holds(state, looseRun(seatId, card.id), asked) === Boolean(when), life: 0 };
   if (!unless) return { tapped: true, life: 0 };
   const words: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
   const lands = seat.battlefield

@@ -70,7 +70,7 @@ const wearing = (s: ArenaDuelState, seat: SeatId, keyword: RegExp) =>
 
 const total = (s: ArenaDuelState, seat: SeatId) => Object.values(s.seats[seat].manaPool).reduce((a, b) => a + b, 0);
 /** Creatures without any text, so only the table can change how they enter. */
-const BEAR = [...CARDS_BY_ID.values()].find((c) => c.type === 'CREATURE' && c.cmc === 2 && c.keywords.length === 0 && c.rulesId === 'VANILLA_KEYWORDS')!.id;
+const BEAR = 'sf_bear-cub'; // 2/2 de custo 2, sem texto
 const BEARS = Array.from({ length: 5 }, (_, i) => `${BEAR}#${i}`);
 const SHOCKS = Array.from({ length: 5 }, (_, i) => `shock#${i}`);
 /** Casts and resolves each card in turn; gives the mana every one took (null when it was refused). */
