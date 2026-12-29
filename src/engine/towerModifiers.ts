@@ -41,6 +41,8 @@ export interface TowerMatchModifiersState {
   slot3TargetMode?: 'PURE_RANDOM' | 'LEADER' | 'TRAILING';
   /** Tracks per-turn activation counters for interactive modifiers like P07, P09, P17 */
   usedThisTurn: Record<string, number>;
+  /** P22: attackers that took damage and survived the last combat. */
+  wounded?: string[];
 }
 
 export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
@@ -61,9 +63,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1ª criatura do turno ganha ímpeto',
-      2: '2 primeiras criaturas do turno ganham ímpeto',
-      3: '3 primeiras criaturas do turno ganham ímpeto',
+      1: 'Suas criaturas entram com ímpeto: a 1ª do turno',
+      2: 'Suas criaturas entram com ímpeto: as 2 primeiras do turno',
+      3: 'Suas criaturas entram com ímpeto: as 3 primeiras do turno',
     },
   },
   {
@@ -72,9 +74,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1ª mágica não-criatura custa {1} a menos',
-      2: '2 primeiras mágicas não-criatura custam {1} a menos',
-      3: '3 primeiras mágicas não-criatura custam {1} a menos',
+      1: 'Sua 1ª mágica não-criatura do turno custa {1} a menos',
+      2: 'Suas 2 primeiras mágicas não-criatura do turno custam {1} a menos',
+      3: 'Suas 3 primeiras mágicas não-criatura do turno custam {1} a menos',
     },
   },
   {
@@ -94,9 +96,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'Suas bloqueadoras ganham +0/+1',
-      2: 'Suas bloqueadoras ganham +0/+2',
-      3: 'Suas bloqueadoras ganham +0/+3',
+      1: 'Suas bloqueadoras ganham +0/+1 até o fim do turno',
+      2: 'Suas bloqueadoras ganham +0/+2 até o fim do turno',
+      3: 'Suas bloqueadoras ganham +0/+3 até o fim do turno',
     },
   },
   {
@@ -127,9 +129,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1ª criatura do turno entra com +1/+1',
-      2: '2 primeiras criaturas entram com +1/+1 cada',
-      3: '3 primeiras criaturas entram com +1/+1 cada',
+      1: 'Sua 1ª criatura do turno entra com um marcador +1/+1',
+      2: 'Suas 2 primeiras criaturas do turno entram com um marcador +1/+1 cada',
+      3: 'Suas 3 primeiras criaturas do turno entram com um marcador +1/+1 cada',
     },
   },
   {
@@ -171,9 +173,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'Até 1 criatura ganha alcance até o próximo turno',
-      2: 'Até 2 criaturas ganham alcance até o próximo turno',
-      3: 'Até 3 criaturas ganham alcance até o próximo turno',
+      1: 'Até 1 criatura sua ganha alcance, escolhida no começo e no fim do seu turno',
+      2: 'Até 2 criaturas suas ganham alcance, escolhidas no começo e no fim do seu turno',
+      3: 'Até 3 criaturas suas ganham alcance, escolhidas no começo e no fim do seu turno',
     },
   },
   {
@@ -248,9 +250,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'Até 1 criatura sua ganha proteção/salvaguarda {1}',
-      2: 'Até 2 criaturas suas ganham proteção/salvaguarda {1}',
-      3: 'Até 3 criaturas suas ganham proteção/salvaguarda {1}',
+      1: 'Até 1 criatura sua ganha salvaguarda {1}: mágica ou habilidade ativada do oponente que mirar nela é anulada se ele não pagar {1}',
+      2: 'Até 2 criaturas suas ganham salvaguarda {1}: mágica ou habilidade ativada do oponente que mirar nelas é anulada se ele não pagar {1}',
+      3: 'Até 3 criaturas suas ganham salvaguarda {1}: mágica ou habilidade ativada do oponente que mirar nelas é anulada se ele não pagar {1}',
     },
   },
   {
@@ -259,9 +261,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1ª criatura conjurada/turno custa {1} a menos',
-      2: '2 primeiras criaturas conjuradas/turno custam {1} a menos',
-      3: '3 primeiras criaturas conjuradas/turno custam {1} a menos',
+      1: 'A 1ª criatura que você conjura no turno custa {1} a menos',
+      2: 'As 2 primeiras criaturas que você conjura no turno custam {1} a menos',
+      3: 'As 3 primeiras criaturas que você conjura no turno custam {1} a menos',
     },
   },
   {
@@ -270,9 +272,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'Na etapa de compra: olhe 2 do topo, pegue 1 (outras no fundo)',
-      2: 'Na etapa de compra: olhe 3 do topo, pegue 1 (outras no fundo)',
-      3: 'Na etapa de compra: olhe 4 do topo, pegue 1 (outras no fundo)',
+      1: 'Na compra do turno, olhe 2 cartas do topo e fique com 1; o resto vai para o fundo',
+      2: 'Na compra do turno, olhe 3 cartas do topo e fique com 1; o resto vai para o fundo',
+      3: 'Na compra do turno, olhe 4 cartas do topo e fique com 1; o resto vai para o fundo',
     },
   },
   {
@@ -281,9 +283,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'Fim do combate: recua até 1 atacante ferido sobrevivente à mão',
-      2: 'Fim do combate: recua até 2 atacantes sobreviventes à mão',
-      3: 'Fim do combate: recua até 3 atacantes sobreviventes à mão',
+      1: 'Depois do combate, devolva à mão até 1 atacante sua que levou dano e sobreviveu',
+      2: 'Depois do combate, devolva à mão até 2 atacantes suas que levaram dano e sobreviveram',
+      3: 'Depois do combate, devolva à mão até 3 atacantes suas que levaram dano e sobreviveram',
     },
   },
   {
@@ -303,9 +305,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'Até 1x/turno, se criatura sua morrer: +1 vida e vidência 1',
-      2: 'Até 2x/turno, se criatura sua morrer: +1 vida e vidência 1',
-      3: 'Até 3x/turno, se criatura sua morrer: +1 vida e vidência 1',
+      1: 'Quando uma criatura sua morre, ganhe 1 de vida e faça vidência 1 (até 1x por turno)',
+      2: 'Quando uma criatura sua morre, ganhe 1 de vida e faça vidência 1 (até 2x por turno)',
+      3: 'Quando uma criatura sua morre, ganhe 1 de vida e faça vidência 1 (até 3x por turno)',
     },
   },
   {
@@ -314,9 +316,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1x/combate ao causar dano no oponente: investigue 1',
-      2: '1x/combate ao causar dano no oponente: investigue 2',
-      3: '1x/combate ao causar dano no oponente: investigue 3',
+      1: 'Ao causar dano de combate ao oponente, investigue 1x (1x por combate)',
+      2: 'Ao causar dano de combate ao oponente, investigue 2x (1x por combate)',
+      3: 'Ao causar dano de combate ao oponente, investigue 3x (1x por combate)',
     },
   },
 ];
@@ -328,9 +330,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'PULSE',
     tiers: {
-      1: 'Máximo de 1 criatura conjurada neste turno',
-      2: 'Não pode conjurar criaturas (1 turno)',
-      3: 'Não pode conjurar criaturas nem ativar habilidades delas (1 turno)',
+      1: 'Conjura no máximo 1 criatura neste turno',
+      2: 'Não pode conjurar criaturas neste turno',
+      3: 'Não pode conjurar criaturas nem ativar habilidades delas neste turno',
     },
   },
   {
@@ -361,9 +363,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1ª criatura que entra/turno entra virada',
-      2: '2 primeiras criaturas entram viradas',
-      3: 'Todas as criaturas entram viradas',
+      1: 'Sua 1ª criatura do turno entra virada',
+      2: 'Suas 2 primeiras criaturas do turno entram viradas',
+      3: 'Todas as suas criaturas entram viradas',
     },
   },
   {
@@ -405,9 +407,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1ª carta que iria ao cemitério/turno é exilada',
-      2: '2 primeiras cartas que iriam ao cemitério/turno são exiladas',
-      3: 'Todas as cartas que iriam ao cemitério são exiladas',
+      1: 'A 1ª carta que iria para o seu cemitério no turno é exilada',
+      2: 'As 2 primeiras cartas que iriam para o seu cemitério no turno são exiladas',
+      3: 'Toda carta que iria para o seu cemitério é exilada',
     },
   },
   {
@@ -471,9 +473,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1 criatura sua com voar perde voar no combate',
-      2: '2 criaturas suas com voar perdem voar no combate',
-      3: 'Todas suas criaturas com voar perdem voar no combate',
+      1: '1 atacante sua com voar perde voar até o fim do turno',
+      2: '2 atacantes suas com voar perdem voar até o fim do turno',
+      3: 'Todas as suas atacantes com voar perdem voar até o fim do turno',
     },
   },
   {
@@ -526,9 +528,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1 atacante sua não desvira no próximo turno',
-      2: '2 atacantes suas não desviram no próximo turno',
-      3: '3 atacantes suas não desviram no próximo turno',
+      1: '1 atacante sua não desvira no seu próximo turno',
+      2: '2 atacantes suas não desviram no seu próximo turno',
+      3: '3 atacantes suas não desviram no seu próximo turno',
     },
   },
   {
@@ -548,9 +550,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'A partir da 3ª compra no turno, perde 1 vida/carta',
-      2: 'Máximo de 2 compras por turno',
-      3: 'Sem compras extras (apenas a compra normal do turno)',
+      1: 'A partir da 3ª carta comprada no turno, perde 1 de vida por carta',
+      2: 'Compra no máximo 2 cartas por turno',
+      3: 'Só compra a carta normal do seu turno',
     },
   },
   {
@@ -570,9 +572,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1x/combate se você sofrer dano: oponente faz vidência 1',
-      2: '1x/combate se você sofrer dano: oponente faz vidência 2',
-      3: '1x/combate se você sofrer dano: oponente faz vidência 3',
+      1: 'Ao levar dano de combate, seu oponente faz vidência 1 (1x por combate)',
+      2: 'Ao levar dano de combate, seu oponente faz vidência 2 (1x por combate)',
+      3: 'Ao levar dano de combate, seu oponente faz vidência 3 (1x por combate)',
     },
   },
   {
@@ -592,9 +594,9 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1 criatura desvirada deve atacar se puder',
-      2: '2 criaturas desviradas devem atacar se puderem',
-      3: '3 criaturas desviradas devem atacar se puderem',
+      1: 'No seu combate, 1 criatura sua deve atacar se puder',
+      2: 'No seu combate, 2 criaturas suas devem atacar se puderem',
+      3: 'No seu combate, 3 criaturas suas devem atacar se puderem',
     },
   },
 ];
@@ -623,17 +625,8 @@ export function rollAnomalyRank(): ModifierRank {
   return r < 0.35 ? 1 : r < 0.75 ? 2 : 3;
 }
 
-/**
- * Exact set of Tower Modifiers with verified live execution handlers in `arenaDuel.ts`.
- * Restricting rolls to this set guarantees 100% of modifiers rolled in the Tower truly execute!
- */
-export const IMPLEMENTED_TOWER_MODIFIER_IDS = new Set<string>([
-  'P01', 'P04', 'P06', 'P07', 'P09', 'P10', 'P11', 'P13', 'P14', 'P15', 'P17', 'P18', 'P23',
-  'N02', 'N03', 'N09', 'N10', 'N11', 'N13', 'N15', 'N17', 'N22', 'N24',
-]);
-
 /** The computer cannot make use of these: extra land drops and optional activations. */
-const PLAYER_ONLY_IDS = new Set(['P01', 'P07', 'P17']);
+const PLAYER_ONLY_IDS = new Set(['P01', 'P07', 'P17', 'P22']);
 
 function pickRandomModifier(
   excludeIds: Set<string>,
@@ -643,13 +636,12 @@ function pickRandomModifier(
 ): TowerModifierDef {
   const pool = ALL_TOWER_MODIFIERS.filter(
     (m) =>
-      IMPLEMENTED_TOWER_MODIFIER_IDS.has(m.id) &&
       !excludeIds.has(m.id) &&
       (seatId === 'PLAYER' || !PLAYER_ONLY_IDS.has(m.id)) &&
       (!polarityBias || m.polarity === polarityBias)
   );
   const idx = Math.floor(random() * pool.length);
-  return pool[idx] ?? ALL_TOWER_MODIFIERS.find((m) => IMPLEMENTED_TOWER_MODIFIER_IDS.has(m.id)) ?? ALL_TOWER_MODIFIERS[0];
+  return pool[idx] ?? ALL_TOWER_MODIFIERS[0];
 }
 
 function makeRolled(
@@ -794,6 +786,18 @@ export function getSeatCadenceRank(
   turn: number
 ): 0 | ModifierRank {
   return getActiveModifiersForSeat(mods, seatId, turn).find((m) => m.modifierId === modifierId && m.slot !== 3)?.rank ?? 0;
+}
+
+/** How many times a "first N each turn" effect still works for this seat: 0 when it is not theirs. */
+export function towerUsesLeft(
+  mods: TowerMatchModifiersState | undefined,
+  seatId: SeatId,
+  modifierId: string,
+  turn: number,
+  limit: (rank: ModifierRank) => number = (rank) => rank
+): number {
+  const rank = getSeatModifierRank(mods, seatId, modifierId, turn);
+  return rank === 0 ? 0 : Math.max(0, limit(rank) - (mods?.usedThisTurn[modifierId] ?? 0));
 }
 
 /** Two known effects of a table, one for each side. */

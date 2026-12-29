@@ -18,6 +18,7 @@ import type {
 } from './arenaDuel';
 import {
   arenaActivateCardAbility,
+  getAbilityTargets,
   isLegalAbilityTarget,
   arenaActivateLoyalty,
   arenaAiAutoEquip,
@@ -50,6 +51,11 @@ import {
   getArenaPermanentCardDef,
   arenaPassTurn,
   arenaLandsAllowed,
+  arenaAbilityTax,
+  arenaForcedAttackers,
+  arenaWardCost,
+  applyTowerBlockEffects,
+  NO_ABILITY_TAX,
   arenaPlayLand,
   arenaPushSpellToStack,
   arenaResolveCombat,
@@ -805,7 +811,7 @@ export function arenaExecuteSingleAiStep(
         for (const ab of parseCardActivatedAbilities(card)) {
           if (ab.requiresSacrificeSelf || ab.effectKind === 'GAIN_KEYWORD_SELF') continue;
           // Never tap a creature before attacking (keeps the AI's combat plan intact)
-          if (ab.requiresTap && card.type === 'CREATURE') continue;
+          if (ab.requiresTap && card.type === 'CREATURE' && !(ab.script && !arenaCanAttack(perm, state)) && !makesTokens(ab)) continue;
           if (!arenaCanAffordActivatedAbility(state, seatId, perm, ab)) continue;
           let target: ArenaTarget | undefined;
           const legalCreatures = enemyCreatures.filter((e) =>
@@ -825,6 +831,10 @@ export function arenaExecuteSingleAiStep(
             );
             if (!token) continue;
             target = { seatId, permanentId: token.instanceId };
+          } else if (ab.effectKind === 'SCRIPT') {
+            const pick = bestScriptUse(state, seatId, card, perm, ab);
+            if (!pick) continue;
+            target = pick.target;
           } else if (ab.targetMode === 'ANY_TARGET') {
             const isDamage =
               ab.effectKind === 'DAMAGE_FIXED' ||
@@ -1043,7 +1053,7 @@ export function arenaExecuteSingleAiStep(
           .map((p) => p.instanceId);
       }
 
-      if (chosenAttackers.length > 0) {
+      if (chosenAttackers.length > 0 || arenaForcedAttackers(state, seatId) > 0) {
         const declared = arenaDeclareAttackers(
           state,
           chosenAttackers,
@@ -1542,10 +1552,12 @@ export function previewCombatMatchups(
   assignedBlockers?: Array<{ attackerId: string; blockerId: string }>
 ): AttackerMatchupPreview[] {
   const atkSeat = state.seats[state.activeSeatId];
-  const defSeat = state.seats[defenderSeatId];
-  if (!atkSeat || !defSeat || defSeat.eliminated) return [];
+  if (!atkSeat || !state.seats[defenderSeatId] || state.seats[defenderSeatId].eliminated) return [];
 
+  // Blocks still being chosen already count what the table gives or takes from blockers.
+  if (assignedBlockers && state.phase === 'COMBAT_DECLARE_BLOCKERS') state = applyTowerBlockEffects(state, assignedBlockers);
   const blockersList = assignedBlockers ?? state.combat.blockers;
+  const defSeat = state.seats[defenderSeatId];
   const results: AttackerMatchupPreview[] = [];
   // Who really dies comes from the combat rules themselves (double strike, indestructible, gear...).
   const resolved =
@@ -1759,6 +1771,12 @@ function chooseAiPlaneswalkerTargets(
   return targets;
 }
 
+/** Aiming at a creature with ward costs {1} more, or the spell or ability is countered for nothing. */
+export function canPayWardToo(state: ArenaDuelState, seatId: SeatId, cost: CardDef, target?: ArenaTarget): boolean {
+  const extraGeneric = arenaWardCost(state, seatId, target);
+  return extraGeneric === 0 || planSmartAutoTap(state, seatId, cost, { extraGeneric }).canAfford;
+}
+
 /** Flashback / Unearth / Escape with the same auto-tap used for cards in hand. */
 export function arenaCastFromGraveyardSmart(
   state: ArenaDuelState,
@@ -1782,7 +1800,7 @@ export function arenaCastFromGraveyardSmart(
     tapped = tapAllManaForXSpell(state, seatId);
   } else {
     const costCard =
-      kind === 'FLASHBACK' ? { ...card, manaCost: cost } : makeCostStub(`gy_${kind}`, cost);
+      kind === 'FLASHBACK' ? { ...card, manaCost: cost } : makeCostStub(kind === 'ESCAPE' ? `${NO_ABILITY_TAX}escape` : 'gy_unearth', cost);
     const plan = planSmartAutoTap(state, seatId, costCard);
     if (!plan.canAfford) return state;
     for (const step of plan.tapChoices) {
@@ -1824,7 +1842,7 @@ export function arenaPushSpellToStackSmart(
   const plan = planSmartAutoTap(state, seatId, card, {
     excludeHandInstanceId: cardInstanceId,
   });
-  if (!plan.canAfford) return state;
+  if (!plan.canAfford || !canPayWardToo(state, seatId, card, target)) return state;
 
   let next = state;
   for (const step of plan.tapChoices) {
@@ -2133,7 +2151,7 @@ export function playerHasAbilityResponse(state: ArenaDuelState): boolean {
               isLegalAbilityTarget(state, 'PLAYER', card, ab, {
                 seatId: eid,
                 permanentId: p.instanceId,
-              })
+              }, perm.instanceId)
             )
         );
         if (reaches) return true;
@@ -2339,7 +2357,10 @@ export function arenaCanAffordActivatedAbility(
     return false;
   }
   if (!arenaMeetsAbilityTiming(state, seatId, perm.instanceId, ability)) return false;
-  if (!ability.manaCost) return true;
+  if (ability.script?.target && !ability.script.target.optional && getAbilityTargets(state, seatId, getArenaPermanentCardDef(perm)!, ability, perm.instanceId).length === 0) {
+    return false;
+  }
+  if (!ability.manaCost && arenaAbilityTax(state, seatId) === 0) return true;
   const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
   return plan.canAfford;
 }
@@ -2380,7 +2401,7 @@ export function arenaActivateCardAbilitySmart(
   // Guards run BEFORE payment so a failed activation never leaks tapped mana.
   if (!canActivateAbilityNow(state, seatId, permId, ability)) return state;
   let next = state;
-  if (ability.manaCost) {
+  if (ability.manaCost || arenaAbilityTax(state, seatId) > 0) {
     const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
     if (!plan.canAfford) return state;
     for (const step of plan.tapChoices) {
@@ -2393,6 +2414,7 @@ export function arenaActivateCardAbilitySmart(
       next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
     }
   }
+  if (!canPayWardToo(state, seatId, makeAbilityCostCard(ability), target)) return state;
   // Engine returns the same reference on a rejected activation: roll back the auto-tap too.
   const activated = arenaActivateCardAbility(next, seatId, permId, ability.id, target);
   return activated === next ? state : activated;
@@ -2445,6 +2467,7 @@ export function arenaGetNextClassLevel(
     id: `class_lvl_${card.id}_${nextDef.level}`,
     manaCost: nextDef.manaCost,
     cmc: 0,
+    regionTag: 'COST',
   };
   const plan = planSmartAutoTap(state, seatId, costCard);
   return {
@@ -2484,6 +2507,7 @@ export function arenaLevelUpClassSmart(
     id: `class_lvl_${card.id}_${nextDef.level}`,
     manaCost: nextDef.manaCost,
     cmc: 0,
+    regionTag: 'COST',
   };
   const plan = planSmartAutoTap(state, seatId, costCard);
   if (!plan.canAfford) return state;
@@ -2492,6 +2516,31 @@ export function arenaLevelUpClassSmart(
     next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
   return arenaLevelUpClass(next, seatId, permId);
+}
+
+const makesTokens = (ab: ParsedActivatedAbility): boolean =>
+  Boolean(ab.script?.ops.some((op) => op.op === 'TOKEN'));
+
+/** Tries an ability on every legal target and keeps the best result, if it is worth its cost. */
+function bestScriptUse(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  perm: ArenaPermanent,
+  ab: ParsedActivatedAbility
+): { target?: ArenaTarget } | null {
+  // Permanents given up and cards discarded are already missing from the resulting position.
+  const choices: Array<ArenaTarget | undefined> =
+    ab.targetMode === 'NONE' ? [undefined] : getAbilityTargets(state, seatId, card, ab, perm.instanceId).slice(0, 24);
+  const base = scorePosition(state, seatId);
+  let best: { target?: ArenaTarget; gain: number } | null = null;
+  for (const target of choices) {
+    const used = arenaActivateCardAbilitySmart(state, seatId, perm.instanceId, ab, target);
+    if (used === state) continue;
+    const gain = scorePosition(arenaResolveWholeStack(used), seatId) - base;
+    if (gain > (best?.gain ?? 0.5)) best = { target, gain };
+  }
+  return best;
 }
 
 const AUTO_SAFE_ABILITY_KINDS: ReadonlySet<ParsedActivatedAbility['effectKind']> =
@@ -2558,7 +2607,13 @@ export function arenaAutoActivatePlayerAbilities(
     for (const ab of parseCardActivatedAbilities(card)) {
       if (ab.targetMode !== 'NONE') continue;
       if (ab.requiresSacrificeSelf) continue;
-      if (!AUTO_SAFE_ABILITY_KINDS.has(ab.effectKind)) continue;
+      const freeGain =
+        ab.script?.ops.every((op) => ['TOKEN', 'ARTIFACT_TOKEN', 'DRAW', 'GAIN_LIFE'].includes(op.op)) &&
+        !ab.cost?.sacrifice &&
+        !ab.cost?.discard &&
+        !ab.cost?.tapOthers &&
+        ab.lifeCost === 0;
+      if (!AUTO_SAFE_ABILITY_KINDS.has(ab.effectKind) && !freeGain) continue;
       if (
         ab.requiresTap &&
         state.phase === 'MAIN_1' &&

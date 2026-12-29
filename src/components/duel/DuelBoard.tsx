@@ -46,6 +46,7 @@ import {
   arenaActivateCardAbilitySmart,
   arenaCanAffordActivatedAbility,
   arenaCanAffordWithAutoTap,
+  canPayWardToo,
   arenaCanCrewVehicle,
   arenaCastCommanderSmart,
   arenaExecuteSingleAiStep,
@@ -101,6 +102,18 @@ import {
   isLegalAbilityTarget,
   type HandPlay,
   arenaCanAttack,
+  arenaAbilityCostBlock,
+  describeCostPicks,
+  arenaForcedAttackers,
+  arenaHasKeyword,
+  arenaMaxBlockers,
+  arenaTowerAbilityBlock,
+  arenaTowerCastBlock,
+  arenaWardCost,
+  getAbilityTargets,
+  isPermanentCurrentlyCreature,
+  makeCostStub,
+  NO_ABILITY_TAX,
   arenaCanBlock,
   arenaCanCastCommander,
   arenaCanTapMana,
@@ -157,6 +170,8 @@ import {
   type SeatId,
 } from '@/engine/arenaDuel';
 import {
+  getUnsupportedAbilities,
+  makeAbilityCostCard,
   parseCardActivatedAbilities,
   type ParsedActivatedAbility,
 } from '@/engine/activatedAbilities';
@@ -207,7 +222,7 @@ import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
 import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
 import { LoyaltySheet } from '@/components/duel/LoyaltyUi';
 import { ManaText } from '@/components/duel/ManaText';
-import { TowerEffectsPanel } from '@/components/duel/TowerEffectsPanel';
+import { TowerEffectsPanel, TowerRulesReveal } from '@/components/duel/TowerEffectsPanel';
 import { getAbilityDisplay, getManaAbilityLabel, getRulesLines } from '@/engine/abilityText';
 import { PhaseTrack, TurnBanner } from './DuelHud';
 import { useBattlefieldMotion } from './useBattlefieldMotion';
@@ -221,6 +236,8 @@ import { CombatStageFx } from '@/components/duel/CombatStageFx';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { DuelLobby } from '@/components/duel/DuelLobby';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
+import { CoinFlipOverlay } from '@/components/duel/CoinFlipOverlay';
+import { MulliganOverlay } from '@/components/duel/MulliganOverlay';
 import {
   DuelHistoryModal,
   formatDuelLogForAi,
@@ -330,6 +347,7 @@ interface HoveredCardInfo {
   };
   isToken?: boolean;
   equippedInfo?: string | null;
+  textSide?: 'left' | 'right';
   /** Set when inspecting a card of the player's hand on a phone: the sheet offers to play it. */
   handId?: string;
   /** Opened by holding the card: stays until closed. */
@@ -484,7 +502,6 @@ export function DuelBoard() {
   >({});
 
   const [arena, setArena] = useState<ArenaDuelState | null>(null);
-  const [coinFlipping, setCoinFlipping] = useState(false);
   const [targetSeatId, setTargetSeatId] = useState<SeatId>('AI_1');
   const [mobileFocusSeatId, setMobileFocusSeatId] = useState<SeatId>('AI_1');
   const [selectedAttackers, setSelectedAttackers] = useState<string[]>([]);
@@ -677,10 +694,17 @@ export function DuelBoard() {
   };
   const [playedDeckName, setPlayedDeckName] = useState('Deck');
   const [showTowerEffects, setShowTowerEffects] = useState(false);
-  // Shown when the duel opens and again when the anomaly drops.
+  // Opens by itself when the anomaly drops.
   const anomalyId = arena?.towerModifiers?.slot3?.modifierId;
   const hasTableEffects = Boolean(arena?.towerModifiers?.enabled);
-  useEffect(() => setShowTowerEffects(hasTableEffects), [hasTableEffects, anomalyId, arena?.towerModifiers?.slot1.modifierId]);
+  useEffect(() => setShowTowerEffects(Boolean(anomalyId)), [anomalyId]);
+  /** The rules of the table are a surprise: they turn over only when the first turn is about to start. */
+  const [rulesSeen, setRulesSeen] = useState(false);
+  const beforeFirstTurn = !arena || arena.coinFlip.status !== 'DONE' || arena.mulligan.status !== 'DONE';
+  useEffect(() => {
+    if (beforeFirstTurn) setRulesSeen(false);
+  }, [beforeFirstTurn]);
+  const isRevealingRules = hasTableEffects && !beforeFirstTurn && !rulesSeen && !arena?.winnerTeam;
   const handPlayRef = useRef(new Map<string, { label: string; reason?: string; play: () => void }>());
   /** One finger or the mouse button held on a card: it becomes a drag or a long press. */
   const pressRef = useRef<{ pointerId: number; x: number; y: number; timer: number; handId: string | null; read: boolean } | null>(null);
@@ -1403,7 +1427,12 @@ export function DuelBoard() {
     if (!isAutoStart || arena || paramAutoStartedRef.current) return;
     paramAutoStartedRef.current = true;
     // An illegal deck stops at the table screen, which says what is missing.
-    if (!storyChapter && !eligibleFormats.some((e) => e.format.id === mtgFormat)) return;
+    // Career, draft and story duels bring their own deck: the one built outside doesn't matter.
+    if (!storyChapter && !isCareerMode && !isDraftMode && !eligibleFormats.some((e) => e.format.id === mtgFormat)) return;
+    if (isCareerMode && !loadCareerSave()?.pendingMatch) {
+      router.replace('/career');
+      return;
+    }
     startArenaMatch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAutoStart, arena]);
@@ -1430,17 +1459,6 @@ export function DuelBoard() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  const handleCoinCall = (call: CoinFace) => {
-    if (!arena || coinFlipping) return;
-    playSfx('CLICK');
-    setCoinFlipping(true);
-    setTimeout(() => {
-      setArena((cur) => (cur ? arenaFlipCoin(cur, call) : cur));
-      setCoinFlipping(false);
-      playSfx('MANA');
-    }, 520);
-  };
 
   const handleChooseOrder = (goFirst: boolean) => {
     if (!arena) return;
@@ -1592,6 +1610,9 @@ export function DuelBoard() {
       arena.activeSeatId === 'PLAYER' ||
       arena.stack.length > 0 ||
       isPlayerBlocking ||
+      isRevealingRules ||
+      arena.pendingScry ||
+      arena.pendingHandReveal ||
       aiPaused
     ) {
       return;
@@ -1700,6 +1721,10 @@ export function DuelBoard() {
     }
 
     if (arena.phase === 'COMBAT_DECLARE_ATTACKERS') {
+      if (selectedAttackers.length < mustAttack) {
+        goToForcedAttack();
+        return;
+      }
       if (selectedAttackers.length > 0) playSfx('ATTACK');
       const declared = arenaDeclareAttackers(
         arena,
@@ -1727,10 +1752,19 @@ export function DuelBoard() {
     setArena(arenaPassTurn(arena));
   };
 
+  const mustAttack = arena ? arenaForcedAttackers(arena, 'PLAYER') : 0;
+  const goToForcedAttack = () => {
+    if (!arena || mustAttack === 0) return false;
+    setDropNotice(`Investida Forçada: ataque com ${mustAttack} ${mustAttack === 1 ? 'criatura' : 'criaturas'} neste turno.`);
+    if (arena.phase === 'MAIN_1') setArena({ ...arena, phase: 'COMBAT_DECLARE_ATTACKERS' });
+    return true;
+  };
+
   const handlePassFullTurn = () => {
     if (!arena || arena.winnerTeam || isPreGamePending || arena.activeSeatId !== 'PLAYER')
       return;
     if (arena.stack.length > 0) return;
+    if (goToForcedAttack()) return;
     setSelectedAttackers([]);
     setPendingTarget(null);
     setAiStage('LAND');
@@ -1806,6 +1840,17 @@ export function DuelBoard() {
 
   const resolvePendingTarget = (target: ArenaTarget) => {
     if (!arena || !pendingTarget) return;
+    const aimed =
+      pendingTarget.kind === 'ACTIVATED_ABILITY'
+        ? makeAbilityCostCard(pendingTarget.ability)
+        : pendingTarget.kind === 'SPELL' && !pendingTarget.play && pendingTarget.graveyardIndex === undefined
+          ? pendingTarget.card
+          : null;
+    if (aimed && !canPayWardToo(arena, 'PLAYER', aimed, target)) {
+      playSfx('CLICK');
+      setDropNotice(`Salvaguarda: mirar aí custa {${arenaWardCost(arena, 'PLAYER', target)}} a mais, e falta mana.`);
+      return;
+    }
     if (pendingTarget.kind === 'TRIGGER') {
       playSfx('SPELL');
       setArena(arenaChooseTriggerTarget(arena, pendingTarget.itemId, target));
@@ -2136,16 +2181,21 @@ export function DuelBoard() {
   })();
 
   const abilityBlockReason = (ab: ParsedActivatedAbility, perm: ArenaPermanent): string => {
+    const byTable = arena && arenaTowerAbilityBlock(arena, 'PLAYER', perm.instanceId);
+    if (byTable) return byTable;
     if (ab.requiresTap && perm.tapped) return 'A carta já está virada.';
     if (ab.ownTurnOnly && arena?.activeSeatId !== 'PLAYER') return 'Só no seu turno.';
     if (arena && !arenaMeetsAbilityTiming(arena, 'PLAYER', perm.instanceId, ab)) {
-      if (ab.removesCounter && !perm.counters?.charge) return 'Sem marcadores para tirar.';
-      return arenaMeetsAbilityTiming(arena, 'PLAYER', perm.instanceId, { ...ab, sorceryOnly: false })
-        ? 'Só na sua fase principal, com a pilha vazia.'
-        : 'Você precisa de outra criatura para sacrificar.';
+      return arenaAbilityCostBlock(arena, 'PLAYER', perm.instanceId, ab) ?? 'Só na sua fase principal, com a pilha vazia.';
     }
     if (ab.lifeCost > 0 && (arena?.seats.PLAYER.life ?? 0) <= ab.lifeCost) return 'Falta vida para pagar.';
-    if (ab.requiresTap && perm.summoningSickness) return 'Espere o próximo turno.';
+    if (ab.requiresTap && perm.summoningSickness && arena && isPermanentCurrentlyCreature(arena, perm) && !arenaHasKeyword(perm, 'haste')) {
+      return 'Entrou neste turno: espere o próximo.';
+    }
+    const card = getArenaPermanentCardDef(perm);
+    if (arena && card && ab.targetMode !== 'NONE' && !ab.script?.target?.optional && getAbilityTargets(arena, 'PLAYER', card, ab, perm.instanceId).length === 0) {
+      return 'Nenhum alvo válido na mesa.';
+    }
     return 'Falta mana.';
   };
 
@@ -2373,11 +2423,19 @@ export function DuelBoard() {
       return t !== 'LAND' && t !== 'CREATURE' && !hostOf(p);
     });
 
+    /** Fila Cerrada and kin: only so many creatures may block in one combat. */
+    const roomForBlocker = (blockerId: string) => {
+      const max = arenaMaxBlockers(arena, 'PLAYER');
+      if (playerBlockPairs.filter((b) => b.blockerId !== blockerId).length < max) return true;
+      setDropNotice(`Regra da mesa: só ${max} ${max === 1 ? 'criatura pode' : 'criaturas podem'} bloquear.`);
+      return false;
+    };
+
     const renderPermanent = (perm: ArenaPermanent) => {
       const card = getArenaPermanentCardDef(perm);
       if (!card) return null;
       const stats =
-        card.type === 'CREATURE'
+        card.type === 'CREATURE' || isPermanentCurrentlyCreature(arena, perm)
           ? arenaGetEffectiveStats(arena, perm)
           : undefined;
 
@@ -2405,7 +2463,7 @@ export function DuelBoard() {
           : [];
 
       const legalAttackersForThisBlocker =
-        isHumanSeat && isPlayerBlocking && card.type === 'CREATURE' && !perm.tapped
+        isHumanSeat && isPlayerBlocking && isPermanentCurrentlyCreature(arena, perm) && !perm.tapped
           ? activeAttackerPerms.filter((atkPerm) => arenaCanBlock(perm, atkPerm, arena))
           : [];
       const canBlockNow = legalAttackersForThisBlocker.length > 0;
@@ -2452,7 +2510,7 @@ export function DuelBoard() {
           ? isLegalAbilityTarget(arena, 'PLAYER', pendingTarget!.card, pendingTarget!.ability, {
               seatId,
               permanentId: perm.instanceId,
-            })
+            }, pendingTarget!.permId)
           : pendingTarget!.kind === 'MUGIC'
             ? card.type === 'CREATURE' && pendingTarget!.ability === 'PING'
             : isLegalChoice);
@@ -2467,7 +2525,7 @@ export function DuelBoard() {
         (pendingTarget?.kind === 'LOYALTY' ||
           pendingTarget?.kind === 'TRIGGER' ||
           (pendingTarget?.kind === 'ACTIVATED_ABILITY' &&
-            isLegalAbilityTarget(arena, 'PLAYER', pendingTarget.card, pendingTarget.ability, { seatId, permanentId: perm.instanceId })) ||
+            isLegalAbilityTarget(arena, 'PLAYER', pendingTarget.card, pendingTarget.ability, { seatId, permanentId: perm.instanceId }, pendingTarget.permId)) ||
           (pendingTarget?.kind === 'SPELL' && Boolean(pendingTarget.allowFriendlyCreature)));
       const isAttackablePlaneswalker =
         isEnemy &&
@@ -2529,6 +2587,7 @@ export function DuelBoard() {
         // Step A: Clicking an enemy attacker while a Player blocker is selected -> assign block!
         if (isBlockableEnemyAttacker && selectedBlockerId) {
           playSfx('CLICK');
+          if (!roomForBlocker(selectedBlockerId)) return;
           setPlayerBlockPairs((prev) => [
             ...prev.filter((b) => b.blockerId !== selectedBlockerId),
             { attackerId: perm.instanceId, blockerId: selectedBlockerId },
@@ -2546,6 +2605,7 @@ export function DuelBoard() {
             setSelectedBlockerId(null);
           } else if (legalAttackersForThisBlocker.length === 1) {
             // Instant 1-click block when there is only 1 legal attacker!
+            if (!roomForBlocker(perm.instanceId)) return;
             setPlayerBlockPairs((prev) => [
               ...prev.filter((b) => b.blockerId !== perm.instanceId),
               {
@@ -2638,11 +2698,7 @@ export function DuelBoard() {
           : null;
       const canTransformNow = Boolean(
         transformCostStr &&
-          arenaCanAffordWithAutoTap(arena, 'PLAYER', {
-            ...card,
-            manaCost: transformCostStr,
-            cmc: 0,
-          })
+          arenaCanAffordWithAutoTap(arena, 'PLAYER', makeCostStub(`trf_${card.id}`, transformCostStr))
       );
 
       const canStationNow =
@@ -2663,11 +2719,7 @@ export function DuelBoard() {
           : null;
       const canUnlockRoomNow = Boolean(
         roomUnlockCostStr &&
-          arenaCanAffordWithAutoTap(arena, 'PLAYER', {
-            ...card,
-            manaCost: roomUnlockCostStr,
-            cmc: 0,
-          })
+          arenaCanAffordWithAutoTap(arena, 'PLAYER', makeCostStub(`${NO_ABILITY_TAX}room_${card.id}`, roomUnlockCostStr))
       );
 
       const usableAbilities =
@@ -2675,7 +2727,6 @@ export function DuelBoard() {
         isHumanSeat &&
         !isPreGamePending &&
         !arena.winnerTeam &&
-        card.type !== 'LAND' &&
         !canFirebreathe
           ? parseCardActivatedAbilities(card).filter((ab) =>
               arenaCanAffordActivatedAbility(arena, 'PLAYER', perm, ab)
@@ -2786,14 +2837,17 @@ export function DuelBoard() {
           run: act(() => arenaUnlockRoom(arena, 'PLAYER', perm.instanceId)),
         });
       }
-      if (usableAbilities.length > 0) {
-        for (const ab of parseCardActivatedAbilities(card)) {
+      const ownAbilities =
+        isHumanSeat && !isEnemy && !isPreGamePending && !arena.winnerTeam && !canFirebreathe ? parseCardActivatedAbilities(card) : [];
+      // A creature asks only when something can be done: a click on it is also how it attacks and blocks.
+      if (usableAbilities.length > 0 || (ownAbilities.length > 0 && card.type !== 'LAND' && !isAttackStep && !isPlayerBlocking)) {
+        for (const ab of ownAbilities) {
           const display = getAbilityDisplay(ab);
           activations.push({
             id: ab.id,
             cost: display.cost,
             title: display.title,
-            detail: display.detail,
+            detail: [display.detail, describeCostPicks(arena, 'PLAYER', perm.instanceId, ab)].filter(Boolean).join(' ') || undefined,
             needsTarget: ab.targetMode !== 'NONE',
             blocked: usableAbilities.some((u) => u.id === ab.id) ? undefined : abilityBlockReason(ab, perm),
             run: () => {
@@ -2811,7 +2865,7 @@ export function DuelBoard() {
                 permId: perm.instanceId,
                 card,
                 ability: ab,
-                allowFace: ab.targetMode === 'ANY_TARGET',
+                allowFace: ab.targetMode === 'ANY_TARGET' || Boolean(ab.script?.target?.players),
               });
             },
           });
@@ -2834,6 +2888,17 @@ export function DuelBoard() {
             }
           },
         });
+      }
+      if (activations.length > 0 || (isHumanSeat && !isEnemy && !canMana && !isAttackStep && !isPlayerBlocking && !isPreGamePending)) {
+        for (const [i, missing] of getUnsupportedAbilities(card).entries()) {
+          activations.push({
+            id: `off_${i}`,
+            cost: missing.cost,
+            title: missing.text,
+            blocked: 'O jogo ainda não sabe fazer esta habilidade.',
+            run: () => {},
+          });
+        }
       }
       if (activations.length > 0 && canMana) {
         activations.push({ id: 'mana', title: 'Gerar mana', run: tapForMana });
@@ -3794,7 +3859,7 @@ export function DuelBoard() {
                               : arena.stack.length > 0 && !hasFlashSpeedForSeat(arena, 'PLAYER', card)
                                 ? 'Espere a pilha resolver.'
                                 : card.manaCost
-                                  ? 'Falta mana.'
+                                  ? (arenaTowerCastBlock(arena, 'PLAYER', card) ?? 'Falta mana.')
                                   : 'Esta carta não tem custo de mana: use a outra opção.';
                     const playBlock = canUseAnother ? undefined : normalBlock;
                     const playFromHand = () => {
@@ -4474,7 +4539,7 @@ export function DuelBoard() {
                   {livePhaseMeta.short}
                 </span>
               </span>
-              {arena.towerModifiers?.enabled && (
+              {arena.towerModifiers?.enabled && !isPreGamePending && rulesSeen && (
                 <button
                   type="button"
                   aria-expanded={showTowerEffects}
@@ -4652,13 +4717,15 @@ export function DuelBoard() {
             )}
           </div>
 
-          {arena.towerModifiers?.enabled && showTowerEffects && !isPreGamePending && (
+          {isRevealingRules && <TowerRulesReveal arena={arena} onStart={() => setRulesSeen(true)} />}
+
+          {arena.towerModifiers?.enabled && showTowerEffects && !isPreGamePending && rulesSeen && (
             <TowerEffectsPanel
               arena={arena}
               onClose={() => setShowTowerEffects(false)}
-              onUse={(id) => {
+              onUse={(id, permId) => {
                 playSfx('SPELL');
-                setArena((cur) => (cur ? arenaActivateTowerModifier(cur, 'PLAYER', id) : cur));
+                setArena((cur) => (cur ? arenaActivateTowerModifier(cur, 'PLAYER', id, permId) : cur));
               }}
             />
           )}
@@ -4713,8 +4780,10 @@ export function DuelBoard() {
                   Mirar em {arena.seats[targetSeatId]?.name}
                 </button>
               )}
-              {(pendingTarget.kind === 'LOYALTY' || pendingTarget.kind === 'TRIGGER') &&
-                pendingTarget.targets.some((t) => t.face && t.seatId === 'PLAYER') && (
+              {(pendingTarget.kind === 'ACTIVATED_ABILITY'
+                ? pendingTarget.ability.script?.target?.players === 'ANY'
+                : (pendingTarget.kind === 'LOYALTY' || pendingTarget.kind === 'TRIGGER') &&
+                  pendingTarget.targets.some((t) => t.face && t.seatId === 'PLAYER')) && (
                   <button
                     type="button"
                     onClick={() => resolvePendingTarget({ seatId: 'PLAYER', face: true })}
@@ -5084,247 +5153,50 @@ export function DuelBoard() {
           </div>
           </div>
 
-          {/* INTERACTIVE COIN FLIP (CARA OU COROA) OVERLAY */}
           {isCoinPending && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-well/75 p-4 backdrop-blur-[4px]">
-              <div className="w-full max-w-sm space-y-5 rounded-2xl border border-[#d6a954]/40 bg-panel/92 p-6 text-center shadow-2xl">
-                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 border-[#d6a954] bg-gradient-to-br from-[#d6a954]/25 to-transparent shadow-[0_0_26px_rgba(214,169,84,0.3)]">
-                  <Coins
-                    className={`h-8 w-8 text-[#f0cb7f] ${
-                      coinFlipping ? 'animate-spin' : ''
-                    }`}
-                  />
-                </div>
-
-                {arena.coinFlip.status === 'PENDING' ? (
-                  <>
-                    <div className="space-y-1">
-                      <p className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-[#d6a954]">
-                        Sorteio de Início
-                      </p>
-                      <h3 className="font-display text-2xl font-bold text-white">
-                        Cara ou Coroa
-                      </h3>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        disabled={coinFlipping}
-                        onClick={() => handleCoinCall('CARA')}
-                        className="rounded-xl bg-[#d6a954] py-3 font-display text-sm font-extrabold uppercase text-[#0a0d13] transition hover:bg-[#e3ba68] disabled:opacity-50"
-                      >
-                        Cara
-                      </button>
-                      <button
-                        type="button"
-                        disabled={coinFlipping}
-                        onClick={() => handleCoinCall('COROA')}
-                        className="rounded-xl border border-[#5ec2e6]/50 bg-[#5ec2e6]/15 py-3 font-display text-sm font-extrabold uppercase text-[#5ec2e6] transition hover:bg-[#5ec2e6]/25 disabled:opacity-50"
-                      >
-                        Coroa
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div className="space-y-1">
-                      <p className="font-mono text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-400">
-                        Caiu {arena.coinFlip.result} · Você venceu
-                      </p>
-                      <h3 className="font-display text-2xl font-bold text-white">
-                        Quem começa?
-                      </h3>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => handleChooseOrder(true)}
-                        className="rounded-xl bg-[#d6a954] py-3 font-display text-xs font-extrabold uppercase text-[#0a0d13] hover:bg-[#e3ba68]"
-                      >
-                        Jogar Primeiro
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleChooseOrder(false)}
-                        className="rounded-xl border border-white/15 bg-white/[0.04] py-3 font-display text-xs font-bold uppercase text-slate-200 hover:border-[#5ec2e6]"
-                      >
-                        Comprar Primeiro
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </div>
+            <CoinFlipOverlay arena={arena} avatarId={playerAvatarId} onSettled={setArena} onChooseOrder={handleChooseOrder} />
           )}
 
-          {/* MTG ARENA CINEMATIC OPENING HAND / LONDON MULLIGAN STAGE */}
           {isMulliganPending && playerSeat && (
-            <div
-              onPointerDownCapture={handleCardPress}
-              onContextMenu={(e) => isTouch && e.preventDefault()}
-              className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-well/72 px-4 py-6 backdrop-blur-[4px]"
-            >
-              <div className="flex w-full max-w-5xl flex-col items-center gap-6">
-                {/* Clean Centered Header */}
-                <div className="space-y-1.5 text-center">
-                  <p className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[#d6a954]">
-                    {arena.startingSeatId === 'PLAYER'
-                      ? 'Você joga primeiro'
-                      : `${arena.seats[arena.startingSeatId]?.name} começa`}
-                  </p>
-                  <h3 className="font-display text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                    {arena.mulligan.status === 'PLAYER_BOTTOM'
-                      ? `Envie ${arena.mulligan.cardsToBottom} carta(s) ao fundo`
-                      : 'Sua Mão Inicial'}
-                  </h3>
-                  <p className="font-mono text-xs text-slate-400">
-                    {arena.mulligan.status === 'PLAYER_BOTTOM'
-                      ? `${bottomSelectedIds.length} de ${arena.mulligan.cardsToBottom} selecionada(s)`
-                      : (() => {
-                          const landCnt = playerSeat.hand.filter(
-                            (h) =>
-                              CARDS_BY_ID.get(extractCardId(h))?.type === 'LAND'
-                          ).length;
-                          const spellCnt = playerSeat.hand.length - landCnt;
-                          const parts = [
-                            `${landCnt} ${landCnt === 1 ? 'terreno' : 'terrenos'}`,
-                            `${spellCnt} ${spellCnt === 1 ? 'mágica' : 'mágicas'}`,
-                          ];
-                          if (arena.mulligan.playerMulligans > 0) {
-                            parts.push(`Mulligan ${arena.mulligan.playerMulligans}`);
-                          }
-                          return parts.join(' · ');
-                        })()}
-                  </p>
-                </div>
-
-                {/* Elevated 7-Card Showcase */}
-                <div className="grid w-full max-w-4xl grid-cols-3 gap-2.5 sm:grid-cols-4 md:grid-cols-7 md:gap-3">
-                  {playerSeat.hand.map((hid) => {
-                    const card = CARDS_BY_ID.get(extractCardId(hid));
-                    if (!card) return null;
-                    const isPickedForBottom = bottomSelectedIds.includes(hid);
-                    const isBottomMode = arena.mulligan.status === 'PLAYER_BOTTOM';
-
-                    return (
-                      <button
-                        key={hid}
-                        type="button"
-                        data-opening-card={card.id}
-                        onMouseEnter={() =>
-                          hoverCard({ card, seatName: 'Mão Inicial' })
-                        }
-                        onMouseLeave={() => hoverCard(null)}
-                        onClick={() => {
-                          if (suppressClickAfterDragRef.current) return;
-                          if (!isBottomMode) {
-                            if (isTouch) setHoveredCard({ card, seatName: 'Mão inicial' });
-                            return;
-                          }
-                          playSfx('CLICK');
-                          setBottomSelectedIds((prev) => {
-                            if (prev.includes(hid)) {
-                              return prev.filter((x) => x !== hid);
-                            }
-                            if (prev.length >= arena.mulligan.cardsToBottom) {
-                              return [...prev.slice(1), hid];
-                            }
-                            return [...prev, hid];
-                          });
-                        }}
-                        className={`relative overflow-hidden rounded-[9px] shadow-[0_14px_30px_rgba(0,0,0,0.75)] transition-all duration-200 ${
-                          isBottomMode ? 'cursor-pointer' : 'cursor-default'
-                        } ${
-                          isPickedForBottom
-                            ? 'ring-2 ring-rose-400 opacity-55 translate-y-2 scale-95'
-                            : 'hover:-translate-y-3 hover:scale-[1.04] hover:z-20'
-                        }`}
-                      >
-                        <RealMtgCard card={card} size="small" />
-                        {isPickedForBottom && (
-                          <span className="absolute inset-x-1.5 bottom-1.5 rounded bg-rose-700/95 py-0.5 text-center font-mono text-[9px] font-black uppercase text-white shadow">
-                            Ao Fundo
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Crisp MTG Arena Action Buttons */}
-                <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-                  {arena.mulligan.status === 'PLAYER_DECIDE' ? (
-                    (() => {
-                      const nextBottom = getCardsToBottomForMulligan(
-                        arena.mulligan.playerMulligans + 1,
-                        arena.mulligan.freeMulliganAvailable
-                      );
-                      const keepSize = 7 - arena.mulligan.cardsToBottom;
-                      return (
-                        <>
-                          <button
-                            type="button"
-                            disabled={arena.mulligan.playerMulligans >= 6}
-                            onClick={() => {
-                              playSfx('CLICK');
-                              setBottomSelectedIds([]);
-                              setArena((cur) =>
-                                cur ? arenaPlayerTakeLondonMulligan(cur) : cur
-                              );
-                            }}
-                            className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-panel/90 px-5 py-3 font-display text-sm font-bold text-slate-100 shadow-lg transition hover:border-[#5ec2e6] hover:bg-[#141b28] disabled:opacity-35"
-                          >
-                            <RefreshCw className="h-4 w-4 text-slate-400" />
-                            <span>Mulligan</span>
-                            <span className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-300">
-                              {nextBottom === 0 ? 'Grátis' : `-${nextBottom}`}
-                            </span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              playSfx('PORTAL');
-                              setBottomSelectedIds([]);
-                              setArena((cur) =>
-                                cur ? arenaPlayerKeepHand(cur) : cur
-                              );
-                            }}
-                            className="inline-flex items-center gap-2 rounded-xl bg-[#d6a954] px-7 py-3 font-display text-sm font-extrabold uppercase tracking-wide text-[#0a0d13] shadow-[0_8px_28px_rgba(214,169,84,0.35)] transition hover:bg-[#e5bd6f]"
-                          >
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>Manter {keepSize}</span>
-                          </button>
-                        </>
-                      );
-                    })()
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={
-                        bottomSelectedIds.length !==
-                        arena.mulligan.cardsToBottom
-                      }
-                      onClick={() => {
-                        playSfx('PORTAL');
-                        const chosen = [...bottomSelectedIds];
-                        setBottomSelectedIds([]);
-                        setArena((cur) =>
-                          cur ? arenaPlayerKeepHand(cur, chosen) : cur
-                        );
-                      }}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#d6a954] px-7 py-3 font-display text-sm font-extrabold uppercase tracking-wide text-[#0a0d13] shadow-[0_8px_28px_rgba(214,169,84,0.35)] transition hover:bg-[#e5bd6f] disabled:opacity-40"
-                    >
-                      <CheckCircle2 className="h-4 w-4" />
-                      <span>
-                        Confirmar ({bottomSelectedIds.length}/
-                        {arena.mulligan.cardsToBottom})
-                      </span>
-                    </button>
-                  )}
-                </div>
-              </div>
-            </div>
+            <MulliganOverlay
+              arena={arena}
+              picked={bottomSelectedIds}
+              isTouch={isTouch}
+              onPointerDown={handleCardPress}
+              shouldIgnoreClick={() => suppressClickAfterDragRef.current}
+              onRead={(card, textSide) => {
+                if (!card) hoverCard(null);
+                else if (textSide) hoverCard({ card, seatName: 'Mão inicial', textSide });
+                else setHoveredCard({ card, seatName: 'Mão inicial', pinned: true });
+              }}
+              onPick={(handId) => {
+                playSfx('CLICK');
+                setBottomSelectedIds((prev) =>
+                  prev.includes(handId)
+                    ? prev.filter((x) => x !== handId)
+                    : prev.length >= arena.mulligan.cardsToBottom
+                      ? [...prev.slice(1), handId]
+                      : [...prev, handId]
+                );
+              }}
+              onMulligan={() => {
+                playSfx('CLICK');
+                setHoveredCard(null);
+                setBottomSelectedIds([]);
+                setArena((cur) => (cur ? arenaPlayerTakeLondonMulligan(cur) : cur));
+              }}
+              onKeep={(bottom) => {
+                playSfx('PORTAL');
+                setHoveredCard(null);
+                setBottomSelectedIds([]);
+                const next = arenaPlayerKeepHand(arena, bottom);
+                const swapped = next.mulligan.npcDecisions.filter((d) => d.mulligansTaken > 0);
+                if (next.mulligan.status === 'DONE' && swapped.length > 0) {
+                  setDropNotice(swapped.map((d) => `${d.seatName} trocou a mão e ficou com ${d.keptHandSize} cartas.`).join(' '));
+                }
+                setArena(next);
+              }}
+            />
           )}
 
           {/* MTG ARENA FULL CARD INSPECTION + STACKED KEYWORD GLOSSARY TOOLTIPS (Screenshot 2!) */}
@@ -5337,6 +5209,7 @@ export function DuelBoard() {
               counters={hoveredCard.counters}
               isToken={hoveredCard.isToken}
               equippedInfo={hoveredCard.equippedInfo}
+              textSide={hoveredCard.textSide}
               touch={isTouch || Boolean(hoveredCard.pinned)}
               action={
                 hoveredCard.handId && playerSeat?.hand.includes(hoveredCard.handId)
@@ -6330,7 +6203,7 @@ export function DuelBoard() {
                       {own ? 'Sua escolha' : '👁️ Mão Revelada'} · {rev.sourceCardName}
                     </p>
                     <h3 className="font-display text-base sm:text-lg font-extrabold text-white">
-                      {rev.cards ? 'Topo do seu grimório' : own ? 'Sua mão' : `Mão de ${targetSeat.name}`} ({handEntries.length}{' '}
+                      {rev.zone ? { LIBRARY: 'Seu grimório', HAND: 'Sua mão', GRAVEYARD: 'Seu cemitério', ANY_GRAVEYARD: 'Cemitérios' }[rev.zone] : rev.cards ? 'Topo do seu grimório' : own ? 'Sua mão' : `Mão de ${targetSeat.name}`} ({handEntries.length}{' '}
                       {handEntries.length === 1 ? 'carta' : 'cartas'})
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-300">
@@ -6340,6 +6213,8 @@ export function DuelBoard() {
                         ? `Escolha ${rev.remaining === 1 ? '1 carta' : `${rev.remaining} cartas, uma de cada vez,`} para ${
                             rev.action === 'OWN_DISCARD'
                               ? 'descartar'
+                              : rev.action === 'OWN_ZONE'
+                                ? { HAND: 'pôr na mão', BATTLEFIELD: 'pôr no campo', BATTLEFIELD_TAPPED: 'pôr no campo, virada', EXILE: 'exilar', LIBRARY_BOTTOM: 'pôr no fundo do grimório' }[rev.to ?? 'HAND']
                               : rev.action === 'OWN_TO_TOP'
                                 ? 'pôr no topo do grimório'
                                 : rev.action === 'OWN_LOOKED'
@@ -6416,8 +6291,8 @@ export function DuelBoard() {
                                 ? 'Exilar'
                                 : rev.action === 'OWN_PILE'
                                   ? `Pilha ${pile(idx)}`
-                                : rev.action === 'OWN_LOOKED'
-                                  ? 'Pegar'
+                                : rev.action === 'OWN_LOOKED' || rev.action === 'OWN_ZONE'
+                                  ? 'Escolher'
                                 : rev.action === 'OWN_TO_TOP'
                                   ? 'Topo'
                                   : rev.action === 'OWN_TO_BOTTOM'

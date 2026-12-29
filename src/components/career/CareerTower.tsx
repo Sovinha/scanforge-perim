@@ -8,7 +8,6 @@ import {
   describeCareerBoon,
   getCareerDeckPower,
   getCareerEventTerms,
-  getCareerTowerEffects,
   getCareerTowerEvent,
   getCareerTowerExtraLife,
   getCareerTowerFloor,
@@ -23,7 +22,6 @@ import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { PageHero } from '@/components/ui/PageHero';
-import { TableEffectList } from './TowerPoster';
 import { Gold, PANEL, ProgressBar, SectionTitle, Stars } from './careerUi';
 
 interface CareerTowerProps {
@@ -143,7 +141,6 @@ function NextGuardian({ save, onStart, onResumeMatch, onOpenDeck }: Omit<CareerT
   const terms = getCareerEventTerms(save, event);
   const guardian = getCareerTowerOpponent(save, event);
   const rating = rateCareerOpponent(guardian, save.formatId);
-  const effects = getCareerTowerEffects(save, event);
   const extraLife = getCareerTowerExtraLife(save, event) ?? 0;
   const baseLife = save.formatId === 'COMMANDER' ? 40 : 20;
   const poor = save.gold < terms.entryCost;
@@ -187,13 +184,9 @@ function NextGuardian({ save, onStart, onResumeMatch, onOpenDeck }: Omit<CareerT
           </GameButton>
         </div>
       </section>
-      {effects && (
-        <section>
-          <SectionTitle>Regras desta mesa</SectionTitle>
-          <TableEffectList effects={effects} />
-          <p className="mt-2.5 text-[15px] text-slate-300">Continuam as mesmas até você vencer. Perder custa só a taxa, você não desce de andar.</p>
-        </section>
-      )}
+      <p className="text-[15px] leading-relaxed text-slate-200">
+        Cada mesa da Torre tem regras próprias, reveladas só na hora de jogar e sorteadas de novo a cada tentativa. Perder custa a taxa, mas você não desce de andar.
+      </p>
     </>
   );
 }

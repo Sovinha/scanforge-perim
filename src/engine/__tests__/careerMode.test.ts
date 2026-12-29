@@ -1580,9 +1580,9 @@ console.log('\n[15] Torre da carreira');
     lost.pending.deckCardIds.length === 60 && base.deck.entries.every((e) => lost.pending.deckCardIds.filter((id) => id === e.cardId).length === e.qty)
   );
   check(
-    'perder não derruba: mesmo andar, mesmo guardião e mesmos efeitos',
+    'perder não derruba: mesmo andar e mesmo guardião, mas a mesa sorteia outras regras',
     getCareerTowerProgress(lost.result.save) === 0 && retry.pending.opponent?.id === lost.pending.opponent?.id && retry.pending.opponent?.power === lost.pending.opponent?.power &&
-      JSON.stringify(retry.pending.tableEffects) === JSON.stringify(lost.pending.tableEffects) && lost.result.tower === undefined
+      JSON.stringify(retry.pending.tableEffects) !== JSON.stringify(lost.pending.tableEffects) && lost.result.tower === undefined
   );
   check('o primeiro andar guarda +10% de Gold', retry.result.tower?.floor === 1 && JSON.stringify(retry.result.save.boons) === JSON.stringify([{ floor: 1, kind: 'GOLD', amount: 10 }]));
 

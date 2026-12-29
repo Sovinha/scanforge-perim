@@ -4,14 +4,12 @@ import { ArrowUp, Sparkles } from 'lucide-react';
 import {
   CAREER_TOWER_FLOORS,
   describeCareerBoon,
-  describeTableEffects,
   getCareerTowerFloor,
   getCareerTowerProgress,
   getNextCareerBoons,
   type CareerBoon,
   type CareerSave,
 } from '@/engine/career';
-import { formatStars, type TableEffects } from '@/engine/towerModifiers';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
 import { NamePlate } from '@/components/ui/ManaPentagon';
@@ -20,28 +18,6 @@ import { NamePlate } from '@/components/ui/ManaPentagon';
 export function listBoons(boons: ReadonlyArray<CareerBoon>): string {
   const texts = boons.map(describeCareerBoon);
   return texts.length < 2 ? texts.join('') : `${texts.slice(0, -1).join(', ')} e ${texts.at(-1)}`;
-}
-
-/** The two effects known before the duel, and the reminder of the secret one. */
-export function TableEffectList({ effects, className = '' }: { effects: TableEffects; className?: string }) {
-  return (
-    <ul className={`grid gap-2 text-left sm:grid-cols-3 ${className}`}>
-      {describeTableEffects(effects).map((effect) => (
-        <li key={effect.name} data-mana={effect.good ? 'G' : 'R'} className="mtg-frame p-3">
-          <p className="text-[13px] text-slate-300">{effect.mine ? 'Em você' : 'No rival'}</p>
-          <p className="font-display text-base font-bold text-white">
-            {effect.name} <span className="text-[#f2cf84]" aria-label={`força ${effect.rank}`}>{formatStars(effect.rank)}</span>
-          </p>
-          <p className="mt-0.5 text-[13px] leading-snug text-slate-200">{effect.text}.</p>
-        </li>
-      ))}
-      <li data-mana="B" className="mtg-frame p-3">
-        <p className="text-[13px] text-slate-300">Surpresa</p>
-        <p className="font-display text-base font-bold text-white">Anomalia</p>
-        <p className="mt-0.5 text-[13px] leading-snug text-slate-200">Um terceiro efeito cai no meio do duelo, em qualquer um dos dois.</p>
-      </li>
-    </ul>
-  );
 }
 
 /** What the next win outside the tower will pay on top of its prize. */

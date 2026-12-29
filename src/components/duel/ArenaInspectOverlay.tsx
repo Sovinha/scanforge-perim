@@ -24,6 +24,8 @@ export interface ArenaInspectOverlayProps {
   onCloseMobile?: () => void;
   /** Touch screens get a sheet; the pointer version floats beside the table. */
   touch?: boolean;
+  /** The card itself is already large on screen: only its text shows, on this side. */
+  textSide?: 'left' | 'right';
   /** What this card can do from the hand. */
   action?: { label: string; reason?: string; play: () => void };
 }
@@ -44,6 +46,7 @@ export function ArenaInspectOverlay({
   equippedInfo = null,
   onCloseMobile,
   touch = false,
+  textSide,
   action,
 }: ArenaInspectOverlayProps) {
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
@@ -99,9 +102,9 @@ export function ArenaInspectOverlay({
     <>
       {/* Desktop Hover Inspection (Bottom-Left, MTG Arena stacked tooltip cards on right!) */}
       {!touch && (
-      <div className="pointer-events-none fixed left-4 top-[44%] z-50 flex -translate-y-1/2 items-start gap-3">
+      <div className={`pointer-events-none fixed top-[44%] z-50 flex -translate-y-1/2 items-start gap-3 ${textSide === 'right' ? 'right-4' : 'left-4'}`}>
         {/* Card Frame */}
-        <div className="relative w-[245px] shrink-0">
+        <div className={`relative w-[245px] shrink-0 ${textSide ? 'hidden' : ''}`}>
           <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
           <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_22px_55px_rgba(0,0,0,0.95),0_0_0_1px_rgba(232,195,122,0.25)]">
             <RealMtgCard card={card} size="normal" showFullRulesInFallback />

@@ -2,7 +2,6 @@ import type { DuelDifficulty } from '../arenaDuel';
 import type { ColorKey } from '../deckRating';
 import {
   pickTableEffects,
-  TOWER_MODIFIERS_BY_ID,
   type ModifierPolarity,
   type ModifierRank,
   type TableEffects,
@@ -235,30 +234,14 @@ export function getCareerTowerOpponent(save: CareerSave, event: CareerEventDef):
 export const getCareerTowerExtraLife = (save: CareerSave, event: CareerEventDef): number | undefined =>
   event.type === 'RIFT' ? (getCareerTowerFloor(floorOfEvent(event.id)).extraLife + Math.min(5, save.tower?.clears ?? 0) * 4) || undefined : undefined;
 
-/** Same effects until the floor is beaten, so the deck can be prepared for them. */
+/** Drawn again on every try and shown only at the table: a deck is never built around them. */
 export function getCareerTowerEffects(save: CareerSave, event: CareerEventDef): TableEffects | undefined {
   if (event.type !== 'RIFT') return undefined;
   const [mine, theirs] = getCareerTowerFloor(floorOfEvent(event.id)).effects;
-  let seed = save.rngSeed >>> 0;
+  let seed = Math.imul((save.rngSeed >>> 0) ^ (save.wins * 7919 + save.losses * 104729 + 1), 2654435761) >>> 0;
   for (let i = 0; i < event.id.length; i += 1) seed = Math.imul(seed ^ event.id.charCodeAt(i), 16777619) >>> 0;
   let draw = 0;
   return pickTableEffects(() => careerRandom(seed, draw++), mine, theirs);
-}
-
-export interface CareerTableEffect {
-  mine: boolean;
-  name: string;
-  text: string;
-  good: boolean;
-  rank: ModifierRank;
-}
-
-export function describeTableEffects(effects: TableEffects): CareerTableEffect[] {
-  return ([['player', true], ['rival', false]] as const).flatMap(([side, mine]) => {
-    const { id, rank } = effects[side];
-    const def = TOWER_MODIFIERS_BY_ID.get(id);
-    return def ? [{ mine, name: def.name, text: def.tiers[rank], good: def.polarity === 'POSITIVE', rank }] : [];
-  });
 }
 
 /** Moves one floor up and keeps its bonus. A duel left over from another climb does not count. */

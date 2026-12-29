@@ -4,7 +4,8 @@ import {
   type ParsedActivatedAbility,
 } from './activatedAbilities';
 import { getCardRulesText, localizeRulesTextForDisplay } from './cardRules';
-import { getManaFilter } from './arenaDuel';
+import { describeFilter, getManaFilter } from './arenaDuel';
+import { describeAbilityScript } from './abilityScriptText';
 import type { CardDef, ManaColor } from './types';
 
 /**
@@ -41,6 +42,8 @@ function describeEffect(ab: ParsedActivatedAbility): { title: string; detail: st
   const target = ab.targetMode === 'ANY_TARGET' ? 'qualquer alvo' : 'criatura alvo';
   const stats = `+${ab.powerMod ?? 0}/+${ab.toughnessMod ?? 0}`;
   switch (ab.effectKind) {
+    case 'SCRIPT':
+      return ab.script ? describeAbilityScript(ab.script) : { title: 'Habilidade', detail: ab.effectText };
     case 'DAMAGE_CREATURES_COUNT':
       return {
         title: 'Dano por criatura',
@@ -114,9 +117,11 @@ export function getAbilityDisplay(ab: ParsedActivatedAbility): AbilityDisplay {
   const cost = [
     ab.manaCost,
     ab.requiresTap ? '{T}' : '',
-    ab.requiresSacrificeSelf ? 'sacrificar' : '',
-    ab.sacrificesCreature ? 'sacrificar outra criatura' : '',
-    ab.removesCounter ? 'tirar um marcador' : '',
+    ab.cost?.exileSelf ? 'exilar esta carta' : ab.requiresSacrificeSelf ? 'sacrificar' : '',
+    ab.cost?.sacrifice ? `sacrificar ${describeFilter(ab.cost.sacrifice.filter, ab.cost.sacrifice.count)}` : '',
+    ab.cost?.tapOthers ? `virar ${describeFilter(ab.cost.tapOthers.filter, ab.cost.tapOthers.count)}` : '',
+    ab.cost?.discard ? `descartar ${plural(ab.cost.discard, 'carta', 'cartas')}` : '',
+    ab.cost?.removeCounters ? `tirar ${plural(ab.cost.removeCounters.count, 'marcador', 'marcadores')}` : '',
     ab.lifeCost > 0 ? `${ab.lifeCost} de vida` : '',
   ]
     .filter(Boolean)
@@ -125,7 +130,13 @@ export function getAbilityDisplay(ab: ParsedActivatedAbility): AbilityDisplay {
   return {
     cost: cost || 'Grátis',
     title: effect.title,
-    detail: ab.ownTurnOnly || ab.sorceryOnly ? `${effect.detail} Só no seu turno.` : effect.detail,
+    detail: [
+      effect.detail,
+      ab.ownTurnOnly || ab.sorceryOnly ? 'Só no seu turno.' : '',
+      ab.once ? 'Só uma vez.' : ab.oncePerTurn ? 'Uma vez por turno.' : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
   };
 }
 
@@ -177,7 +188,7 @@ export function getRulesLines(card: CardDef): RulesLine[] {
     const keywords = translateKeywordLine(line);
     if (keywords) return { text: keywords };
     const colon = line.indexOf(':');
-    if (colon <= 0 || colon > 90 || !COST_START.test(line)) return { text: line };
+    if (colon <= 0 || colon > 160 || !COST_START.test(line)) return { text: line };
     const cost = line.slice(0, colon).trim();
     const text = line.slice(colon + 1).trim();
     const parsed = abilities.find((ab) => ab.costText === cost);
