@@ -312,6 +312,7 @@ export function getCareerCastOpponent(save: CareerSave, castId: string): CareerO
     title: `${deck.name} · ${deck.style}`,
     style: deck.style,
     colors: deck.colors,
+    commander: deck.commander,
     difficulty: Math.max(1, Math.min(5, Math.round(level))),
     seed: deck.seed,
   };

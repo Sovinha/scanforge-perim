@@ -23,6 +23,7 @@
     "test:engine": "tsx src/engine/__tests__/engineValidation.test.ts",
     "test:abilities": "tsx src/engine/__tests__/activatedAbilities.test.ts",
     "test:realcards": "tsx src/engine/__tests__/realCards.test.ts",
+    "test:legends": "tsx src/engine/__tests__/legends.test.ts",
     "test:account": "tsx src/engine/__tests__/account.test.ts",
     "test:art": "tsx src/engine/__tests__/artStore.test.ts",
     "test:news": "tsx src/engine/__tests__/formatNews.test.ts",

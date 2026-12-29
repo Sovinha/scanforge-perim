@@ -298,6 +298,8 @@ export interface CareerPendingMatch {
     /** Card whose art is the face, for people without a fixed portrait. */
     portrait?: string;
     taste?: number;
+    /** Who leads the deck in Commander. */
+    commander?: string;
   };
 }
 

@@ -46,7 +46,7 @@ export function getCareerNemesis(save: CareerSave): CareerNemesis {
               ? 'De novo? Admiro a coragem.'
               : 'Quando quiser a revanche, sabe onde me achar.';
   return {
-    opponent: { id: CAREER_NEMESIS_ID, name: CAREER_NEMESIS_NAME, title: `${deck.name} · ${deck.style}`, style: deck.style, colors: deck.colors, difficulty: level, seed: deck.seed, power },
+    opponent: { id: CAREER_NEMESIS_ID, name: CAREER_NEMESIS_NAME, title: `${deck.name} · ${deck.style}`, style: deck.style, colors: deck.colors, commander: deck.commander, difficulty: level, seed: deck.seed, power },
     wins,
     losses,
     stage,

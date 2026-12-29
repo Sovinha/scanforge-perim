@@ -2337,9 +2337,15 @@ console.log('\n[22] Decks iniciais e dos adversários');
     for (const index of [1, 2, 3]) {
       const save = { ...last, season: { ...last.season!, index } };
       const lists = new Set<string>();
+      const leaders = new Set<string>();
       for (const { npcId, deck } of getCareerSeasonView(save).duels) {
         const foe = startCareerEvent(save, getCareerRoundEventId(save, npcId)).pendingMatch!.opponent!;
-        const { deckCardIds } = buildLegalNpcDeckForFormat(buildCareerOpponentDeck(foe, formatId), formatId);
+        const { deckCardIds, commanderCardId } = buildLegalNpcDeckForFormat(buildCareerOpponentDeck(foe, formatId), formatId, foe.commander);
+        if (formatId === 'COMMANDER') {
+          if (!foe.commander || commanderCardId !== foe.commander) wrong.push(`${index} ${deck.name}: comandante ${commanderCardId} no lugar de ${foe.commander}`);
+          else if ([...CARDS_BY_ID.get(foe.commander)!.colors].sort().join() !== [...deck.colors].sort().join()) wrong.push(`${index} ${deck.name}: comandante de outra cor`);
+          leaders.add(commanderCardId ?? '');
+        }
         const qty = new Map<string, number>();
         for (const id of deckCardIds) qty.set(id, (qty.get(id) ?? 0) + 1);
         const entries = [...qty].map(([cardId, n]) => ({ cardId, qty: n }));
@@ -2349,11 +2355,11 @@ console.log('\n[22] Decks iniciais e dos adversários');
         lists.add([...deckCardIds].sort().join());
         power.push(rateCareerOpponent(foe, formatId).overall);
       }
-      // The duel runs few legendary creatures, so Commander lists of the same colours can come out equal.
-      if (lists.size < (formatId === 'COMMANDER' ? 15 : 20)) wrong.push(`${formatId} ${index}: ${lists.size} listas`);
+      if (formatId === 'COMMANDER' && leaders.size < 20) wrong.push(`temporada ${index}: ${leaders.size} comandantes`);
+      if (lists.size < 20) wrong.push(`${formatId} ${index}: ${lists.size} listas`);
     }
   }
-  check('os 300 decks de adversários são legais, nas cores certas e diferentes entre si (no Commander, ao menos 15)', wrong.length === 0, wrong.slice(0, 6).join('; '));
+  check('os 300 decks de adversários são legais, nas cores certas e diferentes entre si, com 20 comandantes por temporada', wrong.length === 0, wrong.slice(0, 6).join('; '));
   console.log(`    força dos adversários: ${Math.min(...power)} a ${Math.max(...power)}`);
 }
 

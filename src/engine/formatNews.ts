@@ -120,6 +120,7 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: '100 criaturas lendárias', text: 'Cada dupla de cores ganhou cinco novos comandantes. Na carreira, os 20 adversários da temporada jogam Commander com líderes diferentes e decks montados em torno deles.', href: '/deckbuilder', linkLabel: 'Montar um deck' },
   { date: '2026-12-29', title: 'Temporada com 20 adversários', text: 'Na carreira, você e mais 20 jogam todos contra todos em 50 dias. Eles também duelam entre si, a tabela muda a cada rodada, e a cada temporada todos trocam de deck.', href: '/career?tab=circuit', linkLabel: 'Ver a tabela' },
   { date: '2026-12-29', title: 'Boosters do seu formato', text: 'A loja da carreira vende só as edições que o formato aceita. Os prêmios de outras edições viram booster à sua escolha.', href: '/career?tab=market', linkLabel: 'Ver os boosters' },
   { date: '2026-12-29', title: 'A mesa ganhou vida', text: 'Cada mágica tem o efeito da sua cor, criaturas lendárias entram com destaque e o fim do duelo tem tela própria. Também no PvP.', href: '/duel', linkLabel: 'Jogar um duelo' },

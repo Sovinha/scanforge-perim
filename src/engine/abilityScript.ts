@@ -688,7 +688,8 @@ function parseQuantity(raw: string, ctx: Context): ScriptAmount | null {
   if (/^your life total$/i.test(text)) return { of: 'LIFE', times: 1 };
   if (/^(?:the (?:amount of )?(?:damage|life)[^,.]*(?:dealt|gained|lost)[^,.]*|that (?:much|many|damage))$/i.test(text)) {
     if (/this turn/i.test(text)) return { of: /gained/i.test(text) ? 'LIFE_GAINED' : 'LIFE_LOST', times: 1 };
-    return ctx.trigger ? { of: 'EVENT', times: 1 } : { of: 'DONE', times: 1 };
+    // "The life lost this way" is what this same effect just took.
+    return ctx.trigger && !/this way/i.test(text) ? { of: 'EVENT', times: 1 } : { of: 'DONE', times: 1 };
   }
   if ((m = text.match(new RegExp(`^your devotion to (${COLOR})(?: and (?:to )?(${COLOR}))?$`, 'i')))) {
     return { of: 'DEVOTION', times: 1, colors: [m[1], m[2]].filter(Boolean).map((c) => COLORS[c.toLowerCase()]) };

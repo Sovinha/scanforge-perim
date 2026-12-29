@@ -24,6 +24,7 @@ import {
   type CareerSeasonView,
   type CareerStanding,
 } from '@/engine/career';
+import { CARDS_BY_ID } from '@/engine/catalog';
 import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { useGameStore } from '@/store/useGameStore';
@@ -196,6 +197,7 @@ function Profile({ save, view, id, onBack }: { save: CareerSave; view: CareerSea
             {row.place}º lugar, {row.wins} {row.wins === 1 ? 'vitória' : 'vitórias'} e {row.losses} {row.losses === 1 ? 'derrota' : 'derrotas'}
           </p>
           {row.deck && <DeckLine deck={row.deck} className="mt-1 text-[15px] text-slate-200" />}
+          {row.deck?.commander && <p className="mt-1 text-[15px] text-slate-200">Comandante: {CARDS_BY_ID.get(row.deck.commander)?.name}</p>}
         </div>
         {opponent && <PowerBadge value={rateCareerOpponent(opponent, save.formatId).overall} label="Força do deck" />}
       </div>

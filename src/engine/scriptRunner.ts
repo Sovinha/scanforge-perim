@@ -185,6 +185,12 @@ const COUNTER_PT: Record<ScriptCounter, string> = {
 
 export function lastKnown(state: ArenaDuelState, seatId: SeatId, perm: ArenaPermanent): LastKnown {
   const { power, toughness } = arenaGetEffectiveStats(state, perm);
+  const role = state.combat.attackers.includes(perm.instanceId)
+    ? ('ATTACKER' as const)
+    : state.combat.blockers.some((b) => b.blockerId === perm.instanceId)
+      ? ('BLOCKER' as const)
+      : undefined;
+  if (role) perm = { ...perm, leftCombatAs: role };
   return { seatId, perm, power, toughness, mv: perm.isToken && !cardOf(perm.cardId) ? 0 : (getArenaPermanentCardDef(perm)?.cmc ?? 0) };
 }
 
@@ -1740,6 +1746,11 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       return { state: next };
     }
     case 'LEAVE_AT_END':
+      // "When ~ dies, return it to its owner's hand at the beginning of the next end step."
+      if (op.on.ref === 'SELF' && op.to === 'HAND' && !findPerm(next, run.permId)) {
+        next = { ...next, delayedScripts: [...(next.delayedScripts ?? []), { at: 'END_STEP', run: { ...run, answer: undefined, before: undefined }, ops: [{ op: 'RETURN_SELF', to: 'HAND' }] }] };
+        return { state: next };
+      }
       for (const { sid, perm } of perms(op.on)) edit(sid, perm.instanceId, (p) => ({ ...p, leavesAtEndStep: op.to }));
       return { state: next };
     case 'REGENERATE':

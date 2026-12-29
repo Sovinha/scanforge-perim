@@ -423,6 +423,16 @@ npm run build        # Gera o build otimizado de produção
 - Os duelos entre adversarios nao ficam no save: saem sempre iguais da semente da carreira (careerRanking.ts). Mudar habilidade, ordem dos adversarios ou formula muda resultados ja mostrados em temporadas em andamento.
 - Quatro primeiros sobem de liga, quatro ultimos caem. Quem joga menos de 10 duelos nao recebe premio, rendimento, piso de 1000 Gold nem patrocinio na seguinte; sem isso, pular dias rendia Gold.
 - Boosters: a loja, as ofertas, o leilao e os premios usam so as edicoes do formato (isCareerEditionAllowed). Premio de edicao proibida vira booster livre.
-- Commander: o motor so tem comandantes para WU, WB, BR, UG e RW. Os decks de Commander usam esses pares (COMMANDER_COLORS) e ficam parecidos entre si ate haver mais criaturas lendarias.
+- Commander: cada deck da temporada tem comandante proprio (ver a entrada das 50 lendarias, abaixo).
 - Carreiras antigas passam para a Temporada 1 com 150 Gold e 2 boosters por mensagem.
 - Testes nas secoes 21 e 22 de test:career.
+
+[COMMANDER] 100 CRIATURAS LENDARIAS (29/12/2026)
+- Cinco por dupla de cores (lideres) e dez por cor (recheio dos decks), em src/data/cards.legends.json. Para trocar ou somar: editar LEGENDS em scripts/sync-legends.ts e rodar npx tsx scripts/sync-legends.ts. O script recusa carta que o motor nao le por inteiro, sem texto em portugues ou proibida como comandante.
+- Cuidado: getCardScripts(...).unread nao acusa linha passiva que ninguem roda ("custa {1} a menos", "nao pode atacar a menos que"). Ela fica em rest sem aviso. O script agora confere isso; o resto do site ainda nao.
+- Depois de mudar a lista, copiar as imagens: npx tsx scripts/seed-art.ts (aqui e no VPS).
+- test:legends joga a habilidade de cada uma na mesa. Ler o texto nao basta: esse teste achou os defeitos abaixo.
+- Comandante de cada deck da temporada: COMMANDERS em careerRoster.ts. Dos decks iniciais: STARTER_COMMANDERS em careerLogic.ts.
+- commanderThemes.ts escolhe as cartas pelo que o comandante faz. Antes, dois decks das mesmas cores tinham 94% das cartas em comum; agora, cerca de 65%. Para baixar mais, e preciso ter mais cartas por cor.
+- Corrigido no motor: criatura que vira para gerar mana (so "Add {G}" e "uma de qualquer cor"; "para cada" e uso restrito aparecem como nao suportados); "se estava atacando" quando a criatura morre em combate; "volta para a mao no proximo fim de turno"; "vida perdida desta forma"; Tesouro, Comida e Pista usados agora contam como sacrificio; Murder e parecidas nao destruiam certas fichas, e trocavam de alvo quando o escolhido saia da mesa.
+- Pendente: algumas cartas antigas do catalogo (catalog.ts e limitedPool.ts) tem palavras-chave que a carta oficial nao tem, como iniciativa na Savannah Lions e vinculo com a vida na Inspiring Overseer.

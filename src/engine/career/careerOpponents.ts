@@ -20,6 +20,8 @@ export interface CareerOpponentDef {
   /** Cards this opponent always brings when the format allows them. */
   signature?: string[];
   portrait?: string;
+  /** Who leads the deck in Commander. */
+  commander?: string;
   /** How far personal taste moves the choice of cards (5 when absent). */
   taste?: number;
 }

@@ -82,6 +82,20 @@ function mapCardType(typeLine: string): CardType {
   return 'ENCHANTMENT';
 }
 
+/** The colors of a creature's own "{T}: Add {G}" / "{G} or {W}" / "one mana of any color"; null when it has none. */
+export function tapManaOfCreature(oracleText: string): ManaColor[] | null {
+  const lines = oracleText.replace(/ *\([^)]*\)/g, '').match(/^\{T\}: Add (?:\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*|one mana of any color)\.$/gim);
+  if (!lines) return null;
+  if (lines.some((l) => /any color/i.test(l))) return ['W', 'U', 'B', 'R', 'G'];
+  const made = lines.join().toUpperCase();
+  return (['W', 'U', 'B', 'R', 'G', 'C'] as const).filter((c) => made.includes(`{${c}}`));
+}
+
+export function creatureManaRule(oracleText: string): string | null {
+  if (/^\{T\}: Add \{C\}\{C\}\.$/m.test(oracleText)) return 'TAP_ADD_CC';
+  return tapManaOfCreature(oracleText) ? 'TAP_ADD_ANY_COLOR' : null;
+}
+
 function inferRulesIdFromOracle(
   type: CardType,
   typeLine: string,
@@ -160,6 +174,9 @@ function inferRulesIdFromOracle(
   }
 
   if (type === 'CREATURE') {
+    // Llanowar Elves, Birds of Paradise, Radha: the creature itself taps for mana.
+    const mana = creatureManaRule(oracleText);
+    if (mana) return mana;
     if (o.includes('when') && o.includes('enters') && o.includes('destroy target creature')) {
       return 'DESTROY_TARGET_CREATURE';
     }

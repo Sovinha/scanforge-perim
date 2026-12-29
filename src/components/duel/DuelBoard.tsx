@@ -1336,6 +1336,7 @@ export function DuelBoard() {
                   ref,
                   careerPending.mtgFormat,
                 ),
+                commanderCardId: ref.commander,
                 rewardGold: careerPending.rewardGold,
               };
             })()

@@ -1,7 +1,9 @@
+import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
 import { BACK_SUFFIX, frontCardId, isBackFace, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
+import { creatureManaRule } from './scryfallCard';
 import type { CardDef } from './types';
 
 /** The other side of a double-faced card. */
@@ -147,7 +149,7 @@ function enchantmentSide(rec: DynamicMtgCardRecord): CardBack | undefined {
 
 const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
 /** Real cards that ship with the site, so every format has enough of its own. */
-const BUILT_IN = standardCardsJson as unknown as DynamicMtgCardRecord[];
+const BUILT_IN = [...standardCardsJson, ...legendCardsJson] as unknown as DynamicMtgCardRecord[];
 const BUILT_IN_IDS: ReadonlySet<string> = new Set(BUILT_IN.map((r) => r.card.id));
 export const isBuiltInCard = (cardId: string): boolean => BUILT_IN_IDS.has(cardId);
 
@@ -231,7 +233,12 @@ export function registerDynamicCards(
     );
     const mergedRec: DynamicMtgCardRecord = {
       ...rec,
-      card: { ...rec.card, name: rec.card.name.split(' // ')[0] },
+      card: {
+        ...rec.card,
+        name: rec.card.name.split(' // ')[0],
+        // Cards saved before creatures could tap for mana still carry the old rule.
+        ...(rec.card.type === 'CREATURE' && rec.card.rulesId === 'VANILLA_KEYWORDS' ? { rulesId: creatureManaRule(rec.oracleText ?? '') ?? 'VANILLA_KEYWORDS' } : {}),
+      },
       legal: rec.legal ?? prev?.legal,
       textPt: rec.textPt ?? prev?.textPt,
       aliases: mergedAliases,

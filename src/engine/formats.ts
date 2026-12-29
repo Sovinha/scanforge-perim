@@ -2,6 +2,7 @@ import { isCardBannedInFormat, isOfficiallyLegal } from './banlist';
 import { isCardGloballySupported } from './cardAudit';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { bodyValue, fillDeckPlan, fitToPower, scalePlan, type DeckPlan } from './career/careerDeckPlan';
+import { commanderFit } from './commanderThemes';
 import { getCardPower, getDeckShape, splitBasicLands } from './deckRating';
 import {
   getCardColorIdentity,
@@ -288,6 +289,14 @@ const inColors = (card: CardDef, colors: ReadonlySet<string>) => card.colors.eve
 /** Best commander for a list: covers its cards and leaves enough legal ones for 99. */
 function pickNpcCommander(own: ReadonlyArray<CardDef>, usable: ReadonlyArray<CardDef>, spells: number, preferred?: string) {
   const colors = new Set(own.flatMap((c) => c.colors));
+  // Several fit just as well: each list settles on its own favourite.
+  let list = 7;
+  for (const c of own) for (let i = 0; i < c.id.length; i += 1) list = (Math.imul(list, 31) + c.id.charCodeAt(i)) >>> 0;
+  const fancy = (id: string) => {
+    let h = list;
+    for (let i = 0; i < id.length; i += 1) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+    return (h % 1000) / 500;
+  };
   let best: { id: string; score: number } | undefined;
   for (const candidate of usable) {
     if (!isLegalCommanderCard(candidate.id)) continue;
@@ -298,7 +307,8 @@ function pickNpcCommander(own: ReadonlyArray<CardDef>, usable: ReadonlyArray<Car
       (candidate.id === preferred ? 500 : 0) +
       own.filter((c) => isWithinColorIdentity(c, identity)).length * 4 +
       [...identity].filter((c) => colors.has(c)).length * 3 +
-      getCardPower(candidate) / 100;
+      getCardPower(candidate) / 100 +
+      fancy(candidate.id);
     if (!best || score > best.score) best = { id: candidate.id, score };
   }
   return best?.id;
@@ -372,12 +382,18 @@ export function buildLegalNpcDeckForFormat(
     colors.add(extra);
     pool = usable.filter((c) => inColors(c, colors));
   }
+  const suits = commander ? commanderFit(commander) : () => 0;
+  // One copy of each card: without this cut, every deck of a pair of colours would play the same ones.
+  if (commander) {
+    const liking = new Map(pool.map((c) => [c.id, suits(c) + bodyValue(c) + (signature.has(c.id) ? 8 : 0)]));
+    pool = [...pool].sort((a, b) => liking.get(b.id)! - liking.get(a.id)!).slice(0, Math.ceil(planned * 1.15));
+  }
   const picked = fillDeckPlan({
     pool,
     plan: scalePlan(plan, planned),
     spells: planned,
     maxCopies: format.maxCopies,
-    score: (card) => fitToPower(card, ownPower) + bodyValue(card) + (signature.has(card.id) ? 45 : 0),
+    score: (card) => fitToPower(card, ownPower) + bodyValue(card) + (signature.has(card.id) ? (commander ? 15 : 45) : 0) + suits(card),
   });
   const spells = [...picked].map(([cardId, qty]) => ({ cardId, qty }));
   const spellCount = spells.reduce((sum, e) => sum + e.qty, 0);

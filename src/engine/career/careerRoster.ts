@@ -18,6 +18,8 @@ export interface CareerSeasonDeck {
   /** One of OPPONENT_STYLES: decides creatures, answers and lands. */
   style: string;
   colors: ColorKey[];
+  /** Card id of the leader, in Commander only. */
+  commander?: string;
   pace: CareerDeckPace;
   seed: number;
 }
@@ -54,28 +56,34 @@ export const CAREER_SEASON_DECKS: ReadonlyArray<CareerSeasonDeck> = [
   deck('mill-bg', 'Olhar de Pedra', 'Mill', 'BG', 'SLOW', 2003),
 ];
 
-/**
- * In Commander every deck needs a legendary creature that the duel can run, and today they cover
- * five pairs of colours. Each deck keeps its style and takes the pair closest to its own.
- */
-const COMMANDER_COLORS: Record<string, string> = {
-  'aggro-rg': 'BR',
-  'burn-r': 'BR',
-  'burn-ur': 'RW',
-  'tokens-w': 'RW',
-  'tokens-gw': 'WB',
-  'mid-bg': 'UG',
-  'mid-rg': 'BR',
-  'rean-b': 'BR',
-  'rean-bg': 'WB',
-  'ctrl-ub': 'WB',
-  'combo-ub': 'WU',
-  'combo-ur': 'UG',
-  'ramp-g': 'UG',
-  'mill-bg': 'WB',
+/** Who leads each deck in Commander. One colour alone does not fill 99 cards, so those decks take the two of their leader. */
+const COMMANDERS: Record<string, [string, string?]> = {
+  'aggro-rw': ['sf_tori-d-avenant-fury-rider'],
+  'aggro-rg': ['sf_stonebrow-krosan-hero'],
+  'burn-r': ['sf_juri-master-of-the-revue', 'BR'],
+  'burn-ur': ['sf_balmor-battlemage-captain'],
+  'tokens-w': ['sf_elas-il-kor-sadistic-pilgrim', 'WB'],
+  'tokens-gw': ['sf_emmara-soul-of-the-accord'],
+  'fly-wu': ['sf_isperia-supreme-judge'],
+  'mid-bg': ['sf_glissa-the-traitor'],
+  'mid-rg': ['sf_halana-and-alena-partners'],
+  'mid-wb': ['sf_karlov-of-the-ghost-council'],
+  'rean-b': ['sf_the-scorpion-god', 'BR'],
+  'rean-bg': ['sf_grismold-the-dreadsower'],
+  'ctrl-wu': ['sf_raff-weatherlight-stalwart'],
+  'ctrl-ub': ['sf_dragonlord-silumgar'],
+  'combo-ub': ['sf_eloise-nephalia-sleuth'],
+  'combo-ur': ['sf_niv-mizzet-the-firemind'],
+  'ramp-g': ['sf_dragonlord-atarka', 'RG'],
+  'ramp-ug': ['sf_edric-spymaster-of-trest'],
+  'mill-br': ['sf_totentanz-swarm-piper'],
+  'mill-bg': ['sf_nath-of-the-gilt-leaf'],
 };
 const COMMANDER_DECKS: ReadonlyMap<string, CareerSeasonDeck> = new Map(
-  CAREER_SEASON_DECKS.map((d) => [d.id, COMMANDER_COLORS[d.id] ? { ...d, colors: [...COMMANDER_COLORS[d.id]] as ColorKey[] } : d])
+  CAREER_SEASON_DECKS.map((d) => {
+    const [commander, colors] = COMMANDERS[d.id];
+    return [d.id, { ...d, commander, colors: colors ? ([...colors] as ColorKey[]) : d.colors }];
+  })
 );
 const DECKS_BY_ID: ReadonlyMap<string, CareerSeasonDeck> = new Map(CAREER_SEASON_DECKS.map((d) => [d.id, d]));
 

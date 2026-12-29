@@ -1,3 +1,4 @@
+import { creatureManaRule } from './scryfallCard';
 import { CARDS_BY_ID } from './catalog';
 import type { CardDef, ManaColor } from './types';
 import { getCanonicalCardData } from './cardCanonical';
@@ -387,6 +388,10 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       const effectPart = line.slice(colonIdx + 1).replace(/\u0001/g, '\n').trim();
       // Mana from tapping is dealt with by the lands and mana rocks; "Sacrifice a creature: Add {C}{C}" is an ability like any other.
       const freeMana = isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && !/\{T\}/.test(costPart);
+      // "{T}: Add {G} for each Elf you control" and mana with strings attached: nobody runs them on a creature yet.
+      if (card.type === 'CREATURE' && costPart === '{T}' && isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && !creatureManaRule(`{T}: ${effectPart}`)) {
+        unsupported.push({ cost: costPart, text: effectPart });
+      }
       if (!effectPart || (isPureManaAbility(effectPart) && !freeMana)) continue;
       // "Enchanted creature has "{T}: ..."" and "Equipped creature has ..." belong to another permanent.
       if (/["“”]/.test(costPart)) continue;

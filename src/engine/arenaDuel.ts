@@ -18,6 +18,7 @@ import {
   isOfficialMtgCard,
 } from './scryfallArt';
 import { ensureTextToken, getDynamicCardRecord } from './dynamicCards';
+import { tapManaOfCreature } from './scryfallCard';
 import type { AbilityCost, AbilityScript, CardFilter, PermFilter, ScriptDestination, ScriptTarget, ScriptZone } from './abilityScript';
 import { describeAbilityScript, describeCost } from './abilityScriptText';
 import { getCardScripts } from './cardScripts';
@@ -957,6 +958,8 @@ export interface ArenaPermanent {
   exileIfDiesOn?: string;
   /** Turn it last attacked in. */
   attackedOn?: string;
+  /** Only on what is remembered of a permanent that left: the part it had in the combat (CR 608.2h). */
+  leftCombatAs?: 'ATTACKER' | 'BLOCKER';
   /** What the "becomes tapped" and "counters are put on" abilities already saw. */
   seen?: { tapped: boolean; plusOne: number };
   isCrewedThisTurn?: boolean;
@@ -1338,7 +1341,7 @@ export interface CreateArenaDuelOptions {
   playerCommanderId?: string;
   playerDeckCardIds: string[];
   /** `deckCardIds`: the exact list this rival brings (career, draft) instead of an archetype. */
-  primaryOpponent: NpcDef & { deckCardIds?: string[] };
+  primaryOpponent: NpcDef & { deckCardIds?: string[]; commanderCardId?: string };
   activeLocation: LocationDef | null;
   playerGearId?: string;
   mode?: 'FREE' | 'STORY' | 'CUP';
@@ -5676,7 +5679,7 @@ export function createArenaDuel({
     mugic: effAiMugic,
     maxMugic: isOfficial ? 0 : Math.max(4, effAiMugic),
     creatureGearId: effAiGear,
-    preferredCommanderId: opp1Custom?.commanderCardId,
+    preferredCommanderId: opp1Custom ? opp1Custom.commanderCardId : primaryOpponent.commanderCardId,
     enableCommanderZone,
     mtgFormat,
     bonusLands: effBonusLands,
@@ -6703,6 +6706,8 @@ export function getProducibleManaColors(
     case 'SACRIFICE_ADD_THREE_ANY_COLOR':
       return ['W', 'U', 'B', 'R', 'G'];
     case 'TAP_ADD_ANY_COLOR': {
+      const own = card.type === 'CREATURE' ? tapManaOfCreature(getDynamicCardRecord(card.id)?.oracleText ?? '') : null;
+      if (own) return own;
       const explicitWubrg = WUBRG_ORDER.filter((c) => card.colors.includes(c));
       if (explicitWubrg.length >= 1 && tapsForColorless(card) && (getManaFilter(card) || coloredManaHurts(card))) {
         return ['C', ...explicitWubrg];
@@ -6970,7 +6975,9 @@ function tapForMana(
       manaAmount,
     }
   );
-  return manaColor !== 'C' && coloredManaHurts(card) ? checkArenaWinner(applyHpDelta(tapped, seatId, -1, card.name)) : tapped;
+  if (manaColor !== 'C' && coloredManaHurts(card)) return checkArenaWinner(applyHpDelta(tapped, seatId, -1, card.name));
+  // Noted, not put on the stack: what it triggers waits until the spell being paid for is cast (CR 603.3).
+  return sacrificed ? noteEvent(tapped, { on: 'SACRIFICES', seatId, perm: lastKnown(state, seatId, perm) }) : tapped;
 }
 
 function tapManaFilter(
@@ -8723,20 +8730,15 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
         };
       }
     }
-    const rawTargetPerm =
-      (target?.permanentId
-        ? targetSeat.battlefield.find(
-            (p) => p.instanceId === target.permanentId
-          )
-        : undefined) ??
-      targetSeat.battlefield.find((p) => {
-        const def = CARDS_BY_ID.get(extractCardId(p.cardId));
-        return def && def.type === 'CREATURE' && isLegalRemovalTarget(card, def);
-      });
+    // A chosen target that left makes the spell do nothing: it never moves to another one (CR 608.2b).
+    const rawTargetPerm = target?.permanentId
+      ? targetSeat.battlefield.find((p) => p.instanceId === target.permanentId)
+      : targetSeat.battlefield.find((p) => {
+          const def = getArenaPermanentCardDef(p);
+          return def && def.type === 'CREATURE' && isLegalRemovalTarget(card, def);
+        });
 
-    const rawTargetCard = rawTargetPerm
-      ? CARDS_BY_ID.get(extractCardId(rawTargetPerm.cardId))
-      : undefined;
+    const rawTargetCard = rawTargetPerm ? getArenaPermanentCardDef(rawTargetPerm) : undefined;
     const targetPerm =
       rawTargetPerm &&
       rawTargetCard &&
@@ -10453,6 +10455,8 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
     }
   }
 
+  // Whoever dies here dies in combat, so "if it was attacking" still sees it.
+  next = runStateBasedActions(next);
   const ended = checkArenaWinner({
     ...next,
     phase: phaseAfterCombat,
@@ -11726,7 +11730,7 @@ export function getArenaPermanentCardDef(
     id: perm.cardId,
     name: perm.tokenName ?? spec?.label ?? 'Ficha',
     tokenSubtype: perm.tokenSubtype,
-    colors: [],
+    colors: perm.tokenColors ?? [],
     manaCost: '',
     cmc: 0,
     type: isLand ? 'LAND' : isCreatureToken ? 'CREATURE' : 'ARTIFACT',
@@ -12959,8 +12963,8 @@ export function matchesPermFilter(
   if (filter.other && perm.instanceId === sourcePermId) return false;
   if (filter.tapped !== undefined && perm.tapped !== filter.tapped) return false;
   if (filter.attacking || filter.blocking) {
-    const attacks = filter.attacking && state.combat.attackers.includes(perm.instanceId);
-    const blocks = filter.blocking && state.combat.blockers.some((b) => b.blockerId === perm.instanceId);
+    const attacks = filter.attacking && (perm.leftCombatAs === 'ATTACKER' || state.combat.attackers.includes(perm.instanceId));
+    const blocks = filter.blocking && (perm.leftCombatAs === 'BLOCKER' || state.combat.blockers.some((b) => b.blockerId === perm.instanceId));
     if (!attacks && !blocks) return false;
   }
   if (filter.nonland && has('land')) return false;
@@ -16480,6 +16484,11 @@ function activateToken(
       : state.turnFlags,
   };
 
+  // Juri, Eloise, Captain Lannery Storm: a Treasure or a Clue used this way was sacrificed.
+  if (spec.requiresSacrifice) {
+    const known = lastKnown(state, seatId, perm);
+    next = noteEvent(noteEvent(next, { on: 'SACRIFICES', seatId, perm: known }), { on: 'LEAVES', seatId, perm: known });
+  }
   if (spec.requiresSacrifice && spec.cardId === PREDEFINED_TOKEN_SPECS.CLUE.cardId) {
     next = applyClueSacrificeTriggers(next, seatId);
   }

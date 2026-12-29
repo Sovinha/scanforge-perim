@@ -169,7 +169,7 @@ export function getCareerTowerFloor(floor: number): CareerTowerFloor {
 const DECK_RANGE: Partial<Record<MtgFormatId, readonly [number, number]>> = {
   STANDARD: [57, 68],
   PAUPER: [57, 63],
-  COMMANDER: [60, 72],
+  COMMANDER: [62, 73],
 };
 
 /** Deck strength of a floor: it rises from the bottom to the top of what the format has. */

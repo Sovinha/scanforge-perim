@@ -112,8 +112,12 @@ const PREFERRED_COLORS: Record<CareerBasicDeckId, ColorKey[]> = {
   CONTROL: ['U', 'B'],
 };
 
-/** 63 different spells need two colours; with one the deck was more than half lands. Sorted letters. */
-const COMMANDER_STARTER_COLORS: Record<CareerBasicDeckId, string> = { AGGRO: 'RW', MIDRANGE: 'GU', CONTROL: 'UW' };
+/** Leaders of the Commander starters, in the colours the same style has in every format: 63 different spells need two. */
+const STARTER_COMMANDERS: Record<CareerBasicDeckId, string> = {
+  AGGRO: 'sf_stonebrow-krosan-hero',
+  MIDRANGE: 'sf_aragorn-and-arwen-wed',
+  CONTROL: 'sf_wydwen-the-biting-gale',
+};
 
 function cardColors(card: CardDef): ColorKey[] {
   return card.colors.filter((c): c is ColorKey => c !== 'C');
@@ -192,7 +196,7 @@ export function buildCareerStarterDeck(
       (c) => isLegalCommanderCard(c.id) && isCardLegalInFormat(c.id, formatId)
     );
     commander =
-      legalCommanders.find((c) => COMMANDER_STARTER_COLORS[archetype] === cardColors(c).sort().join('')) ??
+      legalCommanders.find((c) => c.id === STARTER_COMMANDERS[archetype]) ??
       legalCommanders.find((c) => cardColors(c).some((col) => preferred.includes(col))) ??
       legalCommanders[0];
     const cmdColors = commander ? cardColors(commander) : [];
@@ -446,7 +450,7 @@ export function getCareerEventLock(save: CareerSave, event: CareerEventDef): str
 /** Someone of the season with the deck of the season, at the level of the table. */
 function getSeasonOpponent(save: CareerSave, npcId: string, difficulty: number): CareerOpponentDef {
   const deck = getCareerSeasonDeck(npcId, getCareerSeason(save).index, save.formatId)!;
-  return { id: npcId, name: getCareerSeasonNpc(npcId)!.name, title: `${deck.name} · ${deck.style}`, style: deck.style, colors: deck.colors, seed: deck.seed, difficulty };
+  return { id: npcId, name: getCareerSeasonNpc(npcId)!.name, title: `${deck.name} · ${deck.style}`, style: deck.style, colors: deck.colors, commander: deck.commander, seed: deck.seed, difficulty };
 }
 
 /** Good tables draw good players. The fixed rival only sits at his own. */
