@@ -4,7 +4,10 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowRight, Flame, Heart, Mail, Moon, Settings, Sun, Sunset, Users } from 'lucide-react';
 import {
   CAREER_PLACES,
+  countCareerOccasionReady,
   countCareerWeeklyReady,
+  getCareerOccasion,
+  getCareerWeekendEvent,
   getCareerClock,
   getCareerCupEvent,
   getCareerEventLock,
@@ -105,13 +108,13 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
       (save.freeBoosterCredits ?? 0) +
       Object.values(save.editionBoosterCredits ?? {}).reduce((n, qty) => n + qty, 0) +
       getStoryBoosterClaims(save, storyDone).length;
-    const weekly = countCareerWeeklyReady(save);
+    const weekly = countCareerWeeklyReady(save) + countCareerOccasionReady(save);
     const star = getCareerTrades(save)[0];
     const canPay = star && !star.done && getCareerTradePayment(save, star).reduce((n, r) => n + r.spare, 0) >= star.count;
     const visitor = getCareerVisitingBoss(save);
     return {
-      ARENA: cup ? cup.label.replace('Copa de Perim: ', 'Copa: ') : rivalOpen ? (isCareerSeasonFinale(save) ? 'Decisão da temporada' : 'Kaelen aceita duelo') : undefined,
-      PLAZA: weekly > 0 ? `${weekly} ${weekly === 1 ? 'prêmio' : 'prêmios'} para coletar` : undefined,
+      ARENA: getCareerWeekendEvent(save) ? 'Torneio de fim de semana' : cup ? cup.label.replace('Copa de Perim: ', 'Copa: ') : rivalOpen ? (isCareerSeasonFinale(save) ? 'Decisão da temporada' : 'Kaelen aceita duelo') : undefined,
+      PLAZA: weekly > 0 ? `${weekly} ${weekly === 1 ? 'prêmio' : 'prêmios'} para coletar` : getCareerOccasion(save.occasion)?.name,
       SHOP: boosters > 0 ? `${boosters} ${boosters === 1 ? 'booster grátis' : 'boosters grátis'}` : undefined,
       MARKET: canPay ? 'Você pode trocar pelo destaque' : undefined,
       LIBRARY: visitor.beaten ? undefined : `${visitor.chapter.opponents[0].name.split(',')[0]} está aqui`,

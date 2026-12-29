@@ -250,7 +250,7 @@ const RATINGS = new Map<string, DeckRating>();
 
 /** Strength and colours of the deck this opponent brings, to show before the duel. */
 export function rateCareerOpponent(opponent: CareerOpponentDef, formatId: MtgFormatId): DeckRating {
-  const key = `${formatId}:${opponent.id}:${opponent.style}:${opponent.difficulty}:${opponent.seed}:${opponent.power ?? ''}`;
+  const key = `${formatId}:${opponent.id}:${opponent.style}:${opponent.difficulty}:${opponent.seed}:${opponent.power ?? ''}:${opponent.colors?.join('') ?? ''}`;
   let rating = RATINGS.get(key);
   if (!rating) {
     rating = rateCardList(buildCareerOpponentDeck(opponent, formatId));

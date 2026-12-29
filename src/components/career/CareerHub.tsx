@@ -20,6 +20,7 @@ import {
   getCareerNemesis,
   isCareerSeasonFinale,
   getCareerSeasonView,
+  getCareerWeekendEvent,
   MISSION_XP,
   type CareerEventDef,
   type CareerEventType,
@@ -30,6 +31,7 @@ import { GameButton } from '@/components/ui/GameControls';
 import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
+import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { WeeklyBoard } from './WeeklyBoard';
 import { NextWinBonus, TowerPoster } from './TowerPoster';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
@@ -46,6 +48,9 @@ interface CareerHubProps {
   onOpenTower: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
+  onSwapWeekly: (index: number) => void;
+  onClaimOccasion: (index: number) => void;
+  onClaimOccasionPrize: () => void;
 }
 
 const EVENT_ART: Partial<Record<CareerEventType, string>> = {
@@ -339,7 +344,7 @@ function Fans({ save }: { save: CareerSave }) {
   );
 }
 
-export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus }: CareerHubProps) {
+export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerDayKey();
@@ -390,6 +395,9 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
                   <BossPoster save={save} event={boss} onStart={() => onStartEvent(boss.id)} />
                 </div>
               )}
+              <div className={`sm:col-span-2 2xl:col-span-4 ${getCareerWeekendEvent(save) ? 'order-first' : ''}`}>
+                <WeekendPoster save={save} onStart={onStartEvent} />
+              </div>
               <div className="sm:col-span-2 2xl:col-span-4">
                 <TowerPoster save={save} onOpen={onOpenTower} />
               </div>
@@ -404,10 +412,11 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
       </div>
 
       <aside className="space-y-4">
+        <OccasionPanel save={save} onClaim={onClaimOccasion} onPrize={onClaimOccasionPrize} />
         <SeasonLadder save={save} onOpenRecaps={onOpenRecaps} />
         <SeasonGoals save={save} />
         <Missions save={save} onClaim={onClaimMission} onBonus={onClaimDailyBonus} />
-        <WeeklyBoard save={save} onClaim={onClaimWeekly} onBonus={onClaimWeeklyBonus} />
+        <WeeklyBoard save={save} onClaim={onClaimWeekly} onBonus={onClaimWeeklyBonus} onSwap={onSwapWeekly} />
         <Finances save={save} />
         <Fans save={save} />
         <LeagueStrip current={getCareerLeague(save).index} />

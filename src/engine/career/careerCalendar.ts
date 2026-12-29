@@ -2,6 +2,9 @@ import type { CareerFestival, CareerHardness, CareerPeriod, CareerSave } from '.
 
 // What changes around the player: time of day, festival of the week and chosen difficulty.
 
+/** Days and weeks turn at midnight in Brasília (UTC-3, no daylight saving), not in London. */
+export const getCareerDate = (now: Date): string => new Date(now.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+
 export const CAREER_PERIODS: ReadonlyArray<{ id: CareerPeriod; label: string }> = [
   { id: 'MORNING', label: 'Manhã' },
   { id: 'AFTERNOON', label: 'Tarde' },

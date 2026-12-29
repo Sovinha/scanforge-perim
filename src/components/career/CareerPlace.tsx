@@ -39,6 +39,7 @@ import { CareerDialog } from './CareerDialog';
 import { CupPoster, SeasonGoals } from './CareerSeason';
 import { CareerTrades } from './CareerTrades';
 import { TowerPoster } from './TowerPoster';
+import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { WeeklyBoard } from './WeeklyBoard';
 import { Gold, ProgressBar, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
 
@@ -58,6 +59,9 @@ export interface CareerPlaceActions {
   onResumeMatch: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
+  onSwapWeekly: (index: number) => void;
+  onClaimOccasion: (index: number) => void;
+  onClaimOccasionPrize: () => void;
   onOpenTab: (tab: 'market' | 'cards' | 'circuit' | 'tower') => void;
 }
 
@@ -135,7 +139,8 @@ export function CareerPlace(props: CareerPlaceProps) {
       )}
       {place === 'PLAZA' && (
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <WeeklyBoard save={save} onClaim={props.onClaimWeekly} onBonus={props.onClaimWeeklyBonus} />
+          <OccasionPanel save={save} onClaim={props.onClaimOccasion} onPrize={props.onClaimOccasionPrize} />
+          <WeeklyBoard save={save} onClaim={props.onClaimWeekly} onBonus={props.onClaimWeeklyBonus} onSwap={props.onSwapWeekly} />
           <SeasonGoals save={save} />
         </div>
       )}
@@ -165,6 +170,9 @@ function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTab }: Career
         <CupPoster save={save} onStart={onStartEvent} />
         {rival && <BossPoster save={save} event={rival} onStart={() => onStartEvent(rival.id)} />}
         {posters(['DUEL_1V1'])}
+        <div className="lg:col-span-3">
+          <WeekendPoster save={save} onStart={onStartEvent} />
+        </div>
         <div className="lg:col-span-3">
           <TowerPoster save={save} onOpen={() => onOpenTab('tower')} />
         </div>

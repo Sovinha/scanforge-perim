@@ -14,7 +14,8 @@ export type CareerEventType =
   | 'CUP'
   | 'FRIENDLY'
   | 'STORY_BOSS'
-  | 'RIFT';
+  | 'RIFT'
+  | 'WEEKEND';
 
 export type CareerPeriod = 'MORNING' | 'AFTERNOON' | 'NIGHT';
 export type CareerHardness = 'EASY' | 'NORMAL' | 'HARD' | 'LEGEND';
@@ -48,6 +49,25 @@ export interface CareerWeekly {
   weekKey: string;
   goals: CareerWeeklyGoal[];
   bonusClaimed: boolean;
+  /** Whole boards finished in the weeks right before this one. */
+  streak?: number;
+  /** The one swap of the week was used. */
+  swapped?: boolean;
+}
+
+/** One run per weekend: ends at five wins or two losses. */
+export interface CareerWeekendRun {
+  key: string;
+  wins: number;
+  losses: number;
+  entered?: boolean;
+  paid?: boolean;
+}
+
+export interface CareerOccasionRun {
+  key: string;
+  goals: CareerWeeklyGoal[];
+  prizeClaimed: boolean;
 }
 
 export type CareerGoalKind =
@@ -313,6 +333,8 @@ export interface CareerSave {
   };
   /** Board of goals of the week. */
   weekly?: CareerWeekly;
+  weekend?: CareerWeekendRun;
+  occasion?: CareerOccasionRun;
   hardness?: CareerHardness;
   /** Duels against the fixed rival, from the player's side. */
   nemesis?: { wins: number; losses: number };
@@ -445,6 +467,10 @@ export interface CareerMatchResolveResult {
   };
   /** Weekly goals ready to collect because of this duel. */
   weeklyCompleted?: string[];
+  /** Same, for the goals of the event on the calendar. */
+  occasionCompleted?: string[];
+  /** The weekend tournament after this duel, with the prize when it ended. */
+  weekend?: { wins: number; losses: number; prize?: { gold: number; boosters: number } };
   /** What the opponent says after the duel. */
   farewell?: { id: string; name: string; text: string };
   /** Floor of the tower beaten by this duel, and the bonus it left. */

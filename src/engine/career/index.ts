@@ -7,6 +7,7 @@ export * from './careerProgress';
 export * from './careerCalendar';
 export * from './careerInbox';
 export * from './careerWeekly';
+export * from './careerDated';
 export * from './careerCast';
 export * from './careerNemesis';
 export * from './careerTrades';

@@ -16,7 +16,11 @@ import {
   claimCareerMission,
   claimCareerWeeklyBonus,
   claimCareerWeeklyGoal,
+  claimCareerOccasionGoal,
+  claimCareerOccasionPrize,
+  countCareerOccasionReady,
   countCareerWeeklyReady,
+  swapCareerWeeklyGoal,
   setCareerHardness,
   type CareerHardness,
   clearCareerSave,
@@ -166,6 +170,14 @@ export default function CareerPage() {
   );
   const claimWeekly = (index: number) => claim('Objetivo cumprido!', (s) => claimCareerWeeklyGoal(s, index));
   const claimWeeklyBonus = () => claim('Quadro completo!', claimCareerWeeklyBonus);
+  const claimOccasion = (index: number) => claim('Objetivo cumprido!', (s) => claimCareerOccasionGoal(s, index));
+  const claimOccasionPrize = () => claim('Evento completo!', (s) => claimCareerOccasionPrize(s));
+  const swapWeekly = (index: number) => {
+    const current = saveRef.current;
+    if (!current) return;
+    playSfx('CLICK');
+    persist(swapCareerWeeklyGoal(current, index));
+  };
   const closeReward = useCallback(() => setReward(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
   const closeIntro = useCallback(() => setShowIntro(false), []);
@@ -229,7 +241,7 @@ export default function CareerPage() {
   if (!save) return <CareerSetup onStart={handleStart} />;
 
   const badges: Partial<Record<CareerTab, number>> = {
-    city: countCareerWeeklyReady(save),
+    city: countCareerWeeklyReady(save) + countCareerOccasionReady(save),
     market: getStoryBoosterClaims(save, storyDone).length,
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
     cards: getCareerScoutWait(save) === 0 ? 1 : 0,
@@ -274,6 +286,9 @@ export default function CareerPage() {
             onResumeMatch={() => setShowIntro(true)}
             onClaimWeekly={claimWeekly}
             onClaimWeeklyBonus={claimWeeklyBonus}
+            onSwapWeekly={swapWeekly}
+            onClaimOccasion={claimOccasion}
+            onClaimOccasionPrize={claimOccasionPrize}
             onOpenTab={setTab}
             onOpenInbox={() => setDialog('INBOX')}
             onOpenSettings={() => setDialog('SETTINGS')}
@@ -306,6 +321,9 @@ export default function CareerPage() {
               onOpenTower={() => setTab('tower')}
               onClaimWeekly={claimWeekly}
               onClaimWeeklyBonus={claimWeeklyBonus}
+              onSwapWeekly={swapWeekly}
+              onClaimOccasion={claimOccasion}
+              onClaimOccasionPrize={claimOccasionPrize}
             />
           </>
         )}

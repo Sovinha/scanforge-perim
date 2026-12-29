@@ -1,4 +1,5 @@
 import { getCareerFestival } from './careerCalendar';
+import { getCareerWeekKey } from './careerEvents';
 import { pushCareerEmail } from './careerInbox';
 import { grantCareerReward } from './careerProgress';
 import { careerRandom } from './careerRng';
@@ -32,7 +33,10 @@ const TIERS: ReadonlyArray<ReadonlyArray<Template>> = [
 ];
 
 /** Boosters for clearing the whole board. */
-export const CAREER_WEEKLY_BOOSTERS = 2;
+const WEEKLY_BOOSTERS = 2;
+/** Each whole board in a row adds one, up to this many. */
+const WEEKLY_STREAK_MAX = 2;
+export const getCareerWeeklyBoosters = (weekly: Pick<CareerWeekly, 'streak'>): number => WEEKLY_BOOSTERS + Math.min(WEEKLY_STREAK_MAX, weekly.streak ?? 0);
 
 export function createCareerWeekly(rngSeed: number, weekKey: string): CareerWeekly {
   let seed = rngSeed >>> 0;
@@ -50,9 +54,11 @@ const isDone = (goal: CareerWeeklyGoal) => goal.progress >= goal.target;
 export function refreshCareerWeekly(save: CareerSave, now: Date): CareerSave {
   const old = save.weekly;
   if (old?.weekKey === save.weekKey) return save;
-  let next: CareerSave = { ...save, weekly: createCareerWeekly(save.rngSeed, save.weekKey) };
+  const lastWeek = getCareerWeekKey(new Date(now.getTime() - 7 * 86_400_000));
+  const streak = old?.weekKey === lastWeek && old.goals.every(isDone) ? (old.streak ?? 0) + 1 : 0;
+  let next: CareerSave = { ...save, weekly: { ...createCareerWeekly(save.rngSeed, save.weekKey), streak } };
   const owed = old?.goals.filter((g) => isDone(g) && !g.claimed) ?? [];
-  const board = old && !old.bonusClaimed && old.goals.every(isDone) ? CAREER_WEEKLY_BOOSTERS : 0;
+  const board = old && !old.bonusClaimed && old.goals.every(isDone) ? getCareerWeeklyBoosters(old) : 0;
   if (owed.length > 0 || board > 0) {
     next = pushCareerEmail(
       next,
@@ -82,9 +88,19 @@ export function claimCareerWeeklyGoal(save: CareerSave, index: number): CareerSa
   };
 }
 
+/** Once a week, a goal that does not suit the player gives way to another of the same effort. */
+export function swapCareerWeeklyGoal(save: CareerSave, index: number): CareerSave {
+  const { weekly } = save;
+  const goal = weekly?.goals[index];
+  const tier = TIERS[index];
+  if (!weekly || weekly.swapped || !goal || !tier || isDone(goal)) return save;
+  const template = tier[(tier.findIndex((t) => t.kind === goal.kind) + 1) % tier.length];
+  return { ...save, weekly: { ...weekly, swapped: true, goals: weekly.goals.map((g, i) => (i === index ? { ...template, progress: 0, claimed: false } : g)) } };
+}
+
 export function claimCareerWeeklyBonus(save: CareerSave): CareerSave {
   if (!save.weekly || save.weekly.bonusClaimed || !save.weekly.goals.every((g) => g.claimed)) return save;
-  return { ...grantCareerReward(save, { boosters: CAREER_WEEKLY_BOOSTERS }), weekly: { ...save.weekly, bonusClaimed: true } };
+  return { ...grantCareerReward(save, { boosters: getCareerWeeklyBoosters(save.weekly) }), weekly: { ...save.weekly, bonusClaimed: true } };
 }
 
 export function countCareerWeeklyReady(save: CareerSave): number {

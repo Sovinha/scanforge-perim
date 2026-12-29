@@ -1,3 +1,4 @@
+import { getCareerDate } from './careerCalendar';
 import { careerRandom } from './careerRng';
 import type {
   CareerEventDef,
@@ -7,7 +8,7 @@ import type {
 import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
 
 interface BaseCareerEvent {
-  type: Exclude<CareerEventType, 'CUP' | 'FRIENDLY' | 'STORY_BOSS' | 'RIFT'>;
+  type: Exclude<CareerEventType, 'CUP' | 'FRIENDLY' | 'STORY_BOSS' | 'RIFT' | 'WEEKEND'>;
   label: string;
   description: string;
   arenaFormat: ArenaFormat;
@@ -70,9 +71,7 @@ export const BASE_CAREER_EVENTS: ReadonlyArray<BaseCareerEvent> = [
 ];
 
 export function getCareerWeekKey(date: Date = new Date()): string {
-  const utc = new Date(
-    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
-  );
+  const utc = new Date(`${getCareerDate(date)}T00:00:00Z`);
   const dayNum = utc.getUTCDay() || 7;
   utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
   const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));

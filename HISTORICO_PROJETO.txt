@@ -357,3 +357,10 @@ npm run build        # Gera o build otimizado de produção
 - Quem so tem o deck de terrenos pode pegar um deck pronto na tela de duelo.
 - Solo: o jogador escolhe o descarte do limite de mao e a ordem das cartas na videncia (a ordem vale tambem no PvP).
 - Testes: test:lesson (5) e test:pvp (31).
+
+[CARREIRA] TORNEIO DE FIM DE SEMANA, EVENTOS DO CALENDARIO E QUADRO DA SEMANA (29/12/2026)
+- Torneio de sexta a domingo: taxa unica, ate 5 vitorias ou 2 derrotas, rivais com as cores do tema (8 temas em rodizio), premio por vitorias e trofeu.
+- 12 eventos com data no ano (Virada do Ano, Festa Junina, Aniversario do Magic, Natal...), cada um com 3 objetivos, premio e trofeu com o ano.
+- Quadro da semana: um objetivo pode ser trocado por semana; semanas completas seguidas dao ate 4 boosters.
+- Dia, semana e eventos viram a meia-noite de Brasilia. O que foi ganho e nao coletado chega por mensagem.
+- Motor em src/engine/career/careerDated.ts. Campo novo no save da carreira precisa entrar em normalizeCareerSave (careerStorage.ts), senao some ao recarregar.

@@ -21,6 +21,16 @@ import { addCareerBond, getCareerCastMember, getCareerCastOpponent, getCareerHea
 import { pushCareerEmail } from './careerInbox';
 import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME, getCareerNemesis, recordCareerNemesis } from './careerNemesis';
 import { createCareerWeekly, refreshCareerWeekly } from './careerWeekly';
+import { getCareerDate } from './careerCalendar';
+import {
+  getCareerWeekendColors,
+  getCareerWeekendEvent,
+  getCareerWeekendPrize,
+  isCareerWeekendEventId,
+  isCareerWeekendOver,
+  recordCareerWeekend,
+  refreshCareerDated,
+} from './careerDated';
 import { careerRandom } from './careerRng';
 import { pickCareerOpponent } from './careerOpponents';
 import {
@@ -83,9 +93,9 @@ export const CAREER_SEASON_ROUNDS = 12;
 /** Anti-softlock rescue: first win of each UTC day pays an extra bonus. */
 export const CAREER_DAILY_WIN_BONUS = 20;
 
-/** UTC day key (YYYY-MM-DD) used to gate the daily first-win bonus. */
+/** Day key (YYYY-MM-DD) used to gate the daily first-win bonus. */
 export function getCareerDayKey(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  return getCareerDate(now);
 }
 
 type ColorKey = Exclude<ManaColor, 'C'>;
@@ -294,7 +304,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     params.basicDeckId
   );
 
-  return withCareerClub({
+  return refreshCareerDated(withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,
     createdAt: now.toISOString(),
     deckRules: CAREER_DECK_RULES,
@@ -340,7 +350,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     claimedAlbum: [],
     mythicPity: 0,
     recaps: [],
-  });
+  }), now);
 }
 
 /**
@@ -352,7 +362,7 @@ export function refreshCareerWeek(
   now: Date = new Date()
 ): CareerSave {
   const currentWeek = getCareerWeekKey(now);
-  const today = withCareerClub(refreshCareerDaily(save, getCareerDayKey(now)));
+  const today = refreshCareerDated(withCareerClub(refreshCareerDaily(save, getCareerDayKey(now))), now);
   if (save.weekKey === currentWeek && save.events.length >= BASE_CAREER_EVENTS.length) {
     return refreshCareerWeekly(today, now);
   }
@@ -373,6 +383,8 @@ export function getCareerEventById(
   if (cup?.id === eventId) return cup;
   const tower = getCareerTowerEvent(save);
   if (tower?.id === eventId) return tower;
+  const weekend = getCareerWeekendEvent(save);
+  if (weekend?.id === eventId) return weekend;
   return save.events.find((event) => event.id === eventId) ?? getCareerStoryBoss(save, eventId)?.event ?? getCareerFriendlyEvent(save, eventId);
 }
 
@@ -434,10 +446,10 @@ export function getCareerEventOpponent(
     return getCareerNemesis(save).opponent;
   }
   // Other cup rivals are drawn once and wait for the player.
-  const draw = event.type === 'CUP' ? 'cup' : save.played;
+  const draw = event.type === 'CUP' || event.type === 'WEEKEND' ? 'cup' : save.played;
   const base = pickCareerOpponent(`${event.id}:${draw}:${save.rngSeed}`, difficulty);
   const { id, name, title, style, seed } = base;
-  return { id, name, title, style, difficulty: base.difficulty, seed };
+  return { id, name, title, style, difficulty: base.difficulty, seed, colors: event.type === 'WEEKEND' ? getCareerWeekendColors(save) : undefined };
 }
 
 /**
@@ -452,7 +464,7 @@ export function startCareerEvent(
   const refreshed = refreshCareerWeek(save, now);
   const event = getCareerEventById(refreshed, eventId);
   if (!event) {
-    return { ok: false, error: 'Evento não encontrado no circuito.' };
+    return { ok: false, error: isCareerWeekendEventId(eventId) ? 'O torneio deste fim de semana já terminou.' : 'Evento não encontrado no circuito.' };
   }
   if (refreshed.pendingMatch) {
     return {
@@ -525,6 +537,7 @@ export function startCareerEvent(
     // Gift events become a bonus on the NEXT win (economy: only winning pays).
     bonusNextWinGold: (refreshed.bonusNextWinGold ?? 0) + giftGold,
     pendingMatch,
+    weekend: event.type === 'WEEKEND' && refreshed.weekend ? { ...refreshed.weekend, entered: true } : refreshed.weekend,
     rngCursor: preRoll.rngCursor,
   };
 
@@ -729,7 +742,7 @@ export function resolveCareerMatch(
       label: `Campeão da Temporada ${season.index} · Liga ${league.name}`,
       earnedAt: now.toISOString(),
     };
-  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && (!isTower || towerBoss)) {
+  } else if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && eventType !== 'WEEKEND' && (!isTower || towerBoss)) {
     trophy = {
       id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
       eventId: pending.eventId,
@@ -837,6 +850,13 @@ export function resolveCareerMatch(
     .filter((g, i) => g.progress >= g.target && (save.weekly?.goals[i]?.progress ?? 0) < g.target)
     .map((g) => g.label);
 
+  const occasionCompleted = (next.occasion?.goals ?? [])
+    .filter((g, i) => g.progress >= g.target && (save.occasion?.goals[i]?.progress ?? 0) < g.target)
+    .map((g) => g.label);
+  if (eventType === 'WEEKEND') next = recordCareerWeekend(next, won, now);
+  const weekendRun = eventType === 'WEEKEND' ? next.weekend : undefined;
+  const weekendPrize = weekendRun && isCareerWeekendOver(weekendRun) ? getCareerWeekendPrize(next, weekendRun.wins) : undefined;
+
   // People at the table.
   if (isNemesis) next = recordCareerNemesis(next, won);
   if (friend && result.turns > 0) next = addCareerBond(next, friend.id, won ? 8 : 6, now);
@@ -929,6 +949,12 @@ export function resolveCareerMatch(
     xpGained,
     xpBefore,
     weeklyCompleted,
+    occasionCompleted,
+    weekend: weekendRun && {
+      wins: weekendRun.wins,
+      losses: weekendRun.losses,
+      prize: weekendPrize,
+    },
     bossEdition,
     tower: climb ? { floor: climb.floor, boon: climb.boon } : undefined,
     boonsUsed: boonsUsed.length > 0 ? boonsUsed : undefined,

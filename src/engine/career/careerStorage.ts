@@ -6,6 +6,7 @@ import {
   CAREER_STORAGE_KEY,
 } from './careerLogic';
 import { CAREER_HARDNESS } from './careerCalendar';
+import { CAREER_WEEKEND_LOSSES, CAREER_WEEKEND_WINS } from './careerDated';
 import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
@@ -61,6 +62,17 @@ function sanitizeTower(input: Partial<CareerSave>): Pick<CareerSave, 'tower' | '
       .filter((b) => b && CAREER_BOON_KINDS.includes(b.kind) && whole(b.amount, 500) > 0)
       .slice(0, 200)
       .map((b) => ({ floor: whole(b.floor, CAREER_TOWER_FLOORS), kind: b.kind, amount: whole(b.amount, 500) })),
+  };
+}
+
+function sanitizeDated({ weekend, occasion }: Partial<CareerSave>): Pick<CareerSave, 'weekend' | 'occasion'> {
+  const count = (value: unknown, max: number) => (typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(max, Math.floor(value))) : 0);
+  return {
+    weekend:
+      typeof weekend?.key === 'string'
+        ? { key: weekend.key, wins: count(weekend.wins, CAREER_WEEKEND_WINS), losses: count(weekend.losses, CAREER_WEEKEND_LOSSES), entered: weekend.entered === true, paid: weekend.paid === true }
+        : undefined,
+    occasion: typeof occasion?.key === 'string' && Array.isArray(occasion.goals) ? { key: occasion.key, goals: occasion.goals, prizeClaimed: occasion.prizeClaimed === true } : undefined,
   };
 }
 
@@ -189,6 +201,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     fans: numberOr(input.fans, 20),
     season: input.season ?? undefined,
     weekly: Array.isArray(input.weekly?.goals) && typeof input.weekly.weekKey === 'string' ? input.weekly : undefined,
+    ...sanitizeDated(input),
     hardness: CAREER_HARDNESS.some((h) => h.id === input.hardness) ? input.hardness : 'NORMAL',
     nemesis: { wins: numberOr(input.nemesis?.wins, 0), losses: numberOr(input.nemesis?.losses, 0) },
     bonds: sanitizeBonds(input.bonds),

@@ -103,6 +103,15 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
         {result.weeklyCompleted?.map((label) => (
           <li key={label} className="text-emerald-300">Objetivo da semana pronto para coletar: {label}</li>
         ))}
+        {result.occasionCompleted?.map((label) => (
+          <li key={label} className="text-emerald-300">Objetivo do evento pronto para coletar: {label}</li>
+        ))}
+        {result.weekend && (
+          <li className={result.won ? 'text-[#f2cf84]' : 'text-rose-300'}>
+            Torneio de fim de semana: {result.weekend.wins} {result.weekend.wins === 1 ? 'vitória' : 'vitórias'}, {result.weekend.losses} {result.weekend.losses === 1 ? 'derrota' : 'derrotas'}.
+            {result.weekend.prize && (result.weekend.prize.gold > 0 ? ' Campanha encerrada, o prêmio está nas mensagens.' : ' Campanha encerrada.')}
+          </li>
+        )}
         {missions.map((m) => (
           <li key={m.label} className="text-emerald-300">Missão pronta para coletar: {m.label}</li>
         ))}

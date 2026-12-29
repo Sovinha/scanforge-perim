@@ -219,7 +219,7 @@ export function refreshCareerDaily(save: CareerSave, dayKey: string): CareerSave
     : { ...save, daily: createCareerDaily(save.rngSeed, dayKey) };
 }
 
-/** Moves the missions of the day and the goals of the week at once. */
+/** Moves the missions of the day, the goals of the week and those of the calendar event at once. */
 export function progressCareerMissions(
   save: CareerSave,
   delta: Partial<Record<CareerWeeklyKind, number>>
@@ -232,6 +232,7 @@ export function progressCareerMissions(
     ...save,
     daily: save.daily && { ...save.daily, missions: save.daily.missions.map(step) },
     weekly: save.weekly && { ...save.weekly, goals: save.weekly.goals.map(step) },
+    occasion: save.occasion && { ...save.occasion, goals: save.occasion.goals.map(step) },
   };
 }
 
