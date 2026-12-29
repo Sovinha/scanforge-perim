@@ -1,3 +1,5 @@
+import standardCardsJson from '@/data/cards.standard.json';
+import { frontCardId, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import type { CardDef } from './types';
@@ -13,11 +15,29 @@ export interface DynamicMtgCardRecord {
   oracleText: string;
   typeLine: string;
   startingLoyalty?: number;
+  /** Letters of the formats the card is legal in (see legality.ts). */
+  legal?: string;
+  /** Official Portuguese text, one ability per line. */
+  textPt?: string;
   /** Exact requested names, flavor_name (UB/Omenpaths), and front-face aliases */
   aliases?: string[];
 }
 
 const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
+/** Real cards that ship with the site, so every format has enough of its own. */
+const BUILT_IN = standardCardsJson as unknown as DynamicMtgCardRecord[];
+const BUILT_IN_IDS: ReadonlySet<string> = new Set(BUILT_IN.map((r) => r.card.id));
+export const isBuiltInCard = (cardId: string): boolean => BUILT_IN_IDS.has(cardId);
+
+/** Goes up when the player's own cards change, so lists on screen know to look again. */
+let version = 0;
+const listeners = new Set<() => void>();
+export const getDynamicCardsVersion = (): number => version;
+export const subscribeDynamicCards = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
 const dynamicById = new Map<string, DynamicMtgCardRecord>();
 const dynamicAliasToCardId = new Map<string, string>();
 let hydrated = false;
@@ -87,13 +107,19 @@ export function registerDynamicCards(
     const mergedAliases = Array.from(
       new Set([...(prev?.aliases ?? []), ...(rec.aliases ?? [])])
     );
-    const mergedRec: DynamicMtgCardRecord = { ...rec, aliases: mergedAliases };
+    const mergedRec: DynamicMtgCardRecord = {
+      ...rec,
+      card: { ...rec.card, name: rec.card.name.split(' // ')[0] },
+      legal: rec.legal ?? prev?.legal,
+      textPt: rec.textPt ?? prev?.textPt,
+      aliases: mergedAliases,
+    };
     dynamicById.set(rec.card.id, mergedRec);
     indexAliases(mergedRec);
 
     if (!CARDS_BY_ID.has(rec.card.id)) {
-      (CARDS_BY_ID as Map<string, CardDef>).set(rec.card.id, rec.card);
-      ALL_CARDS.push(rec.card);
+      (CARDS_BY_ID as Map<string, CardDef>).set(rec.card.id, mergedRec.card);
+      ALL_CARDS.push(mergedRec.card);
       changed = true;
     } else if (mergedAliases.length > (prev?.aliases?.length ?? 0)) {
       changed = true;
@@ -106,8 +132,13 @@ export function registerDynamicCards(
     });
   }
 
+  if (changed) {
+    version += 1;
+    listeners.forEach((run) => run());
+  }
+
   if (persist && changed && typeof window !== 'undefined') {
-    const serialized = JSON.stringify(Array.from(dynamicById.values()));
+    const serialized = JSON.stringify(Array.from(dynamicById.values()).filter((r) => !BUILT_IN_IDS.has(r.card.id)));
     const approxBytes = serialized.length;
     if (approxBytes > DYNAMIC_STORAGE_SOFT_CAP_BYTES && approxBytes > lastPersistedApproxBytes) {
       // Soft cap: keep this session's cards in memory instead of silently
@@ -136,7 +167,7 @@ export function registerDynamicCards(
 export function unregisterDynamicCards(ids: string[]): void {
   let changed = false;
   for (const id of ids) {
-    if (!dynamicById.has(id)) continue;
+    if (!dynamicById.has(id) || BUILT_IN_IDS.has(id)) continue;
     dynamicById.delete(id);
     (CARDS_BY_ID as Map<string, CardDef>).delete(id);
     const idx = ALL_CARDS.findIndex((c) => c.id === id);
@@ -166,11 +197,12 @@ export function hydrateDynamicCardsFromStorage(): number {
 }
 
 export function getDynamicCardOracleText(cardId: string): string | undefined {
-  return dynamicById.get(cardId)?.oracleText;
+  const rec = dynamicById.get(frontCardId(cardId));
+  return rec && textOfHalf(cardId, rec.oracleText, rec.typeLine);
 }
 
 export function getDynamicCardRecord(cardId: string): DynamicMtgCardRecord | undefined {
-  return dynamicById.get(cardId);
+  return dynamicById.get(frontCardId(cardId));
 }
 
 export function resolveDynamicAliasCard(rawName: string): CardDef | undefined {
@@ -189,3 +221,5 @@ export function resolveDynamicAliasCard(rawName: string): CardDef | undefined {
 export function getAllDynamicCards(): DynamicMtgCardRecord[] {
   return Array.from(dynamicById.values());
 }
+
+registerDynamicCards(BUILT_IN, false);

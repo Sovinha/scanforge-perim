@@ -7,6 +7,7 @@ import { isBasicLandId } from '@/engine/collection';
 import { getCardPower, rateDeck, type ColorKey } from '@/engine/deckRating';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef, DeckEntry, ManaColor } from '@/engine/types';
+import { isPlaneswalkerCard } from '@/engine/officialMtgRules';
 import { getRulesLines } from '@/engine/abilityText';
 import { getCardRulesText } from '@/engine/cardRules';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
@@ -92,6 +93,9 @@ export interface DeckEditorProps {
   onRemove: (cardId: string) => void;
   /** Fills in the basic lands the deck needs. */
   onAutoLands?: () => void;
+  /** Commander decks: shown apart from the 99. */
+  commander?: CardDef;
+  onRemoveCommander?: () => void;
   /** Above the card list. */
   poolNotice?: ReactNode;
   poolExtras?: ReactNode;
@@ -112,7 +116,7 @@ export interface DeckEditorProps {
 
 /** Deck table shared by every mode: cards on the left, the deck on the right. */
 export function DeckEditor(props: DeckEditorProps) {
-  const { pool, entries, targetSize, limitOf, ownedOf, onAdd, onRemove, showPower = true } = props;
+  const { pool, entries, targetSize, limitOf, ownedOf, onAdd, onRemove, showPower = true, commander } = props;
   const root = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
   const [colors, setColors] = useState<ManaColor[]>([]);
@@ -159,8 +163,9 @@ export function DeckEditor(props: DeckEditorProps) {
       .sort((a, b) => a.card.cmc - b.card.cmc || a.card.name.localeCompare(b.card.name));
     const count = (list: typeof rows) => list.reduce((n, r) => n + r.qty, 0);
     return [
-      { label: 'Criaturas', rows: rows.filter((r) => r.card.type === 'CREATURE') },
-      { label: 'Mágicas', rows: rows.filter((r) => r.card.type !== 'CREATURE' && r.card.type !== 'LAND') },
+      { label: 'Criaturas', rows: rows.filter((r) => r.card.type === 'CREATURE' && !isPlaneswalkerCard(r.card)) },
+      { label: 'Planeswalkers', rows: rows.filter((r) => isPlaneswalkerCard(r.card)) },
+      { label: 'Mágicas', rows: rows.filter((r) => r.card.type !== 'CREATURE' && r.card.type !== 'LAND' && !isPlaneswalkerCard(r.card)) },
       { label: 'Terrenos especiais', rows: rows.filter((r) => r.card.type === 'LAND') },
     ]
       .filter((g) => g.rows.length > 0)
@@ -186,7 +191,9 @@ export function DeckEditor(props: DeckEditorProps) {
     setType('ALL');
     setRarity('ALL');
   };
+  const extra = commander ? 1 : 0;
   const complete = shape.total === targetSize;
+  const goal = props.onRemoveCommander && targetSize === 99 ? 100 : targetSize;
 
   return (
     <div ref={root} data-card-peek="true" className="space-y-3">
@@ -200,7 +207,7 @@ export function DeckEditor(props: DeckEditorProps) {
             onClick={() => setPane(id)}
             className={`h-11 rounded-lg font-display text-[15px] font-bold ${pane === id ? 'bg-[#f2cf84] text-[#140e04]' : 'text-slate-300'}`}
           >
-            {id === 'POOL' ? 'Cartas' : `Deck ${shape.total}/${targetSize}`}
+            {id === 'POOL' ? 'Cartas' : `Deck ${shape.total + extra}/${goal}`}
           </button>
         ))}
       </div>
@@ -371,8 +378,8 @@ export function DeckEditor(props: DeckEditorProps) {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">{props.deckTitle}</div>
               <p className={`shrink-0 font-display text-xl font-extrabold tabular-nums ${complete ? 'text-emerald-300' : 'text-amber-300'}`}>
-                {shape.total}
-                <span className="text-sm font-bold text-slate-400">/{targetSize}</span>
+                {shape.total + extra}
+                <span className="text-sm font-bold text-slate-400">/{goal}</span>
               </p>
             </div>
             {showPower && shape.total > 0 && (
@@ -393,6 +400,26 @@ export function DeckEditor(props: DeckEditorProps) {
                   <li key={tip}>{tip}</li>
                 ))}
               </ul>
+            )}
+            {commander && (
+              <div>
+                <h3 className="mb-1.5 text-[13px] font-semibold text-slate-300">Comandante</h3>
+                <ul>
+                  <DeckRow
+                    card={commander}
+                    qty={1}
+                    onRemove={props.onRemoveCommander}
+                    actions={
+                      <StepButton label={`Ver ${commander.name}`} onClick={() => setInspected(commander)}>
+                        <Info className="h-4 w-4" />
+                      </StepButton>
+                    }
+                  />
+                </ul>
+              </div>
+            )}
+            {!commander && goal === 100 && (
+              <p className="rounded-lg bg-white/5 px-3 py-2 text-[13px] text-slate-300">Falta o comandante: ponha uma criatura lendária no deck e toque na coroa dela.</p>
             )}
             {groups.length === 0 && (
               <p className="rounded-lg border border-dashed border-white/15 px-4 py-8 text-center text-sm text-slate-400">

@@ -1199,6 +1199,21 @@ html[data-duel-live] .page-enter {
   gap: var(--gap);
 }
 
+/* Sits where no card is: beside the table, or on the line between both halves on a phone. */
+.duel-target-prompt { left: 16px; top: 64px; width: min(340px, 27vw); }
+@media (max-width: 767px) and (orientation: portrait) {
+  .duel-target-prompt { left: 4vw; top: 42dvh; width: 92vw; transform: translateY(-50%); }
+}
+/* A card with its Auras and Equipment behind it, each showing its name strip. */
+.duel-attached {
+  display: flex;
+  width: var(--tile-w, 104px);
+  flex-direction: column;
+}
+.duel-attached > * { z-index: 0 !important; isolation: isolate; }
+.duel-attached > :last-child { z-index: 1 !important; }
+.duel-attached > * + * { margin-top: calc(var(--tile-w, 104px) * -0.92); }
+.duel-attached[data-many] > * + * { margin-top: calc(var(--tile-w, 104px) * -1); }
 .duel-tile {
   width: var(--tile-w, 104px);
   transition:
@@ -1891,3 +1906,95 @@ html[data-duel-live] .page-enter {
   .city-player, .city-medal, .city-figure { transition: none; }
   .city-player.is-walking img { animation: none; }
 }
+
+/* ---------- Planeswalker loyalty ---------- */
+.loyalty-shield {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 32px;
+  font-family: var(--font-display, inherit);
+  font-size: 15px;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  clip-path: var(--shape);
+  background: #f2cf84;
+}
+.loyalty-shield::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  clip-path: var(--shape);
+  background: var(--fill);
+}
+.loyalty-shield > span { position: relative; }
+.loyalty-total {
+  --shape: polygon(0 10%, 26% 10%, 50% 0, 74% 10%, 100% 10%, 100% 66%, 50% 100%, 0 66%);
+  --fill: linear-gradient(#3a2c17, #120c05);
+  width: 34px;
+  height: 36px;
+  font-size: 17px;
+}
+.loyalty-plus { --shape: polygon(50% 0, 100% 26%, 100% 100%, 0 100%, 0 26%); --fill: linear-gradient(#2c8a56, #0f4428); padding-top: 5px; }
+.loyalty-minus { --shape: polygon(0 0, 100% 0, 100% 74%, 50% 100%, 0 74%); --fill: linear-gradient(#a8392f, #4d120f); padding-bottom: 5px; }
+.loyalty-zero { --shape: polygon(8% 0, 92% 0, 100% 50%, 92% 100%, 8% 100%, 0 50%); --fill: linear-gradient(#4d5a6d, #1c232e); }
+.loyalty-ult { --fill: linear-gradient(#e08a26, #7a2408); }
+
+.loyalty-badge { filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.85)); }
+.loyalty-badge.is-ready { animation: loyalty-ready 1.8s ease-in-out infinite; }
+.loyalty-badge.is-ultimate { animation-duration: 1s; --glow: #ff9d3c; }
+.loyalty-gain { animation: loyalty-gain 620ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+.loyalty-loss { animation: loyalty-loss 520ms ease-out; }
+.loyalty-float {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  font-family: var(--font-display, inherit);
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 2px 6px #000, 0 0 2px #000;
+  animation: loyalty-float 1300ms ease-out forwards;
+}
+.loyalty-option {
+  background: rgba(255, 255, 255, 0.07);
+  transition: background-color 140ms ease-out, transform 140ms ease-out;
+}
+.loyalty-option:not(:disabled):hover { background: rgba(242, 207, 132, 0.2); }
+.loyalty-option:not(:disabled):active { transform: scale(0.985); }
+.loyalty-option .loyalty-shield { transition: transform 200ms cubic-bezier(0.2, 1.4, 0.4, 1); }
+.loyalty-option:not(:disabled):hover .loyalty-plus { transform: translateY(-4px); }
+.loyalty-option:not(:disabled):hover .loyalty-minus { transform: translateY(4px); }
+.loyalty-option.is-ultimate { background: rgba(224, 138, 38, 0.24); box-shadow: inset 0 0 0 2px #e6a24a; }
+.loyalty-sheet { animation: loyalty-sheet 240ms cubic-bezier(0.2, 0.9, 0.3, 1); }
+
+@keyframes loyalty-ready {
+  50% { filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.85)) drop-shadow(0 0 8px var(--glow, #f2cf84)); transform: translateY(-2px); }
+}
+@keyframes loyalty-gain {
+  0% { transform: translateY(0) scale(1); }
+  35% { transform: translateY(-9px) scale(1.4); }
+  100% { transform: none; }
+}
+@keyframes loyalty-loss {
+  0%, 100% { transform: none; }
+  20% { transform: translate(-5px, 3px) scale(1.15); }
+  45% { transform: translate(5px, 4px); }
+  70% { transform: translate(-3px, 1px); }
+}
+@keyframes loyalty-float {
+  0% { opacity: 0; transform: translate(-50%, 8px) scale(0.7); }
+  20% { opacity: 1; transform: translate(-50%, -4px) scale(1.15); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -34px) scale(1); }
+}
+@keyframes loyalty-sheet { from { opacity: 0; transform: translateY(40px); } }
+@media (prefers-reduced-motion: reduce) {
+  .loyalty-badge, .loyalty-gain, .loyalty-loss, .loyalty-sheet { animation: none !important; }
+  .loyalty-float { animation: loyalty-float-still 1300ms linear forwards; }
+  .loyalty-option, .loyalty-option .loyalty-shield { transition: none; }
+}
+@keyframes loyalty-float-still { from { opacity: 1; transform: translate(-50%, -8px); } to { opacity: 0; transform: translate(-50%, -8px); } }

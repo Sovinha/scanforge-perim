@@ -2,7 +2,7 @@ import { getCareerLandColors } from './deckLands';
 import { isBasicLandId } from './collection';
 import { CARDS_BY_ID } from './catalog';
 import { isCardLegalInFormat, MTG_FORMATS_BY_ID, type MtgFormatId } from './formats';
-import { getCardColorIdentity } from './officialMtgRules';
+import { getCardColorIdentity, isPlaneswalkerCard } from './officialMtgRules';
 import type { CardDef, CardTierCap, DeckEntry, ManaColor } from './types';
 
 export type ColorKey = Exclude<ManaColor, 'C'>;
@@ -98,7 +98,7 @@ export function getDeckShape(entries: ReadonlyArray<DeckEntry>): DeckShape {
       for (const color of getCareerLandColors(card)) shape.sources[color] += qty;
       continue;
     }
-    if (card.type === 'CREATURE') shape.creatures += qty;
+    if (card.type === 'CREATURE' && !isPlaneswalkerCard(card)) shape.creatures += qty;
     else shape.spells += qty;
     shape.curve[Math.min(6, card.cmc)] += qty;
     cmcSum += card.cmc * qty;

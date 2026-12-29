@@ -7,7 +7,7 @@ import type {
 import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
 
 interface BaseCareerEvent {
-  type: Exclude<CareerEventType, 'CUP' | 'FRIENDLY' | 'STORY_BOSS'>;
+  type: Exclude<CareerEventType, 'CUP' | 'FRIENDLY' | 'STORY_BOSS' | 'RIFT'>;
   label: string;
   description: string;
   arenaFormat: ArenaFormat;

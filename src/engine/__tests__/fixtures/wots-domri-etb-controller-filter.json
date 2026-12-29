@@ -1,6 +1,6 @@
 {
   "id": "wots-domri-etb-controller-filter",
-  "description": "Domri, Anarca de Bolas: entra com 3 de Lealdade e coloca +1/+1 APENAS em criaturas do controlador (filtro de controlador) — criaturas inimigas não recebem marcador.",
+  "description": "Domri, Anarca de Bolas: planeswalker oficial: entra com 3 de Lealdade, sem marcadores +1/+1 em ninguém (o +1/+0 é estático).",
   "tags": [
     "planeswalker",
     "triggers"
@@ -85,14 +85,14 @@
     {
       "path": "seats.PLAYER.battlefield[1].counters.plusOne",
       "op": "eq",
-      "value": 1,
-      "message": "Domri (criatura) também recebe o +1/+1 do próprio ETB"
+      "value": 0,
+      "message": "Domri é planeswalker e não recebe marcador"
     },
     {
       "path": "seats.PLAYER.battlefield[0].counters.plusOne",
       "op": "eq",
-      "value": 1,
-      "message": "Criatura aliada recebe +1/+1 do ETB de Domri"
+      "value": 0,
+      "message": "O bônus de Domri é estático, sem marcador"
     },
     {
       "path": "seats.AI_1.battlefield[0].counters.plusOne",
@@ -108,7 +108,6 @@
     }
   ],
   "oracleNotes": [
-    "Oracle oficial: creatures you control get +1/+0 (static); custom hybrid converte em ETB +1/+1 em todas as criaturas do controlador.",
-    "Design custom intencional (SCANFORGE_HYBRID); a fidelidade exigida é o filtro de controlador e a Lealdade inicial 3."
+    "Oracle: Creatures you control get +1/+0 (static)."
   ]
 }

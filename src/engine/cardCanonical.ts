@@ -1,3 +1,4 @@
+import { frontCardId, textOfHalf } from './cardFaces';
 import cardImageManifest from '@/data/cardImageManifest.json';
 import cardTranslations from '@/data/cardTranslations.pt-BR.json';
 import type { CardDef, CardTierCap, ManaColor } from './types';
@@ -113,7 +114,7 @@ function getTranslation(entry: ManifestCanonicalEntry): string | undefined {
 export function getCanonicalCardData(
   cardId: string
 ): CanonicalCardData | undefined {
-  const entry = BY_CARD_ID[cardId];
+  const entry = BY_CARD_ID[frontCardId(cardId)];
   if (!entry) return undefined;
   const translated = getTranslation(entry);
   return {
@@ -146,8 +147,8 @@ export function getCanonicalSetName(cardId: string): string | undefined {
 }
 
 export function getCanonicalOracleText(cardId: string): string | undefined {
-  const text = BY_CARD_ID[cardId]?.oracleText;
-  return text && text.trim().length > 0 ? text : undefined;
+  const entry = BY_CARD_ID[frontCardId(cardId)];
+  return entry?.oracleText?.trim() ? textOfHalf(cardId, entry.oracleText, entry.typeLine) : undefined;
 }
 
 export function getCanonicalEnglishName(cardId: string): string | undefined {
@@ -181,7 +182,8 @@ export function applyCanonicalCardData(card: CardDef): CardDef {
   return {
     ...card,
     ...printedPt,
-    name: canonical.displayName,
+    // Only the front half is the name of the permanent; the full name stays in the exact-name map.
+    name: canonical.displayName.split(' // ')[0],
     manaCost: canonical.manaCost || card.manaCost,
     cmc: canonical.cmc,
     colors,

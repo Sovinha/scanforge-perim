@@ -31,6 +31,7 @@ import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { WeeklyBoard } from './WeeklyBoard';
+import { RiftPoster } from './RiftPoster';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
 import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
@@ -387,6 +388,9 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
                   <BossPoster save={save} event={boss} onStart={() => onStartEvent(boss.id)} />
                 </div>
               )}
+              <div className="sm:col-span-2 2xl:col-span-4">
+                <RiftPoster save={save} onStart={onStartEvent} />
+              </div>
               {others.map((event) => (
                 <EventPoster key={event.id} save={save} event={event} onStart={() => onStartEvent(event.id)} />
               ))}

@@ -209,7 +209,9 @@ function runArenaAutomationTests(): void {
   // ---------------------------------------------------------------------------
   // 2. Combat Event Queue: First Strike -> Normal, Shield Counter Absorb & Commander Damage
   // ---------------------------------------------------------------------------
+  // The shield belongs to the old Perim rules, where a planeswalker fights as a creature.
   let combatState = createArenaDuel({
+    rulesMode: 'SCANFORGE_HYBRID',
     format: '1V1',
     difficulty: 2,
     startingLifeMode: 'COMMANDER_40',

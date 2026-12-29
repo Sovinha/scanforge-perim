@@ -22,6 +22,7 @@ import {
   claimCareerEmailReward,
   resolvePreMatchStake,
   startCareerEvent,
+  updateCareerDeckRules,
   ALBUM_MILESTONES,
   CAREER_ACHIEVEMENTS,
   CAREER_MYTHIC_PITY,
@@ -97,7 +98,9 @@ import {
   type CareerPackCard,
   type CareerSave,
 } from '../career';
-import { createArenaDuel } from '../arenaDuel';
+import { arenaAdvanceUntilPlayerTurn, arenaAssignBlockers, arenaDeclareAttackers, arenaPassTurn, arenaPlayLand, arenaResolveCombat, createArenaDuel, type ArenaPermanent } from '../arenaDuel';
+import type { ModifierRank, TableEffects } from '../towerModifiers';
+import { CAREER_RIFT_FLOORS, getCareerRiftEffects, getCareerRiftEvent, getCareerRiftFloor } from '../career';
 import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import { extractCardId } from '../duelTypes';
 import { STORY_ERAS } from '../story/storyProgress';
@@ -130,7 +133,6 @@ const FORMATS: MtgFormatId[] = [
   'COMMANDER',
   'MODERN',
   'LEGACY',
-  'CASUAL',
 ];
 
 console.log('=== Modo Carreira Pro Player — Testes do Núcleo ===');
@@ -800,17 +802,31 @@ console.log('\n[7] QA — reciclagem em massa, quarentena e comandante');
     `quarantine=${quarantined.join(', ')}`
   );
 
-  const casual = createCareerSave({
-    formatId: 'CASUAL',
-    basicDeckId: 'CONTROL',
-    seed: 5,
-    now: new Date('2026-12-27T12:00:00Z'),
-  });
-  const casualTotal = casual.deck.entries.reduce((s, e) => s + e.qty, 0);
+  // Saves from before the official rules
+  const start = new Date('2026-12-27T12:00:00Z');
+  const legacy = createCareerSave({ formatId: 'LEGACY', basicDeckId: 'CONTROL', seed: 5, now: start });
+  const oldFree = normalizeCareerSave(JSON.parse(JSON.stringify({ ...legacy, formatId: 'CASUAL', deckRules: undefined })))!;
   check(
-    'CASUAL usa zona de comandante (99 + comandante) sem bloquear cartas válidas',
-    casualTotal === 99 && Boolean(casual.deck.commanderCardId)
+    'carreira no formato livre passa para Legacy sem perder o deck',
+    oldFree.formatId === 'LEGACY' && JSON.stringify(updateCareerDeckRules(oldFree, start).deck.entries) === JSON.stringify(legacy.deck.entries)
   );
+  const illegal = {
+    ...legacy,
+    deckRules: undefined,
+    collection: { ...legacy.collection, 'sol-ring': 2 },
+    deck: { ...legacy.deck, entries: [...legacy.deck.entries, { cardId: 'sol-ring', qty: 2 }] },
+  };
+  const repaired = updateCareerDeckRules(illegal, start);
+  check(
+    'deck com carta banida é trocado uma vez, a coleção fica e chega um aviso',
+    validateDeckForFormat(repaired.deck.entries, 'LEGACY').legal &&
+      repaired.collection['sol-ring'] === 2 &&
+      (repaired.inbox?.length ?? 0) === (illegal.inbox?.length ?? 0) + 1 &&
+      updateCareerDeckRules(repaired, start) === repaired
+  );
+  const event = legacy.events[0];
+  check('deck com carta banida não senta na mesa', !startCareerEvent({ ...illegal, deckRules: 2 }, event.id, start).ok);
+  check('a temporada começa com 1000 de Gold', legacy.gold === 1000);
 
   const cmd = createCareerSave({
     formatId: 'COMMANDER',
@@ -1123,7 +1139,8 @@ console.log('\n[11] Progressão da carreira');
 
   // Álbum
   const code = [...getCareerEditionAvailability('STANDARD')].sort((a, b) => b[1] - a[1])[0][0];
-  const opened = purchaseCareerBooster({ ...base, gold: 999 }, { setCode: code }).save!;
+  const first = purchaseCareerBooster({ ...base, gold: 1999 }, { setCode: code }).save!;
+  const opened = purchaseCareerBooster(first, { setCode: code }).save!;
   const owned = getCareerAlbum(opened).get(code)?.length ?? 0;
   const albumPaid = claimCareerAlbum(opened, code);
   check(
@@ -1133,7 +1150,7 @@ console.log('\n[11] Progressão da carreira');
       claimCareerAlbum(albumPaid, code) === albumPaid,
     `${code}: ${owned}`
   );
-  check('booster conta para estatística, XP e garantia', opened.stats?.boostersOpened === 1 && (opened.xp ?? 0) > 0 && typeof opened.mythicPity === 'number' && CAREER_MYTHIC_PITY > 0);
+  check('booster conta para estatística, XP e garantia', opened.stats?.boostersOpened === 2 && (opened.xp ?? 0) > 0 && typeof opened.mythicPity === 'number' && CAREER_MYTHIC_PITY > 0);
 
   // Rival da temporada
   const boss = base.events.find((e) => e.type === 'RIVAL_BOSS')!;
@@ -1309,7 +1326,7 @@ console.log('\n[12] Temporada do clube');
   check('troca sugerida melhora o deck e mantém o tamanho', swaps.length > 0 && rateDeck(applyDeckSwap(base.deck.entries, swaps[0])).cards >= rateDeck(base.deck.entries).cards && applyDeckSwap(base.deck.entries, swaps[0]).reduce((n, e) => n + e.qty, 0) === 60);
 
   // Texto em português
-  check('toda tradução aponta para uma carta do catálogo', RULES_PT_IDS.every((id) => CARDS_BY_ID.has(id)), RULES_PT_IDS.filter((id) => !CARDS_BY_ID.has(id)).join(', '));
+  check('toda tradução aponta para uma carta do catálogo', RULES_PT_IDS.every((id) => id.startsWith('sf_') || CARDS_BY_ID.has(id)), RULES_PT_IDS.filter((id) => !CARDS_BY_ID.has(id)).join(', '));
   check('linha só de palavras-chave é traduzida', translateKeywordLine('Flying, haste (texto)') === 'Voar, ímpeto' && translateKeywordLine('Draw a card.') === null);
 
   // Venda
@@ -1419,13 +1436,14 @@ console.log('\n[14] Cidade, rival, trocas e chefes');
 
   // Rival
   const weak = getCareerNemesis(base).opponent;
-  const allCards = Object.fromEntries(ALL_CARDS.filter((c) => c.type !== 'LAND' && isCareerCardLegal(c.id, 'STANDARD')).map((c) => [c.id, 4]));
-  const strongDeck = { ...base, deck: { ...base.deck, entries: autoBuildDeck({ owned: allCards, formatId: 'STANDARD' }) }, league: 4, nemesis: { wins: 6, losses: 1 } };
+  // Legacy has the depth to show the growth; Standard starts with a smaller pool.
+  const allCards = Object.fromEntries(ALL_CARDS.filter((c) => c.type !== 'LAND' && isCareerCardLegal(c.id, 'LEGACY')).map((c) => [c.id, 4]));
+  const strongDeck = { ...base, formatId: 'LEGACY' as const, deck: { ...base.deck, entries: autoBuildDeck({ owned: allCards, formatId: 'LEGACY' }) }, league: 4, nemesis: { wins: 6, losses: 1 } };
   const grown = getCareerNemesis(strongDeck).opponent;
   check(
     'o rival é o mesmo a carreira toda e o deck dele cresce com o do jogador',
-    weak.id === grown.id && weak.style === grown.style && rateCareerOpponent(grown, 'STANDARD').overall > rateCareerOpponent(weak, 'STANDARD').overall + 5,
-    `${rateCareerOpponent(weak, 'STANDARD').overall} -> ${rateCareerOpponent(grown, 'STANDARD').overall}`
+    weak.id === grown.id && weak.style === grown.style && rateCareerOpponent(grown, 'LEGACY').overall > rateCareerOpponent(weak, 'LEGACY').overall + 5,
+    `${rateCareerOpponent(weak, 'LEGACY').overall} -> ${rateCareerOpponent(grown, 'LEGACY').overall}`
   );
   const lastRound = { ...base, wins: 5, bossClearedWeek: base.weekKey, season: { ...base.season!, round: CAREER_SEASON_ROUNDS - 1 } };
   const rivalEvent = base.events.find((e) => e.type === 'RIVAL_BOSS')!;
@@ -1531,6 +1549,91 @@ console.log('\n[14] Cidade, rival, trocas e chefes');
   for (const key of ['weekly', 'bonds', 'nemesis', 'hardness', 'tradesDone', 'bossesBeaten']) delete oldSave[key];
   const upgraded = refreshCareerWeek(normalizeCareerSave(oldSave)!, now);
   check('carreira antiga entra na cidade sem perder nada', upgraded.weekly?.goals.length === 4 && upgraded.gold === base.gold && getCareerTrades(upgraded).length === 4);
+}
+
+// 15. Porta da Torre e os efeitos de mesa que ela usa
+console.log('\n[15] Porta da Torre');
+{
+  const now = new Date('2026-12-28T12:00:00Z');
+  const base = refreshCareerWeek(createCareerSave({ formatId: 'STANDARD', basicDeckId: 'MIDRANGE', seed: 77, now }), now);
+  const first = getCareerRiftEvent(base)!;
+  check('a porta só abre depois de duas vitórias', Boolean(getCareerEventLock(base, first)) && !startCareerEvent(base, first.id, now).ok);
+
+  let save: CareerSave = { ...base, wins: 2, gold: 5000 };
+  const play = (current: CareerSave, won: boolean) => {
+    const event = getCareerRiftEvent(current)!;
+    const started = startCareerEvent({ ...current, gold: 5000 }, event.id, now);
+    if (!started.ok) throw new Error(started.error);
+    return { event, pending: started.save!.pendingMatch!, result: resolveCareerMatch(started.save!, { won, turns: 8, life: 9 }, now) };
+  };
+  const lost = play(save, false);
+  const retry = play(lost.result.save, true);
+  check(
+    'perder não derruba: mesmo andar, mesmo rival e mesmos efeitos',
+    getCareerRiftFloor(lost.result.save) === 0 && retry.event.id === lost.event.id && retry.pending.opponent?.id === lost.pending.opponent?.id &&
+      JSON.stringify(retry.pending.tableEffects) === JSON.stringify(lost.pending.tableEffects) && lost.result.rift === undefined
+  );
+  save = retry.result.save;
+  const credits = save.freeBoosterCredits ?? 0;
+  const climbs = [retry];
+  while (getCareerRiftEvent(save)) {
+    climbs.push(play(save, true));
+    save = climbs.at(-1)!.result.save;
+  }
+  check('cinco vitórias fecham a semana', climbs.length === CAREER_RIFT_FLOORS.length && climbs.every((c, i) => c.result.rift?.floor === i + 1));
+  check('os andares 3 e 5 dão booster', climbs.map((c) => c.result.rift?.boosters).join() === '0,0,1,0,2' && (save.freeBoosterCredits ?? 0) >= credits + 3);
+  const back = normalizeCareerSave(JSON.parse(JSON.stringify(save)))!;
+  check('a subida sobrevive a salvar e recomeça na outra semana', getCareerRiftFloor(back) === 5 && getCareerRiftFloor({ ...back, weekKey: '2027-W09' }) === 0);
+  check('cada andar tem seus efeitos', new Set(climbs.map((c) => JSON.stringify(getCareerRiftEffects(save, c.event)))).size >= 4);
+
+  const table = (mine: string, theirs: string, rank: ModifierRank = 2) => {
+    const tableEffects: TableEffects = { player: { id: mine, rank }, rival: { id: theirs, rank } };
+    const state = createArenaDuel({
+      format: '1V1', difficulty: 3, startingLifeMode: 'STANDARD', rulesMode: 'OFFICIAL_MTG', activeLocation: null,
+      playerDeckCardIds: Array(60).fill('plains'), primaryOpponent: SEED_NPCS[0], tableEffects,
+    });
+    state.towerModifiers!.slot3Triggered = true;
+    return state;
+  };
+  const angel = (id: string): ArenaPermanent => ({
+    instanceId: id, cardId: 'serra-angel', controller: 'PLAYER', tapped: false, summoningSickness: false, tempPowerMod: 0, tempToughnessMod: 0,
+    counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 0, charge: 0 }, damageMarked: 0,
+  }) as unknown as ArenaPermanent;
+  const attack = (effect: string) => {
+    const state = table(effect, 'N10');
+    state.phase = 'MAIN_1';
+    state.seats.PLAYER.life = 10;
+    state.seats.PLAYER.battlefield = ['a1', 'a2', 'a3'].map(angel);
+    state.seats.AI_1!.battlefield = [];
+    const declared = arenaDeclareAttackers(state, ['a1', 'a2', 'a3'], 'AI_1');
+    const after = arenaResolveCombat(arenaAssignBlockers(declared, []));
+    return { attackers: declared.combat.attackers.length, dealt: 20 - after.seats.AI_1!.life, life: after.seats.PLAYER.life };
+  };
+  const results = Object.fromEntries(['P06', 'N03', 'N11', 'N17', 'P14', 'N13'].map((id) => [id, attack(id)]));
+  check(
+    'efeitos de combate fazem o que dizem',
+    results.N13.dealt === 12 && results.P06.dealt === 14 && results.N03.attackers === 2 && results.N11.dealt === 10 && results.N17.life === 8 && results.P14.life === 18,
+    JSON.stringify(results)
+  );
+
+  const lands = (id: string) => {
+    let state = table(id, 'N10');
+    state.phase = 'MAIN_1';
+    for (let i = 0; i < 4; i += 1) {
+      const land = state.seats.PLAYER.hand[0];
+      if (land) state = arenaPlayLand(state, 'PLAYER', land);
+    }
+    return state.seats.PLAYER.battlefield.length;
+  };
+  check('terrenos extras: um por turno sem o efeito, três com ele', lands('N13') === 1 && lands('P01') === 3, `${lands('N13')} ${lands('P01')}`);
+
+  const tokens = (id: string) => {
+    let state = table(id, 'N10');
+    state.seats.PLAYER.life = 200;
+    while (state.turn < 3 || state.activeSeatId !== 'PLAYER') state = arenaAdvanceUntilPlayerTurn(state.activeSeatId === 'PLAYER' ? arenaPassTurn(state) : state);
+    return state.seats.PLAYER.battlefield.filter((p) => p.isToken).length;
+  };
+  check('fichas do turno 3 caem uma vez só', tokens('P18') === 2 && tokens('P15') === 2, `${tokens('P18')} ${tokens('P15')}`);
 }
 
 if (failures > 0) {

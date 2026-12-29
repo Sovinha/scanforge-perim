@@ -32,8 +32,6 @@ import {
 } from 'lucide-react';
 import {
   ALL_CARDS,
-  ALL_GEARS,
-  ALL_LOCATIONS,
   ALL_REGION_NPCS,
   ARCHETYPES_BY_ID,
   CARDS_BY_ID,
@@ -57,6 +55,10 @@ import {
   arenaCastFromGraveyardSmart,
   arenaPushSpellToStackSmart,
   arenaStepStack,
+  arenaCastAdventurerSmart,
+  arenaUseHandPlaySmart,
+  canCastAdventurer,
+  getHandPlayBlock,
   arenaSmartAutoStep,
   isIncomingAttackLethal,
   playerHasInstantResponse,
@@ -99,6 +101,12 @@ import {
   arenaAssignBlockers,
   arenaAutoTapAll,
   hasFlashSpeedForSeat,
+  arenaChooseTriggerTarget,
+  entersWithoutTarget,
+  getHandPlays,
+  getTriggerTargetChoice,
+  isLegalAbilityTarget,
+  type HandPlay,
   arenaCanAttack,
   arenaCanBlock,
   arenaCanCastCommander,
@@ -107,6 +115,7 @@ import {
   canCastSpellAtTarget,
   getFlashbackCost,
   getLoyaltyAbilityTargets,
+  getLoyaltyTextPt,
   loyaltyAbilityHasTarget,
   arenaChooseSmartBlockers,
   arenaChooseStartingOrder,
@@ -114,6 +123,8 @@ import {
   arenaCycleCard,
   arenaDeclareAttackers,
   arenaEquipArtifact,
+  arenaMeetsAbilityTiming,
+  canUseLoyaltyNow,
   arenaFlipCoin,
   arenaGetEffectiveStats,
   arenaPassTurn,
@@ -170,8 +181,6 @@ import {
   parseUnearthCost,
 } from '@/engine/mtgAdvancedMechanics';
 import { extractCardId, type DuelPhase } from '@/engine/duelTypes';
-import { getDeckOwnershipIssues } from '@/engine/collection';
-import { formatStars } from '@/engine/towerModifiers';
 import { getTotalMana } from '@/engine/rules';
 import {
   MTG_CARD_BACK_SVG,
@@ -189,18 +198,20 @@ import {
   MTG_FORMATS,
   MTG_FORMATS_BY_ID,
   filterDeckIdsForFormat,
-  validateDeckForFormat,
+  getDeckFormatIssue,
   type MtgFormatId,
 } from '@/engine/formats';
-import { validateCommanderDeckOfficial } from '@/engine/officialMtgRules';
 import { requestLlmBossDecision } from '@/engine/llmBossClient';
 import { getRankedStatus } from '@/engine/ranked';
 import type { CardDef, ManaColor, NpcDef, ScanInstance } from '@/engine/types';
 import { PixelArtBadge } from '@/components/pixel/PixelArtBadge';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
+import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
+import { LoyaltySheet } from '@/components/duel/LoyaltyUi';
 import { ManaText } from '@/components/duel/ManaText';
-import { getAbilityDisplay, getManaAbilityLabel } from '@/engine/abilityText';
+import { TowerEffectsPanel } from '@/components/duel/TowerEffectsPanel';
+import { getAbilityDisplay, getManaAbilityLabel, getRulesLines } from '@/engine/abilityText';
 import { PhaseTrack, TurnBanner } from './DuelHud';
 import { useBattlefieldMotion } from './useBattlefieldMotion';
 import { AbilityActionMenu, type AbilityPromptAction } from '@/components/duel/AbilityActionMenu';
@@ -279,6 +290,17 @@ type PendingTarget =
       chosenModeIndex?: number;
       /** Set when casting from the graveyard with Flashback. */
       graveyardIndex?: number;
+      /** Set when it is an Adventure, Evoke and the like. */
+      play?: HandPlay;
+    }
+  | {
+      /** A "when this enters, ... target" of the player, waiting on the stack. */
+      kind: 'TRIGGER';
+      itemId: string;
+      card: CardDef;
+      targets: ArenaTarget[];
+      optional: boolean;
+      allowFace: boolean;
     }
   | {
       kind: 'LOYALTY';
@@ -358,10 +380,7 @@ export function DuelBoard() {
   const decks = useGameStore((state) => state.decks);
   const activeDeckId = useGameStore((state) => state.activeDeckId);
   const selectActiveDeck = useGameStore((state) => state.selectActiveDeck);
-  const storeLocationId = useGameStore((state) => state.activeLocationId);
-  const storeGearId = useGameStore((state) => state.activeGearId);
   const defeatedNpcIds = useGameStore((state) => state.defeatedNpcIds);
-  const claimedBountyGearIds = useGameStore((state) => state.claimedBountyGearIds);
   const totalDuelWins = useGameStore((state) => state.totalDuelWins);
   const activeTournament = useGameStore((state) => state.activeTournament);
   const secret6StarUnlocked = useGameStore((state) => state.secret6StarUnlocked);
@@ -426,16 +445,9 @@ export function DuelBoard() {
   const [isRankedMode, setIsRankedMode] = useState<boolean>(qRanked);
   const rankedStatus = useMemo(() => getRankedStatus(rankedPips), [rankedPips]);
   const [mtgFormat, setMtgFormat] = useState<MtgFormatId>(() => {
-    if (qStoryChapterId) return 'STANDARD';
-    if (qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)) return qMtgFormat;
-    return 'COMMANDER';
-  });
-  const [lifeMode, setLifeMode] = useState<'COMMANDER_40' | 'STANDARD'>(() => {
-    if (qStoryChapterId) return 'STANDARD';
-    if (qMtgFormat && qMtgFormat !== 'COMMANDER' && qMtgFormat !== 'CASUAL') {
-      return 'STANDARD';
-    }
-    return 'COMMANDER_40';
+    if (qStoryChapterId) return 'LEGACY';
+    if (qMtgFormat && qMtgFormat !== 'CASUAL' && MTG_FORMATS_BY_ID.has(qMtgFormat)) return qMtgFormat;
+    return 'STANDARD';
   });
   const [difficulty, setDifficulty] = useState<DuelDifficulty>(() => {
     if (storyChapter) return storyChapter.difficulty;
@@ -458,20 +470,6 @@ export function DuelBoard() {
   });
   const [customArchetypeId, setCustomArchetypeId] = useState<string>(
     qArchetypeId ?? ''
-  );
-  const [selectedLocationId, setSelectedLocationId] = useState<string>(() => {
-    if (storyChapter) return storyChapter.locationId;
-    if (qRegionId) {
-      const reg = REGIONS_BY_ID.get(qRegionId);
-      if (reg) return reg.defaultLocationId;
-    }
-    return storeLocationId || ALL_LOCATIONS[0]?.id || '';
-  });
-  const [selectedGearId, setSelectedGearId] = useState<string>(
-    storeGearId || ALL_GEARS[0]?.id || ''
-  );
-  const [rulesMode, setRulesMode] = useState<'OFFICIAL_MTG' | 'SCANFORGE_HYBRID'>(
-    'OFFICIAL_MTG'
   );
   const [pendingModalSpell, setPendingModalSpell] = useState<{
     graveyardIndex?: number;
@@ -522,7 +520,19 @@ export function DuelBoard() {
   const [playerBlockPairs, setPlayerBlockPairs] = useState<
     Array<{ attackerId: string; blockerId: string }>
   >([]);
-  const [pendingTarget, setPendingTarget] = useState<PendingTarget | null>(null);
+  const [pendingChoice, setPendingTarget] = useState<PendingTarget | null>(null);
+  const [handSheet, setHandSheet] = useState<{ card: CardDef; options: HandPlayOption[] } | null>(null);
+  // The player's own trigger on top of the stack asks for its target before anything resolves.
+  const triggerTarget = useMemo<PendingTarget | null>(() => {
+    const choice = arena && !arena.winnerTeam ? getTriggerTargetChoice(arena, 'PLAYER') : null;
+    return choice
+      ? { kind: 'TRIGGER', ...choice, allowFace: choice.targets.some((t) => t.face && t.seatId !== 'PLAYER') }
+      : null;
+  }, [arena]);
+  const pendingTarget = triggerTarget ?? pendingChoice;
+  const stepStack = () => {
+    if (!triggerTarget) setArena((cur) => (cur ? arenaStepStack(cur) : cur));
+  };
   const pendingSpellTargetKind = useMemo(
     () =>
       pendingTarget?.kind === 'SPELL'
@@ -550,10 +560,27 @@ export function DuelBoard() {
   const closeAbilityPrompt = useCallback(() => setAbilityPrompt(null), []);
   const [pendingPlaneswalker, setPendingPlaneswalker] = useState<{
     permId: string;
-    card: CardDef;
-    loyalty: number;
-    abilities: PlaneswalkerAbilityOption[];
+    seatId: SeatId;
   } | null>(null);
+  const closePlaneswalker = useCallback(() => setPendingPlaneswalker(null), []);
+  // Read from the live table, so the sheet never offers an outdated loyalty total.
+  const openPlaneswalker = (() => {
+    if (!pendingPlaneswalker || !arena) return null;
+    const { permId, seatId } = pendingPlaneswalker;
+    const perm = arena.seats[seatId]?.battlefield.find((p) => p.instanceId === permId);
+    const card = perm && getArenaPermanentCardDef(perm);
+    const loyalty = perm?.counters?.loyalty ?? 0;
+    if (!perm || !card || loyalty <= 0) return null;
+    const blocked =
+      seatId !== 'PLAYER'
+        ? `De ${arena.seats[seatId].name}. Ataque para baixar a lealdade.`
+        : !canUseLoyaltyNow(arena, perm)
+          ? 'Já usou uma habilidade neste turno.'
+          : arena.activeSeatId !== 'PLAYER' || (arena.phase !== 'MAIN_1' && arena.phase !== 'MAIN_2') || arena.stack.length > 0
+            ? 'Só na sua fase principal, com a pilha vazia.'
+            : undefined;
+    return { permId, card, loyalty, blocked, abilities: getPlaneswalkerAbilities(card, arena.rulesMode) };
+  })();
   const [pendingEquip, setPendingEquip] = useState<{
     permId: string;
     cardName: string;
@@ -644,7 +671,12 @@ export function DuelBoard() {
     if (isTouch || handDragRef.current) return;
     setHoveredCard((prev) => (prev?.pinned ? prev : info));
   };
+  const [playedDeckName, setPlayedDeckName] = useState('Deck');
   const [showTowerEffects, setShowTowerEffects] = useState(false);
+  // Shown when the duel opens and again when the anomaly drops.
+  const anomalyId = arena?.towerModifiers?.slot3?.modifierId;
+  const hasTableEffects = Boolean(arena?.towerModifiers?.enabled);
+  useEffect(() => setShowTowerEffects(hasTableEffects), [hasTableEffects, anomalyId, arena?.towerModifiers?.slot1.modifierId]);
   const handPlayRef = useRef(new Map<string, { label: string; reason?: string; play: () => void }>());
   /** One finger or the mouse button held on a card: it becomes a drag or a long press. */
   const pressRef = useRef<{ pointerId: number; x: number; y: number; timer: number; handId: string | null; read: boolean } | null>(null);
@@ -694,7 +726,7 @@ export function DuelBoard() {
   // Automatic LIFO Stack ("A Pilha") resolution (MTG Arena style: pauses only when the player has a possible response!)
   useEffect(() => {
     if (!arena || arena.winnerTeam || arena.stack.length === 0) return;
-    if (autoPrefs.holdPriority) return;
+    if (autoPrefs.holdPriority || triggerTarget) return;
 
     const topItem = arena.stack[arena.stack.length - 1];
     // Official MTG priority pause: if an opponent's spell is on A Pilha and player has a castable Instant (e.g. Counterspell / Bolt),
@@ -723,6 +755,7 @@ export function DuelBoard() {
     return () => window.clearTimeout(timer);
   }, [
     arena,
+    triggerTarget,
     autoPrefs.autoPassTurn,
     autoPrefs.holdPriority,
     autoPrefs.speed,
@@ -750,51 +783,12 @@ export function DuelBoard() {
     [decks, activeDeckId]
   );
 
-  // Copies the player owns; basic lands are unlimited.
-  const ownedCountByCardId = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const sc of scans) {
-      map.set(sc.cardId, (map.get(sc.cardId) ?? 0) + 1);
-    }
-    return map;
-  }, [scans]);
-
-  // Booster-only collection rule for EVERY duel (basic lands unlimited).
-  const collectionDeckCheck = useMemo(() => {
-    if (!activeDeck) return { valid: false, missing: [] as Array<{ cardId: string; missing: number }> };
-    const missing = getDeckOwnershipIssues(activeDeck.entries, ownedCountByCardId);
-    return { valid: missing.length === 0, missing };
-  }, [activeDeck, ownedCountByCardId]);
-
   // Evaluate which official formats the player's COMPLETE active deck can legally play!
   const deckFormatEligibility = useMemo(() => {
     const entries = activeDeck?.entries ?? [];
     return MTG_FORMATS.map((f) => {
-      if (f.id === 'CASUAL') {
-        return { format: f, legal: true, reason: undefined as string | undefined };
-      }
-      const res = validateDeckForFormat(entries, f.id);
-      if (!res.legal) {
-        return {
-          format: f,
-          legal: false,
-          reason: res.violations[0]?.reasonPt ?? `Incompatível com ${f.shortLabel}.`,
-        };
-      }
-      if (f.id === 'COMMANDER') {
-        const cmdRes = validateCommanderDeckOfficial(
-          entries,
-          activeDeck?.commanderCardId
-        );
-        if (!cmdRes.valid) {
-          return {
-            format: f,
-            legal: false,
-            reason: cmdRes.violations[0] ?? 'Requer Comandante lendário válido e Singleton.',
-          };
-        }
-      }
-      return { format: f, legal: true, reason: undefined as string | undefined };
+      const reason = getDeckFormatIssue(entries, f.id, activeDeck?.commanderCardId);
+      return { format: f, legal: !reason, reason };
     });
   }, [activeDeck]);
 
@@ -805,7 +799,7 @@ export function DuelBoard() {
 
   // Auto-select a legal format whenever the user switches deck so they never enter an illegal format
   useEffect(() => {
-    if (storyChapter || isTowerMode || isDraftMode || isCareerMode || (isAutoStart && qMtgFormat)) return;
+    if (storyChapter || isTowerMode || isDraftMode || isCareerMode) return;
     const currentIsLegal = eligibleFormats.some((e) => e.format.id === mtgFormat);
     if (!currentIsLegal && eligibleFormats.length > 0) {
       const priority: MtgFormatId[] = [
@@ -814,15 +808,11 @@ export function DuelBoard() {
         'MODERN',
         'LEGACY',
         'COMMANDER',
-        'CASUAL',
       ];
       const best =
         priority.find((pid) => eligibleFormats.some((e) => e.format.id === pid)) ??
         eligibleFormats[0].format.id;
       setMtgFormat(best);
-      setLifeMode(
-        best === 'COMMANDER' || best === 'CASUAL' ? 'COMMANDER_40' : 'STANDARD'
-      );
     }
   }, [activeDeck?.id, eligibleFormats, isCareerMode, mtgFormat, storyChapter, isTowerMode, isDraftMode]);
   const playerAvatarId = useGameStore((s) => s.playerAvatarId);
@@ -841,29 +831,6 @@ export function DuelBoard() {
     if (!arch) return base;
     return { ...base, deckId: arch.id, aiProfile: arch.aiProfile ?? base.aiProfile };
   }, [activeCupRound, customArchetypeId, selectedChallenger.npc]);
-
-  const activeLocation = useMemo(() => {
-    if (storyChapter) {
-      return (
-        ALL_LOCATIONS.find((l) => l.id === storyChapter.locationId) ??
-        ALL_LOCATIONS[0]
-      );
-    }
-    if (activeCupRound) {
-      return (
-        ALL_LOCATIONS.find((l) => l.id === activeCupRound.locationId) ??
-        ALL_LOCATIONS[0]
-      );
-    }
-    return (
-      ALL_LOCATIONS.find((l) => l.id === selectedLocationId) ?? ALL_LOCATIONS[0]
-    );
-  }, [activeCupRound, selectedLocationId, storyChapter]);
-
-  const selectedGear = useMemo(
-    () => ALL_GEARS.find((g) => g.id === selectedGearId) ?? ALL_GEARS[0],
-    [selectedGearId]
-  );
 
   const scanByCardId = useMemo(() => {
     const map = new Map<string, ScanInstance>();
@@ -1157,7 +1124,7 @@ export function DuelBoard() {
         difficulty: arena.difficulty,
         turns: arena.turn,
         opponentName: arena.primaryOpponent.name,
-        playerDeckName: activeDeck?.name ?? 'Vanguarda de Perim',
+        playerDeckName: playedDeckName,
         playerFinalLife: arena.seats.PLAYER.life,
         damageDealt: arena.highlights.damageDealtByPlayer,
         damageTaken: arena.highlights.damageTakenByPlayer,
@@ -1222,7 +1189,7 @@ export function DuelBoard() {
       }
     }
   }, [
-    activeDeck?.name,
+    playedDeckName,
     addBoosterTokens,
     addDuelHistory,
     arena,
@@ -1278,53 +1245,21 @@ export function DuelBoard() {
             ? getPlayerDraftDeckCardIds(draftState)
             : buildPlayerDeckIds();
 
-    // Enforce Booster-Only Collection Rule for every duel (basic lands unlimited)
-    let checkedDeckIds = rawDeckCardIds;
-    if (
-      !storyChapter &&
-      !activeTowerRun &&
-      !activeDraftMatch &&
-      !activeCareer &&
-      !collectionDeckCheck.valid
-    ) {
-      const BASIC_LANDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
-      const used = new Map<string, number>();
-      const unlockedOnly: string[] = [];
-      for (const cid of rawDeckCardIds) {
-        const base = extractCardId(cid);
-        if (BASIC_LANDS.has(base)) {
-          unlockedOnly.push(cid);
-          continue;
-        }
-        const curUsed = used.get(base) ?? 0;
-        const owned = ownedCountByCardId.get(base) ?? 0;
-        if (curUsed < owned) {
-          used.set(base, curUsed + 1);
-          unlockedOnly.push(cid);
-        }
-      }
-      checkedDeckIds =
-        unlockedOnly.length >= 15
-          ? unlockedOnly
-          : decks
-              .find((d) => d.id === 'deck-starter-perim')
-              ?.entries.flatMap((e) => Array.from({ length: e.qty }, () => e.cardId)) ??
-            rawDeckCardIds;
-    }
-
+    // Outside the career every card may be used: the deck goes to the table exactly as built.
+    // Only the story, which opens with any deck, completes one that is not legal yet.
     const deckCardIds =
-      activeCareer && careerPending
-        ? careerPending.deckCardIds
-        : storyChapter || activeTowerRun || activeDraftMatch
-          ? checkedDeckIds
-          : filterDeckIdsForFormat(checkedDeckIds, mtgFormat);
+      storyChapter && getDeckFormatIssue(activeDeck?.entries ?? [], 'LEGACY')
+        ? filterDeckIdsForFormat(rawDeckCardIds, 'LEGACY')
+        : rawDeckCardIds;
 
     const resolvedMtgFormat: MtgFormatId =
       activeCareer && careerPending
         ? careerPending.mtgFormat
-        : isAutoStart && qMtgFormat && MTG_FORMATS_BY_ID.has(qMtgFormat)
-          ? qMtgFormat
-          : mtgFormat;
+        : activeTowerRun
+          ? 'LEGACY'
+          : activeDraftMatch
+            ? 'CASUAL'
+            : mtgFormat;
 
     const effectiveOpponent = towerEnc
       ? {
@@ -1373,8 +1308,6 @@ export function DuelBoard() {
       ? createStoryArenaDuel({
           chapter: storyChapter,
           playerDeckCardIds: deckCardIds,
-          playerCommanderId: activeDeck?.commanderCardId,
-          playerGearId: selectedGear?.id,
           startingLifeMode: 'STANDARD',
           requireCoinFlip: true,
         })
@@ -1394,18 +1327,7 @@ export function DuelBoard() {
                 : isRankedMode
                   ? rankedStatus.aiDifficultyStars
                   : difficulty,
-          startingLifeMode:
-            activeCareer && careerPending
-              ? resolvedMtgFormat === 'COMMANDER' ||
-                resolvedMtgFormat === 'CASUAL'
-                ? 'COMMANDER_40'
-                : 'STANDARD'
-              : activeTowerRun || activeDraftMatch || isRankedMode
-                ? 'STANDARD'
-                : resolvedMtgFormat === 'COMMANDER' ||
-                    resolvedMtgFormat === 'CASUAL'
-                  ? lifeMode
-                  : 'STANDARD',
+          startingLifeMode: resolvedMtgFormat === 'COMMANDER' ? 'COMMANDER_40' : 'STANDARD',
           playerCommanderId:
             activeCareer && careerSave
               ? careerSave.deck.commanderCardId
@@ -1416,27 +1338,11 @@ export function DuelBoard() {
           primaryOpponent: effectiveOpponent,
           customAlly: careerMates?.ally,
           customOpponents: careerMates ? [undefined, ...careerMates.rivals] : undefined,
-          activeLocation:
-            (rulesMode === 'OFFICIAL_MTG' && !activeTowerRun) || activeCareer
-              ? null
-              : activeLocation,
-          playerGearId:
-            (rulesMode === 'OFFICIAL_MTG' && !activeTowerRun) || activeCareer
-              ? undefined
-              : selectedGear?.id,
+          activeLocation: null,
           mode: activeCupRound ? 'CUP' : 'FREE',
-          rulesMode: activeCareer
-            ? 'OFFICIAL_MTG'
-            : activeTowerRun
-              ? 'SCANFORGE_HYBRID'
-              : rulesMode,
-          mtgFormat:
-            activeCareer && careerPending
-              ? careerPending.mtgFormat
-              : activeTowerRun || activeDraftMatch
-                ? 'CASUAL'
-                : resolvedMtgFormat,
+          mtgFormat: resolvedMtgFormat,
           enableTowerModifiers: Boolean(activeTowerRun),
+          tableEffects: activeCareer ? careerPending?.tableEffects : undefined,
           requireCoinFlip: true,
         });
 
@@ -1466,6 +1372,21 @@ export function DuelBoard() {
       fresh.seats.AI_1.maxLife = life;
       fresh.startingHpBySeat = { ...fresh.startingHpBySeat, AI_1: life };
     }
+    // The log line was written before those totals.
+    fresh.log = fresh.log.map((line) =>
+      line.startsWith('❤️ [HP_START]') && fresh.format !== '2V2'
+        ? `❤️ [HP_START] ${fresh.seatOrder.map((sid) => `${fresh.seats[sid].name}=${fresh.seats[sid].life}`).join(' | ')}`
+        : line
+    );
+    setPlayedDeckName(
+      activeCareer && careerSave
+        ? 'Deck da carreira'
+        : activeTowerRun
+          ? `Torre: ${activeTowerRun.starterName}`
+          : activeDraftMatch
+            ? 'Deck do Draft'
+            : (activeDeck?.name ?? 'Deck')
+    );
 
     defeatLoggedRef.current = false;
     setBottomSelectedIds([]);
@@ -1489,7 +1410,7 @@ export function DuelBoard() {
           ...fresh.seats.AI_1.hand.map((id) => extractCardId(id)),
         ]
       : [];
-    const aiSb = buildAiSideboardForDeck(aiMain);
+    const aiSb = buildAiSideboardForDeck(aiMain, resolvedMtgFormat);
     setSeriesState({
       format: activeSeriesFormat,
       winsNeeded: getWinsNeeded(activeSeriesFormat),
@@ -1536,6 +1457,8 @@ export function DuelBoard() {
   useEffect(() => {
     if (!isAutoStart || arena || paramAutoStartedRef.current) return;
     paramAutoStartedRef.current = true;
+    // An illegal deck stops at the table screen, which says what is missing.
+    if (!storyChapter && !eligibleFormats.some((e) => e.format.id === mtgFormat)) return;
     startArenaMatch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAutoStart, arena]);
@@ -1799,7 +1722,7 @@ export function DuelBoard() {
   }, [arena, autoPrefs]);
 
   const handlePhaseButton = () => {
-    if (!arena || arena.winnerTeam || isPreGamePending) return;
+    if (!arena || arena.winnerTeam || isPreGamePending || triggerTarget) return;
     setPendingTarget(null);
 
     if (arena.activeSeatId !== 'PLAYER') {
@@ -1923,7 +1846,7 @@ export function DuelBoard() {
         if (!arena.winnerTeam) {
           e.preventDefault();
           if (arena.stack.length > 0) {
-            setArena((cur) => (cur ? arenaStepStack(cur) : cur));
+            stepStack();
           } else if (isPlayerBlocking) {
             handleConfirmPlayerBlocks();
           } else {
@@ -1938,7 +1861,13 @@ export function DuelBoard() {
 
   const resolvePendingTarget = (target: ArenaTarget) => {
     if (!arena || !pendingTarget) return;
-    if (pendingTarget.kind === 'SPELL' && pendingTarget.graveyardIndex !== undefined) {
+    if (pendingTarget.kind === 'TRIGGER') {
+      playSfx('SPELL');
+      setArena(arenaChooseTriggerTarget(arena, pendingTarget.itemId, target));
+    } else if (pendingTarget.kind === 'SPELL' && pendingTarget.play) {
+      playSfx('SPELL');
+      setArena(arenaUseHandPlaySmart(arena, 'PLAYER', pendingTarget.cardInstanceId, pendingTarget.play, target));
+    } else if (pendingTarget.kind === 'SPELL' && pendingTarget.graveyardIndex !== undefined) {
       playSfx('SPELL');
       setArena(
         arenaCastFromGraveyardSmart(
@@ -1990,6 +1919,26 @@ export function DuelBoard() {
     setPendingTarget(null);
   };
 
+  const useHandPlay = (handId: string, play: HandPlay) => {
+    if (!arena) return;
+    setHandSheet(null);
+    const req = play.kind === 'CYCLING' || play.kind === 'SUSPEND' ? 'NONE' : getArenaSpellTargetKind(play.card, { rulesMode: arena.rulesMode });
+    if (req === 'NONE') {
+      playSfx('SPELL');
+      setArena(arenaUseHandPlaySmart(arena, 'PLAYER', handId, play));
+      return;
+    }
+    playSfx('CLICK');
+    setPendingTarget({
+      kind: 'SPELL',
+      cardInstanceId: handId,
+      card: play.card,
+      play,
+      allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER',
+      allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE',
+    });
+  };
+
   /** Loyalty abilities ask for their target first, unless there is nothing to choose. */
   const activateLoyaltyAbility = (
     permId: string,
@@ -2036,7 +1985,7 @@ export function DuelBoard() {
       cardInstanceId: card.id,
       card,
       allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER',
-      allowFriendlyCreature: req === 'FRIENDLY_CREATURE',
+      allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE',
       graveyardIndex,
     });
   };
@@ -2244,6 +2193,12 @@ export function DuelBoard() {
   const abilityBlockReason = (ab: ParsedActivatedAbility, perm: ArenaPermanent): string => {
     if (ab.requiresTap && perm.tapped) return 'A carta já está virada.';
     if (ab.ownTurnOnly && arena?.activeSeatId !== 'PLAYER') return 'Só no seu turno.';
+    if (arena && !arenaMeetsAbilityTiming(arena, 'PLAYER', perm.instanceId, ab)) {
+      if (ab.removesCounter && !perm.counters?.charge) return 'Sem marcadores para tirar.';
+      return arenaMeetsAbilityTiming(arena, 'PLAYER', perm.instanceId, { ...ab, sorceryOnly: false })
+        ? 'Só na sua fase principal, com a pilha vazia.'
+        : 'Você precisa de outra criatura para sacrificar.';
+    }
     if (ab.lifeCost > 0 && (arena?.seats.PLAYER.life ?? 0) <= ab.lifeCost) return 'Falta vida para pagar.';
     if (ab.requiresTap && perm.summoningSickness) return 'Espere o próximo turno.';
     return 'Falta mana.';
@@ -2459,9 +2414,18 @@ export function DuelBoard() {
     const creatures = seat.battlefield.filter(
       (p) => getArenaPermanentCardDef(p)?.type === 'CREATURE'
     );
+    // Auras and Equipment sit behind the card they are on, whoever controls them.
+    const table = arena.seatOrder.flatMap((sid) => arena.seats[sid].battlefield);
+    const hostOf = (perm: ArenaPermanent) => {
+      const id = perm.attachedToPermId ?? perm.equippedToPermId;
+      const host = id ? table.find((p) => p.instanceId === id) : undefined;
+      return host && getArenaPermanentCardDef(host)?.type !== 'LAND' ? host : undefined;
+    };
+    const attachmentsOf = (perm: ArenaPermanent) =>
+      table.filter((p) => p.instanceId !== perm.instanceId && hostOf(p)?.instanceId === perm.instanceId);
     const artifacts = seat.battlefield.filter((p) => {
       const t = getArenaPermanentCardDef(p)?.type;
-      return t !== 'LAND' && t !== 'CREATURE';
+      return t !== 'LAND' && t !== 'CREATURE' && !hostOf(p);
     });
 
     const renderPermanent = (perm: ArenaPermanent) => {
@@ -2534,17 +2498,19 @@ export function DuelBoard() {
               { seatId, permanentId: perm.instanceId },
               pendingTarget.chosenModeIndex
             )
-          : pendingTarget?.kind === 'LOYALTY' &&
+          : (pendingTarget?.kind === 'LOYALTY' || pendingTarget?.kind === 'TRIGGER') &&
             pendingTarget.targets.some((t) => t.permanentId === perm.instanceId);
       const isValidEnemyTarget =
         isEnemy &&
         Boolean(pendingTarget) &&
-        (pendingTarget!.kind === 'SPELL' || pendingTarget!.kind === 'LOYALTY'
-          ? isLegalChoice
-          : card.type === 'CREATURE' &&
-            (pendingTarget!.kind === 'ACTIVATED_ABILITY' ||
-              (pendingTarget!.kind === 'MUGIC' &&
-                pendingTarget!.ability === 'PING')));
+        (pendingTarget!.kind === 'ACTIVATED_ABILITY'
+          ? isLegalAbilityTarget(arena, 'PLAYER', pendingTarget!.card, pendingTarget!.ability, {
+              seatId,
+              permanentId: perm.instanceId,
+            })
+          : pendingTarget!.kind === 'MUGIC'
+            ? card.type === 'CREATURE' && pendingTarget!.ability === 'PING'
+            : isLegalChoice);
       const isValidFriendlyTarget =
         isHumanSeat &&
         card.type === 'CREATURE' &&
@@ -2554,6 +2520,9 @@ export function DuelBoard() {
         isHumanSeat &&
         isLegalChoice &&
         (pendingTarget?.kind === 'LOYALTY' ||
+          pendingTarget?.kind === 'TRIGGER' ||
+          (pendingTarget?.kind === 'ACTIVATED_ABILITY' &&
+            isLegalAbilityTarget(arena, 'PLAYER', pendingTarget.card, pendingTarget.ability, { seatId, permanentId: perm.instanceId })) ||
           (pendingTarget?.kind === 'SPELL' && Boolean(pendingTarget.allowFriendlyCreature)));
       const isAttackablePlaneswalker =
         isEnemy &&
@@ -2666,14 +2635,9 @@ export function DuelBoard() {
           tapForMana();
           return;
         }
-        if (canActivateLoyalty) {
+        if ((perm.counters?.loyalty ?? 0) > 0 && getPlaneswalkerAbilities(card, arena.rulesMode).length > 0) {
           playSfx('CLICK');
-          setPendingPlaneswalker({
-            permId: perm.instanceId,
-            card,
-            loyalty: perm.counters.loyalty,
-            abilities: getPlaneswalkerAbilities(card, arena.rulesMode),
-          });
+          setPendingPlaneswalker({ permId: perm.instanceId, seatId });
           return;
         }
         setHoveredCard((prev) =>
@@ -2702,7 +2666,7 @@ export function DuelBoard() {
       const canActivateLoyalty =
         isPlayerMain &&
         (perm.counters?.loyalty ?? 0) > 0 &&
-        perm.loyaltyActivatedTurn !== arena.turn;
+        canUseLoyaltyNow(arena, perm);
 
       const canCrewNow =
         !isEnemy &&
@@ -2993,11 +2957,6 @@ export function DuelBoard() {
                         }
               : canFirebreathe
             ? { text: '{R}: +1/+0 no turno', tone: ABILITY_PILL_TONE }
-            : canActivateLoyalty
-              ? {
-                  text: '◈ Usar Lealdade',
-                  tone: 'bg-gradient-to-r from-amber-400 to-rose-400 text-[#0a0d13]',
-                }
               : usableAbilities.length > 1
                 ? {
                     text: `${usableAbilities.length} habilidades`,
@@ -3020,8 +2979,8 @@ export function DuelBoard() {
       const loyaltyQuickActions = canActivateLoyalty
         ? getPlaneswalkerAbilities(card, arena.rulesMode).map((ab) => ({
             mode: ab.mode,
-            costLabel: ab.costLabel,
-            title: `${ab.costLabel}: ${ab.title} — ${ab.description}`,
+            costDelta: ab.costDelta,
+            title: `${ab.costLabel}: ${getLoyaltyTextPt(card, ab.description)}`,
             canPay:
               (ab.costDelta >= 0 ||
                 (perm.counters?.loyalty ?? 0) >= Math.abs(ab.costDelta)) &&
@@ -3123,12 +3082,13 @@ export function DuelBoard() {
         Object.keys(perm.attachedGrants ?? {}).sort().join(','),
         perm.damageMarked ? `dmg${perm.damageMarked}` : '',
         card.type === 'CREATURE' && perm.summoningSickness ? 'sick' : '',
-        perm.loyaltyActivatedTurn === arena.turn ? 'loy' : '',
+        canUseLoyaltyNow(arena, perm) ? '' : 'loy',
         planeswalkerAttacks[perm.instanceId] ?? '',
         JSON.stringify(perm.counters ?? {}),
         perm.attachedGearId ?? '',
         perm.attachedToPermId ?? '',
         perm.equippedToPermId ?? '',
+        attachmentsOf(perm).length > 0 ? perm.instanceId : '',
         perm.isCreatureUntilEndOfTurn ? 'cre' : '',
         isCombatAttacker ? 'atk' : '',
         isSelectedAttacker ? 'sel' : '',
@@ -3163,8 +3123,43 @@ export function DuelBoard() {
     const creatureGroups = groupPermanents(creatures);
     const artifactGroups = groupPermanents(artifacts);
 
+    /** An Aura or Equipment of another player on a card of this seat: read it or target it. */
+    const renderForeignAttachment = (perm: ArenaPermanent) => {
+      const card = getArenaPermanentCardDef(perm);
+      if (!card) return null;
+      const target: ArenaTarget = { seatId: perm.controller, permanentId: perm.instanceId };
+      const legal =
+        pendingTarget?.kind === 'SPELL'
+          ? canCastSpellAtTarget(arena, 'PLAYER', pendingTarget.card, target, pendingTarget.chosenModeIndex)
+          : (pendingTarget?.kind === 'LOYALTY' || pendingTarget?.kind === 'TRIGGER') &&
+            pendingTarget.targets.some((t) => t.permanentId === perm.instanceId);
+      const info = { card, seatName: arena.seats[perm.controller].name };
+      return (
+        <ArenaPermanentTile
+          key={perm.instanceId}
+          perm={perm}
+          card={card}
+          facesUp={facesUp}
+          isEnemy={arena.seats[perm.controller].teamId !== 'A'}
+          isValidSpellTarget={legal}
+          onClick={() => (legal ? resolvePendingTarget(target) : setHoveredCard({ ...info, pinned: isTouch }))}
+          onMouseEnter={() => hoverCard(info)}
+          onMouseLeave={() => hoverCard(null)}
+        />
+      );
+    };
+
     const renderPermanentGroup = (group: PermGroup) => {
-      if (group.perms.length === 1) return renderPermanent(group.perms[0]);
+      if (group.perms.length === 1) {
+        const attachments = attachmentsOf(group.top);
+        if (attachments.length === 0) return renderPermanent(group.top);
+        return (
+          <div key={group.key} className="duel-attached" data-many={attachments.length > 2 || undefined}>
+            {attachments.map((p) => (seat.battlefield.includes(p) ? renderPermanent(p) : renderForeignAttachment(p)))}
+            {renderPermanent(group.top)}
+          </div>
+        );
+      }
       const stats =
         group.card.type === 'CREATURE'
           ? arenaGetEffectiveStats(arena, group.top)
@@ -3757,7 +3752,14 @@ export function DuelBoard() {
                         excludeHandInstanceId: handId,
                       });
 
-                    const playFromHand = () => {
+                    const handPlays =
+                      arena.winnerTeam || isPreGamePending ? [] : getHandPlays(arena, 'PLAYER', handId);
+                    const playOptions = handPlays.map((play) => ({
+                      play,
+                      reason: getHandPlayBlock(arena, 'PLAYER', handId, play),
+                    }));
+                    const canUseAnother = playOptions.some((o) => !o.reason);
+                    const castNormally = () => {
                       if (isPreGamePending) return;
                       if (canDrop) {
                         playSfx('LAND');
@@ -3765,6 +3767,7 @@ export function DuelBoard() {
                         return;
                       }
                       if (canCast) {
+                        setHandSheet(null);
                         const modalModes =
                           card.type === 'INSTANT' || card.type === 'SORCERY'
                             ? parseOracleSpellModes(card)
@@ -3795,7 +3798,7 @@ export function DuelBoard() {
                             allowFace:
                               req === 'ENEMY_CREATURE_OR_FACE' ||
                               req === 'ENEMY_PLAYER',
-                            allowFriendlyCreature: req === 'FRIENDLY_CREATURE',
+                            allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE',
                           });
                         }
                       } else {
@@ -3807,7 +3810,7 @@ export function DuelBoard() {
                       }
                     };
 
-                    const playBlock = canDrop || canCast
+                    const normalBlock = canDrop || canCast
                       ? undefined
                       : arena.winnerTeam || isPreGamePending
                         ? 'O duelo não está em andamento.'
@@ -3821,7 +3824,43 @@ export function DuelBoard() {
                                 : 'Espere a pilha resolver.'
                               : arena.stack.length > 0 && !hasFlashSpeedForSeat(arena, 'PLAYER', card)
                                 ? 'Espere a pilha resolver.'
-                                : 'Falta mana.';
+                                : card.manaCost
+                                  ? 'Falta mana.'
+                                  : 'Esta carta não tem custo de mana: use a outra opção.';
+                    const playBlock = canUseAnother ? undefined : normalBlock;
+                    const playFromHand = () => {
+                      const noTarget = canCast && entersWithoutTarget(arena, 'PLAYER', card);
+                      if (!canUseAnother && !noTarget && !(canCast && handPlays.length > 0)) {
+                        castNormally();
+                        return;
+                      }
+                      playSfx('CLICK');
+                      setHoveredCard(null);
+                      const options: HandPlayOption[] = playOptions.map(({ play, reason }) => ({
+                        key: play.kind,
+                        label: play.label,
+                        cost: play.cost,
+                        note: play.note,
+                        reason,
+                        use: () => useHandPlay(handId, play),
+                      }));
+                      if (card.type !== 'LAND') {
+                        options.unshift({
+                          key: 'NORMAL',
+                          label:
+                            card.type === 'CREATURE' && !isPlaneswalkerCard(card)
+                              ? `Conjurar a criatura ${card.power ?? 0}/${card.toughness ?? 0}`
+                              : 'Conjurar',
+                          cost: card.manaCost.split('//')[0].trim(),
+                          warning: noTarget
+                            ? 'Não há alvo válido na mesa agora: a carta entra, mas o efeito de entrada não acontece.'
+                            : undefined,
+                          reason: normalBlock,
+                          use: castNormally,
+                        });
+                      }
+                      setHandSheet({ card, options });
+                    };
                     handPlayRef.current.set(handId, {
                       label: card.type === 'LAND' ? 'Baixar terreno' : 'Jogar carta',
                       reason: playBlock,
@@ -3847,13 +3886,65 @@ export function DuelBoard() {
                           } as React.CSSProperties
                         }
                         className={`duel-hand-card shrink-0 cursor-grab rounded-[7px] ${handDrag?.handId === handId ? 'is-dragged' : ''} ${
-                          canDrop || canCast
+                          canDrop || canCast || canUseAnother
                             ? 'is-playable ring-2 ring-[#38bdf8] shadow-[0_0_18px_rgba(56,189,248,0.75)]'
                             : ''
                         } ${scan?.quality === 'PRISMATIC' ? 'ring-[#d6a954]' : ''}`}
                       >
                         <RealMtgCard card={card} size="normal" />
                       </div>
+                    );
+                  })}
+                  {(seat.suspended ?? []).map(({ cardId, counters }, idx) => {
+                    const card = CARDS_BY_ID.get(cardId);
+                    if (!card) return null;
+                    return (
+                      <button
+                        key={`sus_${cardId}_${idx}`}
+                        type="button"
+                        aria-label={`${card.name} suspensa: faltam ${counters} turnos`}
+                        onMouseEnter={() => hoverCard({ card, seatName: 'Exílio (suspensa)' })}
+                        onMouseLeave={() => hoverCard(null)}
+                        onClick={() => setHoveredCard({ card, seatName: 'Exílio (suspensa)' })}
+                        style={{ '--fan': (seat.hand.length + 1) / 2 + (seat.adventureReady?.length ?? 0) + idx } as React.CSSProperties}
+                        className="duel-hand-card is-exiled relative shrink-0 rounded-[7px]"
+                      >
+                        <RealMtgCard card={card} size="normal" />
+                        <span className="absolute inset-x-1 top-6 rounded bg-indigo-700 px-1 py-0.5 text-center text-[11px] font-bold text-white">
+                          Faltam {counters}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {(seat.adventureReady ?? []).map((cardId, idx) => {
+                    const card = CARDS_BY_ID.get(cardId);
+                    if (!card) return null;
+                    const ready = !arena.winnerTeam && !isPreGamePending && canCastAdventurer(arena, 'PLAYER', cardId);
+                    return (
+                      <button
+                        key={`adv_${cardId}_${idx}`}
+                        type="button"
+                        aria-label={`Conjurar ${card.name} do exílio`}
+                        onMouseEnter={() => hoverCard({ card, seatName: 'Exílio (aventura)' })}
+                        onMouseLeave={() => hoverCard(null)}
+                        onClick={() => {
+                          if (!ready) {
+                            playSfx('SCAN_ALERT');
+                            setDropNotice('No exílio: conjure no seu turno, com mana.');
+                            return;
+                          }
+                          playSfx('SPELL');
+                          setHoveredCard(null);
+                          setArena(arenaCastAdventurerSmart(arena, 'PLAYER', cardId));
+                        }}
+                        style={{ '--fan': (seat.hand.length + 1) / 2 + idx } as React.CSSProperties}
+                        className={`duel-hand-card is-exiled relative shrink-0 rounded-[7px] ${ready ? 'is-playable ring-2 ring-[#38bdf8]' : ''}`}
+                      >
+                        <RealMtgCard card={card} size="normal" />
+                        <span className="absolute inset-x-1 top-6 rounded bg-indigo-700 px-1 py-0.5 text-center text-[11px] font-bold text-white">
+                          No exílio
+                        </span>
+                      </button>
                     );
                   })}
               </div>
@@ -4114,7 +4205,7 @@ export function DuelBoard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
                 <label className="space-y-1">
                   <span className="block font-display text-[9.5px] font-bold uppercase tracking-wider text-[#b48a3e]">
                     Formato
@@ -4122,13 +4213,7 @@ export function DuelBoard() {
                   <select
                     value={mtgFormat}
                     onChange={(e) => {
-                      const nextFmt = e.target.value as MtgFormatId;
-                      setMtgFormat(nextFmt);
-                      setLifeMode(
-                        nextFmt === 'COMMANDER' || nextFmt === 'CASUAL'
-                          ? 'COMMANDER_40'
-                          : 'STANDARD'
-                      );
+                      setMtgFormat(e.target.value as MtgFormatId);
                     }}
                     className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-[#f4e8ca] focus:border-[#e8be6c] focus:outline-none"
                   >
@@ -4195,41 +4280,6 @@ export function DuelBoard() {
                     {TOP200_ARCHETYPES.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name} ({a.tier})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <span className="block font-display text-[9.5px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                    Local
-                  </span>
-                  <select
-                    value={selectedLocationId}
-                    onChange={(e) => setSelectedLocationId(e.target.value)}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
-                  >
-                    {ALL_LOCATIONS.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <span className="block font-display text-[9.5px] font-bold uppercase tracking-wider text-[#b48a3e]">
-                    Equipamento
-                  </span>
-                  <select
-                    value={selectedGearId}
-                    onChange={(e) => setSelectedGearId(e.target.value)}
-                    className="w-full rounded-[5px] border border-[#6f5322]/70 bg-well px-2.5 py-1.5 text-xs font-semibold text-white focus:border-[#e8be6c] focus:outline-none"
-                  >
-                    {ALL_GEARS.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                        {claimedBountyGearIds.includes(g.id) ? ' ★' : ''}
                       </option>
                     ))}
                   </select>
@@ -4379,13 +4429,9 @@ export function DuelBoard() {
           decks={decks}
           activeDeck={activeDeck}
           onDeck={selectActiveDeck}
-          missingCards={collectionDeckCheck.missing}
           formats={deckFormatEligibility}
           mtgFormat={mtgFormat}
-          onMtgFormat={(next) => {
-            setMtgFormat(next);
-            setLifeMode(next === 'COMMANDER' || next === 'CASUAL' ? 'COMMANDER_40' : 'STANDARD');
-          }}
+          onMtgFormat={setMtgFormat}
           table={format}
           onTable={setFormat}
           difficulty={difficulty}
@@ -4395,8 +4441,6 @@ export function DuelBoard() {
           }}
           series={seriesFormat}
           onSeries={setSeriesFormat}
-          rules={rulesMode}
-          onRules={setRulesMode}
           opponent={primaryOpponent}
           challengers={allChallengers}
           onChallenger={(id) => {
@@ -4408,12 +4452,6 @@ export function DuelBoard() {
           onOpponentDeck={setCustomArchetypeId}
           scene={preferredPlaymatTheme}
           onScene={setPreferredPlaymatTheme}
-          locations={ALL_LOCATIONS}
-          locationId={activeLocation.id}
-          onLocation={setSelectedLocationId}
-          gears={ALL_GEARS}
-          gearId={selectedGearId}
-          onGear={setSelectedGearId}
           avatarId={playerAvatarId}
           historyCount={duelHistory.length}
           onHistory={() => setShowHistoryModal(true)}
@@ -4645,133 +4683,28 @@ export function DuelBoard() {
             )}
           </div>
 
-          {/* Roguelike Tower 3-Slot Random Modifiers Bar */}
-          {arena.towerModifiers?.enabled && showTowerEffects && (
-            <div className="fixed inset-x-2 top-14 z-[48] grid max-w-3xl grid-cols-1 gap-1.5 rounded-xl bg-[#0b0f18] p-2 shadow-2xl ring-1 ring-[#f2cf84]/40 sm:grid-cols-3">
-              {[arena.towerModifiers.slot1, arena.towerModifiers.slot2].map((mod) => {
-                const isPos = mod.polarity === 'POSITIVE';
-                const isMine = mod.seatId === 'PLAYER';
-                const isInteractive =
-                  isMine &&
-                  arena.activeSeatId === 'PLAYER' &&
-                  (arena.phase === 'MAIN_1' || arena.phase === 'MAIN_2') &&
-                  (mod.modifierId === 'P07' ||
-                    mod.modifierId === 'P09' ||
-                    mod.modifierId === 'P17');
-                return (
-                  <div
-                    key={`slot-${mod.slot}`}
-                    title={`${mod.modifierId} ${mod.name} (${formatStars(mod.rank)} · ${mod.kind === 'PULSE' ? 'Pulso a cada 3 turnos' : 'Fixo'}): ${mod.effectText}`}
-                    className={`flex items-center justify-between gap-2.5 rounded-xl border px-3 py-1.5 shadow-lg ${
-                      isPos
-                        ? 'border-emerald-400/75 bg-[#072118]/95 text-emerald-50'
-                        : 'border-rose-400/75 bg-[#240a14]/95 text-rose-50'
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] font-extrabold">
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[9.5px] font-black tracking-wide ${
-                            isMine
-                              ? 'bg-amber-400 text-[#0a0d13]'
-                              : 'bg-slate-200 text-[#0a0d13]'
-                          }`}
-                        >
-                          {isMine ? 'VOCÊ' : 'NPC'}
-                        </span>
-                        <span className={isPos ? 'text-emerald-200' : 'text-rose-200'}>
-                          {mod.modifierId} · {mod.name}
-                        </span>
-                        <span className="text-amber-300">{formatStars(mod.rank)}</span>
-                        <span className="rounded bg-black/50 px-1 text-[9px] text-slate-200">
-                          {mod.kind === 'PULSE' ? 'Pulso 3T' : 'Fixo'}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 whitespace-normal font-readable text-[11.5px] font-medium leading-snug text-white">
-                        {mod.effectText}
-                      </p>
-                    </div>
-                    {isInteractive && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          playSfx('SPELL');
-                          setArena((cur) =>
-                            cur
-                              ? arenaActivateTowerModifier(
-                                  cur,
-                                  'PLAYER',
-                                  mod.modifierId as 'P07' | 'P09' | 'P17'
-                                )
-                              : cur
-                          );
-                        }}
-                        className="shrink-0 rounded-md border border-amber-300/60 bg-amber-500/20 px-2 py-0.5 font-display text-[10px] font-bold text-amber-200 hover:bg-amber-500/35"
-                      >
-                        Ativar
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-
-              {/* Slot 3: Mid-Match Wildcard Anomaly */}
-              {arena.towerModifiers.slot3 ? (
-                (() => {
-                  const s3 = arena.towerModifiers.slot3;
-                  const isPos = s3.polarity === 'POSITIVE';
-                  const targetName =
-                    s3.seatId === 'PLAYER' ? 'VOCÊ' : arena.seats[s3.seatId]?.name ?? 'NPC';
-                  return (
-                    <div
-                      title={`Slot 3 (${arena.towerModifiers.slot3TriggerReason ?? 'Meio de Partida'}) em ${targetName}: ${s3.effectText}`}
-                      className={`flex items-center justify-between gap-2.5 rounded-xl border-2 px-3 py-1.5 shadow-[0_0_20px_rgba(251,191,36,0.35)] ${
-                        isPos
-                          ? 'border-amber-300 bg-[#2a1d06]/95 text-amber-50'
-                          : 'border-fuchsia-400 bg-[#26092b]/95 text-fuchsia-50'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] font-extrabold">
-                          <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[9.5px] font-black text-[#0a0d13]">
-                            ⚡ ANOMALIA → {targetName}
-                          </span>
-                          <span className="text-white">
-                            {s3.modifierId} · {s3.name}
-                          </span>
-                          <span className="text-amber-300">{formatStars(s3.rank)}</span>
-                        </div>
-                        <p className="mt-0.5 whitespace-normal font-readable text-[11.5px] font-medium leading-snug text-white">
-                          {s3.effectText}
-                        </p>
-                      </div>
-                    </div>
-                  );
-                })()
-              ) : (
-                <div className="flex items-center justify-between gap-2.5 rounded-xl border border-dashed border-amber-300/75 bg-[#12101a]/95 px-3 py-1.5 shadow-lg">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-mono text-[10.5px] font-extrabold text-amber-300">
-                      <span>⚡ SLOT 3 · ANOMALIA IMPREVISÍVEL</span>
-                    </div>
-                    <p className="mt-0.5 whitespace-normal font-readable text-[11.5px] font-medium leading-snug text-slate-100">
-                      Gatilho oculto por partida (Turno ?, HP ?, Alvo aleatório)
-                    </p>
-                  </div>
-                </div>
-              )}
-            </div>
+          {arena.towerModifiers?.enabled && showTowerEffects && !isPreGamePending && (
+            <TowerEffectsPanel
+              arena={arena}
+              onClose={() => setShowTowerEffects(false)}
+              onUse={(id) => {
+                playSfx('SPELL');
+                setArena((cur) => (cur ? arenaActivateTowerModifier(cur, 'PLAYER', id) : cur));
+              }}
+            />
           )}
 
           {/* Targeting Prompt Floating Top Center */}
           {pendingTarget && (
-            <div className="fixed left-1/2 top-14 z-50 flex w-[92vw] max-w-lg -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-xl border border-rose-400 bg-panel/95 px-3.5 py-2 text-xs shadow-2xl">
+            <div role="status" className="duel-target-prompt fixed z-50 flex flex-wrap items-center gap-2 rounded-xl border border-rose-400 bg-panel/95 px-3.5 py-2 text-[13px] shadow-2xl">
               <Crosshair className="h-4 w-4 shrink-0 text-rose-400" />
               <span className="font-display font-bold text-white">
                 {pendingTarget.kind === 'SPELL'
                   ? `Alvo para ${pendingTarget.card.name}${
                       pendingSpellTargetKind === 'FRIENDLY_CREATURE'
                         ? ' — escolha uma criatura sua'
+                        : pendingSpellTargetKind === 'ANY_CREATURE'
+                        ? ' — escolha uma criatura, sua ou do rival'
                         : pendingSpellTargetKind === 'ENEMY_CREATURE_OR_FACE'
                           ? ' — criatura ou jogador'
                           : pendingSpellTargetKind === 'ENEMY_CREATURE_OR_ARTIFACT'
@@ -4790,8 +4723,10 @@ export function DuelBoard() {
                                     ? ' — escolha a criatura'
                                     : ''
                     }`
+                  : pendingTarget.kind === 'TRIGGER'
+                    ? `${pendingTarget.card.name}: escolha o alvo na mesa. ${getRulesLines(pendingTarget.card).find((l) => /\balvo\b/i.test(l.text))?.text ?? ''}`
                   : pendingTarget.kind === 'LOYALTY'
-                    ? `${pendingTarget.card.name} (${pendingTarget.ability.costLabel}) — escolha o alvo`
+                    ? `${pendingTarget.card.name} (${pendingTarget.ability.costLabel}): ${getLoyaltyTextPt(pendingTarget.card, pendingTarget.ability.description)} Toque no alvo.`
                   : pendingTarget.kind === 'ACTIVATED_ABILITY'
                     ? `${pendingTarget.card.name}: ${getAbilityDisplay(pendingTarget.ability).title}. Escolha o alvo`
                     : pendingTarget.ability === 'PUMP'
@@ -4809,7 +4744,7 @@ export function DuelBoard() {
                   Mirar em {arena.seats[targetSeatId]?.name}
                 </button>
               )}
-              {pendingTarget.kind === 'LOYALTY' &&
+              {(pendingTarget.kind === 'LOYALTY' || pendingTarget.kind === 'TRIGGER') &&
                 pendingTarget.targets.some((t) => t.face && t.seatId === 'PLAYER') && (
                   <button
                     type="button"
@@ -4819,13 +4754,18 @@ export function DuelBoard() {
                     Mirar em você
                   </button>
                 )}
-              <button
-                type="button"
-                onClick={() => setPendingTarget(null)}
-                className="rounded-md bg-slate-800 px-2 py-1 font-display text-[11px] text-slate-300"
-              >
-                Cancelar
-              </button>
+              {(pendingTarget.kind !== 'TRIGGER' || pendingTarget.optional) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (pendingTarget.kind === 'TRIGGER') setArena(arenaChooseTriggerTarget(arena, pendingTarget.itemId));
+                    else setPendingTarget(null);
+                  }}
+                  className="rounded-md bg-slate-800 px-2 py-1 font-display text-[11px] text-slate-300"
+                >
+                  {pendingTarget.kind === 'TRIGGER' ? 'Não usar' : 'Cancelar'}
+                </button>
+              )}
             </div>
           )}
 
@@ -4882,13 +4822,14 @@ export function DuelBoard() {
               eventQueue={arena.eventQueue}
               stack={arena.stack}
               speed={autoPrefs.speed}
+              choosingTarget={Boolean(triggerTarget)}
               playerCanRespondToStack={canRespondToEnemyStack}
               aiSpotlight={aiSpotlight}
               onHeavyImpact={triggerMicroShake}
               onHighlightChange={setActiveFxHighlight}
               onTickerUpdate={setTickerInfo}
               onResolveStackTop={() =>
-                setArena((cur) => (cur ? arenaStepStack(cur) : cur))
+                stepStack()
               }
               skipNonce={skipNonce}
             />
@@ -5049,13 +4990,11 @@ export function DuelBoard() {
             }`}>
             {!arena.winnerTeam ? (
               <>
-                {arena.stack.length > 0 && (
+                {arena.stack.length > 0 && !triggerTarget && (
                   <button
                     type="button"
                     onClick={() =>
-                      setArena((cur) =>
-                        cur ? arenaStepStack(cur) : cur
-                      )
+                      stepStack()
                     }
                     className="inline-flex h-10 items-center gap-1.5 rounded-full border border-[#5ec2e6] bg-[#5ec2e6] px-3.5 board:h-12 board:w-full board:justify-center font-display text-xs font-extrabold uppercase text-[#0a0d13] shadow-lg"
                   >
@@ -5884,7 +5823,7 @@ export function DuelBoard() {
                         playerFinalLife: arena.seats.PLAYER.life,
                         damageDealt: arena.highlights.damageDealtByPlayer,
                         damageTaken: arena.highlights.damageTakenByPlayer,
-                        playerDeckName: activeDeck?.name ?? 'Deck Ativo',
+                        playerDeckName: playedDeckName,
                         logLines: arena.log,
                       }),
                     });
@@ -5912,7 +5851,7 @@ export function DuelBoard() {
                     difficulty: arena.difficulty,
                     turns: arena.turn,
                     opponentName: arena.primaryOpponent.name,
-                    playerDeckName: activeDeck?.name ?? 'Vanguarda de Perim',
+                    playerDeckName: playedDeckName,
                     playerFinalLife: arena.seats.PLAYER.life,
                     damageDealt: arena.highlights.damageDealtByPlayer,
                     damageTaken: arena.highlights.damageTakenByPlayer,
@@ -6162,19 +6101,12 @@ export function DuelBoard() {
             const nextGame = createArenaDuel({
               format: arena.format,
               difficulty: arena.difficulty,
-              startingLifeMode:
-                mtgFormat === 'COMMANDER' || mtgFormat === 'CASUAL'
-                  ? lifeMode
-                  : 'STANDARD',
+              startingLifeMode: arena.mtgFormat === 'COMMANDER' ? 'COMMANDER_40' : 'STANDARD',
               playerCommanderId: activeDeck?.commanderCardId,
               playerDeckCardIds: nextMainIds,
               primaryOpponent: arena.primaryOpponent,
-              activeLocation:
-                arena.rulesMode === 'OFFICIAL_MTG' ? null : activeLocation,
-              playerGearId:
-                arena.rulesMode === 'OFFICIAL_MTG' ? undefined : selectedGear?.id,
+              activeLocation: null,
               mode: arena.mode,
-              rulesMode: arena.rulesMode,
               mtgFormat: arena.mtgFormat,
               requireCoinFlip: true,
               customOpponents:
@@ -6262,7 +6194,7 @@ export function DuelBoard() {
                             modeTargetKind === 'ENEMY_CREATURE_OR_FACE' ||
                             modeTargetKind === 'ENEMY_PLAYER',
                           allowFriendlyCreature:
-                            modeTargetKind === 'FRIENDLY_CREATURE',
+                            modeTargetKind === 'FRIENDLY_CREATURE' || modeTargetKind === 'ANY_CREATURE',
                           chosenModeIndex: idx,
                           graveyardIndex: pendingModalSpell.graveyardIndex,
                         });
@@ -6409,7 +6341,8 @@ export function DuelBoard() {
           const rev = arena.pendingHandReveal!;
           const targetSeat = arena.seats[rev.targetSeatId];
           if (!targetSeat) return null;
-          const handEntries = targetSeat.hand.map((hid, idx) => {
+          const pile = (idx: number) => (idx < (rev.pileSize ?? 0) ? 1 : 2);
+          const handEntries = (rev.cards ?? targetSeat.hand).map((hid, idx) => {
             const card = CARDS_BY_ID.get(extractCardId(hid));
             const eligible = card
               ? isCardEligibleForHandReveal(card, rev.action)
@@ -6417,6 +6350,7 @@ export function DuelBoard() {
             return { hid, idx, card, eligible };
           });
           const hasAnyEligible = handEntries.some((e) => e.eligible);
+          const own = rev.action.startsWith('OWN_');
           const actionVerb =
             rev.action === 'EXILE_NONLAND'
               ? 'exilar'
@@ -6434,14 +6368,26 @@ export function DuelBoard() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
-                      👁️ Mão Revelada · {rev.sourceCardName}
+                      {own ? 'Sua escolha' : '👁️ Mão Revelada'} · {rev.sourceCardName}
                     </p>
                     <h3 className="font-display text-base sm:text-lg font-extrabold text-white">
-                      Mão de {targetSeat.name} ({targetSeat.hand.length}{' '}
-                      {targetSeat.hand.length === 1 ? 'carta' : 'cartas'})
+                      {rev.cards ? 'Topo do seu grimório' : own ? 'Sua mão' : `Mão de ${targetSeat.name}`} ({handEntries.length}{' '}
+                      {handEntries.length === 1 ? 'carta' : 'cartas'})
                     </h3>
                     <p className="mt-0.5 text-xs text-slate-300">
-                      {rev.action === 'REVEAL_ONLY'
+                      {rev.action === 'OWN_PILE'
+                        ? 'O rival separou as cartas em duas pilhas. Toque na pilha que vai para a sua mão; a outra vai para o cemitério.'
+                        : own
+                        ? `Escolha ${rev.remaining === 1 ? '1 carta' : `${rev.remaining} cartas, uma de cada vez,`} para ${
+                            rev.action === 'OWN_DISCARD'
+                              ? 'descartar'
+                              : rev.action === 'OWN_TO_TOP'
+                                ? 'pôr no topo do grimório'
+                                : rev.action === 'OWN_LOOKED'
+                                ? 'pôr na mão'
+                                : 'pôr no fundo do grimório'
+                          }.`
+                        : rev.action === 'REVEAL_ONLY'
                         ? 'Observe todas as cartas na mão do oponente e clique em Continuar.'
                         : hasAnyEligible
                           ? `Clique em 1 carta ${filterLabel} para ${actionVerb}${rev.lifeLossOnPick ? ` (você perde ${rev.lifeLossOnPick} HP)` : ''}.`
@@ -6509,7 +6455,15 @@ export function DuelBoard() {
                             {eligible
                               ? rev.action === 'EXILE_NONLAND'
                                 ? 'Exilar'
-                                : 'Descartar'
+                                : rev.action === 'OWN_PILE'
+                                  ? `Pilha ${pile(idx)}`
+                                : rev.action === 'OWN_LOOKED'
+                                  ? 'Pegar'
+                                : rev.action === 'OWN_TO_TOP'
+                                  ? 'Topo'
+                                  : rev.action === 'OWN_TO_BOTTOM'
+                                    ? 'Fundo'
+                                    : 'Descartar'
                               : card.type === 'LAND'
                                 ? 'Terreno'
                                 : 'Ver'}
@@ -6551,93 +6505,19 @@ export function DuelBoard() {
         />
       )}
 
-      {/* Interactive Planeswalker Loyalty Ability Picker Modal */}
-      {pendingPlaneswalker && arena && (
-        <div
-          className="fixed inset-0 z-[76] flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
-          onClick={() => setPendingPlaneswalker(null)}
-        >
-          <div
-            className="w-full max-w-md rounded-2xl border border-amber-400/65 bg-[#0b101c]/96 p-4 shadow-[0_24px_65px_rgba(0,0,0,0.9)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-              <div>
-                <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-amber-300">
-                  Habilidades de Lealdade (1× por turno)
-                </p>
-                <h3 className="font-display text-base font-extrabold text-white">
-                  {pendingPlaneswalker.card.name}
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300/70 bg-gradient-to-b from-rose-900 to-black px-2.5 py-1 font-display text-xs font-black text-amber-100">
-                  <span className="text-amber-300">◈</span>
-                  {pendingPlaneswalker.loyalty}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPendingPlaneswalker(null)}
-                  className="rounded-md border border-white/15 bg-white/5 px-2 py-1 text-xs text-slate-300 hover:bg-white/10 hover:text-white"
-                >
-                  Fechar
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-3 space-y-2">
-              {pendingPlaneswalker.abilities.map((ab) => {
-                const canPay =
-                  ab.costDelta >= 0 ||
-                  pendingPlaneswalker.loyalty >= Math.abs(ab.costDelta);
-                const isPlus = ab.costDelta >= 0;
-                return (
-                  <button
-                    key={`${ab.mode}-${ab.costLabel}`}
-                    type="button"
-                    disabled={!canPay}
-                    onClick={() => {
-                      activateLoyaltyAbility(
-                        pendingPlaneswalker.permId,
-                        pendingPlaneswalker.card,
-                        ab
-                      );
-                      setPendingPlaneswalker(null);
-                    }}
-                    className={`flex w-full items-center gap-3 rounded-xl border p-3 text-left transition active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-40 ${
-                      isPlus
-                        ? 'border-emerald-400/45 bg-emerald-950/35 hover:border-emerald-300 hover:bg-emerald-900/45'
-                        : 'border-rose-400/45 bg-rose-950/35 hover:border-rose-300 hover:bg-rose-900/45'
-                    }`}
-                  >
-                    <span
-                      className={`flex h-10 w-11 shrink-0 items-center justify-center rounded-lg border font-display text-sm font-black shadow ${
-                        isPlus
-                          ? 'border-emerald-300/70 bg-emerald-600/30 text-emerald-200'
-                          : 'border-rose-300/70 bg-rose-600/30 text-rose-200'
-                      }`}
-                    >
-                      {ab.costLabel}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-display text-xs font-bold text-white">
-                        {ab.title}
-                      </p>
-                      <p className="mt-0.5 font-readable text-[11px] leading-snug text-slate-300">
-                        <ManaText text={ab.description} />
-                      </p>
-                      {!canPay && (
-                        <p className="mt-0.5 font-mono text-[9.5px] font-bold text-rose-300">
-                          Lealdade insuficiente (precisa de {Math.abs(ab.costDelta)})
-                        </p>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
+      {handSheet && arena && (
+        <HandPlaySheet card={handSheet.card} options={handSheet.options} onClose={() => setHandSheet(null)} />
+      )}
+      {openPlaneswalker && arena && (
+        <LoyaltySheet
+          card={openPlaneswalker.card}
+          loyalty={openPlaneswalker.loyalty}
+          abilities={openPlaneswalker.abilities}
+          blocked={openPlaneswalker.blocked}
+          hasTarget={(ab) => loyaltyAbilityHasTarget(arena, 'PLAYER', openPlaneswalker.permId, ab.description)}
+          onUse={(ab) => activateLoyaltyAbility(openPlaneswalker.permId, openPlaneswalker.card, ab)}
+          onClose={closePlaneswalker}
+        />
       )}
 
       {/* Ultra-Fast MTG Arena Style Floating Mana Orb Wheel right above the clicked land */}

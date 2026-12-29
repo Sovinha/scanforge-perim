@@ -1,6 +1,7 @@
 import type { CardDef, ManaColor } from './types';
 import { getCardRulesText } from './cardRules';
 import { getDynamicCardOracleText } from './dynamicCards';
+import { parseRevealUntil } from './oracleEffects';
 
 export type ActivatedEffectKind =
   | 'DAMAGE_CREATURES_COUNT'
@@ -16,12 +17,14 @@ export type ActivatedEffectKind =
   | 'ANIMATE_SELF'
   | 'CONNIVE'
   | 'GAIN_KEYWORD_SELF'
-  | 'PUT_CREATURE_FROM_HAND';
+  | 'PUT_CREATURE_FROM_HAND'
+  | 'REVEAL_UNTIL';
 
 export type ActivatedTargetMode =
   | 'NONE'
   | 'TARGET_CREATURE'
-  | 'ANY_TARGET';
+  | 'ANY_TARGET'
+  | 'OWN_CREATURE_OR_PLANESWALKER';
 
 export interface ParsedActivatedAbility {
   id: string;
@@ -41,6 +44,12 @@ export interface ParsedActivatedAbility {
   keyword?: string;
   /** "Activate only during your turn" restriction */
   ownTurnOnly?: boolean;
+  /** "Activate only as a sorcery": own main phase, empty stack. */
+  sorceryOnly?: boolean;
+  /** "Sacrifice another creature" as part of the cost. */
+  sacrificesCreature?: boolean;
+  /** "Remove a story counter from this artifact" as part of the cost (kept as charge counters). */
+  removesCounter?: boolean;
 }
 
 const ABILITY_CACHE = new Map<string, ParsedActivatedAbility[]>();
@@ -77,6 +86,15 @@ function classifyEffect(effectRaw: string): {
   shortLabel: string;
 } | null {
   const low = effectRaw.toLowerCase();
+
+  if (parseRevealUntil(effectRaw)) {
+    const targetMode = /target creature or planeswalker you control/.test(low)
+      ? 'OWN_CREATURE_OR_PLANESWALKER'
+      : /target creature/.test(low)
+        ? 'TARGET_CREATURE'
+        : 'NONE';
+    return { effectKind: 'REVEAL_UNTIL', targetMode, amount: 1, shortLabel: 'Trocar pela próxima criatura' };
+  }
 
   // 0. Aether Vial
   if (/put a creature card with mana value equal to the number of charge counters/.test(low)) {
@@ -327,7 +345,8 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       const lifeCost = lifeMatch ? Number.parseInt(lifeMatch[1], 10) || 0 : 0;
 
       // Sacrificing something else is a cost this parser does not model: never offer it for free.
-      if (/sacrifice/i.test(costPart) && !requiresSacrificeSelf) continue;
+      const sacrificesCreature = /sacrifice another creature/i.test(costPart);
+      if (/sacrifice/i.test(costPart) && !requiresSacrificeSelf && !sacrificesCreature) continue;
 
       // Must have at least one recognized MTG cost component
       if (!manaCost && !requiresTap && !requiresSacrificeSelf && lifeCost === 0) {
@@ -340,7 +359,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       const costBadge = [
         manaCost,
         requiresTap ? '{T}' : '',
-        requiresSacrificeSelf ? 'Sac' : '',
+        requiresSacrificeSelf || sacrificesCreature ? 'Sac' : '',
         lifeCost > 0 ? `-${lifeCost}HP` : '',
       ]
         .filter(Boolean)
@@ -361,6 +380,9 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         powerMod: classified.powerMod,
         toughnessMod: classified.toughnessMod,
         keyword: classified.keyword,
+        sorceryOnly: /activate only as a sorcery/i.test(effectPart) || undefined,
+        sacrificesCreature: sacrificesCreature || undefined,
+        removesCounter: /remove an? \w+ counter from (?:this|~)/i.test(costPart) || undefined,
         ownTurnOnly:
           /activate only during your turn|ative apenas durante o seu turno/i.test(
             effectPart

@@ -1,12 +1,27 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ArrowDown, ArrowUp, Check, Crown, FlaskConical, Layers, Library, Minus, Plus, Sparkles, Trash2, Upload } from 'lucide-react';
 import { ALL_CARDS, CARDS_BY_ID, TOP200_ARCHETYPES } from '@/engine/catalog';
-import { getCardBanInfo } from '@/engine/banlist';
-import { MTG_FORMATS, MTG_FORMATS_BY_ID, isLegalCommanderCard, validateDeckForFormat, type MtgFormatId } from '@/engine/formats';
+import { fetchOfficialCards } from '@/engine/cardLookup';
+import { getDynamicCardRecord, getDynamicCardsVersion, isBuiltInCard, subscribeDynamicCards } from '@/engine/dynamicCards';
+import {
+  MTG_FORMATS,
+  MTG_FORMATS_BY_ID,
+  fitsCommander,
+  getDeckFormatIssue,
+  getMinDeckSize,
+  getPlayableArchetype,
+  guessDeckFormat,
+  isCardLegalInFormat,
+  isLegalCommanderCard,
+  validateDeckForFormat,
+  withoutCommander,
+  type MtgFormatId,
+} from '@/engine/formats';
 import { isOfficialMtgCard } from '@/engine/scryfallArt';
-import { BASIC_LAND_IDS, getDeckOwnershipIssues, isBasicLandId } from '@/engine/collection';
+import { isBasicLandId } from '@/engine/collection';
 import { rateDeck, rebalanceBasicLands } from '@/engine/deckRating';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef, DeckArchetype } from '@/engine/types';
@@ -16,6 +31,7 @@ import { TestDecksModal } from '@/components/deckbuilder/TestDecksModal';
 import {
   ENGINE_TEST_DECKS,
   TEST_DECKS_SEED_ATTEMPT_KEY,
+  getTestDeckMissingNames,
   resolveEngineTestDeck,
 } from '@/engine/testDecks';
 import { DeckEditor } from '@/components/deckbuilder/DeckEditor';
@@ -27,9 +43,7 @@ import { useGameStore } from '@/store/useGameStore';
 
 type BuilderTab = 'EDITOR' | 'COLLECTION' | 'TOP200';
 
-/** Commander decks list the commander among their 100 cards here. */
-const targetSizeOf = (format: MtgFormatId) => (format === 'COMMANDER' ? 100 : 60);
-const MAX_BASICS = 40;
+const MAX_BASICS = 60;
 
 let testDecksAutoSeedStarted = false;
 
@@ -41,10 +55,11 @@ export default function DeckbuilderPage() {
   const saveDeck = useGameStore((s) => s.saveDeck);
   const deleteDeck = useGameStore((s) => s.deleteDeck);
   const cloneArchetypeToDeck = useGameStore((s) => s.cloneArchetypeToDeck);
-  const setActiveDeckCommander = useGameStore((s) => s.setActiveDeckCommander);
   const deckBuilderMode = useGameStore((s) => s.deckBuilderMode);
   const setDeckBuilderMode = useGameStore((s) => s.setDeckBuilderMode);
-  const careerMode = deckBuilderMode === 'CAREER';
+  /** Only a filter: outside the career every card may be used. */
+  const onlyMine = deckBuilderMode === 'CAREER';
+  const cardsVersion = useSyncExternalStore(subscribeDynamicCards, getDynamicCardsVersion, () => 0);
 
   const [tab, setTab] = useState<BuilderTab>('EDITOR');
   const [selectedFormat, setSelectedFormat] = useState<MtgFormatId>('STANDARD');
@@ -95,8 +110,12 @@ export default function DeckbuilderPage() {
     } catch {
       return;
     }
-    const previousActiveDeckId = activeDeckId;
     void (async () => {
+      // One request brings the cards of all five; the decks are then saved in one go, so none of them
+      // takes the place of a deck the player opens or imports meanwhile.
+      await fetchOfficialCards(getTestDeckMissingNames());
+      if (getTestDeckMissingNames().length > 0) return;
+      const chosenDeckId = useGameStore.getState().activeDeckId;
       let imported = 0;
       for (const testDeck of ENGINE_TEST_DECKS) {
         try {
@@ -107,46 +126,50 @@ export default function DeckbuilderPage() {
           // Offline or Scryfall unavailable: user can retry from the "Testes" panel.
         }
       }
+      selectActiveDeck(chosenDeckId);
       if (imported === ENGINE_TEST_DECKS.length) {
         try {
           window.localStorage.setItem(TEST_DECKS_SEED_ATTEMPT_KEY, '1');
         } catch {
           // ignore storage errors
         }
-        selectActiveDeck(previousActiveDeckId);
         setStatusMsg(`${imported} decks de teste do motor importados!`);
         window.setTimeout(() => setStatusMsg(null), 3500);
       }
     })();
-  }, [activeDeckId, decks, saveDeck, selectActiveDeck]);
+  }, [decks, saveDeck, selectActiveDeck]);
 
-  // Auto-select Commander format when viewing a Commander or 99-100 card deck
+  // Decks open in the format they were made for.
   useEffect(() => {
     if (!activeDeck) return;
-    const total = activeDeck.entries.reduce((acc, e) => acc + e.qty, 0);
-    const fmt = (activeDeck.format ?? '').toLowerCase();
-    if (fmt.includes('commander') || total >= 99) {
-      setSelectedFormat('COMMANDER');
-    } else if (fmt.includes('pauper')) {
-      setSelectedFormat('PAUPER');
-    } else if (fmt.includes('modern')) {
-      setSelectedFormat('MODERN');
-    } else if (fmt.includes('legacy')) {
-      setSelectedFormat('LEGACY');
-    }
-  }, [activeDeck?.id, activeDeck?.format]);
+    const label = (activeDeck.format ?? '').toLowerCase();
+    const named = MTG_FORMATS.find((f) => f.id !== 'STANDARD' && label.includes(f.shortLabel.toLowerCase()));
+    setSelectedFormat(named?.id ?? guessDeckFormat(activeDeck.entries, activeDeck.commanderCardId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeDeck?.id]);
 
   const officialCards = useMemo(
-    () => ALL_CARDS.filter((c) => isOfficialMtgCard(c.id)),
-    []
+    () => ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && (cardsVersion > 0 || !getDynamicCardRecord(c.id) || isBuiltInCard(c.id))),
+    [cardsVersion]
+  );
+
+  const isCommander = selectedFormat === 'COMMANDER';
+  const commander = isCommander ? CARDS_BY_ID.get(activeDeck?.commanderCardId ?? '') : undefined;
+  /** The 99, or the whole deck when the format has no commander. */
+  const entries = useMemo(
+    () => (commander ? withoutCommander(activeDeck?.entries ?? [], commander.id) : (activeDeck?.entries ?? [])),
+    [activeDeck?.entries, commander]
   );
 
   const pool = useMemo(
     () =>
-      careerMode
-        ? [...ownedCountByCardId.keys()].map((id) => CARDS_BY_ID.get(id)).filter((c): c is CardDef => Boolean(c))
-        : officialCards,
-    [careerMode, officialCards, ownedCountByCardId]
+      officialCards.filter(
+        (c) =>
+          (!onlyMine || ownedCountByCardId.has(c.id)) &&
+          isCardLegalInFormat(c.id, selectedFormat) &&
+          (!commander || (c.id !== commander.id && fitsCommander(c.id, commander.id)))
+      ),
+    [commander, officialCards, onlyMine, ownedCountByCardId, selectedFormat]
   );
 
   const filteredArchetypes = useMemo(() => {
@@ -161,24 +184,9 @@ export default function DeckbuilderPage() {
   }, [archSearch]);
 
   const mainCount = activeDeck?.entries.reduce((sum, e) => sum + e.qty, 0) ?? 0;
-  const targetSize = targetSizeOf(selectedFormat);
+  const targetSize = getMinDeckSize(selectedFormat);
   const maxCopies = MTG_FORMATS_BY_ID.get(selectedFormat)?.maxCopies ?? 4;
-
-  const deckLegality = useMemo(
-    () =>
-      activeDeck
-        ? validateDeckForFormat(activeDeck.entries, selectedFormat)
-        : validateDeckForFormat([], selectedFormat),
-    [activeDeck, selectedFormat]
-  );
-
-  // Booster-only collection: which cards in the active deck are not owned yet?
-  const deckOwnershipIssues = useMemo(() => {
-    if (!activeDeck) return [];
-    const owned = new Map(ownedCountByCardId);
-    for (const basic of BASIC_LAND_IDS) owned.set(basic, 999);
-    return getDeckOwnershipIssues(activeDeck.entries, owned);
-  }, [activeDeck, ownedCountByCardId]);
+  const issue = activeDeck ? getDeckFormatIssue(entries, selectedFormat, activeDeck.commanderCardId) : undefined;
 
   const toast = (msg: string) => {
     setStatusMsg(msg);
@@ -186,41 +194,26 @@ export default function DeckbuilderPage() {
   };
 
   const mutateEntry = (cardId: string, delta: number) => {
-    if (!activeDeck) return;
-    const card = CARDS_BY_ID.get(cardId);
-    if (!card) return;
-    const maxCopy = isBasicLandId(cardId) ? MAX_BASICS : maxCopies;
-    const existing = activeDeck.entries.find((e) => e.cardId === cardId);
-    const currentQty = existing?.qty ?? 0;
-    // Booster-only collection rule (career mode): basic lands are unlimited,
-    // everything else is capped by the copies the player actually owns.
-    if (careerMode && delta > 0 && !isBasicLandId(cardId)) {
-      const ownedQty = ownedCountByCardId.get(cardId) ?? 0;
-      if (currentQty >= ownedQty) {
-        toast(
-          `Você possui ${ownedQty} cópias de ${card.name}. Abra boosters para conseguir mais!`
-        );
-        return;
-      }
-    }
-    const ownedCap = !careerMode
-      ? maxCopy
-      : isBasicLandId(cardId)
-        ? maxCopy
-        : Math.min(maxCopy, ownedCountByCardId.get(cardId) ?? 0);
-    const cap = delta > 0 ? Math.min(maxCopy, ownedCap) : maxCopy;
-    const nextQty = Math.min(cap, Math.max(0, currentQty + delta));
-
+    if (!activeDeck || !CARDS_BY_ID.has(cardId)) return;
+    const currentQty = entries.find((e) => e.cardId === cardId)?.qty ?? 0;
+    const nextQty = Math.max(0, delta > 0 ? Math.max(currentQty, Math.min(limitOf(cardId), currentQty + delta)) : currentQty + delta);
     const nextEntries =
-      nextQty === 0
-        ? activeDeck.entries.filter((e) => e.cardId !== cardId)
-        : existing
-          ? activeDeck.entries.map((e) =>
-              e.cardId === cardId ? { ...e, qty: nextQty } : e
-            )
-          : [...activeDeck.entries, { cardId, qty: nextQty }];
-
+      currentQty > 0
+        ? entries.map((e) => (e.cardId === cardId ? { ...e, qty: nextQty } : e)).filter((e) => e.qty > 0)
+        : [...entries, { cardId, qty: nextQty }];
     saveDeck({ ...activeDeck, entries: nextEntries });
+  };
+
+  /** The commander leaves the 99; the previous one goes back to them. */
+  const chooseCommander = (cardId?: string) => {
+    if (!activeDeck) return;
+    const rest = cardId ? withoutCommander(entries, cardId) : entries;
+    saveDeck({
+      ...activeDeck,
+      commanderCardId: cardId,
+      entries: commander && commander.id !== cardId ? [...rest, { cardId: commander.id, qty: 1 }] : rest,
+    });
+    if (cardId) toast(`Comandante: ${CARDS_BY_ID.get(cardId)?.name}`);
   };
 
   const mutateSideboard = (cardIdOrName: string, delta: number, explicitCardId?: string) => {
@@ -244,22 +237,13 @@ export default function DeckbuilderPage() {
         r.name.toLowerCase() === matchName.toLowerCase()
     );
 
-    if (careerMode && delta > 0 && matchCardId && !isBasicLandId(matchCardId)) {
-      const ownedQty = ownedCountByCardId.get(matchCardId) ?? 0;
-      const mainQty =
-        activeDeck.entries.find((e) => e.cardId === matchCardId)?.qty ?? 0;
-      if (mainQty + (existing?.qty ?? 0) >= ownedQty) {
-        toast(
-          `Você possui ${ownedQty} cópias de ${matchName}. Abra boosters para conseguir mais!`
-        );
-        return;
-      }
+    // Copies in the deck and in the sideboard count together.
+    const inMain = entries.find((e) => e.cardId === matchCardId)?.qty ?? 0;
+    if (delta > 0 && inMain + (existing?.qty ?? 0) >= maxCopies) {
+      toast(`O deck e a reserva já têm as ${maxCopies} cópias de ${matchName}.`);
+      return;
     }
-
-    const nextQty = Math.min(
-      maxCopies,
-      Math.max(0, (existing?.qty ?? 0) + delta)
-    );
+    const nextQty = Math.max(0, (existing?.qty ?? 0) + delta);
     const nextSb =
       nextQty === 0
         ? curSb.filter((r) => r !== existing)
@@ -321,16 +305,6 @@ export default function DeckbuilderPage() {
     );
     if (!existingSb || existingSb.qty <= 0) return;
 
-    if (careerMode && !isBasicLandId(card.id)) {
-      const ownedQty = ownedCountByCardId.get(card.id) ?? 0;
-      if (ownedQty === 0) {
-        toast(
-          `${card.name} não está na sua coleção. Abra boosters para conseguir esta carta!`
-        );
-        return;
-      }
-    }
-
     const nextSb =
       existingSb.qty <= 1
         ? curSb.filter((r) => r !== existingSb)
@@ -348,48 +322,54 @@ export default function DeckbuilderPage() {
     toast(`${card.name} movida para o Deck Principal`);
   };
 
-  const addByName = (name: string) => {
-    if (!activeDeck) return;
-    const localMatch = officialCards.find(
-      (c) => c.name.toLowerCase() === name.toLowerCase()
-    );
-    if (localMatch) {
-      mutateEntry(localMatch.id, 1);
-      toast(`+1 ${localMatch.name}`);
+  const [addingName, setAddingName] = useState<string | null>(null);
+  const addByName = async (name: string) => {
+    if (!activeDeck || addingName) return;
+    setAddingName(name);
+    const known = officialCards.find((c) => c.name.toLowerCase() === name.split(' // ')[0].toLowerCase());
+    const card = known ?? (await fetchOfficialCards([name])).get(name);
+    setAddingName(null);
+    if (!card) {
+      toast(`Não consegui trazer ${name} agora. Tente de novo.`);
       return;
     }
-    if (careerMode) {
-      toast(
-        `"${name}" não está na sua coleção. Abra boosters para conseguir cartas!`
-      );
-      return;
-    }
-    const curRefs = activeDeck.externalRefs ?? [];
-    const ex = curRefs.find((r) => r.name.toLowerCase() === name.toLowerCase());
-    const nextRefs = ex
-      ? curRefs.map((r) =>
-          r.name.toLowerCase() === name.toLowerCase()
-            ? { ...r, qty: Math.min(4, r.qty + 1) }
-            : r
-        )
-      : [...curRefs, { name, qty: 1 }];
-    saveDeck({ ...activeDeck, externalRefs: nextRefs });
-    toast(`+1 ${name} (ref.)`);
+    const why = !isCardLegalInFormat(card.id, selectedFormat)
+      ? `${card.name} não vale em ${MTG_FORMATS_BY_ID.get(selectedFormat)?.shortLabel}.`
+      : commander && !fitsCommander(card.id, commander.id)
+        ? `${card.name} tem cor que o comandante não tem.`
+        : (entries.find((e) => e.cardId === card.id)?.qty ?? 0) >= limitOf(card.id)
+          ? `O deck já tem todas as cópias permitidas de ${card.name}.`
+          : undefined;
+    if (!why) mutateEntry(card.id, 1);
+    toast(why ?? `+1 ${card.name}`);
   };
 
-  const mutateRef = (name: string, delta: number) => {
-    if (!activeDeck) return;
-    if (careerMode && delta > 0) {
-      toast('Só com a sua coleção: abra boosters para conseguir essa carta.');
-      return;
+  /** Lists saved before the site could bring any card in kept the unknown ones as plain names. */
+  const bringRefs = async () => {
+    if (!activeDeck?.externalRefs?.length || addingName) return;
+    const refs = activeDeck.externalRefs;
+    setAddingName(refs[0].name);
+    const found = await fetchOfficialCards(refs.map((r) => r.name));
+    setAddingName(null);
+    const next = new Map(entries.map((e) => [e.cardId, e.qty]));
+    for (const ref of refs) {
+      const card = found.get(ref.name);
+      if (card) next.set(card.id, (next.get(card.id) ?? 0) + ref.qty);
     }
-    const nextRefs = (activeDeck.externalRefs ?? [])
-      .map((r) =>
-        r.name === name ? { ...r, qty: Math.min(4, r.qty + delta) } : r
-      )
-      .filter((r) => r.qty > 0);
-    saveDeck({ ...activeDeck, externalRefs: nextRefs });
+    saveDeck({
+      ...activeDeck,
+      entries: [...next].map(([cardId, qty]) => ({ cardId, qty })),
+      externalRefs: refs.filter((r) => !found.has(r.name)),
+    });
+    toast(found.size > 0 ? `${found.size} cartas entraram no deck.` : 'Não consegui trazer as cartas agora. Tente de novo.');
   };
+
+  const removeRef = (name: string) =>
+    activeDeck &&
+    saveDeck({
+      ...activeDeck,
+      externalRefs: (activeDeck.externalRefs ?? []).map((r) => (r.name === name ? { ...r, qty: r.qty - 1 } : r)).filter((r) => r.qty > 0),
+    });
 
   const runScryfallSearch = async () => {
     const q = cardSearch.trim();
@@ -435,7 +415,7 @@ export default function DeckbuilderPage() {
     setDoctorLoading(true);
     setDoctorError(false);
     try {
-      const { shape } = rateDeck(activeDeck.entries, targetSize);
+      const { shape } = rateDeck(entries, targetSize);
       const res = await fetch('/api/ai-deck-doctor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -446,7 +426,7 @@ export default function DeckbuilderPage() {
           landsCount: shape.lands,
           creaturesCount: shape.creatures,
           spellsCount: shape.spells,
-          deckLines: activeDeck.entries.map((e) => `${e.qty}x ${CARDS_BY_ID.get(e.cardId)?.name ?? e.cardId}`),
+          deckLines: entries.map((e) => `${e.qty}x ${CARDS_BY_ID.get(e.cardId)?.name ?? e.cardId}`),
           availablePoolNames: pool.filter((c) => c.type !== 'LAND').slice(0, 85).map((c) => c.name),
         }),
       });
@@ -461,16 +441,16 @@ export default function DeckbuilderPage() {
 
   const applyDoctor = () => {
     if (!activeDeck || !doctorResult) return;
-    let entries = [...activeDeck.entries];
+    let next = [...entries];
     let added = 0;
     for (const { cardName } of doctorResult.additions) {
       const card = pool.find((c) => c.name.toLowerCase() === cardName.toLowerCase());
-      const have = entries.find((e) => e.cardId === card?.id)?.qty ?? 0;
+      const have = next.find((e) => e.cardId === card?.id)?.qty ?? 0;
       if (!card || have >= limitOf(card.id)) continue;
       added += 1;
-      entries = have > 0 ? entries.map((e) => (e.cardId === card.id ? { ...e, qty: have + 1 } : e)) : [...entries, { cardId: card.id, qty: 1 }];
+      next = have > 0 ? next.map((e) => (e.cardId === card.id ? { ...e, qty: have + 1 } : e)) : [...next, { cardId: card.id, qty: 1 }];
     }
-    saveDeck({ ...activeDeck, entries });
+    saveDeck({ ...activeDeck, entries: next });
     setDoctorResult(null);
     toast(added > 0 ? `${added} cartas sugeridas entraram no deck.` : 'Nenhuma sugestão coube no deck.');
   };
@@ -479,7 +459,7 @@ export default function DeckbuilderPage() {
     const deck: DeckArchetype = {
       id: `deck-${Date.now().toString(36)}`,
       name: `Deck novo ${decks.length + 1}`,
-      format: selectedFormat,
+      format: MTG_FORMATS_BY_ID.get(selectedFormat)?.shortLabel ?? 'Padrão',
       era: 'Custom',
       tier: 'Custom',
       npcId: '',
@@ -490,17 +470,15 @@ export default function DeckbuilderPage() {
     toast('Deck novo criado. Escolha as cartas.');
   };
 
-  const limitOf = (cardId: string) =>
-    isBasicLandId(cardId)
-      ? MAX_BASICS
-      : careerMode
-        ? Math.min(maxCopies, ownedCountByCardId.get(cardId) ?? 0)
-        : maxCopies;
+  function limitOf(cardId: string): number {
+    if (isBasicLandId(cardId)) return MAX_BASICS;
+    return Math.max(0, maxCopies - (activeDeck?.sideboard?.find((r) => r.cardId === cardId)?.qty ?? 0));
+  }
 
-  const problems = new Map(deckLegality.violations.map((v) => [v.cardId, v.reasonPt]));
-  if (careerMode) {
-    for (const issue of deckOwnershipIssues) {
-      problems.set(issue.cardId, 'Você não tem todas as cópias desta carta.');
+  const problems = new Map(validateDeckForFormat(entries, selectedFormat).violations.map((v) => [v.cardId, v.reasonPt]));
+  if (commander) {
+    for (const { cardId } of entries) {
+      if (!fitsCommander(cardId, commander.id)) problems.set(cardId, 'Tem cor que o comandante não tem.');
     }
   }
   const sideboard = activeDeck?.sideboard ?? [];
@@ -560,29 +538,30 @@ export default function DeckbuilderPage() {
         <DeckEditor
           key={activeDeck.id}
           pool={pool}
-          entries={activeDeck.entries}
+          entries={entries}
+          commander={commander}
+          onRemoveCommander={() => chooseCommander(undefined)}
           targetSize={targetSize}
           limitOf={limitOf}
-          ownedOf={careerMode ? (id) => ownedCountByCardId.get(id) ?? 0 : undefined}
           onAdd={(id) => mutateEntry(id, 1)}
           onRemove={(id) => mutateEntry(id, -1)}
           onAutoLands={() => {
-            saveDeck({ ...activeDeck, entries: rebalanceBasicLands(activeDeck.entries, targetSize) });
+            saveDeck({ ...activeDeck, entries: rebalanceBasicLands(entries, targetSize) });
             toast('Terrenos acertados pelas cores do deck.');
           }}
           onSearchChange={(q) => {
             setCardSearch(q);
             if (!q) setScryfallResults([]);
           }}
-          onSearchEnter={() => !careerMode && void runScryfallSearch()}
-          emptyText="Sua coleção está vazia. Abra boosters ou libere todas as cartas para montar à vontade."
+          onSearchEnter={() => void runScryfallSearch()}
+          emptyText={onlyMine ? 'Você ainda não abriu cartas deste formato. Toque em "Todas as cartas" para montar à vontade.' : 'Nenhuma carta deste formato por aqui.'}
           warningOf={(id) => problems.get(id)}
           toolbar={
-            <div role="group" aria-label="Cartas liberadas" className="flex rounded-lg bg-panel-2 p-0.5 ring-1 ring-white/10">
+            <div role="group" aria-label="Cartas na lista" className="flex rounded-lg bg-panel-2 p-0.5 ring-1 ring-white/10">
               {(
                 [
-                  { id: 'CAREER', label: 'Minha coleção' },
                   { id: 'FULL', label: 'Todas as cartas' },
+                  { id: 'CAREER', label: 'Só as que tenho' },
                 ] as const
               ).map((m) => (
                 <button
@@ -601,19 +580,19 @@ export default function DeckbuilderPage() {
             </div>
           }
           poolExtras={
-            !careerMode && cardSearch.trim().length > 1 ? (
+            cardSearch.trim().length > 1 ? (
               <section aria-label="Busca no Scryfall" className="mb-5">
                 <div className="flex flex-wrap items-center gap-3">
                   <GameButton size="sm" disabled={searchingScryfall} onClick={() => void runScryfallSearch()}>
                     {searchingScryfall ? 'Buscando' : `Buscar "${cardSearch.trim()}" no Scryfall`}
                   </GameButton>
-                  <span className="text-[13px] text-slate-400">Cartas que o jogo não tem ficam anotadas no deck, mas não entram no duelo.</span>
+                  <span className="text-[13px] text-slate-400">Toque em qualquer carta oficial para pôr no deck.</span>
                 </div>
                 {scryfallResults.length > 0 && (
                   <ul className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-5 xl:grid-cols-7">
                     {scryfallResults.map((sc) => (
                       <li key={sc.id}>
-                        <button type="button" onClick={() => addByName(sc.name)} aria-label={`Pôr ${sc.name}`} className="block w-full overflow-hidden rounded-lg transition hover:-translate-y-1">
+                        <button type="button" disabled={Boolean(addingName)} onClick={() => void addByName(sc.name)} aria-label={`Pôr ${sc.name}`} className={`block w-full overflow-hidden rounded-lg transition hover:-translate-y-1 ${addingName === sc.name ? 'animate-pulse opacity-60' : ''}`}>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={sc.imageUrl} alt={sc.name} loading="lazy" className="w-full" />
                         </button>
@@ -641,7 +620,11 @@ export default function DeckbuilderPage() {
                     <option key={d.id} value={d.id}>{d.name}</option>
                   ))}
                 </select>
-                <select aria-label="Formato" value={selectedFormat} onChange={(e) => setSelectedFormat(e.target.value as MtgFormatId)} className="h-9 rounded-md bg-panel-2 px-2 text-sm text-slate-100 ring-1 ring-white/10">
+                <select aria-label="Formato" value={selectedFormat} onChange={(e) => {
+                  const id = e.target.value as MtgFormatId;
+                  setSelectedFormat(id);
+                  saveDeck({ ...activeDeck, format: MTG_FORMATS_BY_ID.get(id)?.shortLabel ?? activeDeck.format });
+                }} className="h-9 rounded-md bg-panel-2 px-2 text-sm text-slate-100 ring-1 ring-white/10">
                   {MTG_FORMATS.map((f) => (
                     <option key={f.id} value={f.id}>{f.shortLabel}</option>
                   ))}
@@ -652,23 +635,23 @@ export default function DeckbuilderPage() {
             </div>
           }
           deckTools={
-            problems.size > 0 ? (
-              <p className="rounded-lg bg-rose-950/50 px-3 py-2 text-[13px] text-rose-200">
-                {problems.size === 1 ? 'Uma carta não pode' : `${problems.size} cartas não podem`} ser usada{problems.size === 1 ? '' : 's'} assim. Elas estão com borda vermelha.
+            issue ? (
+              <p className={`rounded-lg px-3 py-2 text-[13px] leading-snug ${problems.size > 0 ? 'bg-rose-950/50 text-rose-200' : 'bg-amber-300/10 text-amber-100'}`}>
+                {issue}
+                {problems.size > 1 && ` Mais ${problems.size - 1} com borda vermelha na lista.`}
               </p>
-            ) : null
+            ) : (
+              <p className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-emerald-400/10 px-3 py-2 text-[13px] text-emerald-200">
+                Pronto para jogar em {MTG_FORMATS_BY_ID.get(selectedFormat)?.shortLabel}.
+                <Link href="/duel" className="font-semibold text-[#f2cf84] hover:text-white">Levar ao duelo</Link>
+              </p>
+            )
           }
           rowActions={(card) => (
             <>
-              {selectedFormat === 'COMMANDER' && isLegalCommanderCard(card.id) && !getCardBanInfo(card.id).bannedInCommander && (
-                <StepButton
-                  label={activeDeck.commanderCardId === card.id ? `${card.name} é o comandante` : `Fazer de ${card.name} o comandante`}
-                  onClick={() => {
-                    setActiveDeckCommander(card.id);
-                    toast(`Comandante: ${card.name}`);
-                  }}
-                >
-                  <Crown className={`h-4 w-4 ${activeDeck.commanderCardId === card.id ? 'fill-[#f2cf84] text-[#f2cf84]' : ''}`} />
+              {isCommander && isLegalCommanderCard(card.id) && (
+                <StepButton label={`Fazer de ${card.name} o comandante`} onClick={() => chooseCommander(card.id)}>
+                  <Crown className="h-4 w-4" />
                 </StepButton>
               )}
               <StepButton label={`Mandar ${card.name} para a reserva`} disabled={sideCount >= 15} onClick={() => moveMainToSideboard(card.id)}>
@@ -677,17 +660,17 @@ export default function DeckbuilderPage() {
             </>
           )}
           inspectorExtra={(card) =>
-            isBasicLandId(card.id) ? null : (
+            isBasicLandId(card.id) || card.id === commander?.id ? null : isCommander ? (
+              isLegalCommanderCard(card.id) ? (
+                <GameButton onClick={() => chooseCommander(card.id)}><Crown className="h-4 w-4" /> Fazer comandante</GameButton>
+              ) : null
+            ) : (
               <GameButton disabled={sideCount >= 15} onClick={() => mutateSideboard(card.id, 1, card.id)}>Pôr na reserva</GameButton>
             )
           }
           deckExtras={
             <>
-              {selectedFormat === 'COMMANDER' && (
-                <p className="text-[13px] text-slate-300">
-                  Comandante: <strong className="text-[#f2cf84]">{CARDS_BY_ID.get(activeDeck.commanderCardId ?? '')?.name ?? 'escolha pela coroa na lista'}</strong>
-                </p>
-              )}
+              {(!isCommander || sideboard.length > 0) && (
               <div>
                 <h3 className="mb-1.5 flex justify-between text-[13px] font-semibold text-slate-300">
                   Reserva (sideboard) <span className="tabular-nums">{sideCount}/15</span>
@@ -717,13 +700,16 @@ export default function DeckbuilderPage() {
                   </ul>
                 )}
               </div>
+              )}
               {refs.length > 0 && (
                 <div>
-                  <h3 className="text-[13px] font-semibold text-slate-300">Anotadas, fora do jogo</h3>
-                  <p className="mb-1.5 text-[13px] text-slate-500">O jogo ainda não tem estas cartas, então elas não entram no duelo.</p>
+                  <h3 className="text-[13px] font-semibold text-slate-300">Cartas ainda só pelo nome</h3>
+                  <button type="button" disabled={Boolean(addingName)} onClick={() => void bringRefs()} className="mb-1.5 text-[13px] font-semibold text-[#f2cf84] hover:text-white disabled:opacity-60">
+                    {addingName ? 'Buscando as cartas' : 'Trazer para o deck'}
+                  </button>
                   <ul className="space-y-1">
                     {refs.map((r) => (
-                      <NameRow key={r.name} name={r.name} qty={r.qty} onRemove={() => mutateRef(r.name, -1)} />
+                      <NameRow key={r.name} name={r.name} qty={r.qty} onRemove={() => removeRef(r.name)} />
                     ))}
                   </ul>
                 </div>
@@ -745,9 +731,10 @@ export default function DeckbuilderPage() {
             aria-label="Buscar deck pronto"
             className="h-11 w-full max-w-md rounded-lg bg-panel-2 px-4 text-[15px] text-white ring-1 ring-white/10 outline-none placeholder:text-slate-500 focus:ring-[#f2cf84]"
           />
-          <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {filteredArchetypes.map((arch) => {
-              const rating = rateDeck(arch.entries);
+              const playable = getPlayableArchetype(arch);
+              const rating = rateDeck(playable.entries);
               return (
                 <li key={arch.id} className="flex items-center gap-4 mtg-frame p-4">
                   <span className="w-9 text-center font-display text-2xl font-extrabold tabular-nums text-[#f2cf84]" title="Força do deck">{rating.overall}</span>
@@ -757,12 +744,12 @@ export default function DeckbuilderPage() {
                       {rating.shape.colors.map((c) => (
                         <MtgManaIcon key={c} color={c} size="sm" />
                       ))}
-                      {arch.format}
+                      {MTG_FORMATS_BY_ID.get(playable.formatId)?.shortLabel}
                     </p>
                   </div>
                   <GameButton
                     onClick={() => {
-                      const res = cloneArchetypeToDeck(arch.id, true);
+                      const res = cloneArchetypeToDeck(arch.id);
                       if (!res.ok || !res.deck) return;
                       playSfx('QUEST_CLAIM');
                       selectActiveDeck(res.deck.id);

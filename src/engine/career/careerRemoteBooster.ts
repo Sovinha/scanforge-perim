@@ -1,5 +1,6 @@
 'use client';
 
+import { isStandardSet } from '../banlist';
 import { classifyCardSupport, isCardSupportedForCareer } from '../cardAudit';
 import { CARDS_BY_ID } from '../catalog';
 import {
@@ -24,6 +25,8 @@ import { careerRandom } from './careerRng';
 export interface EditionBoosterPreparation {
   ok: boolean;
   error?: string;
+  /** The edition was reached, but has too few cards of the player's format. */
+  tooFew?: boolean;
   /** The exact cards of the pack, all from the chosen edition. */
   pack: CareerPackCard[];
 }
@@ -41,9 +44,9 @@ const MAX_RESOLVE_ROUNDS = 5;
 
 const keyOf = (name: string) => name.trim().toLowerCase();
 
-function isPlayable(cardId: string, formatId: MtgFormatId): boolean {
+function isPlayable(cardId: string, formatId: MtgFormatId | null): boolean {
   const card = CARDS_BY_ID.get(cardId);
-  if (!card || !isCardLegalInFormat(cardId, formatId)) return false;
+  if (!card || (formatId && !isCardLegalInFormat(cardId, formatId))) return false;
   // Downloaded cards have no local manifest entry to audit, so only rules coverage counts.
   return getDynamicCardRecord(cardId)
     ? classifyCardSupport(card).status !== 'UNSUPPORTED'
@@ -53,11 +56,26 @@ function isPlayable(cardId: string, formatId: MtgFormatId): boolean {
 /**
  * Builds a booster with the real recipe of the chosen edition, drawn from its
  * full card list. Cards the engine cannot play or the format forbids are
- * swapped for others of the same rarity. Nothing is charged here.
+ * swapped for others of the same rarity; an edition from outside the format
+ * opens with its own cards, for the album and the market. Nothing is charged here.
  */
 export async function prepareEditionBooster(
   setCode: string,
   request: EditionBoosterRequest
+): Promise<EditionBoosterPreparation> {
+  const outside = request.formatId === 'STANDARD' && !isStandardSet(setCode);
+  if (!outside) {
+    const strict = await rollEditionPack(setCode, request, request.formatId);
+    if (!strict.tooFew) return strict;
+  }
+  return rollEditionPack(setCode, request, null);
+}
+
+async function rollEditionPack(
+  setCode: string,
+  request: EditionBoosterRequest,
+  /** Null: any card of the edition the engine can play. */
+  legalIn: MtgFormatId | null
 ): Promise<EditionBoosterPreparation> {
   const fail = (error: string): EditionBoosterPreparation => ({ ok: false, error, pack: [] });
   const entry = getCareerEdition(setCode);
@@ -90,7 +108,7 @@ export async function prepareEditionBooster(
         ? card.localCardId
         : resolveDynamicAliasCard(card.name)?.id;
     if (localId === undefined) return undefined;
-    const usable = isPlayable(localId, request.formatId) ? localId : null;
+    const usable = isPlayable(localId, legalIn) ? localId : null;
     known.set(key, usable);
     return usable;
   };
@@ -117,7 +135,7 @@ export async function prepareEditionBooster(
         if (rec) downloaded.set(rec.card.id, rec);
         known.set(
           keyOf(name),
-          rec && isPlayable(rec.card.id, request.formatId) ? rec.card.id : null
+          rec && isPlayable(rec.card.id, legalIn) ? rec.card.id : null
         );
       }
       return true;
@@ -160,9 +178,11 @@ export async function prepareEditionBooster(
 
     if (missing.size === 0) {
       if (pack.length < slots.length) {
-        return fail(
-          `${entry.name} não tem cartas suficientes no seu formato. Escolha outra edição; nada foi cobrado.`
-        );
+        unregisterDynamicCards([...downloaded.keys()]);
+        return {
+          ...fail(`${entry.name} não tem cartas suficientes para um booster. Escolha outra edição; nada foi cobrado.`),
+          tooFew: true,
+        };
       }
       // Persist only what the player actually receives.
       const received = pack

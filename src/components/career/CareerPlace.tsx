@@ -38,6 +38,7 @@ import { BossPoster, EventPoster } from './CareerHub';
 import { CareerDialog } from './CareerDialog';
 import { CupPoster, SeasonGoals } from './CareerSeason';
 import { CareerTrades } from './CareerTrades';
+import { RiftPoster } from './RiftPoster';
 import { WeeklyBoard } from './WeeklyBoard';
 import { Gold, ProgressBar, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
 
@@ -164,6 +165,9 @@ function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTab }: Career
         <CupPoster save={save} onStart={onStartEvent} />
         {rival && <BossPoster save={save} event={rival} onStart={() => onStartEvent(rival.id)} />}
         {posters(['DUEL_1V1'])}
+        <div className="lg:col-span-3">
+          <RiftPoster save={save} onStart={onStartEvent} />
+        </div>
       </div>
     );
   }

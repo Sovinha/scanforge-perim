@@ -84,6 +84,12 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
           </li>
         )}
         {result.trophy && <li className="text-[#f2cf84]">Troféu: {result.trophy.label}</li>}
+        {result.rift && (
+          <li className="text-[#f2cf84]">
+            Andar {result.rift.floor} da Porta da Torre vencido
+            {result.rift.boosters > 0 && `: ${result.rift.boosters === 1 ? '1 booster grátis' : `${result.rift.boosters} boosters grátis`} na aba Boosters`}
+          </li>
+        )}
         {result.bossEdition && (
           <li className="text-sky-200">Primeira vitória sobre este chefe: booster de {getCareerEdition(result.bossEdition)?.name ?? 'edição'} na aba Boosters</li>
         )}

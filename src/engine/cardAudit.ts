@@ -2,6 +2,7 @@ import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardEffectProfile, getUncoveredEffectClauses } from './cardEffects';
 import { getFullOracleText } from './oracleEffects';
+import { isBuiltInCard } from './dynamicCards';
 import { isOfficialMtgCard } from './scryfallArt';
 import type { CardDef } from './types';
 
@@ -183,6 +184,8 @@ function normalizeColors(colors: readonly string[]): string {
  * have no canonical counterpart.
  */
 export function auditCardData(card: CardDef): CardDataDivergence[] {
+  // The Standard cards that ship with the site come straight from Scryfall.
+  if (isBuiltInCard(card.id)) return [];
   const canonical = getCanonicalCardData(card.id);
   if (!canonical) {
     if (isOfficialMtgCard(card.id)) {

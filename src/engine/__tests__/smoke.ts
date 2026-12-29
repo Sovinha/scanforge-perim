@@ -22,6 +22,7 @@ import {
   arenaPassTurn,
   arenaPlayLand,
   arenaResolveCombat,
+  arenaResolveTopOfStack,
   createArenaDuel,
   createStoryArenaDuel,
   emptyCounters,
@@ -330,13 +331,12 @@ function runSmokeTests() {
     assert.equal(mState.seatOrder.length, expectedSeats, `${fmt} deve ter ${expectedSeats} jogadores`);
 
     if (diff === 6) {
-      assert.ok(mState.seats.AI_1.life >= 36, '6★ deve iniciar com 36+ HP');
-      assert.equal(mState.seats.AI_1.creatureAuraBonus, 1, '6★ deve conceder +1/+1 Ômega');
-      assert.equal(mState.seats.AI_1.extraDrawPerTurn, 1, '6★ deve conceder compra dupla');
-      assert.ok(
-        mState.seats.AI_1.battlefield.some((p) => p.cardId === 'sol-ring'),
-        '6★ deve iniciar com Sol Ring em campo'
-      );
+      // Official rules: the hardest rival plays better, but sits down with nothing extra.
+      const omega = mState.seats.AI_1;
+      assert.equal(omega.life, mState.seats.PLAYER.life, '6★ começa com a mesma vida do jogador');
+      assert.equal(omega.creatureAuraBonus, 0, '6★ não ganha bônus nas criaturas');
+      assert.equal(omega.extraDrawPerTurn, 0, '6★ não compra cartas a mais');
+      assert.equal(omega.battlefield.length, 0, '6★ começa sem nada em campo');
     }
 
     // Play 1 land, auto-tap, pass to AI seats (Ally + Enemies) and cycle back to PLAYER
@@ -415,27 +415,35 @@ function runSmokeTests() {
   assert.equal(storyMatch.coinFlip.status, 'DONE');
   assert.equal(storyMatch.activeSeatId, 'PLAYER');
 
-  // Cast Gideon Blackblade -> ETB Shield Counter (1) & Loyalty Counter (4) + Automatic Trigger
+  // Cast Gideon Blackblade from the hand: official rules bring 4 loyalty and no command zone
   storyMatch = {
     ...storyMatch,
     seats: {
       ...storyMatch.seats,
       PLAYER: {
         ...storyMatch.seats.PLAYER,
+        hand: ['gideon-blackblade#story'],
         manaPool: { ...storyMatch.seats.PLAYER.manaPool, W: 3 },
       },
     },
   };
-  storyMatch = arenaCastCommander(storyMatch, 'PLAYER');
+  assert.equal(storyMatch.seats.PLAYER.commanderInZone, false, 'História não usa zona de comando');
+  storyMatch = arenaCastSpell(storyMatch, 'PLAYER', 'gideon-blackblade#story');
   const gideonPerm = storyMatch.seats.PLAYER.battlefield.find(
     (p) => p.cardId === 'gideon-blackblade'
   );
   assert.ok(gideonPerm, 'Gideon deve entrar no campo de batalha');
-  assert.equal(gideonPerm.counters.shield, 1, 'Gideon deve entrar com 1 marcador de Escudo');
+  assert.equal(gideonPerm.counters.shield, 0, 'Gideon oficial entra sem marcador de Escudo');
   assert.equal(gideonPerm.counters.loyalty, 4, 'Gideon deve entrar com 4 marcadores de Lealdade');
   assert.ok(storyMatch.recentTriggers.length >= 1, 'Trigger ETB automático deve ser registrado');
 
-  // Test Shield Counter automatically saving Gideon from Fatal Push!
+  // A shield counter (a real Magic counter) replaces one destruction; Gideon himself is indestructible on his turn.
+  storyMatch.seats.PLAYER.battlefield.push({
+    ...gideonPerm,
+    instanceId: 'lions_shield',
+    cardId: 'savannah-lions',
+    counters: { ...gideonPerm.counters, shield: 1, loyalty: 0 },
+  });
   storyMatch = {
     ...storyMatch,
     seats: {
@@ -449,13 +457,13 @@ function runSmokeTests() {
   };
   storyMatch = arenaCastSpell(storyMatch, 'AI_1', 'fatal-push#test1', {
     seatId: 'PLAYER',
-    permanentId: gideonPerm.instanceId,
+    permanentId: 'lions_shield',
   });
-  const gideonAfter = storyMatch.seats.PLAYER.battlefield.find(
-    (p) => p.instanceId === gideonPerm.instanceId
+  const shielded = storyMatch.seats.PLAYER.battlefield.find(
+    (p) => p.instanceId === 'lions_shield'
   );
-  assert.ok(gideonAfter, 'Marcador de Escudo deve salvar Gideon da destruição');
-  assert.equal(gideonAfter.counters.shield, 0, 'Marcador de Escudo deve ser consumido');
+  assert.ok(shielded, 'Marcador de Escudo deve salvar a criatura da destruição');
+  assert.equal(shielded.counters.shield, 0, 'Marcador de Escudo deve ser consumido');
 
   console.log('✔ Campanha Guerra da Centelha (7 Capítulos), Cara ou Coroa, Marcadores & Triggers Automáticos OK');
 
@@ -550,6 +558,8 @@ function runSmokeTests() {
   autoMatch = arenaCastCommanderSmart(autoMatch, 'PLAYER');
   assert.equal(autoMatch.seats.PLAYER.commanderInZone, false);
   assert.equal(autoMatch.seats.PLAYER.commanderTax, 4);
+  // The commander is a spell: it waits on the stack before it enters.
+  autoMatch = arenaResolveTopOfStack(autoMatch);
 
   // CombatEvent queue with Shield absorbing lethal damage + Commander Damage + previewCombatOutcome
   let fxDuel: ArenaDuelState = {
@@ -594,7 +604,7 @@ function runSmokeTests() {
   assert.equal(
     outcomeMap[gideonOnBoard.instanceId]?.outcome,
     'SURVIVES',
-    'previewCombatOutcome deve indicar SURVIVES quando Escudo salva Gideon'
+    'previewCombatOutcome deve indicar SURVIVES para Gideon indestrutível'
   );
 
   fxDuel = arenaDeclareAttackers(fxDuel, [gideonOnBoard.instanceId], 'AI_1');
@@ -603,8 +613,8 @@ function runSmokeTests() {
   ]);
   fxDuel = arenaResolveCombat(fxDuel);
   assert.ok(
-    fxDuel.eventQueue.some((e) => e.type === 'SHIELD_ABSORB'),
-    'Fila CombatEvent deve emitir SHIELD_ABSORB quando Escudo absorve dano letal'
+    fxDuel.seats.PLAYER.battlefield.some((p) => p.instanceId === gideonOnBoard.instanceId),
+    'Gideon é indestrutível no próprio turno e sobrevive ao combate'
   );
 
   // Unblocked Commander attack -> CMD_DAMAGE event

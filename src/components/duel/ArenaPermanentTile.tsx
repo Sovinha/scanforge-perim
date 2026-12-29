@@ -33,6 +33,7 @@ import {
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { getTokenArtUrl } from '@/engine/tokenArt';
 import type { CardDef, ManaColor } from '@/engine/types';
+import { LoyaltyBadge, LoyaltyCost, isUltimateCost } from './LoyaltyUi';
 import { ManaText } from './ManaText';
 import { MtgManaIcon } from './MtgManaIcon';
 
@@ -123,7 +124,7 @@ export interface ArenaPermanentTileProps {
   abilityPill?: { text: string; tone: string } | null;
   loyaltyQuickActions?: Array<{
     mode: string;
-    costLabel: string;
+    costDelta: number;
     canPay: boolean;
     title: string;
     onActivate: () => void;
@@ -238,15 +239,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
     perm.tempKeywords?.some((k) => k.toLowerCase() === 'hexproof')
   );
 
-  // Planeswalker ultimate readiness (costLabel <= -6 and canPay)
-  const hasReadyUltimate = Boolean(
-    loyaltyQuickActions &&
-      loyaltyQuickActions.some((act) => {
-        const isPlus = act.costLabel.startsWith('+');
-        const absCost = Math.abs(Number.parseInt(act.costLabel, 10) || 0);
-        return !isPlus && absCost >= 6 && act.canPay;
-      })
-  );
+  const hasReadyUltimate = Boolean(loyaltyQuickActions?.some((act) => act.canPay && isUltimateCost(act.costDelta)));
 
   const pointsUp = facesUp ?? !isEnemy;
 
@@ -271,7 +264,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               : isFxHighlighted
                 ? 'ring-2 ring-[#d6a954] shadow-[0_0_20px_rgba(214,169,84,0.85)]'
                 : hasReadyUltimate
-                  ? 'ring-2 ring-fuchsia-400 shadow-[0_0_22px_rgba(232,121,249,0.9)] animate-pulse'
+                  ? 'ring-2 ring-[#ffb35c] shadow-[0_0_24px_rgba(255,140,50,0.9)]'
+                  : hasLoyaltyActions
+                    ? 'ring-2 ring-[#f2cf84] shadow-[0_0_16px_rgba(242,207,132,0.6)]'
                   : showAbilityPill
                     ? 'ring-2 ring-[#5ec2e6] shadow-[0_0_16px_rgba(94,194,230,0.7)]'
                     : canTapMana
@@ -521,20 +516,11 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
           {/* Bottom-Right Crisp P/T Box or Authentic MTG Arena Planeswalker Loyalty Shield */}
           {isPlaneswalker && loyaltyCounters > 0 && isNonCreaturePw ? (
-            <div
-              title={`Lealdade: ${loyaltyCounters}`}
-              className="pointer-events-none absolute bottom-1 right-1 z-20 flex flex-col items-center"
-            >
-              <span
-                className={`flex h-7 w-7 items-center justify-center rounded-[42%_42%_50%_50%/34%_34%_72%_72%] border-2 font-display text-[13px] font-black leading-none text-white shadow-[0_3px_10px_rgba(0,0,0,0.85)] tabular-nums ${
-                  hasReadyUltimate
-                    ? 'animate-pulse border-amber-200 bg-gradient-to-b from-amber-400 via-rose-600 to-rose-950 ring-2 ring-amber-300/80'
-                    : 'border-amber-200/90 bg-gradient-to-b from-rose-600 via-rose-800 to-[#1a0308]'
-                }`}
-              >
-                {loyaltyCounters}
+            hasLoyaltyActions && (
+              <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/80 py-1 pl-1.5 pr-8 text-left font-display text-[12px] font-bold leading-none text-[#f2cf84]">
+                Usar
               </span>
-            </div>
+            )
           ) : (
             isCreature && (
               <div
@@ -559,6 +545,10 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           )}
         </div>
       </div>
+
+      {isNonCreaturePw && loyaltyCounters > 0 && (
+        <LoyaltyBadge value={loyaltyCounters} ready={hasLoyaltyActions} ultimate={hasReadyUltimate} />
+      )}
 
       {/* Top-Right Active Counter Pills (+1/+1, -1/-1, Shield, Charge, Loyalty when also creature) */}
       {(plusCounters > 0 ||
@@ -705,44 +695,25 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         </span>
       )}
 
-      {/* MTG Arena style Planeswalker Loyalty Buttons: compact vertical stack on the
-          left edge (hover-reveal on desktop, always visible on touch/ultimate ready).
-          Never overlaps the bottom-right loyalty shield. */}
+      {/* Shortcut for a mouse; on a touch screen the tap opens the full sheet. */}
       {hasLoyaltyActions && (
         <div
-          className={`absolute left-1 top-1/2 z-30 flex -translate-y-1/2 flex-col items-center gap-1 transition-opacity duration-150 ${
-            hasReadyUltimate
-              ? 'opacity-100'
-              : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100 max-sm:opacity-100'
-          }`}
+          className="absolute -left-2 top-1/2 z-30 hidden -translate-y-1/2 flex-col items-center gap-1 opacity-0 transition-opacity duration-150 focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:flex"
           onClick={(e) => e.stopPropagation()}
         >
-          {loyaltyQuickActions!.map((act) => {
-            const isPlus = act.costLabel.startsWith('+');
-            const absCost = Math.abs(Number.parseInt(act.costLabel, 10) || 0);
-            const isUltReady = !isPlus && absCost >= 6 && act.canPay;
-            return (
-              <button
-                key={act.costLabel}
-                type="button"
-                title={isUltReady ? `⭐ ULTIMATE PRONTO! ${act.title}` : act.title}
-                disabled={!act.canPay}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  act.onActivate();
-                }}
-                className={`min-h-[26px] min-w-[30px] rounded-lg border px-1.5 py-0.5 font-display text-[11px] font-black leading-none shadow-[0_3px_8px_rgba(0,0,0,0.8)] transition-transform duration-150 ease-out hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 touch-manipulation ${
-                  isPlus
-                    ? 'border-emerald-200/90 bg-gradient-to-b from-emerald-500 to-emerald-800 text-white'
-                    : isUltReady
-                      ? 'animate-pulse border-amber-200 bg-gradient-to-b from-amber-400 to-rose-600 text-[#0a0d13] ring-2 ring-amber-300'
-                      : 'border-rose-200/90 bg-gradient-to-b from-rose-500 to-rose-800 text-white'
-                }`}
-              >
-                {isUltReady ? `★${act.costLabel}` : act.costLabel}
-              </button>
-            );
-          })}
+          {loyaltyQuickActions!.map((act) => (
+            <button
+              key={act.mode}
+              type="button"
+              title={act.title}
+              aria-label={act.title}
+              disabled={!act.canPay}
+              onClick={act.onActivate}
+              className="transition-transform duration-150 ease-out hover:scale-110 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <LoyaltyCost costDelta={act.costDelta} />
+            </button>
+          ))}
         </div>
       )}
 

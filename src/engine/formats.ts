@@ -1,12 +1,15 @@
-import { getCardBanInfo } from './banlist';
+import { isCardBannedInFormat, isOfficiallyLegal } from './banlist';
 import { isCardGloballySupported } from './cardAudit';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
+import { bodyValue, fillDeckPlan, fitToPower, scalePlan, type DeckPlan } from './career/careerDeckPlan';
+import { getCardPower, getDeckShape, splitBasicLands } from './deckRating';
 import {
-  ALL_LEGENDARY_CARD_IDS,
-  isPlaneswalkerCard,
+  getCardColorIdentity,
+  isLegalCommanderCard as checkCommanderCard,
+  validateCommanderDeckOfficial,
 } from './officialMtgRules';
 import { isOfficialMtgCard } from './scryfallArt';
-import type { CardDef, DeckEntry, ManaColor } from './types';
+import type { CardDef, DeckArchetype, DeckEntry, ManaColor } from './types';
 
 export type MtgFormatId =
   | 'STANDARD'
@@ -38,7 +41,7 @@ export const MTG_FORMATS: ReadonlyArray<MtgFormatDef> = [
     commonsOnly: false,
     hasCommanderZone: false,
     badgeClass: 'border-sky-400/55 bg-sky-950/70 text-sky-200',
-    rulesSummary: '20 HP · Até 4 cópias por carta · Formato oficial do Modo História.',
+    rulesSummary: '20 de vida · 60 cartas · Até 4 cópias · Só coleções atuais.',
   },
   {
     id: 'PAUPER',
@@ -49,7 +52,7 @@ export const MTG_FORMATS: ReadonlyArray<MtgFormatDef> = [
     commonsOnly: true,
     hasCommanderZone: false,
     badgeClass: 'border-slate-400/55 bg-slate-900/80 text-slate-200',
-    rulesSummary: '20 HP · Somente cartas Comuns · Até 4 cópias por carta.',
+    rulesSummary: '20 de vida · 60 cartas · Só cartas que já saíram como comuns · Até 4 cópias.',
   },
   {
     id: 'COMMANDER',
@@ -60,7 +63,7 @@ export const MTG_FORMATS: ReadonlyArray<MtgFormatDef> = [
     commonsOnly: false,
     hasCommanderZone: true,
     badgeClass: 'border-[#e8be6c]/65 bg-[#2e2310]/85 text-[#f6dc9c]',
-    rulesSummary: '40 HP · Singleton (1 cópia) · Zona de Comando · Banlist EDH.',
+    rulesSummary: '40 de vida · 100 cartas com o comandante · 1 cópia de cada.',
   },
   {
     id: 'MODERN',
@@ -71,7 +74,7 @@ export const MTG_FORMATS: ReadonlyArray<MtgFormatDef> = [
     commonsOnly: false,
     hasCommanderZone: false,
     badgeClass: 'border-emerald-400/55 bg-emerald-950/70 text-emerald-200',
-    rulesSummary: '20 HP · Até 4 cópias por carta · Banlist Modern.',
+    rulesSummary: '20 de vida · 60 cartas · Até 4 cópias · Coleções a partir de 2003.',
   },
   {
     id: 'LEGACY',
@@ -82,101 +85,87 @@ export const MTG_FORMATS: ReadonlyArray<MtgFormatDef> = [
     commonsOnly: false,
     hasCommanderZone: false,
     badgeClass: 'border-purple-400/55 bg-purple-950/70 text-purple-200',
-    rulesSummary: '20 HP · Até 4 cópias por carta · Banlist Legacy.',
-  },
-  {
-    id: 'CASUAL',
-    label: 'Livre (Perim)',
-    shortLabel: 'Livre',
-    startingLife: 40,
-    maxCopies: 4,
-    commonsOnly: false,
-    hasCommanderZone: true,
-    badgeClass: 'border-amber-400/50 bg-amber-950/60 text-amber-200',
-    rulesSummary: 'Sem restrição de banlist ou raridade.',
+    rulesSummary: '20 de vida · 60 cartas · Até 4 cópias · Quase todas as coleções.',
   },
 ];
 
-export const MTG_FORMATS_BY_ID: ReadonlyMap<MtgFormatId, MtgFormatDef> = new Map(
-  MTG_FORMATS.map((f) => [f.id, f])
-);
-
-const BASIC_LAND_IDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
-
-const BASIC_LAND_BY_COLOR: Record<Exclude<ManaColor, 'C'>, string> = {
-  W: 'plains',
-  U: 'island',
-  B: 'swamp',
-  R: 'mountain',
-  G: 'forest',
+/** Decks built from the packs just opened (draft): any number of copies, 40 cards, no banlist. */
+export const LIMITED_FORMAT: MtgFormatDef = {
+  id: 'CASUAL',
+  label: 'Limitado (draft)',
+  shortLabel: 'Limitado',
+  startingLife: 20,
+  maxCopies: 99,
+  commonsOnly: false,
+  hasCommanderZone: false,
+  badgeClass: 'border-amber-400/50 bg-amber-950/60 text-amber-200',
+  rulesSummary: '20 de vida · 40 cartas · Só o que saiu nos seus boosters.',
 };
 
-/** Non-Standard Legacy/Vintage/Modern staples that NPCs & Standard decks must not use in Standard */
-const NON_STANDARD_STAPLE_IDS = new Set<string>([
-  'black-lotus-relic',
-  'mana-crypt-relic',
-  'sol-ring',
-  'mox-opal',
-  'brainstorm',
-  'dark-ritual',
-  'swords-to-plowshares',
-  'counterspell',
-  'path-to-exile',
-  'lightning-bolt',
-  'cranial-plating',
-  'chain-lightning',
-  'lava-spike',
-  'thoughtseize',
-  'tarmogoyf',
-  'snapcaster-mage',
-  'demonic-tutor',
-  'rhystic-study',
-  'cyclonic-rift',
-  'primeval-titan',
-  'fury-incarnation',
-  'ragavan-nimble-pilferer',
-  'birds-of-paradise',
-  'wurmcoil-engine',
-  'craterhoof-behemoth',
-  'grave-titan',
-  'sun-titan-warden',
-  'urza-lord-high-artificer',
-]);
+export const MTG_FORMATS_BY_ID: ReadonlyMap<MtgFormatId, MtgFormatDef> = new Map(
+  [...MTG_FORMATS, LIMITED_FORMAT].map((f) => [f.id, f])
+);
 
-/** Legacy/Vintage-only cards that are not legal in Modern */
-const NON_MODERN_LEGACY_IDS = new Set<string>([
-  'black-lotus-relic',
-  'mana-crypt-relic',
-  'sol-ring',
-  'brainstorm',
-  'dark-ritual',
-  'swords-to-plowshares',
-  'demonic-tutor',
-  'chain-lightning',
-  'rhystic-study',
-  'cyclonic-rift',
-]);
+/** Smallest main deck of the format, without the commander. */
+export function getMinDeckSize(formatId: MtgFormatId): number {
+  return formatId === 'COMMANDER' ? 99 : formatId === 'CASUAL' ? 40 : 60;
+}
 
-/** Vintage-only cards not legal in Legacy */
-const NON_LEGACY_VINTAGE_IDS = new Set<string>([
-  'black-lotus-relic',
-  'mana-crypt-relic',
-  'sol-ring',
-]);
+/** The deck without its commander, which some lists count among the 100 cards. */
+export function withoutCommander(entries: ReadonlyArray<DeckEntry>, commanderCardId?: string | null): DeckEntry[] {
+  return entries
+    .map((e) => (e.cardId === commanderCardId ? { ...e, qty: e.qty - 1 } : e))
+    .filter((e) => e.qty > 0);
+}
 
-/** Official Pauper banlist (cards unavailable in Pauper despite common/legacy status) */
-const PAUPER_BANLIST_IDS = new Set<string>([
-  'black-lotus-relic',
-  'mana-crypt-relic',
-  'sol-ring',
-  'brainstorm',
-  'dark-ritual',
-  'swords-to-plowshares',
-  'chain-lightning',
-  'rhystic-study',
-  'cyclonic-rift',
-  'demonic-tutor',
-]);
+/** What is wrong with the number of cards, in Portuguese; undefined when it is fine. */
+export function getDeckSizeIssue(
+  entries: ReadonlyArray<DeckEntry>,
+  formatId: MtgFormatId,
+  commanderCardId?: string | null
+): string | undefined {
+  const isCommander = formatId === 'COMMANDER';
+  const size = (isCommander ? withoutCommander(entries, commanderCardId) : entries).reduce((sum, e) => sum + e.qty, 0);
+  const min = getMinDeckSize(formatId);
+  const missing = min - size;
+  if (missing > 0) {
+    return `${missing === 1 ? 'Falta 1 carta' : `Faltam ${missing} cartas`}: o deck precisa de ${isCommander ? '100 com o comandante' : min}.`;
+  }
+  if (isCommander && missing < 0) {
+    return `${missing === -1 ? 'Sobra 1 carta' : `Sobram ${-missing} cartas`}: são 100 com o comandante.`;
+  }
+  return undefined;
+}
+
+/** The format a list was most likely built for. */
+export function guessDeckFormat(entries: DeckEntry[], commanderCardId?: string | null): MtgFormatId {
+  if (commanderCardId || entries.reduce((sum, e) => sum + e.qty, 0) >= 99) return 'COMMANDER';
+  return (['STANDARD', 'MODERN', 'LEGACY'] as const).find((id) => validateDeckForFormat(entries, id).legal) ?? 'LEGACY';
+}
+
+/** Whether every colour of the card is in the commander's identity. */
+export function fitsCommander(cardId: string, commanderCardId: string): boolean {
+  const card = CARDS_BY_ID.get(cardId);
+  const commander = CARDS_BY_ID.get(commanderCardId);
+  return !card || !commander || isWithinColorIdentity(card, getCardIdentityColors(commander));
+}
+
+/** First reason a complete deck cannot be played in the format; undefined when it can. */
+export function getDeckFormatIssue(
+  entries: DeckEntry[],
+  formatId: MtgFormatId,
+  commanderCardId?: string | null
+): string | undefined {
+  return (
+    describeViolation(validateDeckForFormat(entries, formatId).violations[0]) ??
+    (formatId === 'COMMANDER' ? validateCommanderDeckOfficial(entries, commanderCardId).violations[0] : undefined) ??
+    getDeckSizeIssue(entries, formatId, commanderCardId)
+  );
+}
+
+const describeViolation = (violation?: FormatViolation) => violation && `${violation.cardName}: ${violation.reasonPt}`;
+
+const BASIC_LAND_IDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
 
 export function isCardLegalInFormat(
   cardId: string,
@@ -184,67 +173,14 @@ export function isCardLegalInFormat(
 ): boolean {
   if (BASIC_LAND_IDS.has(cardId)) return true;
   if (!isOfficialMtgCard(cardId)) return false;
-  if (formatId === 'CASUAL') return true;
-  const card = CARDS_BY_ID.get(cardId);
-  if (!card) return false;
-
-  const ban = getCardBanInfo(cardId);
-  if (formatId === 'PAUPER') {
-    return card.tierCap === 'COMMON' && !ban.bannedInLegacy && !PAUPER_BANLIST_IDS.has(cardId);
-  }
-  if (formatId === 'STANDARD') {
-    return !NON_STANDARD_STAPLE_IDS.has(cardId) && !ban.bannedInModern && !ban.bannedInLegacy;
-  }
-  if (formatId === 'COMMANDER') {
-    return !ban.bannedInCommander;
-  }
-  if (formatId === 'MODERN') {
-    return !ban.bannedInModern && !NON_MODERN_LEGACY_IDS.has(cardId);
-  }
-  if (formatId === 'LEGACY') {
-    return !ban.bannedInLegacy && !NON_LEGACY_VINTAGE_IDS.has(cardId);
-  }
-  return true;
+  return formatId === 'CASUAL' || isOfficiallyLegal(cardId, formatId);
 }
 
 export function isLegalCommanderCard(cardId: string): boolean {
-  if (!isOfficialMtgCard(cardId)) return false;
-  const card = CARDS_BY_ID.get(cardId);
-  if (!card) return false;
-  if (card.type !== 'CREATURE') return false;
-  if (isPlaneswalkerCard(card)) return false;
-  if (getCardBanInfo(cardId).bannedInCommander) return false;
-  return ALL_LEGENDARY_CARD_IDS.has(cardId);
+  return isOfficialMtgCard(cardId) && checkCommanderCard(cardId).legal && isOfficiallyLegal(cardId, 'COMMANDER');
 }
 
-function getCardIdentityColors(card: CardDef): Set<Exclude<ManaColor, 'C'>> {
-  const out = new Set<Exclude<ManaColor, 'C'>>();
-  for (const c of card.colors) {
-    if (c !== 'C') out.add(c);
-  }
-  for (const raw of card.manaCost.match(/\{([^}]+)\}/g) ?? []) {
-    const sym = raw.slice(1, -1).toUpperCase();
-    if (sym === 'W' || sym === 'U' || sym === 'B' || sym === 'R' || sym === 'G') {
-      out.add(sym);
-    }
-  }
-  if (card.id === 'plains') out.add('W');
-  if (card.id === 'island') out.add('U');
-  if (card.id === 'swamp') out.add('B');
-  if (card.id === 'mountain') out.add('R');
-  if (card.id === 'forest') out.add('G');
-  if (card.rulesId === 'SHOCK_LAND_BR') {
-    out.add('B');
-    out.add('R');
-  } else if (card.rulesId === 'SHOCK_LAND_BG' || card.rulesId === 'FAST_LAND_BG') {
-    out.add('B');
-    out.add('G');
-  } else if (card.rulesId === 'SHOCK_LAND_RG') {
-    out.add('R');
-    out.add('G');
-  }
-  return out;
-}
+const getCardIdentityColors = (card: CardDef) => getCardColorIdentity(card) as Set<Exclude<ManaColor, 'C'>>;
 
 function isWithinColorIdentity(
   card: CardDef,
@@ -286,7 +222,10 @@ export function validateDeckForFormat(
 
   for (const [cardId, qty] of counts.entries()) {
     const card = CARDS_BY_ID.get(cardId);
-    if (!card) continue;
+    if (!card) {
+      violations.push({ cardId, cardName: cardId, reasonPt: 'O jogo não conhece esta carta. Importe a lista de novo.' });
+      continue;
+    }
     const isBasic = BASIC_LAND_IDS.has(cardId);
 
     // 1. Copy limit (singleton for Commander, 4-of otherwise)
@@ -296,45 +235,21 @@ export function validateDeckForFormat(
         cardName: card.name,
         reasonPt:
           format.maxCopies === 1
-            ? `Singleton: apenas 1 cópia permitida no ${format.shortLabel} (encontradas ${qty}).`
-            : `Máximo de ${format.maxCopies} cópias permitidas (encontradas ${qty}).`,
+            ? `só pode 1 cópia em ${format.shortLabel} (o deck tem ${qty}).`
+            : `pode ter até ${format.maxCopies} cópias (o deck tem ${qty}).`,
       });
     }
 
-    // 2. Pauper commons-only rule
-    if (format.commonsOnly && !isBasic && card.tierCap !== 'COMMON') {
+    // 2. Official card pool and banlist
+    if (!isCardLegalInFormat(cardId, formatId)) {
       violations.push({
         cardId,
         cardName: card.name,
-        reasonPt: `Pauper aceita somente cartas Comuns (esta é ${card.tierCap}).`,
-      });
-    }
-
-    // 3. Official banlist & pool legality per format
-    const ban = getCardBanInfo(cardId);
-    if (formatId === 'COMMANDER' && ban.bannedInCommander) {
-      violations.push({
-        cardId,
-        cardName: card.name,
-        reasonPt: ban.reasonPt ?? 'Banida no Commander.',
-      });
-    } else if (formatId === 'MODERN' && (ban.bannedInModern || NON_MODERN_LEGACY_IDS.has(cardId))) {
-      violations.push({
-        cardId,
-        cardName: card.name,
-        reasonPt: ban.reasonPt ?? 'Não legal no formato Modern.',
-      });
-    } else if (formatId === 'LEGACY' && (ban.bannedInLegacy || NON_LEGACY_VINTAGE_IDS.has(cardId))) {
-      violations.push({
-        cardId,
-        cardName: card.name,
-        reasonPt: ban.reasonPt ?? 'Banida no formato Legacy.',
-      });
-    } else if (formatId === 'STANDARD' && NON_STANDARD_STAPLE_IDS.has(cardId)) {
-      violations.push({
-        cardId,
-        cardName: card.name,
-        reasonPt: 'Carta de coleções clássicas fora do formato Padrão (Standard).',
+        reasonPt: isCardBannedInFormat(cardId, formatId)
+          ? `Banida em ${format.shortLabel}.`
+          : formatId === 'PAUPER'
+            ? 'Nunca saiu como comum, então não vale em Pauper.'
+            : `Não faz parte das coleções de ${format.shortLabel}.`,
       });
     }
   }
@@ -346,6 +261,7 @@ export function validateDeckForFormat(
   };
 }
 
+/** Formats handed out to the challengers of the map, one fixed for each. */
 const NPC_FORMAT_POOL: MtgFormatId[] = [
   'STANDARD',
   'PAUPER',
@@ -354,146 +270,145 @@ const NPC_FORMAT_POOL: MtgFormatId[] = [
   'LEGACY',
 ];
 
+/** How a rival splits its spells, by what the original list looked like. */
+const NPC_PLANS: Record<'FAST' | 'CONTROL' | 'BALANCED', DeckPlan> = {
+  FAST: { creatures: [8, 9, 6, 3, 0], answers: 10, support: 0 },
+  CONTROL: { creatures: [3, 5, 5, 4, 4], answers: 12, support: 3 },
+  BALANCED: { creatures: [5, 7, 6, 5, 3], answers: 9, support: 1 },
+};
+
+const toEntries = (cardIds: ReadonlyArray<string>): DeckEntry[] => {
+  const counts = new Map<string, number>();
+  for (const id of cardIds) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return [...counts].map(([cardId, qty]) => ({ cardId, qty }));
+};
+
+const inColors = (card: CardDef, colors: ReadonlySet<string>) => card.colors.every((c) => c === 'C' || colors.has(c));
+
+/** Best commander for a list: covers its cards and leaves enough legal ones for 99. */
+function pickNpcCommander(own: ReadonlyArray<CardDef>, usable: ReadonlyArray<CardDef>, spells: number, preferred?: string) {
+  const colors = new Set(own.flatMap((c) => c.colors));
+  let best: { id: string; score: number } | undefined;
+  for (const candidate of usable) {
+    if (!isLegalCommanderCard(candidate.id)) continue;
+    const identity = getCardIdentityColors(candidate);
+    const enough = usable.filter((c) => c.id !== candidate.id && isWithinColorIdentity(c, identity)).length >= spells;
+    const score =
+      (enough ? 1000 : 0) +
+      (candidate.id === preferred ? 500 : 0) +
+      own.filter((c) => isWithinColorIdentity(c, identity)).length * 4 +
+      [...identity].filter((c) => colors.has(c)).length * 3 +
+      getCardPower(candidate) / 100;
+    if (!best || score > best.score) best = { id: candidate.id, score };
+  }
+  return best?.id;
+}
+
 /**
- * Deterministically assigns a varied MTG format to each Overworld NPC so maps
- * feature rich challengers across Standard, Pauper, Commander, Modern and Legacy.
- */
-/**
- * Builds a 100% format-legal NPC deck (NEVER falls back to illegal cards!):
- * - PAUPER: Commons + Basic Lands only, max 4 copies.
- * - STANDARD: Standard-legal pool only, max 4 copies.
- * - MODERN: Modern-legal pool & banlist, max 4 copies.
- * - LEGACY: Legacy-legal pool & banlist, max 4 copies.
- * - COMMANDER: Legal Legendary Creature Commander (903.3), Singleton (903.5b),
- *   strict Color Identity (903.5c), and Commander Banlist.
- * Automatically backfills with legal cards in the NPC's colors + basic lands to `targetSize`.
+ * The rival's list as it may be played in the format: only official, legal cards the duel can run,
+ * the exact deck size, at most three colours and lands that pay for every one of them.
+ * A list that already follows all of that is returned untouched; otherwise its own cards stay
+ * first and the rest is filled with cards of the same colours.
  */
 export function buildLegalNpcDeckForFormat(
   rawCardIds: string[],
   formatId: MtgFormatId,
   preferredCommanderId?: string,
-  targetSize = 40
+  targetSize = getMinDeckSize(formatId)
 ): { deckCardIds: string[]; commanderCardId?: string } {
   const format = MTG_FORMATS_BY_ID.get(formatId) ?? MTG_FORMATS[0];
-  // Never allow invented/non-official custom cards in NPC decks, even in CASUAL!
-  const officialRawIds = rawCardIds.filter((id) => isOfficialMtgCard(id));
+  const isCommander = formatId === 'COMMANDER';
+  const canPlay = (card: CardDef) => isCardLegalInFormat(card.id, formatId) && isCardGloballySupported(card);
+  const rawCards = rawCardIds.map((id) => CARDS_BY_ID.get(id)).filter((c): c is CardDef => Boolean(c));
 
-  // Infer NPC's primary colors from its original archetype
-  const colorScore = new Map<Exclude<ManaColor, 'C'>, number>();
-  for (const id of rawCardIds) {
-    const c = CARDS_BY_ID.get(id);
-    if (!c) continue;
-    for (const col of getCardIdentityColors(c)) {
-      colorScore.set(col, (colorScore.get(col) ?? 0) + 1);
-    }
-  }
-  const rankedColors = [...colorScore.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .map(([col]) => col);
-  const primaryColors: Array<Exclude<ManaColor, 'C'>> =
-    rankedColors.length > 0 ? rankedColors.slice(0, 2) : ['W'];
-
-  // Commander selection (Rule 903.3) & Color Identity (Rule 903.5c)
-  let chosenCommanderId: string | undefined;
-  let allowedIdentity: Set<Exclude<ManaColor, 'C'>> | null = null;
-  if (formatId === 'COMMANDER') {
-    if (preferredCommanderId && isLegalCommanderCard(preferredCommanderId)) {
-      chosenCommanderId = preferredCommanderId;
-    } else {
-      const legalCommanders = ALL_CARDS.filter(
-        (c) => isLegalCommanderCard(c.id) && isCardGloballySupported(c)
-      );
-      const bestMatch =
-        legalCommanders.find((c) => {
-          const cols = getCardIdentityColors(c);
-          return primaryColors.some((pc) => cols.has(pc));
-        }) ?? legalCommanders[0];
-      chosenCommanderId = bestMatch?.id;
-    }
-    if (chosenCommanderId) {
-      const cmdDef = CARDS_BY_ID.get(chosenCommanderId);
-      allowedIdentity = cmdDef ? getCardIdentityColors(cmdDef) : new Set(primaryColors);
-    }
+  const legal: CardDef[] = [];
+  const copies = new Map<string, number>();
+  for (const card of rawCards) {
+    const have = copies.get(card.id) ?? 0;
+    if (!canPlay(card) || (!BASIC_LAND_IDS.has(card.id) && have >= format.maxCopies)) continue;
+    copies.set(card.id, have + 1);
+    legal.push(card);
   }
 
-  const kept: string[] = [];
-  const counts = new Map<string, number>();
+  const planned = Math.round(targetSize * 0.6) + (isCommander ? 2 : 0);
+  const usable = ALL_CARDS.filter((c) => c.type !== 'LAND' && canPlay(c));
+  const own = legal.filter((c) => c.type !== 'LAND');
+  const commanderCardId = !isCommander
+    ? undefined
+    : preferredCommanderId && isLegalCommanderCard(preferredCommanderId) && legal.length >= targetSize
+      ? preferredCommanderId
+      : pickNpcCommander(own, usable, planned, preferredCommanderId);
+  const commander = commanderCardId ? CARDS_BY_ID.get(commanderCardId) : undefined;
+  const identity = commander && getCardIdentityColors(commander);
+  const allowed = (card: CardDef) => card.id !== commanderCardId && (!identity || isWithinColorIdentity(card, identity));
 
-  for (const id of officialRawIds) {
-    const card = CARDS_BY_ID.get(id);
-    if (!card) continue;
-    if (!isCardLegalInFormat(id, formatId)) continue;
-    // Global quarantine: unsupported/quarantined cards are stripped from decks.
-    if (!isCardGloballySupported(card)) continue;
-    if (allowedIdentity && !isWithinColorIdentity(card, allowedIdentity)) continue;
-    if (chosenCommanderId && id === chosenCommanderId) continue;
-
-    const isBasic = BASIC_LAND_IDS.has(id);
-    const prev = counts.get(id) ?? 0;
-    if (!isBasic && prev >= format.maxCopies) continue;
-
-    counts.set(id, prev + 1);
-    kept.push(id);
+  const ready = legal.filter(allowed);
+  const shape = getDeckShape(toEntries(ready.map((c) => c.id)));
+  if (
+    (isCommander ? ready.length === targetSize : ready.length >= targetSize) &&
+    shape.lands >= ready.length * 0.3 &&
+    shape.colors.every((color) => shape.sources[color] > 0)
+  ) {
+    return { deckCardIds: ready.map((c) => c.id), commanderCardId };
   }
 
-  // Count non-lands and lands currently kept
-  let nonLandCount = kept.filter((id) => CARDS_BY_ID.get(id)?.type !== 'LAND').length;
-  let landCount = kept.length - nonLandCount;
-  const desiredLands = Math.max(15, Math.round(targetSize * 0.4));
-  const desiredNonLands = Math.max(12, targetSize - desiredLands);
+  // Its two main colours, and a third only when it is a real part of the list.
+  const rawPips = getDeckShape(toEntries(rawCards.filter((c) => isOfficialMtgCard(c.id)).map((c) => c.id))).pips;
+  const totalPips = Object.values(rawPips).reduce((a, b) => a + b, 0) || 1;
+  const ranked = (Object.entries(rawPips) as Array<[Exclude<ManaColor, 'C'>, number]>)
+    .filter(([, n]) => n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  const main = ranked.filter(([, n], i) => i < 2 || (i === 2 && n / totalPips >= 0.25)).map(([color]) => color);
+  const colors = new Set<string>(identity ?? (main.length > 0 ? main : ['W']));
 
-  // Backfill legal non-land spells/creatures matching NPC colors (or Commander identity)
-  if (nonLandCount < desiredNonLands) {
-    const allowedSet = allowedIdentity ?? new Set(primaryColors);
-    const legalBackfillPool = ALL_CARDS.filter((c) => {
-      if (c.type === 'LAND') return false;
-      if (!isCardLegalInFormat(c.id, formatId)) return false;
-      if (!isCardGloballySupported(c)) return false;
-      if (chosenCommanderId && c.id === chosenCommanderId) return false;
-      return isWithinColorIdentity(c, allowedSet);
-    }).sort((a, b) => a.cmc - b.cmc);
-
-    // Fallback to colorless legal cards if a narrow Commander identity needs extra singleton slots
-    const colorlessFallback = ALL_CARDS.filter(
-      (c) =>
-        c.type !== 'LAND' &&
-        isCardLegalInFormat(c.id, formatId) &&
-        isCardGloballySupported(c) &&
-        getCardIdentityColors(c).size === 0 &&
-        c.id !== chosenCommanderId
-    );
-
-    for (const candidate of [...legalBackfillPool, ...colorlessFallback]) {
-      if (nonLandCount >= desiredNonLands) break;
-      const curQty = counts.get(candidate.id) ?? 0;
-      const maxToAdd = Math.min(format.maxCopies - curQty, desiredNonLands - nonLandCount);
-      for (let k = 0; k < maxToAdd; k += 1) {
-        kept.push(candidate.id);
-        counts.set(candidate.id, (counts.get(candidate.id) ?? 0) + 1);
-        nonLandCount += 1;
-      }
-    }
+  const signature = new Set(own.map((c) => c.id));
+  const ownPower = own.length > 0 ? own.reduce((sum, c) => sum + getCardPower(c), 0) / own.length : 62;
+  const creatureShare = own.length > 0 ? own.filter((c) => c.type === 'CREATURE').length / own.length : 0.6;
+  const averageCost = own.length > 0 ? own.reduce((sum, c) => sum + c.cmc, 0) / own.length : 3;
+  const plan = NPC_PLANS[creatureShare < 0.45 ? 'CONTROL' : averageCost < 2.4 ? 'FAST' : 'BALANCED'];
+  let pool = usable.filter((c) => allowed(c) && inColors(c, colors));
+  for (const extra of ['G', 'W', 'B', 'R', 'U']) {
+    if (identity || pool.length * format.maxCopies >= planned) break;
+    colors.add(extra);
+    pool = usable.filter((c) => inColors(c, colors));
   }
-
-  // Backfill legal basic lands matching NPC's active colors (strictly inside Commander identity!)
-  const landColors: Array<Exclude<ManaColor, 'C'>> = allowedIdentity
-    ? allowedIdentity.size > 0
-      ? Array.from(allowedIdentity)
-      : []
-    : primaryColors;
-
-  let landIdx = 0;
-  while (landCount < desiredLands && landColors.length > 0) {
-    const col = landColors[landIdx % landColors.length];
-    kept.push(BASIC_LAND_BY_COLOR[col]);
-    landCount += 1;
-    landIdx += 1;
-  }
-
+  const picked = fillDeckPlan({
+    pool,
+    plan: scalePlan(plan, planned),
+    spells: planned,
+    maxCopies: format.maxCopies,
+    score: (card) => fitToPower(card, ownPower) + bodyValue(card) + (signature.has(card.id) ? 45 : 0),
+  });
+  const spells = [...picked].map(([cardId, qty]) => ({ cardId, qty }));
+  const spellCount = spells.reduce((sum, e) => sum + e.qty, 0);
+  const landRoom = targetSize - spellCount;
+  const dualLands = legal
+    .filter((c) => c.type === 'LAND' && !BASIC_LAND_IDS.has(c.id) && allowed(c) && isWithinColorIdentity(c, colors as Set<Exclude<ManaColor, 'C'>>))
+    .slice(0, Math.floor(landRoom / 2));
+  const basics = splitBasicLands(getDeckShape(spells).pips, landRoom - dualLands.length, [...colors][0] as Exclude<ManaColor, 'C'>);
   return {
-    deckCardIds: kept,
-    commanderCardId: chosenCommanderId,
+    deckCardIds: [
+      ...spells.flatMap((e) => Array.from({ length: e.qty }, () => e.cardId)),
+      ...dualLands.map((c) => c.id),
+      ...basics.flatMap((e) => Array.from({ length: e.qty }, () => e.cardId)),
+    ],
+    commanderCardId,
   };
+}
+
+const ARCHETYPE_FORMAT: Record<string, MtgFormatId> = { Moderno: 'MODERN', Pioneer: 'MODERN', Pauper: 'PAUPER' };
+const playableArchetypes = new Map<string, { formatId: MtgFormatId; entries: DeckEntry[] }>();
+
+/** A ready-made deck as it can be taken to the table: complete and legal in its format. */
+export function getPlayableArchetype(arch: DeckArchetype): { formatId: MtgFormatId; entries: DeckEntry[] } {
+  let playable = playableArchetypes.get(arch.id);
+  if (!playable) {
+    const formatId = ARCHETYPE_FORMAT[arch.format] ?? 'LEGACY';
+    const raw = arch.entries.flatMap((e) => Array.from({ length: e.qty }, () => e.cardId));
+    playable = { formatId, entries: toEntries(buildLegalNpcDeckForFormat(raw, formatId).deckCardIds) };
+    playableArchetypes.set(arch.id, playable);
+  }
+  return playable;
 }
 
 /**
@@ -502,9 +417,10 @@ export function buildLegalNpcDeckForFormat(
  */
 export function filterDeckIdsForFormat(
   cardIds: string[],
-  formatId: MtgFormatId
+  formatId: MtgFormatId,
+  commanderCardId?: string
 ): string[] {
-  return buildLegalNpcDeckForFormat(cardIds, formatId).deckCardIds;
+  return buildLegalNpcDeckForFormat(cardIds, formatId, commanderCardId).deckCardIds;
 }
 
 export function getNpcFormatId(npcId: string): MtgFormatId {

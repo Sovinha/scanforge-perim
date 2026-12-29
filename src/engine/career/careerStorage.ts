@@ -79,7 +79,8 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     return null;
   }
 
-  const formatId = input.formatId as MtgFormatId;
+  // Free format is gone; Legacy accepts nearly the same cards.
+  const formatId: MtgFormatId = input.formatId === 'CASUAL' ? 'LEGACY' : input.formatId;
   const arenaFormat: ArenaFormat = VALID_ARENA_FORMATS.includes(
     input.arenaFormat as ArenaFormat
   )
@@ -116,6 +117,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
       typeof input.createdAt === 'string'
         ? input.createdAt
         : new Date().toISOString(),
+    deckRules: numberOr(input.deckRules, 0) || undefined,
     formatId,
     arenaFormat,
     basicDeckId:
@@ -130,7 +132,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
       entries,
       sideboard,
       commanderCardId:
-        typeof input.deck.commanderCardId === 'string'
+        formatId === 'COMMANDER' && typeof input.deck.commanderCardId === 'string'
           ? input.deck.commanderCardId
           : undefined,
     },
@@ -147,7 +149,8 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     rngSeed: numberOr(input.rngSeed, 1) || 1,
     rngCursor: numberOr(input.rngCursor, 0),
     events: Array.isArray(input.events) ? input.events : [],
-    pendingMatch: input.pendingMatch ?? null,
+    pendingMatch:
+      input.pendingMatch?.mtgFormat === 'CASUAL' ? { ...input.pendingMatch, mtgFormat: formatId } : (input.pendingMatch ?? null),
     marketRotation: numberOr(input.marketRotation, 0),
     lastDailyBonusDate:
       typeof input.lastDailyBonusDate === 'string'
@@ -176,6 +179,10 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     partner: getCareerCastMember(input.partner)?.id,
     tradesDone: stringList(input.tradesDone).slice(0, 40),
     bossesBeaten: stringList(input.bossesBeaten),
+    rift:
+      typeof input.rift?.weekKey === 'string'
+        ? { weekKey: input.rift.weekKey, floor: Math.max(0, Math.floor(numberOr(input.rift.floor, 0))) }
+        : undefined,
     club: sanitizeClub(input.club),
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),

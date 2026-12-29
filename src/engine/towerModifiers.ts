@@ -22,7 +22,7 @@ export interface RolledTowerModifier {
   seatId: SeatId;
   effectText: string;
   triggeredAtTurn: number;
-  /** For Slot 3 [Pulso]: expires after that turn; for Slots 1/2 [Pulso]: triggers every 3 turns (3, 6, 9...) */
+  /** Slot 3 [Pulso]: the one turn it covers. Slots 1/2 [Pulso] come back every 3 turns (3, 6, 9...). */
   expiresAfterTurn?: number;
 }
 
@@ -116,9 +116,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1x/turno: {1}, descarte até 1 e compre igual',
-      2: '1x/turno: {1}, descarte até 2 e compre igual',
-      3: '1x/turno: {1}, descarte até 3 e compre igual',
+      1: '1x/turno: descarte a última carta da mão e compre outra',
+      2: 'Até 2x/turno: descarte a última carta da mão e compre outra',
+      3: 'Até 3x/turno: descarte a última carta da mão e compre outra',
     },
   },
   {
@@ -138,9 +138,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: '1x/turno: recupere/conjure carta MV ≤ 1 do cemitério',
-      2: '1x/turno: recupere/conjure carta MV ≤ 2 do cemitério',
-      3: '1x/turno: recupere/conjure carta MV ≤ 3 do cemitério',
+      1: '1x/turno: devolva do cemitério à mão uma carta de custo até 1',
+      2: '1x/turno: devolva do cemitério à mão uma carta de custo até 2',
+      3: '1x/turno: devolva do cemitério à mão uma carta de custo até 3',
     },
   },
   {
@@ -193,9 +193,9 @@ export const POSITIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'POSITIVE',
     kind: 'FIXED',
     tiers: {
-      1: 'No combate, até 1 criatura ganha vínculo com a vida',
-      2: 'No combate, até 2 criaturas ganham vínculo com a vida',
-      3: 'No combate, até 3 criaturas ganham vínculo com a vida',
+      1: 'No combate, até 1 atacante ganha vínculo com a vida',
+      2: 'No combate, até 2 atacantes ganham vínculo com a vida',
+      3: 'No combate, até 3 atacantes ganham vínculo com a vida',
     },
   },
   {
@@ -339,8 +339,8 @@ export const NEGATIVE_TOWER_MODIFIERS: TowerModifierDef[] = [
     polarity: 'NEGATIVE',
     kind: 'PULSE',
     tiers: {
-      1: 'Não pode baixar terrenos extras (1 turno)',
-      2: 'Terrenos entram virados (1 turno)',
+      1: 'O terreno do turno entra virado (1 turno)',
+      2: 'O terreno do turno entra virado e custa 1 de vida (1 turno)',
       3: 'Não pode baixar terrenos (1 turno)',
     },
   },
@@ -640,17 +640,23 @@ export const IMPLEMENTED_TOWER_MODIFIER_IDS = new Set<string>([
   'N02', 'N03', 'N09', 'N10', 'N11', 'N13', 'N15', 'N17', 'N22', 'N24',
 ]);
 
+/** The computer cannot make use of these: extra land drops and optional activations. */
+const PLAYER_ONLY_IDS = new Set(['P01', 'P07', 'P17']);
+
 function pickRandomModifier(
   excludeIds: Set<string>,
-  polarityBias?: ModifierPolarity
+  seatId: SeatId,
+  polarityBias?: ModifierPolarity,
+  random: () => number = rollTrueRandom
 ): TowerModifierDef {
   const pool = ALL_TOWER_MODIFIERS.filter(
     (m) =>
       IMPLEMENTED_TOWER_MODIFIER_IDS.has(m.id) &&
       !excludeIds.has(m.id) &&
+      (seatId === 'PLAYER' || !PLAYER_ONLY_IDS.has(m.id)) &&
       (!polarityBias || m.polarity === polarityBias)
   );
-  const idx = Math.floor(rollTrueRandom() * pool.length);
+  const idx = Math.floor(random() * pool.length);
   return pool[idx] ?? ALL_TOWER_MODIFIERS.find((m) => IMPLEMENTED_TOWER_MODIFIER_IDS.has(m.id)) ?? ALL_TOWER_MODIFIERS[0];
 }
 
@@ -687,12 +693,12 @@ export function rollInitialTowerModifiers(
   const used = new Set<string>();
 
   const p1Polarity: ModifierPolarity = rollTrueRandom() < 0.5 ? 'POSITIVE' : 'NEGATIVE';
-  const def1 = pickRandomModifier(used, p1Polarity);
+  const def1 = pickRandomModifier(used, playerSeatId, p1Polarity);
   used.add(def1.id);
   const rank1 = rollRankForSlot(1);
 
   const p2Polarity: ModifierPolarity = rollTrueRandom() < 0.5 ? 'POSITIVE' : 'NEGATIVE';
-  const def2 = pickRandomModifier(used, p2Polarity);
+  const def2 = pickRandomModifier(used, opponentSeatId, p2Polarity);
   used.add(def2.id);
   let rank2 = rollRankForSlot(2);
 
@@ -701,6 +707,13 @@ export function rollInitialTowerModifiers(
     rank2 = 2;
   }
 
+  return openTowerModifiers(
+    makeRolled(1, def1, rank1, playerSeatId, 0),
+    makeRolled(2, def2, rank2, opponentSeatId, 0)
+  );
+}
+
+function openTowerModifiers(slot1: RolledTowerModifier, slot2: RolledTowerModifier): TowerMatchModifiersState {
   const targetModes: Array<'PURE_RANDOM' | 'LEADER' | 'TRAILING'> = [
     'PURE_RANDOM',
     'LEADER',
@@ -709,8 +722,8 @@ export function rollInitialTowerModifiers(
 
   return {
     enabled: true,
-    slot1: makeRolled(1, def1, rank1, playerSeatId, 0),
-    slot2: makeRolled(2, def2, rank2, opponentSeatId, 0),
+    slot1,
+    slot2,
     slot3: null,
     slot3Triggered: false,
     slot3TriggerTurn: 2 + Math.floor(rollTrueRandom() * 6), // Random Turn 2..7
@@ -734,7 +747,6 @@ export function rollMidMatchAnomaly(
 
   const used = new Set<string>([mods.slot1.modifierId, mods.slot2.modifierId]);
   const polarity: ModifierPolarity = rollTrueRandom() < 0.5 ? 'POSITIVE' : 'NEGATIVE';
-  const def = pickRandomModifier(used, polarity);
   const rank = rollRankForSlot(3);
 
   // Unpredictable Target Selection based on secret per-match mode
@@ -757,6 +769,7 @@ export function rollMidMatchAnomaly(
           : sorted[Math.floor(rollTrueRandom() * (sorted.length - 1))].seatId;
     }
   }
+  const def = pickRandomModifier(used, targetSeatId, polarity);
 
   return {
     ...mods,
@@ -780,7 +793,7 @@ export function isTowerModifierActiveOnTurn(
     return turn >= mod.triggeredAtTurn;
   }
   if (mod.slot === 3) {
-    return turn === mod.triggeredAtTurn;
+    return turn === (mod.expiresAfterTurn ?? mod.triggeredAtTurn);
   }
   // Slots 1/2 [Pulso] cadence: Turns 3, 6, 9, ...
   return turn > 0 && turn % 3 === 0;
@@ -811,4 +824,41 @@ export function getSeatModifierRank(
 
 export function formatStars(rank: ModifierRank): string {
   return '★'.repeat(rank);
+}
+
+/** Same as getSeatModifierRank, without the anomaly: its one-shot effects already happened when it dropped. */
+export function getSeatCadenceRank(
+  mods: TowerMatchModifiersState | undefined,
+  seatId: SeatId,
+  modifierId: string,
+  turn: number
+): 0 | ModifierRank {
+  return getActiveModifiersForSeat(mods, seatId, turn).find((m) => m.modifierId === modifierId && m.slot !== 3)?.rank ?? 0;
+}
+
+/** Two known effects of a table, one for each side. */
+export interface TableEffects {
+  player: { id: string; rank: ModifierRank };
+  rival: { id: string; rank: ModifierRank };
+}
+
+export function pickTableEffects(
+  random: () => number,
+  player: { polarity: ModifierPolarity; rank: ModifierRank },
+  rival: { polarity: ModifierPolarity; rank: ModifierRank }
+): TableEffects {
+  const mine = pickRandomModifier(new Set(), 'PLAYER', player.polarity, random);
+  const theirs = pickRandomModifier(new Set([mine.id]), 'AI_1', rival.polarity, random);
+  return { player: { id: mine.id, rank: player.rank }, rival: { id: theirs.id, rank: rival.rank } };
+}
+
+/** Opens a duel with the announced effects; the anomaly stays secret. Null for unknown effects. */
+export function buildTableModifiers(effects: TableEffects): TowerMatchModifiersState | null {
+  const mine = TOWER_MODIFIERS_BY_ID.get(effects.player.id);
+  const theirs = TOWER_MODIFIERS_BY_ID.get(effects.rival.id);
+  if (!mine || !theirs) return null;
+  return openTowerModifiers(
+    makeRolled(1, mine, effects.player.rank, 'PLAYER', 0),
+    makeRolled(2, theirs, effects.rival.rank, 'AI_1', 0)
+  );
 }

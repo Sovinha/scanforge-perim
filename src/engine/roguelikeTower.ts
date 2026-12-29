@@ -1,11 +1,16 @@
 import type { DuelDifficulty } from './arenaDuel';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
-import { isOfficialMtgCard } from './scryfallArt';
-import { COLOR_KEYS, getCardPower, getDeckShape, type ColorKey } from './deckRating';
+import { isCardGloballySupported } from './cardAudit';
+import { COLOR_KEYS, getCardPower, getDeckShape, splitBasicLands, type ColorKey } from './deckRating';
+import { isCardLegalInFormat } from './formats';
+import { isLegendaryCardId } from './officialMtgRules';
 import type { AiProfile, CardDef, DeckEntry, ManaColor } from './types';
 
 export const TOWER_MAX_FLOORS = 100;
 export const TOWER_MAX_RELICS = 5;
+/** The climb follows the Legacy card list, with the 40-card deck of a draft. */
+export const TOWER_MIN_DECK = 40;
+const TOWER_SPELLS = 24;
 const TOWER_STORAGE_KEY = 'scanforge-tower-run-v1';
 
 export type TowerNodeKind = 'NORMAL' | 'ELITE' | 'BOSS';
@@ -225,7 +230,6 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'swords-to-plowshares', qty: 2 },
       { cardId: 'thalia-guardian', qty: 1 },
       { cardId: 'serra-angel', qty: 1 },
-      { cardId: 'sol-ring', qty: 1 },
     ],
   },
   {
@@ -246,7 +250,6 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'duress', qty: 2 },
       { cardId: 'vampire-nighthawk', qty: 2 },
       { cardId: 'snapcaster-mage', qty: 1 },
-      { cardId: 'sol-ring', qty: 1 },
     ],
   },
   {
@@ -268,7 +271,6 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'fatal-push', qty: 2 },
       { cardId: 'questing-beast-perim', qty: 1 },
       { cardId: 'primeval-titan', qty: 1 },
-      { cardId: 'sol-ring', qty: 1 },
     ],
   },
   {
@@ -289,7 +291,6 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'cranial-plating', qty: 2 },
       { cardId: 'swords-to-plowshares', qty: 2 },
       { cardId: 'counterspell', qty: 2 },
-      { cardId: 'sol-ring', qty: 1 },
       { cardId: 'wurmcoil-engine-perim', qty: 1 },
     ],
   },
@@ -330,7 +331,6 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'ledger-shredder', qty: 2 },
       { cardId: 'snapcaster-mage', qty: 2 },
       { cardId: 'jace-wielder-of-mysteries', qty: 1 },
-      { cardId: 'sol-ring', qty: 1 },
     ],
   },
   {
@@ -454,7 +454,6 @@ export const TOWER_STARTERS: ReadonlyArray<TowerStarterDef> = [
       { cardId: 'fatal-push', qty: 2 },
       { cardId: 'lightning-bolt', qty: 2 },
       { cardId: 'murderous-rider', qty: 2 },
-      { cardId: 'sol-ring', qty: 2 },
       { cardId: 'liliana-dreadhorde-general', qty: 1 },
       { cardId: 'nicol-bolas-dragon-god', qty: 1 },
     ],
@@ -741,6 +740,41 @@ const DEFAULT_META: TowerMetaRecord = {
   towersConquered: 0,
 };
 
+const BASIC_IDS = new Set(['plains', 'island', 'swamp', 'mountain', 'forest']);
+
+/**
+ * Makes a deck fit for the climb: out go the banned cards, the cards it already has are repeated
+ * (4 copies at most, 2 of a legend) and basics follow its colours, up to 40 cards.
+ */
+export function fitTowerDeck(entries: ReadonlyArray<DeckEntry>): DeckEntry[] {
+  const total = entries.reduce((sum, e) => sum + e.qty, 0);
+  const legal = entries.every((e) => isCardLegalInFormat(e.cardId, 'LEGACY') && (BASIC_IDS.has(e.cardId) || e.qty <= 4));
+  if (legal && total >= TOWER_MIN_DECK) return entries.map((e) => ({ ...e }));
+
+  const kept = entries
+    .filter((e) => !BASIC_IDS.has(e.cardId) && CARDS_BY_ID.has(e.cardId) && isCardLegalInFormat(e.cardId, 'LEGACY'))
+    .map((e) => ({ ...e, qty: Math.min(4, e.qty) }));
+  const spells = kept
+    .filter((e) => CARDS_BY_ID.get(e.cardId)?.type !== 'LAND')
+    .sort((a, b) => (CARDS_BY_ID.get(a.cardId)?.cmc ?? 0) - (CARDS_BY_ID.get(b.cardId)?.cmc ?? 0));
+  const count = (list: DeckEntry[]) => list.reduce((sum, e) => sum + e.qty, 0);
+  for (let added = true; added && count(spells) < TOWER_SPELLS; ) {
+    added = false;
+    for (const entry of spells) {
+      if (count(spells) >= TOWER_SPELLS) break;
+      if (entry.qty >= (isLegendaryCardId(entry.cardId) ? 2 : 4)) continue;
+      entry.qty += 1;
+      added = true;
+    }
+  }
+  const { pips } = getDeckShape(kept);
+  const had = entries.filter((e) => BASIC_IDS.has(e.cardId)).reduce((sum, e) => sum + e.qty, 0);
+  const others = count(kept);
+  const basics = Math.max(TOWER_MIN_DECK - others, others >= TOWER_MIN_DECK - 16 ? had : 0);
+  const fallback = COLOR_KEYS.find((color) => pips[color] > 0) ?? 'W';
+  return [...splitBasicLands(pips, basics, fallback), ...kept];
+}
+
 export function loadTowerState(): TowerPersistedPayload {
   if (typeof window === 'undefined') {
     return { run: null, meta: { ...DEFAULT_META } };
@@ -750,7 +784,7 @@ export function loadTowerState(): TowerPersistedPayload {
     if (!raw) return { run: null, meta: { ...DEFAULT_META } };
     const parsed = JSON.parse(raw) as Partial<TowerPersistedPayload>;
     return {
-      run: parsed.run ?? null,
+      run: parsed.run ? { ...parsed.run, deckEntries: fitTowerDeck(parsed.run.deckEntries ?? []) } : null,
       meta: {
         bestFloor: Number(parsed.meta?.bestFloor ?? 0),
         bestScore: Number(parsed.meta?.bestScore ?? 0),
@@ -824,7 +858,9 @@ export function getTowerDeckColors(entries: ReadonlyArray<DeckEntry>): ColorKey[
 
 /** Two choices fit the deck's colours; the last one is open, for whoever wants to branch out. */
 export function rollDraftCards(count = 3, colors: ReadonlyArray<ColorKey> = []): string[] {
-  const pool = shuffle(ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && c.type !== 'LAND'));
+  const pool = shuffle(
+    ALL_CARDS.filter((c) => c.type !== 'LAND' && isCardLegalInFormat(c.id, 'LEGACY') && isCardGloballySupported(c))
+  );
   if (colors.length === 0) return pool.slice(0, count).map((c) => c.id);
   const fits = pool.filter((c) => c.colors.every((color) => color === 'C' || colors.includes(color)));
   const picked = fits.slice(0, count - 1);
@@ -868,7 +904,7 @@ function buildRun(name: string, entries: DeckEntry[], relicId: string, startFloo
     score: 0,
     streak: 0,
     phase: skipping ? 'DRAFT' : 'READY',
-    deckEntries: entries.map((e) => ({ ...e })),
+    deckEntries: fitTowerDeck(entries),
     relicIds: [relicId],
     reviveUsed: false,
     draftOptions: skipping ? rollDraftCards(3, getTowerDeckColors(entries)) : [],
@@ -1172,7 +1208,7 @@ export function removeCardFromTowerDeck(cardId: string): TowerPersistedPayload {
   if (!prev.run || prev.run.phase !== 'SHOP' || prev.run.shopRemoveUsed) return prev;
   if (prev.run.coins < 25) return prev;
   const totalCards = prev.run.deckEntries.reduce((s, e) => s + e.qty, 0);
-  if (totalCards <= 15) return prev;
+  if (totalCards <= TOWER_MIN_DECK) return prev;
 
   const nextEntries = prev.run.deckEntries
     .map((e) => (e.cardId === cardId ? { ...e, qty: e.qty - 1 } : e))

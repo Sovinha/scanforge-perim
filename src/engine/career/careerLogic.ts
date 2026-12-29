@@ -1,6 +1,7 @@
 import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
 import { extractCardId } from '../duelTypes';
 import {
+  getDeckFormatIssue,
   isCardLegalInFormat,
   isLegalCommanderCard,
   MTG_FORMATS,
@@ -35,6 +36,7 @@ import {
   refreshCareerDaily,
 } from './careerProgress';
 import { getCareerCardPool } from './careerPool';
+import { CAREER_RIFT_UNLOCK_WINS, climbCareerRift, getCareerRiftEffects, getCareerRiftEvent } from './careerRift';
 import {
   advanceCareerCup,
   bookCareerGold,
@@ -65,7 +67,8 @@ export const CAREER_SCHEMA_VERSION = 1;
 export const CAREER_STORAGE_KEY = 'scanforge-career-v1';
 /** Extra share of each prize while the fan base is at 50 or more. */
 export const CAREER_FANS_BONUS = 0.15;
-export const CAREER_STARTING_GOLD = 200;
+/** In hand when a career starts, and the least a new season starts with. */
+export const CAREER_STARTING_GOLD = 1000;
 /** Duels per season. */
 export const CAREER_SEASON_ROUNDS = 12;
 /** Anti-softlock rescue: first win of each UTC day pays an extra bonus. */
@@ -218,6 +221,32 @@ export function buildCareerStarterDeck(
   };
 }
 
+const CAREER_DECK_RULES = 2;
+
+/**
+ * Careers from before the official card lists: a deck with cards the format does not accept
+ * is exchanged once for a new starter. The old cards stay in the collection.
+ */
+export function updateCareerDeckRules(save: CareerSave, now: Date = new Date()): CareerSave {
+  if ((save.deckRules ?? 0) >= CAREER_DECK_RULES || save.pendingMatch) return save;
+  const next = { ...save, deckRules: CAREER_DECK_RULES };
+  if (save.deck.entries.every((e) => isCardLegalInFormat(e.cardId, save.formatId))) return next;
+  const starter = buildCareerStarterDeck(save.formatId, save.basicDeckId);
+  const collection = { ...save.collection };
+  for (const [cardId, qty] of Object.entries(starter.collection)) {
+    collection[cardId] = Math.max(collection[cardId] ?? 0, qty);
+  }
+  return pushCareerEmail(
+    { ...next, collection, deck: starter.deck },
+    {
+      from: 'Liga de Perim · Regras',
+      subject: 'Seu deck foi atualizado',
+      body: 'A liga agora segue as listas oficiais do Magic, e o seu deck tinha cartas que o formato não aceita. Você ganhou um deck novo e válido. As cartas antigas continuam na sua coleção: dá para trocar, reciclar e completar o álbum.',
+    },
+    now
+  );
+}
+
 function expandCareerDeck(deck: CareerDeckState): {
   main: string[];
   sideboard: string[];
@@ -259,6 +288,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
   return withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,
     createdAt: now.toISOString(),
+    deckRules: CAREER_DECK_RULES,
     formatId: params.formatId,
     arenaFormat: '1V1',
     basicDeckId: params.basicDeckId,
@@ -332,6 +362,8 @@ export function getCareerEventById(
 ): CareerEventDef | undefined {
   const cup = getCareerCupEvent(save);
   if (cup?.id === eventId) return cup;
+  const rift = getCareerRiftEvent(save);
+  if (rift?.id === eventId) return rift;
   return save.events.find((event) => event.id === eventId) ?? getCareerStoryBoss(save, eventId)?.event ?? getCareerFriendlyEvent(save, eventId);
 }
 
@@ -365,6 +397,9 @@ export const CAREER_BOSS_UNLOCK_WINS = 3;
 
 /** Why the event cannot be entered right now (gold aside), or null when it is open. */
 export function getCareerEventLock(save: CareerSave, event: CareerEventDef): string | null {
+  if (event.type === 'RIFT') {
+    return save.wins < CAREER_RIFT_UNLOCK_WINS ? `A porta se abre para quem já venceu ${CAREER_RIFT_UNLOCK_WINS} duelos na carreira.` : null;
+  }
   if (event.type !== 'RIVAL_BOSS') return null;
   if (save.wins < CAREER_BOSS_UNLOCK_WINS) {
     return `O rival só aceita desafio de quem já venceu ${CAREER_BOSS_UNLOCK_WINS} duelos.`;
@@ -391,8 +426,8 @@ export function getCareerEventOpponent(
   if (event.type === 'RIVAL_BOSS' || (event.type === 'CUP' && event.id.endsWith(`-${CAREER_CUP_STAGES.length - 1}`))) {
     return getCareerNemesis(save).opponent;
   }
-  // Other cup rivals are drawn once and wait for the player.
-  const draw = event.type === 'CUP' ? 'cup' : save.played;
+  // Other cup rivals and the tower guardians are drawn once and wait for the player.
+  const draw = event.type === 'CUP' ? 'cup' : event.type === 'RIFT' ? 'rift' : save.played;
   const base = pickCareerOpponent(`${event.id}:${draw}:${save.rngSeed}`, difficulty);
   const { id, name, title, style, seed } = base;
   return { id, name, title, style, difficulty: base.difficulty, seed };
@@ -441,10 +476,14 @@ export function startCareerEvent(
     };
   }
 
+  const issue = getDeckFormatIssue(refreshed.deck.entries, refreshed.formatId, refreshed.deck.commanderCardId);
+  if (issue) return { ok: false, error: `${issue} Ajuste na aba Deck.` };
+
   const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
     type: event.type,
     rivalLife: getCareerStoryBoss(refreshed, event.id)?.extraLife,
+    tableEffects: getCareerRiftEffects(refreshed, event),
     label: event.label,
     arenaFormat: event.arenaFormat,
     mtgFormat: refreshed.formatId,
@@ -746,6 +785,9 @@ export function resolveCareerMatch(
   if (cupStage?.boosters) {
     next = { ...next, freeBoosterCredits: (next.freeBoosterCredits ?? 0) + cupStage.boosters };
   }
+  const climbed = won && eventType === 'RIFT' ? climbCareerRift(next, pending.eventId) : undefined;
+  const climb = climbed && climbed.save !== next ? climbed : undefined;
+  if (climb) next = climb.save;
   next = bookCareerGold(next, 'DUELS', goldGained);
   next = bookCareerGold(next, 'SPONSOR', sponsorPerWin);
 
@@ -772,6 +814,7 @@ export function resolveCareerMatch(
       CHALLENGE: challengeMet ? 1 : 0,
       NEMESIS: won && isNemesis ? 1 : 0,
       STORY_BOSS: won && storyBoss ? 1 : 0,
+      RIFT: won && eventType === 'RIFT' ? 1 : 0,
     });
   }
   const weeklyCompleted = (next.weekly?.goals ?? [])
@@ -853,6 +896,7 @@ export function resolveCareerMatch(
       ...next,
       recaps: [buildCareerRecap(next, place, league.index, leagueAfter), ...(next.recaps ?? [])].slice(0, 20),
       season: newSeason(season.index + 1),
+      gold: Math.max(next.gold, CAREER_STARTING_GOLD),
     };
     next = withCareerClub(next);
   }
@@ -869,6 +913,7 @@ export function resolveCareerMatch(
     xpBefore,
     weeklyCompleted,
     bossEdition,
+    rift: climb && next.rift ? { floor: next.rift.floor, boosters: climb.boosters } : undefined,
     farewell: friend
       ? { id: friend.id, name: friend.name, text: won ? friend.afterWin : friend.afterLoss }
       : isNemesis

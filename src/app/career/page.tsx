@@ -32,6 +32,7 @@ import {
   loadCareerSave,
   markCareerInboxRead,
   prepareEditionBooster,
+  updateCareerDeckRules,
   purchaseCareerBooster,
   refreshCareerWeek,
   resolveCareerMatch,
@@ -107,7 +108,7 @@ export default function CareerPage() {
     hydrateDynamicCardsFromStorage();
     const loaded = loadCareerSave();
     if (loaded) {
-      persist(refreshCareerWeek(loaded));
+      persist(updateCareerDeckRules(refreshCareerWeek(loaded)));
       if ((loaded.recaps?.[0]?.index ?? 0) > (loaded.recapSeen ?? 0)) setDialog('RECAP');
     }
     const params = new URLSearchParams(window.location.search);

@@ -22,6 +22,8 @@ import {
   arenaActivateLoyalty,
   arenaAiAutoEquip,
   arenaAssignBlockers,
+  arenaMeetsAbilityTiming,
+  canUseLoyaltyNow,
   arenaAutoTapAll,
   arenaCanAttack,
   arenaCanBlock,
@@ -62,7 +64,14 @@ import {
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
   loyaltyAbilityHasTarget,
+  arenaCastAdventurer,
+  arenaUseHandPlay,
+  entersWithoutTarget,
+  getHandPlayCostCard,
+  getHandPlays,
+  hasFlashSpeedForSeat,
   type ArenaTarget,
+  type HandPlay,
 } from './arenaDuel';
 import { isPlaneswalkerCard } from './officialMtgRules';
 import { parseEscapeCost, parseUnearthCost } from './mtgAdvancedMechanics';
@@ -313,6 +322,13 @@ function chooseAiSpellTarget(
   if (kind === 'NONE') return undefined;
   if (kind === 'ENEMY_PLAYER') return { seatId: primaryTargetSeat };
 
+  if (kind === 'ANY_CREATURE') {
+    // The controller gets a new creature: trade away a token of ours, or their best creature.
+    const token = state.seats[seatId].battlefield.find((p) => p.isToken && isPermanentCurrentlyCreature(state, p));
+    const pick = token ? { seatId, permanentId: token.instanceId } : bestEnemyTarget && { seatId: bestEnemyTarget.seatId, permanentId: bestEnemyTarget.perm.instanceId };
+    return pick && canCastSpellAtTarget(state, seatId, card, pick) ? pick : undefined;
+  }
+
   if (kind === 'FRIENDLY_CREATURE') {
     const ownCreatures = state.seats[seatId].battlefield
       .filter((p) => isPermanentCurrentlyCreature(state, p))
@@ -512,6 +528,20 @@ export function arenaExecuteSingleAiStep(
         };
       }
 
+      const adventure = state.difficulty >= 2 ? chooseAiAdventure(working, seatId) : undefined;
+      if (adventure) {
+        return {
+          nextState: adventure.next,
+          nextStage: 'CAST',
+          castsDone: castsDone + 1,
+          acted: true,
+          actionLabel: `${seat.name} conjurou ${adventure.card.name}!`,
+          spotlightCardId: adventure.card.id,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('CAST', speed),
+        };
+      }
+
       // 2b. Cast ONE affordable spell from hand onto A Pilha (Stack)
       const enemies = getEnemySeatIds(working, seatId);
       if (enemies.length > 0) {
@@ -548,6 +578,8 @@ export function arenaExecuteSingleAiStep(
           if (!canCastSpellAtTarget(working, seatId, c)) {
             return false;
           }
+          // "When this enters, ... target" with nothing to aim at is a wasted card.
+          if (c.type !== 'CREATURE' && entersWithoutTarget(working, seatId, c)) return false;
           // Non-suicidal AI: never pay 3 life for Bitter Triumph if life <= 3!
           if (c.rulesId === 'BITTER_TRIUMPH_DESTROY' && working.seats[seatId].life <= 3) {
             return false;
@@ -689,7 +721,7 @@ export function arenaExecuteSingleAiStep(
     const readyPw = seat.battlefield.find(
       (p) =>
         (p.counters?.loyalty ?? 0) > 0 &&
-        p.loyaltyActivatedTurn !== state.turn
+        canUseLoyaltyNow(state, p)
     );
     if (readyPw) {
       const readyPwCard = CARDS_BY_ID.get(extractCardId(readyPw.cardId));
@@ -781,6 +813,13 @@ export function arenaExecuteSingleAiStep(
             if (legalCreatures.length === 0) continue;
             const best = [...legalCreatures].sort(byThreat)[0];
             target = { seatId: best.seatId, permanentId: best.perm.instanceId };
+          } else if (ab.targetMode === 'OWN_CREATURE_OR_PLANESWALKER') {
+            // Only a token is worth trading for whatever comes next.
+            const token = seat.battlefield.find(
+              (p) => p.isToken && isLegalAbilityTarget(state, seatId, card, ab, { seatId, permanentId: p.instanceId })
+            );
+            if (!token) continue;
+            target = { seatId, permanentId: token.instanceId };
           } else if (ab.targetMode === 'ANY_TARGET') {
             const isDamage =
               ab.effectKind === 'DAMAGE_FIXED' ||
@@ -1317,6 +1356,7 @@ export function arenaCanAffordWithAutoTap(
   card: CardDef,
   options?: { extraGeneric?: number; excludeHandInstanceId?: string }
 ): boolean {
+  if (!card.manaCost && card.type !== 'LAND') return false;
   return planSmartAutoTap(state, seatId, card, options).canAfford;
 }
 
@@ -1359,6 +1399,13 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
       if (arenaCanAffordWithAutoTap(state, 'PLAYER', c, { excludeHandInstanceId: h })) {
         return true;
       }
+    }
+    // A cheaper way of using a card, or a creature back from its Adventure?
+    if (
+      p.hand.some((h) => getHandPlays(state, 'PLAYER', h).some((play) => !getHandPlayBlock(state, 'PLAYER', h, play))) ||
+      (p.adventureReady ?? []).some((id) => canCastAdventurer(state, 'PLAYER', id))
+    ) {
+      return true;
     }
     // Can cast Commander from COM with Smart Auto-Tap?
     if (p.commanderInZone && p.commanderCardId) {
@@ -1705,6 +1752,108 @@ export function arenaPushSpellToStackSmart(
   return arenaPushSpellToStack(next, seatId, cardInstanceId, target, chosenModeIndex);
 }
 
+/** Taps what `card` needs and runs `cast`; a refused cast must not leave the lands tapped. */
+function castWithAutoTap(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  excludeHandInstanceId: string | undefined,
+  cast: (tapped: ArenaDuelState) => ArenaDuelState
+): ArenaDuelState {
+  const plan = planSmartAutoTap(state, seatId, card, { excludeHandInstanceId });
+  if (!plan.canAfford) return state;
+  let tapped = state;
+  for (const step of plan.tapChoices) tapped = arenaTapMana(tapped, seatId, step.permId, step.color);
+  const done = cast(tapped);
+  // Cycling and Suspend use no stack: the card just leaves the hand for another zone.
+  const away = (s: ArenaDuelState) => s.seats[seatId].graveyard.length + s.seats[seatId].exile.length;
+  if (done.stack.length > state.stack.length || away(done) > away(state) || done.winnerTeam) return done;
+  return done === tapped ? state : { ...state, log: done.log };
+}
+
+/** Why this play can't be made right now, in Portuguese; undefined when it can. */
+export function getHandPlayBlock(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  handId: string,
+  play: HandPlay
+): string | undefined {
+  const { card } = play;
+  const anytime = play.kind === 'CYCLING' || hasFlashSpeedForSeat(state, seatId, card);
+  const mainPhase = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
+  if (!anytime && (state.activeSeatId !== seatId || !mainPhase)) return 'Só no seu turno, fora do combate.';
+  if (!anytime && state.stack.length > 0) return 'Espere a pilha resolver.';
+  if (play.kind !== 'CYCLING') {
+    if (isPureCounterspell(card) && !findCounterTarget(state, seatId, card)) return 'Precisa de uma mágica do rival para anular.';
+    if (!canCastSpellAtTarget(state, seatId, card)) return 'Não há alvo válido agora.';
+  }
+  const cost = getHandPlayCostCard(play);
+  return arenaCanAffordWithAutoTap(state, seatId, cost, { excludeHandInstanceId: handId }) ? undefined : 'Falta mana.';
+}
+
+/** Adventure, Evoke, Dash, Cycling and the like, with the same auto-tap as a normal cast. */
+export function arenaUseHandPlaySmart(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  handId: string,
+  play: HandPlay,
+  target?: ArenaTarget
+): ArenaDuelState {
+  return castWithAutoTap(state, seatId, getHandPlayCostCard(play), handId, (tapped) =>
+    arenaUseHandPlay(tapped, seatId, handId, play, target)
+  );
+}
+
+export function arenaCastAdventurerSmart(state: ArenaDuelState, seatId: SeatId, cardId: string): ArenaDuelState {
+  const card = CARDS_BY_ID.get(cardId);
+  if (!card) return state;
+  return castWithAutoTap(state, seatId, card, undefined, (tapped) => arenaCastAdventurer(tapped, seatId, cardId));
+}
+
+/** Whether a creature waiting in exile after its Adventure can be cast now. */
+export function canCastAdventurer(state: ArenaDuelState, seatId: SeatId, cardId: string): boolean {
+  const card = CARDS_BY_ID.get(cardId);
+  if (!card || !state.seats[seatId].adventureReady?.includes(cardId)) return false;
+  const ownMain =
+    state.activeSeatId === seatId &&
+    (state.phase === 'MAIN_1' || state.phase === 'MAIN_2') &&
+    state.stack.length === 0;
+  return (ownMain || hasFlashSpeedForSeat(state, seatId, card)) && arenaCanAffordWithAutoTap(state, seatId, card);
+}
+
+/** The AI goes on an Adventure when its target dies or it just makes a token, then casts the creature. */
+function chooseAiAdventure(
+  state: ArenaDuelState,
+  seatId: SeatId
+): { next: ArenaDuelState; card: CardDef } | undefined {
+  for (const cardId of state.seats[seatId].adventureReady ?? []) {
+    if (!canCastAdventurer(state, seatId, cardId)) continue;
+    const next = arenaCastAdventurerSmart(state, seatId, cardId);
+    if (next.stack.length > state.stack.length) return { next, card: CARDS_BY_ID.get(cardId)! };
+  }
+  for (const handId of state.seats[seatId].hand) {
+    const play = getHandPlays(state, seatId, handId).find((p) => p.kind === 'ADVENTURE');
+    if (!play || getHandPlayBlock(state, seatId, handId, play)) continue;
+    let target: ArenaTarget | undefined;
+    if (getArenaSpellTargetKind(play.card, { rulesMode: state.rulesMode }) !== 'NONE') {
+      const damage = Number(getFullOracleText(play.card).match(/deals (\d+) damage/)?.[1] ?? 0);
+      const best = getEnemySeatIds(state, seatId)
+        .flatMap((sid) => state.seats[sid].battlefield.map((perm) => ({ sid, perm })))
+        .filter(({ sid, perm }) => {
+          const aim = { seatId: sid, permanentId: perm.instanceId };
+          if (!isPermanentCurrentlyCreature(state, perm) || !canCastSpellAtTarget(state, seatId, play.card, aim)) return false;
+          return !damage || arenaGetEffectiveStats(state, perm).toughness - (perm.damageMarked ?? 0) <= damage;
+        })
+        .sort((a, b) => arenaGetEffectiveStats(state, b.perm).power - arenaGetEffectiveStats(state, a.perm).power)[0];
+      if (!best) continue;
+      target = { seatId: best.sid, permanentId: best.perm.instanceId };
+    }
+    const next = arenaUseHandPlaySmart(state, seatId, handId, play, target);
+    if (next.stack.length > state.stack.length) return { next, card: play.card };
+  }
+  return undefined;
+}
+
 /**
  * Checks whether PLAYER has at least one untapped creature that can legally block
  * at least one declared attacker (respecting Flying / Reach via `arenaCanBlock`).
@@ -1753,6 +1902,14 @@ export function playerHasCastableInstant(state: ArenaDuelState): boolean {
 
   for (const hid of p.hand) {
     const c = CARDS_BY_ID.get(extractCardId(hid));
+    if (
+      top?.kind !== 'ABILITY' &&
+      getHandPlays(state, 'PLAYER', hid).some(
+        (play) => play.kind !== 'CYCLING' && hasFlashSpeed(play.card) && !getHandPlayBlock(state, 'PLAYER', hid, play)
+      )
+    ) {
+      return true;
+    }
     if (!c || !hasFlashSpeed(c)) continue;
     if (isPureCounterspell(c)) {
       if (!findCounterTarget(state, 'PLAYER', c)) continue;
@@ -2100,6 +2257,7 @@ export function arenaCanAffordActivatedAbility(
   if (ability.ownTurnOnly && state.activeSeatId !== seatId) {
     return false;
   }
+  if (!arenaMeetsAbilityTiming(state, seatId, perm.instanceId, ability)) return false;
   if (!ability.manaCost) return true;
   const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
   return plan.canAfford;

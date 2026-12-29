@@ -7,6 +7,7 @@ import { CARDS_BY_ID } from '@/engine/catalog';
 import {
   TOWER_EVENTS_BY_ID,
   TOWER_MAX_RELICS,
+  TOWER_MIN_DECK,
   TOWER_RELICS_BY_ID,
   computeRelicTotals,
   getTowerEncounter,
@@ -272,7 +273,7 @@ export function TowerShop({
   const full = run.relicIds.length >= TOWER_MAX_RELICS;
   const size = towerDeckSize(run.deckEntries);
   const healBlock = run.shopHealUsed ? 'Já comprada' : run.hp >= run.maxHp ? 'Vida cheia' : run.coins < HEAL_PRICE ? 'Faltam moedas' : '';
-  const removeBlock = run.shopRemoveUsed ? 'Já usado' : size <= 15 ? 'Deck pequeno demais' : run.coins < REMOVE_PRICE ? 'Faltam moedas' : '';
+  const removeBlock = run.shopRemoveUsed ? 'Já usado' : size <= TOWER_MIN_DECK ? 'Mínimo de 40 cartas' : run.coins < REMOVE_PRICE ? 'Faltam moedas' : '';
 
   return (
     <section className="space-y-5">

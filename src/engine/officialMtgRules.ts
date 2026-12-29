@@ -1,4 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
+import { getCardRulesText } from './cardRules';
 import { getDynamicCardRecord } from './dynamicCards';
 import { extractCardId } from './duelTypes';
 import { isCardBannedInFormat } from './banlist';
@@ -83,38 +84,38 @@ export function isLegalCommanderCard(cardId: string): {
 } {
   const id = extractCardId(cardId);
   const card = CARDS_BY_ID.get(id);
-  if (!card) return { legal: false, reason: `Carta desconhecida: ${id}` };
-  if (isPlaneswalkerCard(card)) {
-    return {
-      legal: false,
-      reason: `${card.name} é Planeswalker sem texto "can be your commander" (Regra 903.3).`,
-    };
-  }
-  if (card.type !== 'CREATURE') {
-    return {
-      legal: false,
-      reason: `${card.name} não é criatura lendária (Regra 903.3).`,
-    };
-  }
-  if (!isLegendaryCardId(id)) {
-    return {
-      legal: false,
-      reason: `${card.name} não possui supertipo Lendário (Regra 903.3).`,
-    };
-  }
+  if (!card) return { legal: false, reason: 'O jogo não conhece o comandante deste deck.' };
   if (isCardBannedInFormat(id, 'COMMANDER')) {
+    return { legal: false, reason: `${card.name} está banida em Commander.` };
+  }
+  if (/can be your commander/i.test(getDynamicCardRecord(id)?.oracleText ?? '')) return { legal: true };
+  const isCreature = card.type === 'CREATURE' && !isPlaneswalkerCard(card);
+  if (!isCreature || !isLegendaryCardId(id)) {
     return {
       legal: false,
-      reason: `${card.name} está banida em Commander (Dez/2026).`,
+      reason: `${card.name} não pode ser comandante: precisa ser criatura lendária ou dizer na carta que pode.`,
     };
   }
   return { legal: true };
 }
 
+const BASIC_TYPE_COLOR: ReadonlyArray<[string, ManaColor]> = [
+  ['Plains', 'W'],
+  ['Island', 'U'],
+  ['Swamp', 'B'],
+  ['Mountain', 'R'],
+  ['Forest', 'G'],
+];
+
+/** Every colour in the cost, the rules text (reminder text left out) and the basic land types. */
 export function getCardColorIdentity(card: CardDef): Set<ManaColor> {
   const set = new Set<ManaColor>();
-  for (const c of card.colors) {
-    if (c !== 'C') set.add(c);
+  const record = getDynamicCardRecord(card.id);
+  // An imported land lists the colors it makes: "any color" is not part of the identity (CR 903.4).
+  if (!record || card.type !== 'LAND') {
+    for (const c of card.colors) {
+      if (c !== 'C') set.add(c);
+    }
   }
   // Basic / dual land color identity
   if (card.id === 'plains') set.add('W');
@@ -134,16 +135,17 @@ export function getCardColorIdentity(card: CardDef): Set<ManaColor> {
     set.add('R');
     set.add('G');
   }
-  // Parse manaCost symbols {W}{U}{B}{R}{G}
-  const matches = card.manaCost.match(/\{([WUBRG])\}/g);
-  if (matches) {
-    for (const m of matches) {
-      const sym = m.replace(/[{}]/g, '') as ManaColor;
-      set.add(sym);
-    }
+  const rules = (record?.oracleText ?? getCardRulesText(card) ?? '').replace(/\([^)]*\)/g, '');
+  for (const [symbol] of `${card.manaCost}${rules}`.matchAll(/\{[^}]+\}/g)) {
+    for (const color of symbol.toUpperCase().match(/[WUBRG]/g) ?? []) set.add(color as ManaColor);
+  }
+  for (const [type, color] of BASIC_TYPE_COLOR) {
+    if (record?.typeLine.includes(type)) set.add(color);
   }
   return set;
 }
+
+const COLOR_PT: Partial<Record<ManaColor, string>> = { W: 'branco', U: 'azul', B: 'preto', R: 'vermelho', G: 'verde' };
 
 export interface CommanderValidationResult {
   valid: boolean;
@@ -166,13 +168,13 @@ export function validateCommanderDeckOfficial(
   if (!commanderCardId) {
     return {
       valid: false,
-      violations: ['Comandante obrigatório no formato Commander (Regra 903.3).'],
+      violations: ['Falta escolher o comandante.'],
     };
   }
 
   const cmdCheck = isLegalCommanderCard(commanderCardId);
   if (!cmdCheck.legal) {
-    violations.push(cmdCheck.reason ?? 'Comandante ilegal (Regra 903.3).');
+    violations.push(cmdCheck.reason ?? 'Este comandante não vale.');
   }
 
   const cmdCard = CARDS_BY_ID.get(extractCardId(commanderCardId));
@@ -189,20 +191,20 @@ export function validateCommanderDeckOfficial(
   for (const [cid, qty] of counts.entries()) {
     const card = CARDS_BY_ID.get(cid);
     if (!card) {
-      violations.push(`Carta desconhecida no deck: ${cid}`);
+      violations.push(`O jogo não conhece uma carta do deck (${cid}). Importe a lista de novo.`);
       continue;
     }
 
     // Rule 903.5b: Singleton
     if (!BASIC_LAND_IDS.has(cid) && qty > 1) {
       violations.push(
-        `Violação Singleton (903.5b): ${card.name} tem ${qty} cópias (máximo 1).`
+        `${card.name}: em Commander só pode 1 cópia (o deck tem ${qty}).`
       );
     }
 
     // Official Commander Banlist
     if (isCardBannedInFormat(cid, 'COMMANDER')) {
-      violations.push(`Carta banida em Commander: ${card.name}.`);
+      violations.push(`${card.name} está banida em Commander.`);
     }
 
     // Rule 903.4 / 903.5c: Color Identity
@@ -210,7 +212,7 @@ export function validateCommanderDeckOfficial(
     for (const col of cardIdColors) {
       if (!cmdIdentity.has(col)) {
         violations.push(
-          `Violação de Identidade de Cor (903.5c): ${card.name} contém {${col}}, fora da identidade de ${cmdCard?.name ?? commanderCardId}.`
+          `${card.name} tem ${COLOR_PT[col] ?? col}, cor que o comandante ${cmdCard?.name ?? commanderCardId} não tem.`
         );
       }
     }

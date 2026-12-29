@@ -19,6 +19,7 @@ import {
   type EditionBoosterKind,
   type EditionSlotKind,
 } from '@/engine/career';
+import { isStandardSet } from '@/engine/banlist';
 import { MTG_FORMATS_BY_ID } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
@@ -100,6 +101,11 @@ function EditionDetail({ save, entry, onOpen }: { save: CareerSave; entry: SetIn
             </p>
             <ProgressBar value={pity} max={CAREER_MYTHIC_PITY} label="Garantia de mítica" className="h-1.5" color="linear-gradient(90deg,#a7431c,#ff8b3d)" />
           </div>
+        )}
+        {save.formatId === 'STANDARD' && !isStandardSet(entry.code) && (
+          <p className="rounded-lg bg-amber-300/10 p-3 text-[13px] leading-snug text-amber-100 ring-1 ring-amber-300/30">
+            Esta edição já saiu do Padrão. As cartas valem para o álbum, trocas e reciclagem, mas quase nenhuma entra no seu deck.
+          </p>
         )}
         <p className="text-[13px] text-slate-400">
           Você tem {owned} {owned === 1 ? 'carta' : 'cartas'} desta edição. Cópias acima do limite do formato viram Gold.

@@ -27,6 +27,7 @@ const TIERS: ReadonlyArray<ReadonlyArray<Template>> = [
   [
     { kind: 'NEMESIS', label: 'Vença o seu rival', target: 1, reward: 60 },
     { kind: 'STORY_BOSS', label: 'Derrote um chefe da história', target: 1, reward: 60 },
+    { kind: 'RIFT', label: 'Suba 2 andares na Porta da Torre', target: 2, reward: 60 },
   ],
 ];
 

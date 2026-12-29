@@ -1,3 +1,6 @@
+import { frontCardId, isAdventureHalf } from './cardFaces';
+import { getDynamicCardRecord } from './dynamicCards';
+
 /**
  * Rules text in Portuguese for the catalog cards, one ability per line. Display only:
  * the engine keeps reading the English text. Cards missing here show the printed text.
@@ -77,6 +80,7 @@ nicol-bolas-dragon-god|Tem todas as habilidades de lealdade dos outros planeswal
 gideon-blackblade|No seu turno, é também uma criatura 4/4 indestrutível.//No seu turno, previna todo o dano que seria causado a ele.//+1: Até uma outra criatura alvo sua ganha vigilância, vínculo com a vida ou indestrutível até o fim do turno.//−6: Exile a permanente alvo que não seja terreno.
 liliana-dreadhorde-general|Sempre que uma criatura sua morre, compre uma carta.//+1: Crie uma ficha de Zumbi preta 2/2.//−4: Cada jogador sacrifica duas criaturas.//−9: Cada oponente escolhe uma permanente de cada tipo e sacrifica o resto.
 chandra-fire-artisan|Sempre que ela perde marcadores de lealdade, causa essa quantidade de dano a um oponente ou planeswalker alvo.//+1: Exile a carta do topo do seu grimório. Você pode jogá-la neste turno.//−7: Exile as sete cartas do topo do seu grimório. Você pode jogá-las neste turno.
+sf_jace-multiverse-architect|No começo do combate no turno de cada oponente, ele pode pagar {2}. Se não pagar, as criaturas dele não podem atacar os seus Jaces neste turno.//+1: Compre duas cartas e depois coloque uma carta da sua mão no fundo do seu grimório.//−3: Exile outra criatura ou planeswalker alvo que você controla. Revele cartas do topo do seu grimório até revelar uma criatura ou planeswalker. Coloque essa carta no campo de batalha e o resto no fundo do grimório em ordem aleatória.//Jace pode ser o seu comandante.
 jace-wielder-of-mysteries|Se você fosse comprar uma carta com o grimório vazio, em vez disso vence o jogo.//+1: O jogador alvo põe duas cartas do topo do grimório no cemitério. Compre uma carta.//−8: Compre sete cartas. Se o seu grimório ficar vazio, você vence o jogo.
 tezzeret-master-of-the-bridge|Suas mágicas de criatura e de planeswalker custam {1} a menos para cada artefato que você controla.//+2: Causa X de dano a cada oponente e você ganha X de vida, onde X é o número de artefatos que você controla.//−3: Devolva o artefato alvo do seu cemitério para a sua mão.//−8: Exile as dez cartas do topo do seu grimório e ponha em campo todos os artefatos entre elas.
 domri-anarch-of-bolas|Suas criaturas recebem +1/+0.//+1: Adicione {R} ou {G}. Suas mágicas de criatura não podem ser anuladas neste turno.//−2: A criatura alvo sua luta com a criatura alvo de um oponente.
@@ -191,7 +195,10 @@ export function translateKeywordLine(line: string): string | null {
 }
 
 export function getRulesLinesPt(cardId: string): string[] | undefined {
-  return RULES_PT.get(cardId);
+  const lines = RULES_PT.get(frontCardId(cardId)) ?? getDynamicCardRecord(cardId)?.textPt?.split('\n');
+  if (!isAdventureHalf(cardId)) return lines;
+  const half = lines?.filter((line) => line.startsWith('Aventura: ')).map((line) => line.slice(10));
+  return half?.length ? half.map((line) => line.charAt(0).toUpperCase() + line.slice(1)) : undefined;
 }
 
 /** Ids with a translation, for the consistency test. */

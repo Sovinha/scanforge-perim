@@ -1,0 +1,782 @@
+[
+ {
+  "card": {
+   "id": "sf_nissa-leyline-tamer",
+   "name": "Nissa, Leyline Tamer",
+   "colors": [
+    "B",
+    "R",
+    "U",
+    "W"
+   ],
+   "manaCost": "{3}{W}{U}{B}{R}",
+   "cmc": 7,
+   "type": "CREATURE",
+   "power": 5,
+   "toughness": 5,
+   "keywords": [
+    "Vigilance",
+    "Deathtouch",
+    "Landfall"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 3,
+   "goldPrice": 3,
+   "tierCap": "MYTHIC",
+   "regionTag": "FRC"
+  },
+  "exactName": "Nissa, Leyline Tamer",
+  "imageSmall": "https://cards.scryfall.io/small/front/e/9/e969d1f3-9595-498b-81cb-6cf4df2cad5d.jpg?1789644323",
+  "imageNormal": "https://cards.scryfall.io/normal/front/e/9/e969d1f3-9595-498b-81cb-6cf4df2cad5d.jpg?1789644323",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/e/9/e969d1f3-9595-498b-81cb-6cf4df2cad5d.jpg?1789644323",
+  "setCode": "FRC",
+  "collectorNumber": "2",
+  "oracleText": "Deathtouch, vigilance\nLandfall — Whenever a land you control enters, draw a card. Then if this is the first time this ability has resolved this turn, reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.",
+  "typeLine": "Legendary Creature — Elf Wizard",
+  "legal": "CL",
+  "aliases": [
+   "Nissa, Leyline Tamer"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_ulamog-the-ceaseless-hunger",
+   "name": "Ulamog, the Ceaseless Hunger",
+   "colors": [
+    "C"
+   ],
+   "manaCost": "{10}",
+   "cmc": 10,
+   "type": "CREATURE",
+   "power": 10,
+   "toughness": 10,
+   "keywords": [
+    "Indestructible"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 127,
+   "goldPrice": 54,
+   "tierCap": "MYTHIC",
+   "regionTag": "CMM"
+  },
+  "exactName": "Ulamog, the Ceaseless Hunger",
+  "imageSmall": "https://cards.scryfall.io/small/front/c/7/c74ae706-b3b3-4097-a387-6f6c38a9b603.jpg?1783915730",
+  "imageNormal": "https://cards.scryfall.io/normal/front/c/7/c74ae706-b3b3-4097-a387-6f6c38a9b603.jpg?1783915730",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/c/7/c74ae706-b3b3-4097-a387-6f6c38a9b603.jpg?1783915730",
+  "setCode": "CMM",
+  "collectorNumber": "5",
+  "oracleText": "When you cast this spell, exile two target permanents.\nIndestructible\nWhenever Ulamog attacks, defending player exiles the top twenty cards of their library.",
+  "typeLine": "Legendary Creature — Eldrazi",
+  "legal": "CML",
+  "aliases": [
+   "Ulamog, the Ceaseless Hunger"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_avacyn-angel-of-horror",
+   "name": "Avacyn, Angel of Horror",
+   "colors": [
+    "B"
+   ],
+   "manaCost": "{5}{B}{B}{B}",
+   "cmc": 8,
+   "type": "CREATURE",
+   "power": 8,
+   "toughness": 8,
+   "keywords": [
+    "Deathtouch",
+    "Flying"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 86,
+   "goldPrice": 40,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Avacyn, Angel of Horror",
+  "imageSmall": "https://cards.scryfall.io/small/front/f/f/ff65f46b-0f82-49b8-93b9-7ac0243ce941.jpg?1789644252",
+  "imageNormal": "https://cards.scryfall.io/normal/front/f/f/ff65f46b-0f82-49b8-93b9-7ac0243ce941.jpg?1789644252",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/f/f/ff65f46b-0f82-49b8-93b9-7ac0243ce941.jpg?1789644252",
+  "setCode": "FRC",
+  "collectorNumber": "7",
+  "oracleText": "Flying, deathtouch\nWhenever Avacyn or another nontoken creature you control dies, return that card to the battlefield under your control at the beginning of the next end step.",
+  "typeLine": "Legendary Creature — Angel",
+  "legal": "CL",
+  "aliases": [
+   "Avacyn, Angel of Horror"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_darksteel-angel",
+   "name": "Darksteel Angel",
+   "colors": [
+    "C"
+   ],
+   "manaCost": "{9}",
+   "cmc": 9,
+   "type": "CREATURE",
+   "power": 4,
+   "toughness": 4,
+   "keywords": [
+    "Flying",
+    "Indestructible",
+    "Artifact"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 26,
+   "goldPrice": 19,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Darksteel Angel",
+  "imageSmall": "https://cards.scryfall.io/small/front/0/c/0c33024e-9473-4d5b-8433-9898380282c4.jpg?1784325693",
+  "imageNormal": "https://cards.scryfall.io/normal/front/0/c/0c33024e-9473-4d5b-8433-9898380282c4.jpg?1784325693",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/0/c/0c33024e-9473-4d5b-8433-9898380282c4.jpg?1784325693",
+  "setCode": "FRC",
+  "collectorNumber": "13",
+  "oracleText": "Flying, indestructible\nYou can't lose the game and your opponents can't win the game.\nCreatures you control can't have -1/-1 counters put on them.",
+  "typeLine": "Artifact Creature — Angel",
+  "legal": "CL",
+  "aliases": [
+   "Darksteel Angel"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_elspeth-sun-s-champion",
+   "name": "Elspeth, Sun's Champion",
+   "colors": [
+    "W"
+   ],
+   "manaCost": "{4}{W}{W}",
+   "cmc": 6,
+   "type": "CREATURE",
+   "power": 0,
+   "toughness": 4,
+   "keywords": [
+    "Planeswalker"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 3,
+   "goldPrice": 3,
+   "tierCap": "MYTHIC",
+   "regionTag": "FRC"
+  },
+  "exactName": "Elspeth, Sun's Champion",
+  "imageSmall": "https://cards.scryfall.io/small/front/a/9/a91d9163-c1f2-4eae-acab-5dabbc71d7d4.jpg?1789613307",
+  "imageNormal": "https://cards.scryfall.io/normal/front/a/9/a91d9163-c1f2-4eae-acab-5dabbc71d7d4.jpg?1789613307",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/a/9/a91d9163-c1f2-4eae-acab-5dabbc71d7d4.jpg?1789613307",
+  "setCode": "FRC",
+  "collectorNumber": "24",
+  "oracleText": "+1: Create three 1/1 white Soldier creature tokens.\n−3: Destroy all creatures with power 4 or greater.\n−7: You get an emblem with \"Creatures you control get +2/+2 and have flying.\"",
+  "typeLine": "Legendary Planeswalker — Elspeth",
+  "legal": "CML",
+  "startingLoyalty": 4,
+  "aliases": [
+   "Elspeth, Sun's Champion"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_martial-coup",
+   "name": "Martial Coup",
+   "colors": [
+    "W"
+   ],
+   "manaCost": "{X}{W}{W}",
+   "cmc": 2,
+   "type": "SORCERY",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Martial Coup",
+  "imageSmall": "https://cards.scryfall.io/small/front/5/c/5c4d0ad9-4d57-4e5c-b478-059220f5b1dd.jpg?1789599791",
+  "imageNormal": "https://cards.scryfall.io/normal/front/5/c/5c4d0ad9-4d57-4e5c-b478-059220f5b1dd.jpg?1789599791",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/5/c/5c4d0ad9-4d57-4e5c-b478-059220f5b1dd.jpg?1789599791",
+  "setCode": "FRC",
+  "collectorNumber": "28",
+  "oracleText": "Create X 1/1 white Soldier creature tokens. If X is 5 or more, destroy all other creatures.",
+  "typeLine": "Sorcery",
+  "legal": "CML",
+  "aliases": [
+   "Martial Coup"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_mass-polymorph",
+   "name": "Mass Polymorph",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{5}{U}",
+   "cmc": 6,
+   "type": "SORCERY",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 1,
+   "goldPrice": 1,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Mass Polymorph",
+  "imageSmall": "https://cards.scryfall.io/small/front/b/2/b29db023-28d0-411d-864a-8f1e22ae1f74.jpg?1789599820",
+  "imageNormal": "https://cards.scryfall.io/normal/front/b/2/b29db023-28d0-411d-864a-8f1e22ae1f74.jpg?1789599820",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/b/2/b29db023-28d0-411d-864a-8f1e22ae1f74.jpg?1789599820",
+  "setCode": "FRC",
+  "collectorNumber": "42",
+  "oracleText": "Exile all creatures you control, then reveal cards from the top of your library until you reveal that many creature cards. Put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library.",
+  "typeLine": "Sorcery",
+  "legal": "CML",
+  "aliases": [
+   "Mass Polymorph"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_occult-epiphany",
+   "name": "Occult Epiphany",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{X}{U}",
+   "cmc": 1,
+   "type": "INSTANT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 1,
+   "goldPrice": 1,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Occult Epiphany",
+  "imageSmall": "https://cards.scryfall.io/small/front/e/5/e5fcfaff-2fd0-46d8-b863-ad25558c9e95.jpg?1789599813",
+  "imageNormal": "https://cards.scryfall.io/normal/front/e/5/e5fcfaff-2fd0-46d8-b863-ad25558c9e95.jpg?1789599813",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/e/5/e5fcfaff-2fd0-46d8-b863-ad25558c9e95.jpg?1789599813",
+  "setCode": "FRC",
+  "collectorNumber": "43",
+  "oracleText": "Draw X cards, then discard X cards. Create a 1/1 white Spirit creature token with flying for each card type among cards discarded this way.",
+  "typeLine": "Instant",
+  "legal": "CL",
+  "aliases": [
+   "Occult Epiphany"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_synthetic-destiny",
+   "name": "Synthetic Destiny",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{4}{U}{U}",
+   "cmc": 6,
+   "type": "INSTANT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 1,
+   "goldPrice": 1,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Synthetic Destiny",
+  "imageSmall": "https://cards.scryfall.io/small/front/7/8/78ab1d69-da01-424b-9d09-ef985aef4cbd.jpg?1789599820",
+  "imageNormal": "https://cards.scryfall.io/normal/front/7/8/78ab1d69-da01-424b-9d09-ef985aef4cbd.jpg?1789599820",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/7/8/78ab1d69-da01-424b-9d09-ef985aef4cbd.jpg?1789599820",
+  "setCode": "FRC",
+  "collectorNumber": "45",
+  "oracleText": "Exile all creatures you control. At the beginning of the next end step, reveal cards from the top of your library until you reveal that many creature cards, put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library.",
+  "typeLine": "Instant",
+  "legal": "CL",
+  "aliases": [
+   "Synthetic Destiny"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_archfiend-of-despair",
+   "name": "Archfiend of Despair",
+   "colors": [
+    "B"
+   ],
+   "manaCost": "{6}{B}{B}",
+   "cmc": 8,
+   "type": "CREATURE",
+   "power": 6,
+   "toughness": 6,
+   "keywords": [
+    "Flying"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 19,
+   "goldPrice": 16,
+   "tierCap": "MYTHIC",
+   "regionTag": "FRC"
+  },
+  "exactName": "Archfiend of Despair",
+  "imageSmall": "https://cards.scryfall.io/small/front/1/3/137b69ad-3296-49f1-bddf-24818a03830f.jpg?1789599815",
+  "imageNormal": "https://cards.scryfall.io/normal/front/1/3/137b69ad-3296-49f1-bddf-24818a03830f.jpg?1789599815",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/1/3/137b69ad-3296-49f1-bddf-24818a03830f.jpg?1789599815",
+  "setCode": "FRC",
+  "collectorNumber": "46",
+  "oracleText": "Flying\nYour opponents can't gain life.\nAt the beginning of each end step, each opponent loses life equal to the life that player lost this turn. (Damage causes loss of life.)",
+  "typeLine": "Creature — Demon",
+  "legal": "CL",
+  "aliases": [
+   "Archfiend of Despair"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_proteus-staff",
+   "name": "Proteus Staff",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{3}",
+   "cmc": 3,
+   "type": "ARTIFACT",
+   "keywords": [
+    "Artifact"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Proteus Staff",
+  "imageSmall": "https://cards.scryfall.io/small/front/e/6/e6fcedb4-4152-47c3-a97e-34f4483ff94d.jpg?1789599838",
+  "imageNormal": "https://cards.scryfall.io/normal/front/e/6/e6fcedb4-4152-47c3-a97e-34f4483ff94d.jpg?1789599838",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/e/6/e6fcedb4-4152-47c3-a97e-34f4483ff94d.jpg?1789599838",
+  "setCode": "FRC",
+  "collectorNumber": "59",
+  "oracleText": "{2}{U}, {T}: Put target creature on the bottom of its owner's library. That creature's controller reveals cards from the top of their library until they reveal a creature card. The player puts that card onto the battlefield and the rest on the bottom of their library in any order. Activate only as a sorcery.",
+  "typeLine": "Artifact",
+  "legal": "CML",
+  "aliases": [
+   "Proteus Staff"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_fact-or-fiction",
+   "name": "Fact or Fiction",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "type": "INSTANT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 1,
+   "goldPrice": 1,
+   "tierCap": "UNCOMMON",
+   "regionTag": "FRC"
+  },
+  "exactName": "Fact or Fiction",
+  "imageSmall": "https://cards.scryfall.io/small/front/e/b/eb1a25c5-1918-40f3-b54f-5d31cf6b4eb2.jpg?1789599811",
+  "imageNormal": "https://cards.scryfall.io/normal/front/e/b/eb1a25c5-1918-40f3-b54f-5d31cf6b4eb2.jpg?1789599811",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/e/b/eb1a25c5-1918-40f3-b54f-5d31cf6b4eb2.jpg?1789599811",
+  "setCode": "FRC",
+  "collectorNumber": "41",
+  "oracleText": "Reveal the top five cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard.",
+  "typeLine": "Instant",
+  "legal": "CML",
+  "aliases": [
+   "Fact or Fiction"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_despark",
+   "name": "Despark",
+   "colors": [
+    "B",
+    "W"
+   ],
+   "manaCost": "{W}{B}",
+   "cmc": 2,
+   "type": "INSTANT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 1,
+   "goldPrice": 1,
+   "tierCap": "UNCOMMON",
+   "regionTag": "FRC"
+  },
+  "exactName": "Despark",
+  "imageSmall": "https://cards.scryfall.io/small/front/2/c/2c09f45f-54a5-47b5-afd7-9ac7c05438e7.jpg?1789599827",
+  "imageNormal": "https://cards.scryfall.io/normal/front/2/c/2c09f45f-54a5-47b5-afd7-9ac7c05438e7.jpg?1789599827",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/2/c/2c09f45f-54a5-47b5-afd7-9ac7c05438e7.jpg?1789599827",
+  "setCode": "FRC",
+  "collectorNumber": "50",
+  "oracleText": "Exile target permanent with mana value 4 or greater.",
+  "typeLine": "Instant",
+  "legal": "CML",
+  "aliases": [
+   "Despark"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_ancestral-vision",
+   "name": "Ancestral Vision",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "",
+   "cmc": 0,
+   "type": "SORCERY",
+   "keywords": [
+    "Suspend"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "TDC"
+  },
+  "exactName": "Ancestral Vision",
+  "imageSmall": "https://cards.scryfall.io/small/front/9/e/9ec075ba-db56-4dcf-b1dc-fe6270b7ab36.jpg?1783907110",
+  "imageNormal": "https://cards.scryfall.io/normal/front/9/e/9ec075ba-db56-4dcf-b1dc-fe6270b7ab36.jpg?1783907110",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/9/e/9ec075ba-db56-4dcf-b1dc-fe6270b7ab36.jpg?1783907110",
+  "setCode": "TDC",
+  "collectorNumber": "144",
+  "oracleText": "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards.",
+  "typeLine": "Sorcery",
+  "legal": "CML",
+  "aliases": [
+   "Ancestral Vision"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_stock-up",
+   "name": "Stock Up",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{2}{U}",
+   "cmc": 3,
+   "type": "SORCERY",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 8,
+   "goldPrice": 8,
+   "tierCap": "UNCOMMON",
+   "regionTag": "DFT"
+  },
+  "exactName": "Stock Up",
+  "imageSmall": "https://cards.scryfall.io/small/front/0/a/0a786855-6eb4-42c0-a528-4842db46809d.jpg?1783907902",
+  "imageNormal": "https://cards.scryfall.io/normal/front/0/a/0a786855-6eb4-42c0-a528-4842db46809d.jpg?1783907902",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/0/a/0a786855-6eb4-42c0-a528-4842db46809d.jpg?1783907902",
+  "setCode": "DFT",
+  "collectorNumber": "67",
+  "oracleText": "Look at the top five cards of your library. Put two of them into your hand and the rest on the bottom of your library in any order.",
+  "typeLine": "Sorcery",
+  "legal": "SCML",
+  "aliases": [
+   "Stock Up"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_jalira-master-polymorphist",
+   "name": "Jalira, Master Polymorphist",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "type": "CREATURE",
+   "power": 2,
+   "toughness": 2,
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 1,
+   "goldPrice": 1,
+   "tierCap": "UNCOMMON",
+   "regionTag": "A25"
+  },
+  "exactName": "Jalira, Master Polymorphist",
+  "imageSmall": "https://cards.scryfall.io/small/front/1/f/1f9719c8-2dfe-4141-9ede-2ee3a282b5e9.jpg?1783935176",
+  "imageNormal": "https://cards.scryfall.io/normal/front/1/f/1f9719c8-2dfe-4141-9ede-2ee3a282b5e9.jpg?1783935176",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/1/f/1f9719c8-2dfe-4141-9ede-2ee3a282b5e9.jpg?1783935176",
+  "setCode": "A25",
+  "collectorNumber": "63",
+  "oracleText": "{2}{U}, {T}, Sacrifice another creature: Reveal cards from the top of your library until you reveal a nonlegendary creature card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.",
+  "typeLine": "Legendary Creature — Human Wizard",
+  "legal": "CML",
+  "aliases": [
+   "Jalira, Master Polymorphist"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_oath-of-teferi",
+   "name": "Oath of Teferi",
+   "colors": [
+    "U",
+    "W"
+   ],
+   "manaCost": "{3}{W}{U}",
+   "cmc": 5,
+   "type": "ENCHANTMENT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 53,
+   "goldPrice": 28,
+   "tierCap": "RARE",
+   "regionTag": "CMM"
+  },
+  "exactName": "Oath of Teferi",
+  "imageSmall": "https://cards.scryfall.io/small/front/f/7/f7474f9e-a994-4ed7-83df-22edd8219e24.jpg?1783915413",
+  "imageNormal": "https://cards.scryfall.io/normal/front/f/7/f7474f9e-a994-4ed7-83df-22edd8219e24.jpg?1783915413",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/f/7/f7474f9e-a994-4ed7-83df-22edd8219e24.jpg?1783915413",
+  "setCode": "CMM",
+  "collectorNumber": "934",
+  "oracleText": "When Oath of Teferi enters, exile another target permanent you control. Return it to the battlefield under its owner's control at the beginning of the next end step.\nYou may activate the loyalty abilities of planeswalkers you control twice each turn rather than only once.",
+  "typeLine": "Legendary Enchantment",
+  "legal": "CML",
+  "aliases": [
+   "Oath of Teferi"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_identity-echo",
+   "name": "Identity Echo",
+   "colors": [
+    "R"
+   ],
+   "manaCost": "{2}{R}",
+   "cmc": 3,
+   "type": "ENCHANTMENT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "FRA"
+  },
+  "exactName": "Identity Echo",
+  "imageSmall": "https://cards.scryfall.io/small/front/e/6/e600b33b-8916-43dd-95d3-d7cbf874933d.jpg?1789385968",
+  "imageNormal": "https://cards.scryfall.io/normal/front/e/6/e600b33b-8916-43dd-95d3-d7cbf874933d.jpg?1789385968",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/e/6/e600b33b-8916-43dd-95d3-d7cbf874933d.jpg?1789385968",
+  "setCode": "FRA",
+  "collectorNumber": "87",
+  "oracleText": "{3}{R}: Exile target creature or planeswalker you control. Reveal cards from the top of your library until you reveal a creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order. Activate only as a sorcery.",
+  "typeLine": "Enchantment",
+  "legal": "SCML",
+  "aliases": [
+   "Identity Echo"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_polymorph",
+   "name": "Polymorph",
+   "colors": [
+    "U"
+   ],
+   "manaCost": "{3}{U}",
+   "cmc": 4,
+   "type": "SORCERY",
+   "keywords": [],
+   "rulesId": "DESTROY_TARGET_CREATURE",
+   "realBrlRef": 59,
+   "goldPrice": 30,
+   "tierCap": "RARE",
+   "regionTag": "M10"
+  },
+  "exactName": "Polymorph",
+  "imageSmall": "https://cards.scryfall.io/small/front/8/3/83d274f4-452b-4ff2-b026-83667e9ba98f.jpg?1783942389",
+  "imageNormal": "https://cards.scryfall.io/normal/front/8/3/83d274f4-452b-4ff2-b026-83667e9ba98f.jpg?1783942389",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/8/3/83d274f4-452b-4ff2-b026-83667e9ba98f.jpg?1783942389",
+  "setCode": "M10",
+  "collectorNumber": "67",
+  "oracleText": "Destroy target creature. It can't be regenerated. Its controller reveals cards from the top of their library until they reveal a creature card. The player puts that card onto the battlefield, then shuffles all other cards revealed this way into their library.",
+  "typeLine": "Sorcery",
+  "legal": "CML",
+  "aliases": [
+   "Polymorph"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_jace-multiverse-architect",
+   "name": "Jace, Multiverse Architect",
+   "colors": [
+    "B",
+    "R",
+    "U",
+    "W"
+   ],
+   "manaCost": "{1}{W}{U}{B}{R}",
+   "cmc": 5,
+   "type": "CREATURE",
+   "power": 0,
+   "toughness": 4,
+   "keywords": [
+    "Planeswalker"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 5,
+   "goldPrice": 5,
+   "tierCap": "MYTHIC",
+   "regionTag": "FRC"
+  },
+  "exactName": "Jace, Multiverse Architect",
+  "imageSmall": "https://cards.scryfall.io/small/front/5/5/55cd03d9-2535-4cf3-a8b2-1418e1190f4a.jpg?1789644316",
+  "imageNormal": "https://cards.scryfall.io/normal/front/5/5/55cd03d9-2535-4cf3-a8b2-1418e1190f4a.jpg?1789644316",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/5/5/55cd03d9-2535-4cf3-a8b2-1418e1190f4a.jpg?1789644316",
+  "setCode": "FRC",
+  "collectorNumber": "1",
+  "oracleText": "At the beginning of combat on each opponent's turn, they may pay {2}. If they don't, creatures they control can't attack Jaces you control this turn.\n+1: Draw two cards, then put a card from your hand on the bottom of your library.\n−3: Exile another target planeswalker or creature you control. Reveal cards from the top of your library until you reveal a creature or planeswalker card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.\nJace, Multiverse Architect can be your commander.",
+  "typeLine": "Legendary Planeswalker — Jace",
+  "legal": "CL",
+  "startingLoyalty": 4,
+  "aliases": [
+   "Jace, Multiverse Architect"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_reflecting-pool",
+   "name": "Reflecting Pool",
+   "colors": [
+    "B",
+    "G",
+    "R",
+    "U",
+    "W"
+   ],
+   "manaCost": "",
+   "cmc": 0,
+   "type": "LAND",
+   "keywords": [],
+   "rulesId": "TAP_ADD_ANY_COLOR",
+   "realBrlRef": 36,
+   "goldPrice": 22,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Reflecting Pool",
+  "imageSmall": "https://cards.scryfall.io/small/front/c/b/cbc4281a-b70d-4f96-b309-38e986484829.jpg?1789644471",
+  "imageNormal": "https://cards.scryfall.io/normal/front/c/b/cbc4281a-b70d-4f96-b309-38e986484829.jpg?1789644471",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/c/b/cbc4281a-b70d-4f96-b309-38e986484829.jpg?1789644471",
+  "setCode": "FRC",
+  "collectorNumber": "23",
+  "oracleText": "{T}: Add one mana of any type that a land you control could produce.",
+  "typeLine": "Land",
+  "legal": "CML",
+  "aliases": [
+   "Reflecting Pool"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_archon-of-cruelty",
+   "name": "Archon of Cruelty",
+   "colors": [
+    "B"
+   ],
+   "manaCost": "{6}{B}{B}",
+   "cmc": 8,
+   "type": "CREATURE",
+   "power": 6,
+   "toughness": 6,
+   "keywords": [
+    "Flying"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 13,
+   "goldPrice": 13,
+   "tierCap": "MYTHIC",
+   "regionTag": "FRC"
+  },
+  "exactName": "Archon of Cruelty",
+  "imageSmall": "https://cards.scryfall.io/small/front/9/5/95ff951b-a098-409c-86c8-373b6c9f8331.jpg?1789599818",
+  "imageNormal": "https://cards.scryfall.io/normal/front/9/5/95ff951b-a098-409c-86c8-373b6c9f8331.jpg?1789599818",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/9/5/95ff951b-a098-409c-86c8-373b6c9f8331.jpg?1789599818",
+  "setCode": "FRC",
+  "collectorNumber": "47",
+  "oracleText": "Flying\nWhenever this creature enters or attacks, target opponent sacrifices a creature or planeswalker of their choice, discards a card, and loses 3 life. You draw a card and gain 3 life.",
+  "typeLine": "Creature — Archon",
+  "legal": "CML",
+  "aliases": [
+   "Archon of Cruelty"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_staff-of-the-storyteller",
+   "name": "Staff of the Storyteller",
+   "colors": [
+    "W"
+   ],
+   "manaCost": "{1}{W}",
+   "cmc": 2,
+   "type": "ARTIFACT",
+   "keywords": [
+    "Artifact"
+   ],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Staff of the Storyteller",
+  "imageSmall": "https://cards.scryfall.io/small/front/f/9/f9321060-c1bf-4190-aaf6-253d6df64237.jpg?1789599795",
+  "imageNormal": "https://cards.scryfall.io/normal/front/f/9/f9321060-c1bf-4190-aaf6-253d6df64237.jpg?1789599795",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/f/9/f9321060-c1bf-4190-aaf6-253d6df64237.jpg?1789599795",
+  "setCode": "FRC",
+  "collectorNumber": "34",
+  "oracleText": "When this artifact enters, create a 1/1 white Spirit creature token with flying.\nWhenever you create one or more creature tokens, put a story counter on this artifact.\n{W}, {T}, Remove a story counter from this artifact: Draw a card.",
+  "typeLine": "Artifact",
+  "legal": "CL",
+  "aliases": [
+   "Staff of the Storyteller"
+  ]
+ },
+ {
+  "card": {
+   "id": "sf_windcrag-siege",
+   "name": "Windcrag Siege",
+   "colors": [
+    "R",
+    "W"
+   ],
+   "manaCost": "{1}{R}{W}",
+   "cmc": 3,
+   "type": "ENCHANTMENT",
+   "keywords": [],
+   "rulesId": "VANILLA_KEYWORDS",
+   "realBrlRef": 2,
+   "goldPrice": 2,
+   "tierCap": "RARE",
+   "regionTag": "FRC"
+  },
+  "exactName": "Windcrag Siege",
+  "imageSmall": "https://cards.scryfall.io/small/front/2/3/235f5564-0928-411f-ade8-53838890f720.jpg?1794586182",
+  "imageNormal": "https://cards.scryfall.io/normal/front/2/3/235f5564-0928-411f-ade8-53838890f720.jpg?1794586182",
+  "imageArtCrop": "https://cards.scryfall.io/art_crop/front/2/3/235f5564-0928-411f-ade8-53838890f720.jpg?1794586182",
+  "setCode": "FRC",
+  "collectorNumber": "52",
+  "oracleText": "As this enchantment enters, choose Mardu or Jeskai.\n• Mardu — If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\n• Jeskai — At the beginning of your upkeep, create a 1/1 red Goblin creature token. It gains lifelink and haste until end of turn.",
+  "typeLine": "Enchantment",
+  "legal": "SCML",
+  "aliases": [
+   "Windcrag Siege"
+  ]
+ }
+]

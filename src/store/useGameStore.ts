@@ -9,7 +9,6 @@ import {
   ARCHETYPES_BY_ID,
   CARDS_BY_ID,
   GEARS_BY_ID,
-  findAutoReplacementCard,
 } from '@/engine/catalog';
 import {
   convertBrlToGold,
@@ -17,9 +16,11 @@ import {
   getSellPrice,
 } from '@/engine/economy';
 import { QUESTS_BY_ID, type QuestMetrics } from '@/engine/quests';
+import { isBasicLandId } from '@/engine/collection';
+import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { rollScan } from '@/engine/scanner';
 import { isOfficialMtgCard } from '@/engine/scryfallArt';
-import { isCardGloballySupported } from '@/engine/cardAudit';
+import { MTG_FORMATS_BY_ID, getPlayableArchetype } from '@/engine/formats';
 import { setSfxEnabled } from '@/engine/sfx';
 import {
   STORY_CHAPTERS_BY_ID,
@@ -45,7 +46,7 @@ export const INITIAL_GOLD = 150;
 export const INITIAL_SCAN_SHARDS = 30;
 export const STORAGE_KEY = 'scanforge-perim-save-v2';
 // v4: starting collection is BASIC LANDS ONLY — every other playable card must come from boosters.
-export const SAVE_SCHEMA_VERSION = 4;
+export const SAVE_SCHEMA_VERSION = 5;
 
 const INITIAL_BASIC_LAND_IDS = ['plains', 'island', 'swamp', 'mountain', 'forest'];
 
@@ -62,11 +63,11 @@ const STARTER_DECK: DeckArchetype = {
   gearId: 'gear-mugic-conduit',
   mugicFocus: 'PUMP',
   entries: [
-    { cardId: 'plains', qty: 8 },
-    { cardId: 'island', qty: 8 },
-    { cardId: 'swamp', qty: 8 },
-    { cardId: 'mountain', qty: 8 },
-    { cardId: 'forest', qty: 8 },
+    { cardId: 'plains', qty: 12 },
+    { cardId: 'island', qty: 12 },
+    { cardId: 'swamp', qty: 12 },
+    { cardId: 'mountain', qty: 12 },
+    { cardId: 'forest', qty: 12 },
   ],
 };
 
@@ -191,7 +192,7 @@ function getInitialDataState() {
     } as Record<CupTierId, number>,
     marketDay: 1,
     blackMarketOffers: generateBlackMarketOffers(1),
-    deckBuilderMode: 'CAREER' as DeckBuilderMode,
+    deckBuilderMode: 'FULL' as DeckBuilderMode,
   };
 }
 
@@ -229,8 +230,8 @@ export interface DuelVictoryResult {
 export type BoosterPackType = 'CLASSIC' | 'GUILD' | 'RIFT';
 
 /**
- * CAREER: deck building is restricted to the collection (basic lands + booster pulls).
- * FULL: every card in the catalog is freely available for deck building.
+ * Which cards the deck table lists: FULL shows everything, CAREER only what came from boosters.
+ * Either way every card may be used: only the career mode, with its own save, limits the collection.
  */
 export type DeckBuilderMode = 'CAREER' | 'FULL';
 
@@ -318,7 +319,6 @@ export interface GameState {
     xpAwarded: number;
     rewardScan?: ScanInstance;
   };
-  setActiveDeckCommander: (cardId: string) => void;
   claimQuest: (questId: string) => {
     ok: boolean;
     gold?: number;
@@ -373,10 +373,7 @@ export interface GameState {
   selectActiveDeck: (deckId: string) => void;
   saveDeck: (deck: DeckArchetype) => void;
   deleteDeck: (deckId: string) => void;
-  cloneArchetypeToDeck: (
-    archetypeId: string,
-    autoReplaceMissing?: boolean
-  ) => { ok: boolean; deck?: DeckArchetype; replacedCount?: number; error?: string };
+  cloneArchetypeToDeck: (archetypeId: string) => { ok: boolean; deck?: DeckArchetype; error?: string };
   updateActiveLoadout: (loadout: {
     locationId?: string;
     gearId?: string;
@@ -424,6 +421,8 @@ export function migrateSave(raw: unknown): {
 
   const input = raw as Partial<GameState>;
   let removedInvalidRefs = 0;
+  // Imported cards have to be known before decks are checked, or they would be thrown out.
+  hydrateDynamicCardsFromStorage();
 
   // v4 collection reset: the starting collection is now BASIC LANDS ONLY, and every
   // other playable card must be pulled from boosters. Older saves are reset on this axis
@@ -460,9 +459,11 @@ export function migrateSave(raw: unknown): {
             if (!ok) removedInvalidRefs += 1;
             return ok;
           });
+          const size = cleanEntries.reduce((sum, e) => sum + e.qty, 0);
+          const oldStarter = d.id === STARTER_DECK.id && size === 40 && cleanEntries.every((e) => isBasicLandId(e.cardId));
           return {
             ...d,
-            entries: cleanEntries,
+            entries: oldStarter ? STARTER_DECK.entries : cleanEntries,
           };
         })
     : defaults.decks;
@@ -624,7 +625,7 @@ export function migrateSave(raw: unknown): {
         ? input.blackMarketOffers
         : defaults.blackMarketOffers,
       deckBuilderMode:
-        input.deckBuilderMode === 'FULL' ? 'FULL' : defaults.deckBuilderMode,
+        input.deckBuilderMode === 'CAREER' && storedSchemaVersion >= 5 ? 'CAREER' : 'FULL',
       schemaVersion: SAVE_SCHEMA_VERSION,
     },
   };
@@ -659,14 +660,6 @@ export const useGameStore = create<GameState>()(
 
       setPreferredPlaymatTheme: (theme) => {
         set({ preferredPlaymatTheme: theme });
-      },
-
-      setActiveDeckCommander: (cardId) => {
-        set((state) => ({
-          decks: state.decks.map((d) =>
-            d.id === state.activeDeckId ? { ...d, commanderCardId: cardId } : d
-          ),
-        }));
       },
 
       claimQuest: (questId) => {
@@ -1286,78 +1279,18 @@ export const useGameStore = create<GameState>()(
         });
       },
 
-      cloneArchetypeToDeck: (archetypeId, autoReplaceMissing = false) => {
+      cloneArchetypeToDeck: (archetypeId) => {
         const arch = ARCHETYPES_BY_ID.get(archetypeId);
         if (!arch) {
           return { ok: false, error: 'Arquétipo não encontrado.' };
         }
-
-        const ownedCounts = new Map<string, number>();
-        for (const s of get().scans) {
-          ownedCounts.set(s.cardId, (ownedCounts.get(s.cardId) ?? 0) + 1);
-        }
-        // Basic lands are freely available in deckbuilder
-        for (const basic of ['plains', 'island', 'swamp', 'mountain', 'forest']) {
-          ownedCounts.set(basic, Math.max(24, ownedCounts.get(basic) ?? 0));
-        }
-
-        let entries: DeckEntry[] = arch.entries
-          .filter((e) => {
-            const card = CARDS_BY_ID.get(e.cardId);
-            return !card || isCardGloballySupported(card);
-          })
-          .map((e) => ({ ...e }));
-        let replacedCount = 0;
-
-        if (autoReplaceMissing) {
-          const finalMap = new Map<string, number>();
-          const usedCounts = new Map<string, number>();
-
-          for (const entry of arch.entries) {
-            const cardDef = CARDS_BY_ID.get(entry.cardId);
-            const supported = !cardDef || isCardGloballySupported(cardDef);
-            const owned = supported ? (ownedCounts.get(entry.cardId) ?? 0) : 0;
-            const keepQty = Math.min(entry.qty, owned);
-            const missingQty = entry.qty - keepQty;
-
-            if (keepQty > 0) {
-              finalMap.set(
-                entry.cardId,
-                (finalMap.get(entry.cardId) ?? 0) + keepQty
-              );
-              usedCounts.set(
-                entry.cardId,
-                (usedCounts.get(entry.cardId) ?? 0) + keepQty
-              );
-            }
-
-            for (let m = 0; m < missingQty; m += 1) {
-              const subRaw = findAutoReplacementCard(
-                entry.cardId,
-                ownedCounts,
-                usedCounts
-              );
-              const sub =
-                subRaw && isCardGloballySupported(subRaw) ? subRaw : undefined;
-              const chosenId = sub?.id ?? entry.cardId;
-              if (sub) replacedCount += 1;
-              finalMap.set(chosenId, (finalMap.get(chosenId) ?? 0) + 1);
-              usedCounts.set(chosenId, (usedCounts.get(chosenId) ?? 0) + 1);
-            }
-          }
-
-          entries = Array.from(finalMap.entries()).map(([cardId, qty]) => ({
-            cardId,
-            qty,
-          }));
-        }
-
+        const { formatId, entries } = getPlayableArchetype(arch);
         const clonedDeck: DeckArchetype = {
           ...arch,
           id: `deck_clone_${arch.id}_${Date.now().toString(36)}`,
-          name: `${arch.name}${autoReplaceMissing ? ' [Auto-Sub]' : ' [Clone]'}`,
+          format: MTG_FORMATS_BY_ID.get(formatId)?.shortLabel ?? arch.format,
           npcId: 'player',
-          entries,
+          entries: entries.map((e) => ({ ...e })),
         };
 
         set((state) => ({
@@ -1371,7 +1304,7 @@ export const useGameStore = create<GameState>()(
           activeMugicFocus: clonedDeck.mugicFocus ?? state.activeMugicFocus,
         }));
 
-        return { ok: true, deck: clonedDeck, replacedCount };
+        return { ok: true, deck: clonedDeck };
       },
 
       updateActiveLoadout: ({ locationId, gearId, mugicFocus }) => {

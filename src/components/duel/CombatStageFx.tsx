@@ -49,6 +49,8 @@ export interface CombatStageFxProps {
   stack?: StackItem[];
   speed: AnimationSpeed;
   playerCanRespondToStack?: boolean;
+  /** The player is picking a target on the table: the stack card gets out of the way. */
+  choosingTarget?: boolean;
   aiSpotlight?: { cardId?: string; label: string; actorName: string } | null;
   onHeavyImpact?: () => void;
   onHighlightChange?: (hl: { seatId?: SeatId; permId?: string } | null) => void;
@@ -163,6 +165,7 @@ export const CombatStageFx = memo(function CombatStageFx({
   stack = [],
   speed,
   playerCanRespondToStack = false,
+  choosingTarget = false,
   aiSpotlight = null,
   onHeavyImpact,
   onHighlightChange,
@@ -482,7 +485,7 @@ export const CombatStageFx = memo(function CombatStageFx({
       </div>
 
       {/* MTG ARENA RIGHT-EDGE GLOWING STACK CARD ("A PILHA" — Screenshot 4!) */}
-      {stack.length > 0 && (() => {
+      {stack.length > 0 && !choosingTarget && (() => {
         const topItem = stack[stack.length - 1];
         const topCard = CARDS_BY_ID.get(topItem.cardId);
         const topArt = topCard

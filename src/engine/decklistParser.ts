@@ -1,5 +1,6 @@
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
-import { resolveDynamicAliasCard } from './dynamicCards';
+import { getDynamicCardRecord, resolveDynamicAliasCard } from './dynamicCards';
+import { withoutCommander } from './formats';
 import { isLegalCommanderCard } from './officialMtgRules';
 import {
   isOfficialMtgCard,
@@ -287,14 +288,14 @@ export function parseDecklistText(raw: string): ParsedDecklistResult {
  * Exports a deck in standard MTG Arena / MTGO plain-text format (`Deck` / `Sideboard`).
  */
 export function exportDecklistText(deck: DeckArchetype): string {
-  const lines: string[] = ['Deck'];
+  const nameOf = (cardId: string) =>
+    SCRYFALL_EXACT_NAME_BY_ID[cardId] ?? getDynamicCardRecord(cardId)?.exactName ?? CARDS_BY_ID.get(cardId)?.name ?? cardId;
+  const isCommander = Boolean(deck.commanderCardId) && /commander/i.test(deck.format);
+  const lines: string[] = isCommander ? ['Commander', `1 ${nameOf(deck.commanderCardId!)}`, '', 'Deck'] : ['Deck'];
 
-  for (const entry of deck.entries) {
+  for (const entry of isCommander ? withoutCommander(deck.entries, deck.commanderCardId) : deck.entries) {
     if (!isOfficialMtgCard(entry.cardId)) continue;
-    const card = CARDS_BY_ID.get(entry.cardId);
-    const officialName =
-      SCRYFALL_EXACT_NAME_BY_ID[entry.cardId] ?? card?.name ?? entry.cardId;
-    lines.push(`${entry.qty} ${officialName}`);
+    lines.push(`${entry.qty} ${nameOf(entry.cardId)}`);
   }
 
   if (deck.externalRefs && deck.externalRefs.length > 0) {

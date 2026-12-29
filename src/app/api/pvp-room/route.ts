@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { NextResponse } from 'next/server';
-import { CARDS_BY_ID, SEED_NPCS } from '@/engine/catalog';
+import { CARDS_BY_ID } from '@/engine/catalog';
 import { extractCardId } from '@/engine/duelTypes';
 import {
   arenaActivateLoyalty,
@@ -25,6 +25,8 @@ import {
 } from '@/engine/arenaDuel';
 import { checkApiRateLimit } from '@/engine/rateLimit';
 import { readJsonBody } from '@/engine/requestGuard';
+import { getDeckFormatIssue, MTG_FORMATS, type MtgFormatDef } from '@/engine/formats';
+import { SEED_NPCS } from '@/engine/catalog';
 import {
   getWinsNeeded,
   MAX_SIDEBOARD_CARDS,
@@ -36,7 +38,7 @@ interface PvpRoomRecord {
   /** Secrets handed to each player: whoever holds one sits in that seat. */
   tokens: { 1: string; 2: string };
   status: 'WAITING' | 'PLAYING' | 'SIDEBOARDING' | 'FINISHED';
-  startingLife: 20 | 40;
+  format: MtgFormatDef;
   seriesFormat: MatchSeriesFormat;
   winsNeeded: number;
   currentGame: number;
@@ -46,10 +48,12 @@ interface PvpRoomRecord {
   hostName: string;
   hostDeck: string[];
   hostSideboard: string[];
+  hostCommander: string | null;
   hostSideboardReady: boolean;
   guestName: string | null;
   guestDeck: string[];
   guestSideboard: string[];
+  guestCommander: string | null;
   guestSideboardReady: boolean;
   lastEmote: { from: string; text: string; at: number } | null;
   state: ArenaDuelState | null;
@@ -64,24 +68,58 @@ if (!g.__scanforgePvpRoomsV2) {
 }
 const ROOMS = g.__scanforgePvpRoomsV2;
 
-const DEFAULT_DECK = [
-  'mountain', 'mountain', 'mountain', 'mountain', 'mountain', 'mountain',
-  'plains', 'plains', 'plains', 'plains', 'plains', 'plains',
-  'island', 'island', 'island', 'island',
-  'goblin-guide', 'goblin-guide', 'monastery-swiftspear', 'monastery-swiftspear',
-  'lightning-bolt', 'lightning-bolt', 'lightning-bolt', 'shock', 'shock',
-  'swords-to-plowshares', 'swords-to-plowshares', 'abrade', 'abrade',
-  'counterspell', 'counterspell', 'brainstorm', 'brainstorm',
-  'serra-angel', 'serra-angel', 'baneslayer-angel', 'glorybringer',
-  'sol-ring', 'shivan-dragon', 'sun-titan-warden',
-];
+const MAX_DECK_CARDS = 250;
 
-function sanitizeDeck(raw?: string[]): string[] {
-  if (!Array.isArray(raw)) return [...DEFAULT_DECK];
-  const valid = raw
-    .map((id) => extractCardId(String(id)))
-    .filter((id) => CARDS_BY_ID.has(id));
-  return valid.length >= 15 ? valid.slice(0, 100) : [...DEFAULT_DECK];
+interface CheckedDeck {
+  main: string[];
+  sideboard: string[];
+  commander: string | null;
+}
+
+const countCards = (ids: string[]): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
+};
+const toEntries = (ids: string[]) => [...countCards(ids)].map(([cardId, qty]) => ({ cardId, qty }));
+
+/** Same rules as the deck editor: official card list, copies and deck size. */
+function checkDeck(
+  raw: { deckCardIds?: string[]; sideboardCardIds?: string[]; commanderCardId?: string },
+  format: MtgFormatDef
+): CheckedDeck | { error: string } {
+  const read = (list: unknown, max: number) =>
+    (Array.isArray(list) ? list : []).slice(0, max).map((id) => extractCardId(String(id)));
+  const main = read(raw.deckCardIds, MAX_DECK_CARDS);
+  const sideboard = format.id === 'COMMANDER' ? [] : read(raw.sideboardCardIds, MAX_SIDEBOARD_CARDS);
+  const commander = format.id === 'COMMANDER' && raw.commanderCardId ? extractCardId(String(raw.commanderCardId)) : null;
+  const unknown = main.filter((id) => !CARDS_BY_ID.has(id)).length;
+  if (unknown > 0) {
+    return {
+      error: `${unknown === 1 ? 'Uma carta importada do seu deck ainda não funciona' : `${unknown} cartas importadas do seu deck ainda não funcionam`} no PvP online. Troque por cartas do catálogo do site.`,
+    };
+  }
+  const issue = getDeckFormatIssue(toEntries(main), format.id, commander);
+  if (issue) return { error: `Seu deck não vale em ${format.shortLabel}. ${issue}` };
+  const side = sideboard.filter((id) => CARDS_BY_ID.has(id));
+  // The copy limit counts main deck and sideboard together.
+  const together = getDeckFormatIssue(toEntries([...main, ...side]), format.id, commander);
+  if (side.length > 0 && together) return { error: `Seu sideboard não vale em ${format.shortLabel}. ${together}` };
+  return { main, sideboard: side, commander };
+}
+
+/** Between games cards only move between the two piles, and the main deck keeps its minimum. */
+function swapSideboard(main: string[], sideboard: string[], nextMain: unknown): { main: string[]; sideboard: string[] } | null {
+  if (!Array.isArray(nextMain)) return { main, sideboard };
+  const left = countCards([...main, ...sideboard]);
+  const ids = nextMain.slice(0, MAX_DECK_CARDS).map((id) => extractCardId(String(id)));
+  for (const id of ids) {
+    const have = left.get(id) ?? 0;
+    if (have === 0) return null;
+    left.set(id, have - 1);
+  }
+  if (ids.length < Math.min(60, main.length)) return null;
+  return { main: ids, sideboard: [...left].flatMap(([id, qty]) => Array.from({ length: qty }, () => id)) };
 }
 
 const MAX_ROOMS = 300;
@@ -136,19 +174,14 @@ function slotToSeat(slot: 1 | 2): SeatId {
   return slot === 1 ? 'PLAYER' : 'AI_1';
 }
 
-function sanitizeSideboard(raw?: string[]): string[] {
-  if (!Array.isArray(raw)) return [];
-  return raw
-    .map((id) => extractCardId(String(id)))
-    .filter((id) => CARDS_BY_ID.has(id))
-    .slice(0, MAX_SIDEBOARD_CARDS);
-}
-
 function startPvpGameState(room: PvpRoomRecord): ArenaDuelState {
   const guestName = room.guestName ?? 'Planeswalker 2';
   const duel = createArenaDuel({
     format: '1V1',
-    startingLifeMode: room.startingLife === 40 ? 'COMMANDER_40' : 'STANDARD',
+    startingLifeMode: room.format.hasCommanderZone ? 'COMMANDER_40' : 'STANDARD',
+    mtgFormat: room.format.id,
+    exactRivalDeck: true,
+    playerCommanderId: room.hostCommander ?? undefined,
     difficulty: 2,
     playerDeckCardIds: room.hostDeck,
     primaryOpponent: {
@@ -164,7 +197,7 @@ function startPvpGameState(room: PvpRoomRecord): ArenaDuelState {
         scryfallPortraitName: 'Jace, the Mind Sculptor',
         aiProfile: 'CONTROL',
         avatarTint: '#38bdf8',
-        commanderCardId: 'sun-titan-warden',
+        commanderCardId: room.guestCommander ?? '',
         deckCardIds: room.guestDeck,
       },
     ],
@@ -177,7 +210,7 @@ function startPvpGameState(room: PvpRoomRecord): ArenaDuelState {
   duel.phase = 'MAIN_1';
   duel.activeSeatId = 'PLAYER';
   duel.log = [
-    `⚔️ [PvP Online ${room.seriesFormat} · Jogo ${room.currentGame} · ${room.startingLife} HP] ${room.hostName} (${room.hostWins}) vs ${guestName} (${room.guestWins})!`,
+    `⚔️ [PvP Online ${room.seriesFormat} · Jogo ${room.currentGame} · ${room.format.shortLabel}] ${room.hostName} (${room.hostWins}) vs ${guestName} (${room.guestWins})!`,
     `--- Turno 1 · Vez de ${room.hostName} ---`,
   ];
   return duel;
@@ -187,7 +220,8 @@ function maskRoomForViewer(room: PvpRoomRecord, viewerSlot: 1 | 2 | null) {
   const baseMeta = {
     code: room.code,
     status: room.status,
-    startingLife: room.startingLife,
+    formatId: room.format.id,
+    formatLabel: room.format.shortLabel,
     seriesFormat: room.seriesFormat,
     winsNeeded: room.winsNeeded,
     currentGame: room.currentGame,
@@ -275,12 +309,12 @@ export async function POST(req: Request) {
     code?: string;
     token?: string;
     playerName?: string;
-    startingLife?: 20 | 40;
+    formatId?: string;
+    commanderCardId?: string;
     seriesFormat?: MatchSeriesFormat;
     deckCardIds?: string[];
     sideboardCardIds?: string[];
     nextMainIds?: string[];
-    nextSideboardIds?: string[];
     cardInstanceId?: string;
     targetSeatId?: SeatId;
     targetPermId?: string;
@@ -300,7 +334,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Muitas salas abertas agora. Tente daqui a pouco.' }, { status: 429 });
     }
     const code = generateRoomCode();
-    const startingLife: 20 | 40 = body.startingLife === 40 ? 40 : 20;
+    const format = MTG_FORMATS.find((f) => f.id === body.formatId) ?? MTG_FORMATS[0];
+    const deck = checkDeck(body, format);
+    if ('error' in deck) return NextResponse.json({ error: deck.error }, { status: 400 });
     const seriesFormat: MatchSeriesFormat =
       body.seriesFormat === 'BO5'
         ? 'BO5'
@@ -312,7 +348,7 @@ export async function POST(req: Request) {
       code,
       tokens: { 1: createSeatToken(), 2: createSeatToken() },
       status: 'WAITING',
-      startingLife,
+      format,
       seriesFormat,
       winsNeeded: getWinsNeeded(seriesFormat),
       currentGame: 1,
@@ -320,12 +356,14 @@ export async function POST(req: Request) {
       guestWins: 0,
       version: 1,
       hostName,
-      hostDeck: sanitizeDeck(body.deckCardIds),
-      hostSideboard: sanitizeSideboard(body.sideboardCardIds),
+      hostDeck: deck.main,
+      hostSideboard: deck.sideboard,
+      hostCommander: deck.commander,
       hostSideboardReady: false,
       guestName: null,
       guestDeck: [],
       guestSideboard: [],
+      guestCommander: null,
       guestSideboardReady: false,
       lastEmote: null,
       state: null,
@@ -350,9 +388,12 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Esta sala já está cheia.' }, { status: 409 });
     }
     const guestName = cleanName(body.playerName, 'Planeswalker 2');
+    const deck = checkDeck(body, room.format);
+    if ('error' in deck) return NextResponse.json({ error: deck.error }, { status: 400 });
     room.guestName = guestName;
-    room.guestDeck = sanitizeDeck(body.deckCardIds);
-    room.guestSideboard = sanitizeSideboard(body.sideboardCardIds);
+    room.guestDeck = deck.main;
+    room.guestSideboard = deck.sideboard;
+    room.guestCommander = deck.commander;
     room.state = startPvpGameState(room);
     room.status = 'PLAYING';
     room.version += 1;
@@ -386,13 +427,20 @@ export async function POST(req: Request) {
     if (room.status !== 'SIDEBOARDING') {
       return NextResponse.json({ room: maskRoomForViewer(room, slot) });
     }
+    const swapped =
+      slot === 1
+        ? swapSideboard(room.hostDeck, room.hostSideboard, body.nextMainIds)
+        : swapSideboard(room.guestDeck, room.guestSideboard, body.nextMainIds);
+    if (!swapped) {
+      return NextResponse.json({ error: 'Troque só entre o deck e o sideboard, com pelo menos 60 cartas no deck.' }, { status: 400 });
+    }
     if (slot === 1) {
-      room.hostDeck = sanitizeDeck(body.nextMainIds ?? room.hostDeck);
-      room.hostSideboard = sanitizeSideboard(body.nextSideboardIds ?? room.hostSideboard);
+      room.hostDeck = swapped.main;
+      room.hostSideboard = swapped.sideboard;
       room.hostSideboardReady = true;
     } else {
-      room.guestDeck = sanitizeDeck(body.nextMainIds ?? room.guestDeck);
-      room.guestSideboard = sanitizeSideboard(body.nextSideboardIds ?? room.guestSideboard);
+      room.guestDeck = swapped.main;
+      room.guestSideboard = swapped.sideboard;
       room.guestSideboardReady = true;
     }
     if (room.hostSideboardReady && room.guestSideboardReady) {

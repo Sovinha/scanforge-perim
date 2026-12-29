@@ -1,4 +1,5 @@
 import type { CardDef } from './types';
+import { frontCardId } from './cardFaces';
 import { LIMITED_SCRYFALL_NAME_BY_ID } from './limitedPool';
 import cardImageManifest from '@/data/cardImageManifest.json';
 import artCropIds from '@/data/artCropIds.json';
@@ -32,7 +33,7 @@ const IMAGE_MANIFEST = cardImageManifest as {
 export function getCardImageManifestEntry(
   cardId: string
 ): ManifestEntry | undefined {
-  return IMAGE_MANIFEST.byCardId[cardId];
+  return IMAGE_MANIFEST.byCardId[frontCardId(cardId)];
 }
 
 const DYNAMIC_IMAGE_MAP = new Map<
@@ -181,6 +182,7 @@ export function getScryfallCardImageUrl(
   cardId: string,
   version: 'small' | 'normal' | 'art_crop' = 'normal'
 ): string | null {
+  cardId = frontCardId(cardId);
   if (failedScryfallIds.has(cardId)) return null;
   const dyn = DYNAMIC_IMAGE_MAP.get(cardId);
   if (dyn) {

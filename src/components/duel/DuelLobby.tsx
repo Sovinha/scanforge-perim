@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Check, History, Lock, PackageOpen, Star, Swords } from 'lucide-react';
+import { Check, History, Lock, Star, Swords } from 'lucide-react';
 import { DIFFICULTY_CONFIGS, type ArenaFormat, type DuelDifficulty } from '@/engine/arenaDuel';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { COLOR_KEYS, getDeckCoverId, getDeckShape, rateDeck } from '@/engine/deckRating';
@@ -19,7 +19,6 @@ import { GameButton } from '@/components/ui/GameControls';
 import { MtgManaIcon } from './MtgManaIcon';
 import type { PlaymatTheme } from './PlaymatBackdrop';
 
-export type LobbyRules = 'OFFICIAL_MTG' | 'SCANFORGE_HYBRID';
 
 const TABLES: ReadonlyArray<{ id: ArenaFormat; label: string; detail: string }> = [
   { id: '1V1', label: 'Um contra um', detail: 'Você e um rival.' },
@@ -45,16 +44,6 @@ const SCENES: ReadonlyArray<{ id: PlaymatTheme; label: string }> = [
 const LEVELS: ReadonlyArray<DuelDifficulty> = [1, 2, 3, 4, 5, 6];
 const levelName = (level: DuelDifficulty) =>
   level === 6 ? 'Eclipse Ômega' : DIFFICULTY_CONFIGS[level].label.replace(/^\d★\s*/, '');
-
-/** What the extra stars give the rival; official rules keep both sides even. */
-const HYBRID_EDGE: Record<DuelDifficulty, string> = {
-  1: 'O rival começa com menos vida.',
-  2: 'Os dois lados começam iguais.',
-  3: 'O rival começa com um terreno a mais.',
-  4: 'O rival começa com um terreno e uma carta a mais.',
-  5: 'O rival começa com dois terrenos e uma carta a mais.',
-  6: 'O rival começa com muita vantagem e compra duas cartas por turno.',
-};
 
 const CHOICE = 'rounded-lg px-3 py-2.5 transition-colors ring-1 disabled:cursor-not-allowed';
 const choiceTone = (on: boolean) =>
@@ -95,7 +84,6 @@ export interface DuelLobbyProps {
   decks: ReadonlyArray<DeckArchetype>;
   activeDeck?: DeckArchetype;
   onDeck: (deckId: string) => void;
-  missingCards: ReadonlyArray<{ cardId: string; missing: number }>;
   formats: ReadonlyArray<{ format: MtgFormatDef; legal: boolean; reason?: string }>;
   mtgFormat: MtgFormatId;
   onMtgFormat: (format: MtgFormatId) => void;
@@ -105,8 +93,6 @@ export interface DuelLobbyProps {
   onDifficulty: (level: DuelDifficulty) => void;
   series: MatchSeriesFormat;
   onSeries: (series: MatchSeriesFormat) => void;
-  rules: LobbyRules;
-  onRules: (rules: LobbyRules) => void;
   opponent: NpcDef;
   challengers: ReadonlyArray<{ npc: NpcDef; isRival: boolean; regionName: string }>;
   onChallenger: (npcId: string) => void;
@@ -115,12 +101,6 @@ export interface DuelLobbyProps {
   onOpponentDeck: (archetypeId: string) => void;
   scene: PlaymatTheme;
   onScene: (scene: PlaymatTheme) => void;
-  locations: ReadonlyArray<{ id: string; name: string }>;
-  locationId: string;
-  onLocation: (id: string) => void;
-  gears: ReadonlyArray<{ id: string; name: string }>;
-  gearId: string;
-  onGear: (id: string) => void;
   avatarId: string;
   historyCount: number;
   onHistory: () => void;
@@ -132,8 +112,9 @@ export function DuelLobby(p: DuelLobbyProps) {
   const table = fixed ? '1V1' : p.table;
   const level = p.ranked ? (p.rankedStatus.aiDifficultyStars as DuelDifficulty) : p.difficulty;
   const format = p.formats.find((f) => f.format.id === p.mtgFormat)?.format;
-  const life = p.ranked ? 20 : (format?.startingLife ?? 20);
+  const life = format?.startingLife ?? 20;
   const locked = p.formats.filter((f) => !f.legal);
+  const playable = p.formats.some((f) => f.legal && f.format.id === p.mtgFormat);
   const click = (run: () => void) => () => {
     playSfx('CLICK');
     run();
@@ -158,7 +139,7 @@ export function DuelLobby(p: DuelLobbyProps) {
   const mine = decks.find((d) => d.deck.id === p.activeDeck?.id);
 
   const startButton = (
-    <GameButton variant="primary" size="lg" className="w-full" disabled={!p.activeDeck} onClick={p.onStart}>
+    <GameButton variant="primary" size="lg" className="w-full" disabled={!playable} onClick={p.onStart}>
       <Swords className="h-5 w-5" />
       {p.ranked ? 'Jogar ranqueada' : 'Começar duelo'}
     </GameButton>
@@ -214,7 +195,7 @@ export function DuelLobby(p: DuelLobbyProps) {
           >
             Seu deck
           </SectionTitle>
-          <ul className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
             {decks.map(({ deck, size, power, colors, art }) => {
               const on = deck.id === p.activeDeck?.id;
               return (
@@ -235,7 +216,7 @@ export function DuelLobby(p: DuelLobbyProps) {
                         {colors.map((color) => (
                           <MtgManaIcon key={color} color={color} size="sm" />
                         ))}
-                        {size} cartas
+                        {size + (deck.commanderCardId && size === 99 ? 1 : 0)} cartas
                       </span>
                     </span>
                     <PowerBadge value={power} size="sm" label="" />
@@ -245,25 +226,16 @@ export function DuelLobby(p: DuelLobbyProps) {
             })}
           </ul>
 
-          {p.missingCards.length > 0 && (
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-amber-300/10 px-3.5 py-3 text-sm text-amber-100">
-              <p className="min-w-0 flex-1 basis-64">
-                Você ainda não tem {p.missingCards.length === 1 ? '1 carta deste deck' : `${p.missingCards.length} cartas deste deck`}, e o duelo começa sem{' '}
-                {p.missingCards.length === 1 ? 'ela' : 'elas'}:{' '}
-                {p.missingCards
-                  .slice(0, 3)
-                  .map((m) => CARDS_BY_ID.get(m.cardId)?.name ?? m.cardId)
-                  .join(', ')}
-                {p.missingCards.length > 3 && ` e mais ${p.missingCards.length - 3}`}.
-              </p>
-              <Link href="/shop" className="inline-flex items-center gap-1.5 font-semibold text-[#f2cf84] hover:text-white">
-                <PackageOpen className="h-4 w-4" /> Abrir boosters
-              </Link>
-            </div>
-          )}
-
           <div className="mt-5">
-            <Group title="Formato" note={format && `${format.label}: ${format.rulesSummary.replace(/ · (.)/g, (_, c: string) => `, ${c.toLowerCase()}`).replace(/(\d+) HP/, '$1 de vida')}`}>
+            <Group title="Formato" note={playable && format ? `${format.label}: ${format.rulesSummary.replace(/ · (.)/g, (_, c: string) => `, ${c.toLowerCase()}`).replace(/(\d+) HP/, '$1 de vida')}` : undefined}>
+              {!p.formats.some((f) => f.legal) && (
+                <div className="space-y-2 rounded-lg bg-amber-300/10 p-3 text-sm leading-relaxed text-amber-100 ring-1 ring-amber-300/40">
+                  <p>Este deck ainda não pode ser jogado em nenhum formato oficial. Veja abaixo o que falta em cada um.</p>
+                  <Link href="/deckbuilder" className="inline-block font-semibold text-[#f2cf84] hover:text-white">
+                    Ajustar o deck
+                  </Link>
+                </div>
+              )}
               <div className="flex flex-wrap gap-2">
                 {p.formats
                   .filter((f) => f.legal)
@@ -281,7 +253,7 @@ export function DuelLobby(p: DuelLobbyProps) {
               </div>
             </Group>
             {locked.length > 0 && (
-              <details className="mt-2 text-[13px] text-slate-400">
+              <details open={locked.length === p.formats.length} className="mt-2 text-[13px] text-slate-400">
                 <summary className="cursor-pointer py-1 hover:text-white">
                   Este deck não serve para {locked.map((f) => f.format.shortLabel).join(', ')}
                 </summary>
@@ -332,7 +304,7 @@ export function DuelLobby(p: DuelLobbyProps) {
 
             <Group
               title="Dificuldade"
-              note={`${p.rules === 'OFFICIAL_MTG' ? 'O rival joga melhor a cada nível, sem cartas ou terrenos extras.' : HYBRID_EDGE[p.difficulty]} O prêmio é multiplicado por ${DIFFICULTY_CONFIGS[p.difficulty].rewardMultiplier.toLocaleString('pt-BR')}.`}
+              note={`${'O rival joga melhor a cada nível, sem cartas ou terrenos extras.'} O prêmio é multiplicado por ${DIFFICULTY_CONFIGS[p.difficulty].rewardMultiplier.toLocaleString('pt-BR')}.`}
             >
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {LEVELS.map((n) => {
@@ -374,29 +346,6 @@ export function DuelLobby(p: DuelLobbyProps) {
                   </div>
                 </Group>
               )}
-              <Group
-                title="Regras"
-                note={p.rules === 'OFFICIAL_MTG' ? 'O Magic como ele é.' : 'Soma um local e um equipamento de Perim à partida.'}
-              >
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      ['OFFICIAL_MTG', 'Oficiais'],
-                      ['SCANFORGE_HYBRID', 'De Perim'],
-                    ] as const
-                  ).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      aria-pressed={p.rules === id}
-                      onClick={click(() => p.onRules(id))}
-                      className={`${CHOICE} text-center font-display text-sm font-bold ${choiceTone(p.rules === id)}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </Group>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -415,24 +364,6 @@ export function DuelLobby(p: DuelLobbyProps) {
                     {p.opponentDecks.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name} ({a.tier})
-                      </option>
-                    ))}
-                  </Pick>
-                </>
-              )}
-              {p.rules === 'SCANFORGE_HYBRID' && (
-                <>
-                  <Pick label="Local" value={p.locationId} onChange={p.onLocation}>
-                    {p.locations.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.name}
-                      </option>
-                    ))}
-                  </Pick>
-                  <Pick label="Seu equipamento" value={p.gearId} onChange={p.onGear}>
-                    {p.gears.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
                       </option>
                     ))}
                   </Pick>

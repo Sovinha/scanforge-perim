@@ -1,51 +1,62 @@
+import legalities from '@/data/legalities.json';
+import { frontCardId } from './cardFaces';
+import { getCanonicalEnglishName } from './cardCanonical';
 import { CARDS_BY_ID } from './catalog';
+import { getDynamicCardRecord } from './dynamicCards';
+import { FORMAT_LETTER } from './legality';
 import type { DeckEntry } from './types';
 
-export type LegalityFormat = 'COMMANDER' | 'MODERN' | 'LEGACY' | 'CASUAL';
+/** Formats with an official banlist. */
+export type LegalityFormat = keyof typeof FORMAT_LETTER;
 
-export interface BanEntry {
-  cardId: string;
-  formats: Array<'COMMANDER' | 'MODERN' | 'LEGACY'>;
-  reasonPt: string;
+const DATA = legalities as {
+  updatedAt: string;
+  standardSets: string[];
+  banned: Record<string, string[]>;
+  byCardId: Record<string, string>;
+};
+
+/** Day the official lists were last read. */
+export const LEGALITY_UPDATED_AT = DATA.updatedAt;
+
+const FORMAT_LABEL: Record<LegalityFormat, string> = {
+  STANDARD: 'Padrão',
+  PAUPER: 'Pauper',
+  COMMANDER: 'Commander',
+  MODERN: 'Modern',
+  LEGACY: 'Legacy',
+};
+const FORMATS = Object.keys(FORMAT_LETTER) as LegalityFormat[];
+
+const BANNED_NAMES = new Map(
+  FORMATS.map((format) => [format, new Set((DATA.banned[FORMAT_LETTER[format]] ?? []).map((n) => n.toLowerCase()))])
+);
+const STANDARD_SETS = new Set(DATA.standardSets.map((code) => code.toLowerCase()));
+
+/** Whether the edition is in Standard today. */
+export const isStandardSet = (setCode: string): boolean => STANDARD_SETS.has(setCode.toLowerCase());
+
+function exactNameOf(cardId: string): string {
+  return (getDynamicCardRecord(cardId)?.exactName ?? getCanonicalEnglishName(cardId) ?? '').toLowerCase();
 }
 
-/**
- * Official MTG banlist entries applicable to ScanForge's local 98-card engine.
- * - Commander (EDH): Black Lotus, Mana Crypt (banned Sep 2024), Primeval Titan.
- * - Modern: Black Lotus, Mana Crypt, Fury (Encarnação da Fúria).
- * - Legacy: Black Lotus, Mana Crypt, Ragavan, Nimble Pilferer.
- */
-export const OFFICIAL_BANLIST: ReadonlyArray<BanEntry> = [
-  {
-    cardId: 'black-lotus-relic',
-    formats: ['COMMANDER', 'MODERN', 'LEGACY'],
-    reasonPt: 'Power Nine — Banida em Commander, Modern e Legacy.',
-  },
-  {
-    cardId: 'mana-crypt-relic',
-    formats: ['COMMANDER', 'MODERN', 'LEGACY'],
-    reasonPt: 'Aceleração excessiva — Banida em Commander (2024), Modern e Legacy.',
-  },
-  {
-    cardId: 'primeval-titan',
-    formats: ['COMMANDER'],
-    reasonPt: 'Gera vantagem de terrenos desproporcional — Banida em Commander (EDH).',
-  },
-  {
-    cardId: 'fury-incarnation',
-    formats: ['MODERN'],
-    reasonPt: 'Banida no formato Modern.',
-  },
-  {
-    cardId: 'ragavan-nimble-pilferer',
-    formats: ['LEGACY'],
-    reasonPt: 'Banida no formato Legacy.',
-  },
-];
+/** Whether the official banlist of the format names this card. */
+export function isCardBannedInFormat(cardId: string, format: string): boolean {
+  return BANNED_NAMES.get(format as LegalityFormat)?.has(exactNameOf(cardId)) ?? false;
+}
 
-const BAN_MAP = new Map<string, BanEntry>(
-  OFFICIAL_BANLIST.map((entry) => [entry.cardId, entry])
-);
+/** Whether the card may be played in the format: right sets and rarity, and not banned. */
+export function isOfficiallyLegal(cardId: string, format: LegalityFormat): boolean {
+  const id = frontCardId(cardId);
+  const record = getDynamicCardRecord(id);
+  const letters = record ? record.legal : DATA.byCardId[id];
+  if (letters !== undefined) return letters.includes(FORMAT_LETTER[format]);
+  if (!record || isCardBannedInFormat(id, format)) return false;
+  // Imported before the site stored legality: the set and rarity are all there is to go by.
+  if (format === 'STANDARD') return STANDARD_SETS.has(record.setCode.toLowerCase());
+  if (format === 'PAUPER') return record.card.tierCap === 'COMMON';
+  return true;
+}
 
 export function getCardBanInfo(cardId: string): {
   bannedInCommander: boolean;
@@ -53,31 +64,13 @@ export function getCardBanInfo(cardId: string): {
   bannedInLegacy: boolean;
   reasonPt?: string;
 } {
-  const entry = BAN_MAP.get(cardId);
-  if (!entry) {
-    return {
-      bannedInCommander: false,
-      bannedInModern: false,
-      bannedInLegacy: false,
-    };
-  }
+  const banned = FORMATS.filter((format) => isCardBannedInFormat(cardId, format));
   return {
-    bannedInCommander: entry.formats.includes('COMMANDER'),
-    bannedInModern: entry.formats.includes('MODERN'),
-    bannedInLegacy: entry.formats.includes('LEGACY'),
-    reasonPt: entry.reasonPt,
+    bannedInCommander: banned.includes('COMMANDER'),
+    bannedInModern: banned.includes('MODERN'),
+    bannedInLegacy: banned.includes('LEGACY'),
+    reasonPt: banned.length > 0 ? `Banida em ${banned.map((f) => FORMAT_LABEL[f]).join(', ')}.` : undefined,
   };
-}
-
-export function isCardBannedInFormat(
-  cardId: string,
-  format: LegalityFormat
-): boolean {
-  if (format === 'CASUAL') return false;
-  const info = getCardBanInfo(cardId);
-  if (format === 'COMMANDER') return info.bannedInCommander;
-  if (format === 'LEGACY') return info.bannedInLegacy;
-  return info.bannedInModern;
 }
 
 export interface DeckLegalityViolation {
@@ -92,35 +85,14 @@ export interface DeckLegalityResult {
   violations: DeckLegalityViolation[];
 }
 
-export function validateDeckLegality(
-  entries: DeckEntry[],
-  format: LegalityFormat = 'COMMANDER'
-): DeckLegalityResult {
-  if (format === 'CASUAL') {
-    return { format, legal: true, violations: [] };
-  }
-
-  const violations: DeckLegalityViolation[] = [];
-  const seen = new Set<string>();
-
-  for (const entry of entries) {
-    if (seen.has(entry.cardId)) continue;
-    seen.add(entry.cardId);
-
-    if (isCardBannedInFormat(entry.cardId, format)) {
-      const card = CARDS_BY_ID.get(entry.cardId);
-      const info = getCardBanInfo(entry.cardId);
-      violations.push({
-        cardId: entry.cardId,
-        cardName: card?.name ?? entry.cardId,
-        reasonPt: info.reasonPt ?? 'Carta banida neste formato.',
-      });
-    }
-  }
-
-  return {
-    format,
-    legal: violations.length === 0,
-    violations,
-  };
+/** Banned cards of a deck, one entry per card. */
+export function validateDeckLegality(entries: DeckEntry[], format: LegalityFormat = 'COMMANDER'): DeckLegalityResult {
+  const violations = [...new Set(entries.map((e) => e.cardId))]
+    .filter((cardId) => isCardBannedInFormat(cardId, format))
+    .map((cardId) => ({
+      cardId,
+      cardName: CARDS_BY_ID.get(cardId)?.name ?? cardId,
+      reasonPt: `Banida em ${FORMAT_LABEL[format]}.`,
+    }));
+  return { format, legal: violations.length === 0, violations };
 }

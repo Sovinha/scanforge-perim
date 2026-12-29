@@ -21,6 +21,7 @@ import {
   registerDynamicCards,
   type DynamicMtgCardRecord,
 } from '@/engine/dynamicCards';
+import { MTG_FORMATS_BY_ID, guessDeckFormat, withoutCommander } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
 import type { DeckArchetype, ManaColor } from '@/engine/types';
 import { CARDS_BY_ID } from '@/engine/catalog';
@@ -80,7 +81,16 @@ export function DeckImportExportModal({
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ names: unmatchedNames }),
         });
-        if (res.ok) {
+        if (!res.ok) {
+          // Half a list would become a broken deck: better to stop and let the player try again.
+          setResolveNote(
+            res.status === 429
+              ? 'Muitas buscas seguidas. Espere um minuto e importe de novo: sua lista continua aqui.'
+              : 'Não consegui buscar as cartas agora. Tente de novo: sua lista continua aqui.'
+          );
+          return;
+        }
+        {
           const data = (await res.json()) as {
             resolved?: DynamicMtgCardRecord[];
             notFound?: string[];
@@ -102,7 +112,8 @@ export function DeckImportExportModal({
           }
         }
       } catch {
-        // Proceed with local matched cards if offline
+        setResolveNote('Sem conexão para buscar as cartas. Tente de novo: sua lista continua aqui.');
+        return;
       } finally {
         setResolving(false);
       }
@@ -135,6 +146,8 @@ export function DeckImportExportModal({
     }
     if (inferredColors.size === 0) inferredColors.add('C');
 
+    const commanderCardId = finalParsed.commanderCardId;
+    const formatId = finalParsed.inferredFormatId === 'COMMANDER' ? 'COMMANDER' : guessDeckFormat(finalParsed.matchedMainEntries, commanderCardId);
     const baseId =
       importTarget === 'REPLACE' && activeDeck
         ? activeDeck.id
@@ -146,20 +159,15 @@ export function DeckImportExportModal({
         importTarget === 'REPLACE' && activeDeck
           ? activeDeck.name
           : deckName.trim() || 'Deck Importado',
-      format:
-        finalParsed.inferredFormatId === 'COMMANDER'
-          ? 'Commander'
-          : 'Padrão',
+      format: MTG_FORMATS_BY_ID.get(formatId)?.shortLabel ?? 'Padrão',
       era: 'Custom',
       tier: 'Custom',
       npcId: 'player',
       colors: Array.from(inferredColors),
-      entries: finalParsed.matchedMainEntries,
-      externalRefs: undefined,
+      entries: commanderCardId ? withoutCommander(finalParsed.matchedMainEntries, commanderCardId) : finalParsed.matchedMainEntries,
+      externalRefs: finalParsed.externalMainRefs.length > 0 ? finalParsed.externalMainRefs : undefined,
       sideboard: finalParsed.sideboardEntries.filter((sb) => Boolean(sb.cardId)),
-      commanderCardId:
-        finalParsed.commanderCardId ??
-        (importTarget === 'REPLACE' ? activeDeck?.commanderCardId : undefined),
+      commanderCardId,
       locationId: activeDeck?.locationId ?? 'loc-ancient-forest',
       gearId: activeDeck?.gearId ?? 'gear-mugic-conduit',
       mugicFocus: activeDeck?.mugicFocus ?? 'PUMP',
@@ -316,7 +324,7 @@ export function DeckImportExportModal({
                       {parsed.totalMatchedMainQty}
                     </p>
                     <p className="font-mono text-[9.5px] text-emerald-200/80">
-                      Jogáveis
+                      Já no jogo
                     </p>
                   </div>
                   <div className="rounded-[5px] border border-amber-500/35 bg-amber-950/35 p-2">
@@ -324,7 +332,7 @@ export function DeckImportExportModal({
                       {parsed.totalUnmatchedMainQty}
                     </p>
                     <p className="font-mono text-[9.5px] text-cyan-200/80">
-                      Via Scryfall
+                      Do Scryfall
                     </p>
                   </div>
                   <div className="rounded-[5px] border border-sky-500/35 bg-sky-950/35 p-2">
@@ -349,7 +357,7 @@ export function DeckImportExportModal({
                 {parsed.matchedMainEntries.length > 0 && (
                   <div className="space-y-1">
                     <p className="font-display text-[10.5px] font-bold uppercase text-emerald-300">
-                      Reconhecidas no Motor ({parsed.totalMatchedMainQty})
+                      Já no jogo ({parsed.totalMatchedMainQty})
                     </p>
                     <div className="max-h-24 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-emerald-200">
                       {parsed.matchedMainEntries.map((e) => (
@@ -365,7 +373,7 @@ export function DeckImportExportModal({
                   <div className="space-y-1">
                     <p className="inline-flex items-center gap-1 font-display text-[10.5px] font-bold uppercase text-cyan-300">
                       <AlertCircle className="h-3 w-3" />
-                      Serão Liberadas via Scryfall ao Importar ({parsed.totalUnmatchedMainQty})
+                      Chegam do Scryfall ao importar ({parsed.totalUnmatchedMainQty})
                     </p>
                     <div className="max-h-28 overflow-y-auto rounded bg-black/40 p-2 font-mono text-[10.5px] text-amber-100/85">
                       {parsed.externalMainRefs.map((ref) => (
@@ -395,10 +403,7 @@ export function DeckImportExportModal({
 
                 {parsed.totalMainQty > 0 && parsed.totalUnmatchedMainQty > 0 && (
                   <p className="rounded border border-cyan-500/35 bg-cyan-950/30 px-2.5 py-1.5 text-[10.5px] leading-snug text-cyan-200/90">
-                    Ao clicar em <strong>Importar Deck</strong>, todas as cartas
-                    oficiais acima serão buscadas no Scryfall com arte CDN real,
-                    custos, P/T, keywords e regras automáticas — 100% jogáveis
-                    por você e por NPCs!
+                    As cartas acima chegam do Scryfall ao importar, com imagem e regras.
                   </p>
                 )}
 
@@ -445,10 +450,10 @@ export function DeckImportExportModal({
             >
               <Plus className="h-4 w-4" />
               {resolving
-                ? 'Liberando cartas oficiais...'
+                ? 'Buscando as cartas'
                 : importTarget === 'REPLACE'
                   ? 'Substituir Deck Ativo'
-                  : 'Importar Deck (100% Jogável)'}
+                  : 'Importar deck'}
             </GameButton>
           )}
         </div>

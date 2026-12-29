@@ -10,6 +10,7 @@ import {
   TOWER_OWN_DECK_RELICS,
   TOWER_RELICS_BY_ID,
   TOWER_STARTERS,
+  fitTowerDeck,
   getTowerCheckpoints,
   getTowerHeadStart,
   startNewTowerRun,
@@ -32,6 +33,7 @@ import { RelicArt } from './towerUi';
 
 type Pick = { kind: 'STARTER'; id: string } | { kind: 'OWN'; id: string };
 
+const sortEntries = (entries: ReadonlyArray<DeckEntry>) => entries.map((e) => `${e.cardId}:${e.qty}`).sort();
 const sizeOf = (entries: ReadonlyArray<DeckEntry>) => entries.reduce((sum, e) => sum + e.qty, 0);
 
 export function TowerLobby({ meta, onStart }: { meta: TowerMetaRecord; onStart: (next: TowerPersistedPayload) => void }) {
@@ -43,7 +45,8 @@ export function TowerLobby({ meta, onStart }: { meta: TowerMetaRecord; onStart: 
 
   const starter = picked?.kind === 'STARTER' ? TOWER_STARTERS.find((s) => s.id === picked.id) : undefined;
   const own = picked?.kind === 'OWN' ? decks.find((d) => d.id === picked.id) : undefined;
-  const entries = starter?.entries ?? own?.entries ?? [];
+  const entries = fitTowerDeck(starter?.entries ?? own?.entries ?? []);
+  const adjusted = own && JSON.stringify(sortEntries(own.entries)) !== JSON.stringify(sortEntries(entries));
   const open = (next: Pick) => {
     playSfx('CLICK');
     setPicked(next);
@@ -173,6 +176,11 @@ export function TowerLobby({ meta, onStart }: { meta: TowerMetaRecord; onStart: 
                 <PowerBadge value={rateDeck(entries, sizeOf(entries)).overall} />
                 <span className="text-sm text-slate-300">{sizeOf(entries)} cartas</span>
               </div>
+              {adjusted && (
+                <p className="mt-3 text-[13px] leading-snug text-amber-200">
+                  A Torre segue a lista do Legacy e pede 40 cartas. Ajustamos as cópias, os terrenos e as cartas banidas deste deck só para a escalada.
+                </p>
+              )}
               <div className="my-4">
                 <ManaCurve curve={getDeckShape(entries).curve} />
               </div>

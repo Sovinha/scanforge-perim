@@ -68,6 +68,16 @@ const TOKEN_IMAGE_BY_SUBTYPE: Record<string, string> = {
     'https://cards.scryfall.io/normal/front/7/e/7edc0515-a130-45a7-aa09-0e23bba41587.jpg?1783906783',
   thopter:
     'https://cards.scryfall.io/normal/front/b/f/bfd6132f-c96b-4ce0-ac4d-c46356afc767.jpg?1789735223',
+  human:
+    'https://cards.scryfall.io/normal/front/5/8/5806617d-a621-434a-a2aa-756144efb67b.jpg?1783907968',
+  dog:
+    'https://cards.scryfall.io/normal/front/5/d/5d8da5b2-7e02-494b-8686-c5845286d0b9.jpg?1783908584',
+  rabbit:
+    'https://cards.scryfall.io/normal/front/6/3/63ae4f9c-ad6e-4d6a-89f1-653916bf5373.jpg?1783908592',
+  ally:
+    'https://cards.scryfall.io/normal/front/f/8/f842c52a-04b6-4625-ba58-45b043ada340.jpg?1783904747',
+  villain:
+    'https://cards.scryfall.io/normal/front/4/a/4a51b6a0-9a54-4f01-b959-0a28c15d103f.jpg?1783902804',
   servo:
     'https://cards.scryfall.io/normal/front/1/0/10de413b-3307-4bc7-bb21-f177543d7e21.jpg?1783907678',
 };
@@ -115,6 +125,10 @@ const PT_SUBTYPE_TO_EN: Record<string, string> = {
   servo: 'Servo',
   ilusao: 'Illusion',
   humano: 'Human',
+  cao: 'Dog',
+  coelho: 'Rabbit',
+  aliado: 'Ally',
+  vilao: 'Villain',
   'soldado humano': 'Human Soldier',
   'humano soldado': 'Human Soldier',
   'exercito zumbi': 'Zombie Army',
@@ -151,6 +165,11 @@ export const TOKEN_SUBTYPE_PT: Record<string, string> = {
   warrior: 'Guerreiro',
   thopter: 'Tóptero',
   servo: 'Servo',
+  human: 'Humano',
+  dog: 'Cão',
+  rabbit: 'Coelho',
+  ally: 'Aliado',
+  villain: 'Vilão',
   illusion: 'Ilusão',
   'zombie army': 'Exército Zumbi',
   treasure: 'Tesouro',

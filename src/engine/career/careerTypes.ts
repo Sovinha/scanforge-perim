@@ -1,3 +1,4 @@
+import type { TableEffects } from '../towerModifiers';
 import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
 import type { MtgFormatId } from '../formats';
 import type { CardTierCap, DeckEntry, SideboardEntry } from '../types';
@@ -12,7 +13,8 @@ export type CareerEventType =
   | 'RIVAL_BOSS'
   | 'CUP'
   | 'FRIENDLY'
-  | 'STORY_BOSS';
+  | 'STORY_BOSS'
+  | 'RIFT';
 
 export type CareerPeriod = 'MORNING' | 'AFTERNOON' | 'NIGHT';
 export type CareerHardness = 'EASY' | 'NORMAL' | 'HARD' | 'LEGEND';
@@ -31,7 +33,7 @@ export interface CareerBond {
   giftedAt?: number;
 }
 
-export type CareerWeeklyKind = CareerMissionKind | 'TALK' | 'TRADE' | 'CHALLENGE' | 'NEMESIS' | 'STORY_BOSS';
+export type CareerWeeklyKind = CareerMissionKind | 'TALK' | 'TRADE' | 'CHALLENGE' | 'NEMESIS' | 'STORY_BOSS' | 'RIFT';
 
 export interface CareerWeeklyGoal {
   kind: CareerWeeklyKind;
@@ -209,6 +211,8 @@ export interface CareerPendingMatch {
   type?: CareerEventType;
   /** Extra starting life of a story boss. */
   rivalLife?: number;
+  /** Announced effects of a tower door table. */
+  tableEffects?: TableEffects;
   label: string;
   arenaFormat: ArenaFormat;
   mtgFormat: MtgFormatId;
@@ -259,6 +263,8 @@ export interface CareerDeckState {
 export interface CareerSave {
   schemaVersion: number;
   createdAt: string;
+  /** 2: the deck was already checked against the official card lists. */
+  deckRules?: number;
   formatId: MtgFormatId;
   arenaFormat: ArenaFormat;
   basicDeckId: CareerBasicDeckId;
@@ -306,6 +312,8 @@ export interface CareerSave {
   tradesDone?: string[];
   /** Story chapters whose villain was beaten in this career. */
   bossesBeaten?: string[];
+  /** Floors of the tower door beaten in that week. */
+  rift?: { weekKey: string; floor: number };
   /** League index (0 Bronze .. 5 Mítica); moves at the end of a season. */
   league?: number;
   xp?: number;
@@ -426,6 +434,8 @@ export interface CareerMatchResolveResult {
   weeklyCompleted?: string[];
   /** What the opponent says after the duel. */
   farewell?: { id: string; name: string; text: string };
+  /** Floor of the tower door beaten by this duel, and its boosters. */
+  rift?: { floor: number; boosters: number };
   /** Booster edition won from a story boss. */
   bossEdition?: string;
   /** Extra Gold (already in `goldGained`) from the table challenge. */

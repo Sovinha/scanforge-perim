@@ -99,6 +99,13 @@ function describeEffect(ab: ParsedActivatedAbility): { title: string; detail: st
         detail:
           'Coloca no campo uma criatura da sua mão com valor de mana igual ao número de marcadores de carga.',
       };
+    case 'REVEAL_UNTIL':
+      return {
+        title: 'Trocar pela próxima criatura',
+        detail:
+          (ab.targetMode === 'NONE' ? '' : 'A criatura alvo sai do campo. ') +
+          'O controlador revela cartas do topo do grimório até achar uma criatura e a coloca no campo.',
+      };
   }
 }
 
@@ -107,6 +114,8 @@ export function getAbilityDisplay(ab: ParsedActivatedAbility): AbilityDisplay {
     ab.manaCost,
     ab.requiresTap ? '{T}' : '',
     ab.requiresSacrificeSelf ? 'sacrificar' : '',
+    ab.sacrificesCreature ? 'sacrificar outra criatura' : '',
+    ab.removesCounter ? 'tirar um marcador' : '',
     ab.lifeCost > 0 ? `${ab.lifeCost} de vida` : '',
   ]
     .filter(Boolean)
@@ -115,7 +124,7 @@ export function getAbilityDisplay(ab: ParsedActivatedAbility): AbilityDisplay {
   return {
     cost: cost || 'Grátis',
     title: effect.title,
-    detail: ab.ownTurnOnly ? `${effect.detail} Só no seu turno.` : effect.detail,
+    detail: ab.ownTurnOnly || ab.sorceryOnly ? `${effect.detail} Só no seu turno.` : effect.detail,
   };
 }
 

@@ -143,6 +143,10 @@ export interface ResolvedTestDeck {
   resolvedFromScryfall: number;
 }
 
+/** Cards of the test decks that still have to be fetched. */
+export const getTestDeckMissingNames = (): string[] =>
+  Array.from(new Set(ENGINE_TEST_DECKS.flatMap((d) => parseDecklistText(d.decklist).externalMainRefs.map((r) => r.name))));
+
 /**
  * Parses a test decklist, resolving any card not present in the local catalog
  * through `/api/scryfall-resolve` (registering the cards as dynamic playable

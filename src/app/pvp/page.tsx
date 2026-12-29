@@ -2,6 +2,7 @@
 
 import { PageHero } from '@/components/ui/PageHero';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
   Check,
@@ -21,6 +22,7 @@ import { extractCardId } from '@/engine/duelTypes';
 import {
   arenaCanAttack,
   arenaGetEffectiveStats,
+  canUseLoyaltyNow,
   getPlaneswalkerAbilities,
   type ArenaDuelState,
   type SeatId,
@@ -33,12 +35,14 @@ import {
   expandSideboardEntries,
   type MatchSeriesFormat,
 } from '@/engine/matchSeries';
+import { getDeckFormatIssue, MTG_FORMATS, MTG_FORMATS_BY_ID, type MtgFormatId } from '@/engine/formats';
 import { useGameStore } from '@/store/useGameStore';
 
 interface PvpRoomView {
   code: string;
   status: 'WAITING' | 'PLAYING' | 'SIDEBOARDING' | 'FINISHED';
-  startingLife: 20 | 40;
+  formatId: MtgFormatId;
+  formatLabel: string;
   seriesFormat: MatchSeriesFormat;
   winsNeeded: number;
   currentGame: number;
@@ -86,7 +90,16 @@ function PvpArenaContent() {
   );
 
   const [playerName, setPlayerName] = useState('Planeswalker');
-  const [startingLife, setStartingLife] = useState<20 | 40>(20);
+  const formatIssues = useMemo(
+    () =>
+      new Map(
+        MTG_FORMATS.map((f) => [f.id, getDeckFormatIssue(activeDeckObj?.entries ?? [], f.id, activeDeckObj?.commanderCardId)])
+      ),
+    [activeDeckObj]
+  );
+  const [pickedFormat, setPickedFormat] = useState<MtgFormatId | null>(null);
+  const formatId = pickedFormat ?? MTG_FORMATS.find((f) => !formatIssues.get(f.id))?.id ?? 'STANDARD';
+  const formatIssue = formatIssues.get(formatId);
   const [seriesFormat, setSeriesFormat] = useState<MatchSeriesFormat>('BO3');
   const [joinCode, setJoinCode] = useState(initialRoomParam);
   const [room, setRoom] = useState<PvpRoomView | null>(null);
@@ -190,7 +203,7 @@ function PvpArenaContent() {
           description="Crie uma sala, mande o código para um amigo e joguem um contra o outro em tempo real."
         >
           <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
-            <Users className="h-4 w-4 text-[#f2cf84]" /> Seu deck ativo tem {activeDeckCardIds.length || 40} cartas
+            <Users className="h-4 w-4 text-[#f2cf84]" /> {activeDeckObj?.name ?? 'Nenhum deck'}, {activeDeckCardIds.length} cartas
           </p>
         </PageHero>
 
@@ -205,30 +218,35 @@ function PvpArenaContent() {
               aria-label="Seu nome"
               className="h-12 w-full rounded-lg border border-white/15 bg-black/50 px-3.5 text-base text-white"
             />
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setStartingLife(20)}
-                className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${
-                  startingLife === 20
-                    ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
-                    : 'border-white/15 bg-black/40 text-slate-300'
-                }`}
-              >
-                20 de vida
-              </button>
-              <button
-                type="button"
-                onClick={() => setStartingLife(40)}
-                className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${
-                  startingLife === 40
-                    ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
-                    : 'border-white/15 bg-black/40 text-slate-300'
-                }`}
-              >
-                Commander, 40 de vida
-              </button>
+            <div role="group" aria-label="Formato" className="flex flex-wrap gap-1.5">
+              {MTG_FORMATS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={formatId === f.id}
+                  onClick={() => setPickedFormat(f.id)}
+                  className={`min-h-11 flex-1 rounded-lg border px-3 text-sm font-bold ${
+                    formatId === f.id
+                      ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]'
+                      : 'border-white/15 bg-black/40 text-slate-300'
+                  }`}
+                >
+                  {f.shortLabel}
+                </button>
+              ))}
             </div>
+            <p className={`text-[13px] leading-snug ${formatIssue ? 'text-amber-200' : 'text-slate-300'}`}>
+              {formatIssue ? (
+                <>
+                  Seu deck não vale neste formato. {formatIssue}{' '}
+                  <Link href="/deckbuilder" className="font-semibold text-[#f2cf84] hover:text-white">
+                    Ajustar o deck
+                  </Link>
+                </>
+              ) : (
+                MTG_FORMATS_BY_ID.get(formatId)?.rulesSummary
+              )}
+            </p>
             <div className="grid grid-cols-3 gap-1.5">
               {(
                 [
@@ -253,12 +271,13 @@ function PvpArenaContent() {
             </div>
             <GameButton
               variant="primary"
-              disabled={busy}
+              disabled={busy || Boolean(formatIssue)}
               onClick={() =>
                 void sendAction({
                   action: 'create',
                   playerName,
-                  startingLife,
+                  formatId,
+                  commanderCardId: activeDeckObj?.commanderCardId,
                   seriesFormat,
                   deckCardIds: activeDeckCardIds,
                   sideboardCardIds: activeSideboardIds,
@@ -296,6 +315,7 @@ function PvpArenaContent() {
                   action: 'join',
                   code: joinCode.trim().toUpperCase(),
                   playerName,
+                  commanderCardId: activeDeckObj?.commanderCardId,
                   deckCardIds: activeDeckCardIds,
                   sideboardCardIds: activeSideboardIds,
                 })
@@ -398,7 +418,7 @@ function PvpArenaContent() {
             SALA {room.code}
           </span>
           <span className="rounded bg-cyan-500/20 px-2 py-0.5 font-mono text-[11px] font-bold text-cyan-200">
-            {room.seriesFormat} · J{room.currentGame} ({room.hostWins}×{room.guestWins})
+            {room.formatLabel} · {room.seriesFormat} · J{room.currentGame} ({room.hostWins}×{room.guestWins})
           </span>
           <span className="font-mono text-xs text-slate-300">
             Turno {duel.turn} ·{' '}
@@ -667,7 +687,7 @@ function PvpArenaContent() {
                       {isPw ? ` · 🌟 ${p.counters.loyalty} Lealdade` : ''}
                     </p>
                   </button>
-                  {isPw && isMyTurn && p.loyaltyActivatedTurn !== duel.turn && card && (
+                  {isPw && isMyTurn && canUseLoyaltyNow(duel, p) && card && (
                     <div className="mt-1 flex flex-wrap gap-1">
                       {getPlaneswalkerAbilities(card, duel.rulesMode).map((ab) => {
                         const canPay =
@@ -771,11 +791,10 @@ function PvpArenaContent() {
           waitingForRival={
             slot === 1 ? room.hostSideboardReady : room.guestSideboardReady
           }
-          onConfirm={(nextMainIds, nextSideboardIds) =>
+          onConfirm={(nextMainIds) =>
             void sendAction({
               action: 'submit_sideboard',
               nextMainIds,
-              nextSideboardIds,
             })
           }
         />

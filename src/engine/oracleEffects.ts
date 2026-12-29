@@ -1,6 +1,7 @@
 import type { CardDef } from './types';
 import { getCardRulesText } from './cardRules';
 import { getDynamicCardRecord } from './dynamicCards';
+import { isLegendaryCardId, isPlaneswalkerCard } from './officialMtgRules';
 import { localizeTokenSubtype } from './tokenArt';
 
 export type OracleActionKind =
@@ -72,8 +73,7 @@ export interface OracleSpellMode {
 }
 
 export function getFullOracleText(card: CardDef): string {
-  const dyn = getDynamicCardRecord(card.id);
-  return dyn?.oracleText ?? getCardRulesText(card) ?? '';
+  return getCardRulesText(card) ?? '';
 }
 
 /**
@@ -612,4 +612,23 @@ export function isPureCounterspell(card: CardDef): boolean {
   const modes = parseOracleSpellModes(card);
   if (modes.length === 0) return false;
   return modes.every((m) => m.actions.some((a) => a.kind === 'COUNTER_SPELL'));
+}
+
+/** "Reveal cards from the top of your library until you reveal a creature card" (Polymorph and kin). */
+export interface RevealUntil {
+  accepts: (card: CardDef) => boolean;
+  /** Everything not put onto the battlefield is shuffled in; otherwise it goes to the bottom. */
+  shuffles: boolean;
+}
+
+export function parseRevealUntil(text: string): RevealUntil | null {
+  const low = text.toLowerCase();
+  const what = low.match(/reveals? cards from the top of (?:your|their) library until (?:you|they) reveal (?:a|that many) ([a-z ]*?)cards?\b/)?.[1];
+  if (!what || !/onto the battlefield/.test(low)) return null;
+  return {
+    accepts: (card) =>
+      !(what.includes('nonlegendary') && isLegendaryCardId(card.id)) &&
+      (isPlaneswalkerCard(card) ? what.includes('planeswalker') : what.includes('creature') && card.type === 'CREATURE'),
+    shuffles: /shuffles? (?:the rest|all other)/.test(low),
+  };
 }

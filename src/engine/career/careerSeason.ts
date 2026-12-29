@@ -203,7 +203,7 @@ export function getCareerChallenge(
   event: Pick<CareerEventDef, 'id'>,
   rewardGold: number
 ): CareerChallenge {
-  const double = save.formatId === 'COMMANDER' || save.formatId === 'CASUAL' ? 2 : 1;
+  const double = save.formatId === 'COMMANDER' ? 2 : 1;
   let hash = save.rngSeed >>> 0;
   for (let i = 0; i < event.id.length; i += 1) hash = Math.imul(hash ^ event.id.charCodeAt(i), 16777619) >>> 0;
   const options: ReadonlyArray<Omit<CareerChallenge, 'gold'> & { share: number }> = [

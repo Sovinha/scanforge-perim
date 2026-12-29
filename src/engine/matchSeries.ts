@@ -1,4 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
+import { isCardLegalInFormat, type MtgFormatId } from './formats';
 import { extractCardId } from './duelTypes';
 import type { CardDef, DeckArchetype, SideboardEntry } from './types';
 
@@ -75,7 +76,9 @@ export function expandMainDeckIds(deck: DeckArchetype | null | undefined): strin
  * Builds a legal 15-card color-matched Sideboard for an AI NPC automatically
  * so NPCs can genuinely sideboard between Games 1–5 in MD3 / MD5!
  */
-export function buildAiSideboardForDeck(deckCardIds: string[]): string[] {
+export function buildAiSideboardForDeck(deckCardIds: string[], formatId: MtgFormatId = 'LEGACY'): string[] {
+  // Commander has no sideboard, and draft decks only have what came in the packs.
+  if (formatId === 'COMMANDER' || formatId === 'CASUAL') return [];
   const colors = new Set<string>();
   for (const id of deckCardIds) {
     const c = CARDS_BY_ID.get(extractCardId(id));
@@ -137,11 +140,17 @@ export function buildAiSideboardForDeck(deckCardIds: string[]): string[] {
     );
   }
   if (candidates.length === 0) {
-    candidates.push('sol-ring', 'cranial-plating', 'wurmcoil-engine-perim');
+    candidates.push('cranial-plating', 'wurmcoil-engine-perim');
   }
 
+  const copies = new Map<string, number>();
+  for (const id of deckCardIds) copies.set(extractCardId(id), (copies.get(extractCardId(id)) ?? 0) + 1);
   return candidates
-    .filter((id) => CARDS_BY_ID.has(id))
+    .filter((id) => {
+      const next = (copies.get(id) ?? 0) + 1;
+      copies.set(id, next);
+      return next <= 4 && CARDS_BY_ID.has(id) && isCardLegalInFormat(id, formatId);
+    })
     .slice(0, MAX_SIDEBOARD_CARDS);
 }
 

@@ -29,11 +29,17 @@ import {
   playerHasInstantResponse,
   arenaAiRespondToStack,
   arenaStepStack,
+  arenaUseHandPlaySmart,
   planSmartAutoTap,
   previewCombatMatchups,
 } from '../arenaAutomation';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
-import { CARDS_BY_ID, LOCATIONS_BY_ID, SEED_NPCS } from '../catalog';
+import { ALL_ARCHETYPES, CARDS_BY_ID, LOCATIONS_BY_ID, SEED_NPCS } from '../catalog';
+import { getDeckShape } from '../deckRating';
+import { registerDynamicCards } from '../dynamicCards';
+import { fitsCommander, getDeckFormatIssue } from '../formats';
+import { isLegalCommanderCard } from '../officialMtgRules';
+import importedCards from './importedCards.json';
 import {
   arenaActivateCardAbility,
   arenaActivateLoyalty,
@@ -719,6 +725,309 @@ test('Comandante anulado também volta à Zona de Comando', () => {
   s = runStateBasedActions(resolveAll(s));
   assert.equal(s.seats.PLAYER.commanderInZone, true);
   assert.equal(s.seats.PLAYER.graveyard.length, 0);
+});
+
+// ---------------------------------------------------------------- hand abilities
+const useHand = (s: ArenaDuelState, hand: string, kind: duel.HandPlay['kind'], target?: ArenaTarget, seat: SeatId = 'PLAYER') => {
+  const play = duel.getHandPlays(s, seat, hand).find((p) => p.kind === kind);
+  assert.ok(play, `${hand} não oferece ${kind}`);
+  return duel.arenaUseHandPlay(s, seat, hand, play, target);
+};
+test('Aventura: Desejo do Coração cria 1/1, exila a carta e a Fera pode ser conjurada do exílio', () => {
+  let s = resolveAll(useHand(board({ hand: ['lovestruck-beast#1'] }), 'lovestruck-beast#1', 'ADVENTURE'));
+  assert.equal(s.seats.PLAYER.battlefield.length, 1);
+  const human = s.seats.PLAYER.battlefield[0];
+  assert.deepEqual([human.tokenPower, human.tokenToughness], [1, 1]);
+  assert.deepEqual(s.seats.PLAYER.exile, ['lovestruck-beast']);
+  assert.deepEqual(s.seats.PLAYER.graveyard, []);
+  s = resolveAll(duel.arenaCastAdventurer(s, 'PLAYER', 'lovestruck-beast'));
+  assert.ok(find(s, 'PLAYER', 'lovestruck-beast'));
+  assert.deepEqual([s.seats.PLAYER.exile.length, s.seats.PLAYER.adventureReady?.length], [0, 0]);
+  assert.equal(duel.arenaCastAdventurer(s, 'PLAYER', 'lovestruck-beast'), s);
+});
+test('Aventura: só a mana impressa na aventura é cobrada, e feitiço não sai no turno do rival', () => {
+  const s = board({ hand: ['lovestruck-beast#1'], manaPool: { ...NO_MANA, G: 1 } });
+  assert.equal(useHand(s, 'lovestruck-beast#1', 'ADVENTURE').stack.length, 1);
+  assert.equal(cast(s, 'PLAYER', 'lovestruck-beast#1').stack.length, 0);
+  assert.equal(useHand({ ...s, activeSeatId: 'AI_1' }, 'lovestruck-beast#1', 'ADVENTURE').stack.length, 0);
+});
+test('Aventura: anulada ou sem alvo vai para o cemitério, sem ficar disponível no exílio', () => {
+  const ai = { hand: ['counterspell#1'], manaPool: LOTS, battlefield: [mk('foe', 'goblin-guide', 'AI_1')] };
+  const foe = { seatId: 'AI_1' as SeatId, permanentId: 'foe' };
+  const start = useHand(board({ hand: ['murderous-rider#1'] }, ai), 'murderous-rider#1', 'ADVENTURE', foe);
+  const gone = { ...start, seats: { ...start.seats, AI_1: { ...start.seats.AI_1, battlefield: [] } } };
+  for (const s of [resolveAll(cast(start, 'AI_1', 'counterspell#1')), resolveAll(gone)]) {
+    assert.deepEqual(s.seats.PLAYER.graveyard, ['murderous-rider']);
+    assert.equal(s.seats.PLAYER.exile.length, 0);
+    assert.equal(s.seats.PLAYER.adventureReady?.length ?? 0, 0);
+    assert.equal(s.seats.PLAYER.life, 20);
+  }
+});
+test('Aventura: Fim Célere destrói e custa 2 de vida; Pisotear dá 2; Furto Mesquinho devolve permanente', () => {
+  const foe = { seatId: 'AI_1' as SeatId, permanentId: 'foe' };
+  const ai = (id: string) => ({ battlefield: [mk('foe', id, 'AI_1')] });
+  let s = resolveAll(useHand(board({ hand: ['murderous-rider#1'] }, ai('serra-angel')), 'murderous-rider#1', 'ADVENTURE', foe));
+  assert.deepEqual([s.seats.AI_1.battlefield.length, s.seats.PLAYER.life], [0, 18]);
+  s = resolveAll(useHand(board({ hand: ['bonecrusher-giant#1'] }, ai('goblin-guide')), 'bonecrusher-giant#1', 'ADVENTURE', foe));
+  assert.deepEqual([s.seats.AI_1.battlefield.length, s.seats.AI_1.life], [0, 20]);
+  s = resolveAll(useHand(board({ hand: ['bonecrusher-giant#1'] }), 'bonecrusher-giant#1', 'ADVENTURE', { seatId: 'AI_1', face: true }));
+  assert.equal(s.seats.AI_1.life, 18);
+  for (const id of ['serra-angel', 'sol-ring']) {
+    s = resolveAll(useHand(board({ hand: ['brazen-borrower#1'] }, ai(id)), 'brazen-borrower#1', 'ADVENTURE', foe));
+    assert.deepEqual([s.seats.AI_1.battlefield.length, s.seats.AI_1.hand.length], [0, 1], id);
+  }
+});
+test('A frente da carta não herda o texto da Aventura', () => {
+  const s = resolveAll(cast(board({ hand: ['murderous-rider#1'] }, { battlefield: [mk('foe', 'serra-angel', 'AI_1')] }), 'PLAYER', 'murderous-rider#1'));
+  assert.ok(find(s, 'PLAYER', 'murderous-rider'));
+  assert.equal(s.seats.AI_1.battlefield.length, 1);
+});
+test('Evocar: o efeito de entrada acontece e a criatura é sacrificada', () => {
+  let s = useHand(board({ hand: ['mulldrifter#1'], manaPool: { ...NO_MANA, U: 3 } }), 'mulldrifter#1', 'EVOKE');
+  s = resolveAll(s);
+  assert.deepEqual([s.seats.PLAYER.hand.length, s.seats.PLAYER.battlefield.length], [2, 0]);
+  assert.deepEqual(s.seats.PLAYER.graveyard, ['mulldrifter']);
+  s = board({ hand: ['fury-incarnation#1', 'shock#1'], manaPool: NO_MANA }, { battlefield: [mk('foe', 'serra-angel', 'AI_1')] });
+  s = resolveAll(useHand(s, 'fury-incarnation#1', 'EVOKE'));
+  assert.deepEqual([s.seats.AI_1.battlefield.length, s.seats.PLAYER.exile], [0, ['shock']]);
+  assert.deepEqual(s.seats.PLAYER.graveyard, ['fury-incarnation']);
+});
+test('Arremetida: ataca no turno em que entra e volta para a mão no fim', () => {
+  let s = board({ hand: ['ragavan-nimble-pilferer#1'] }, {}, { mtgFormat: 'COMMANDER' });
+  s = resolveAll(useHand(s, 'ragavan-nimble-pilferer#1', 'DASH'));
+  assert.equal(arenaCanAttack(find(s, 'PLAYER', 'ragavan-nimble-pilferer')!, s), true);
+  s = arenaPassTurn(s);
+  assert.equal(find(s, 'PLAYER', 'ragavan-nimble-pilferer'), undefined);
+  assert.ok(s.seats.PLAYER.hand.some((id) => id.startsWith('ragavan')));
+});
+test('Force of Will sem mana: 1 de vida e uma carta azul da mão', () => {
+  let s = board(
+    { hand: ['force-of-will-echo#1', 'opt#1'], manaPool: NO_MANA },
+    { hand: ['serra-angel#1'], manaPool: LOTS },
+    { activeSeatId: 'AI_1', mtgFormat: 'LEGACY' }
+  );
+  s = useHand(cast(s, 'AI_1', 'serra-angel#1'), 'force-of-will-echo#1', 'PITCH');
+  assert.deepEqual([s.seats.PLAYER.life, s.seats.PLAYER.exile], [19, ['opt']]);
+  s = resolveAll(s);
+  assert.deepEqual([s.seats.AI_1.battlefield.length, s.seats.AI_1.graveyard], [0, ['serra-angel']]);
+});
+test('A IA usa a Aventura e depois conjura a criatura do exílio', () => {
+  let s = board({}, { hand: ['lovestruck-beast#1'], battlefield: ['a', 'b', 'c', 'd'].map((id) => mk(id, 'forest', 'AI_1')) }, { activeSeatId: 'AI_1' });
+  for (let i = 0; i < 2; i += 1) {
+    const step = arenaExecuteSingleAiStep(s, 'CAST', i, '1x', false);
+    s = resolveAll(step.nextState);
+  }
+  assert.ok(s.seats.AI_1.battlefield.some((p) => p.isToken));
+  assert.ok(find(s, 'AI_1', 'lovestruck-beast'));
+});
+
+// ---------------------------------------------------------------- targets of enter triggers
+test('Luz Banidora: o jogador escolhe entre todos os alvos válidos e recebe a carta de volta ao dono', () => {
+  const foes = [mk('f1', 'serra-angel', 'AI_1'), mk('f2', 'goblin-guide', 'AI_1'), mk('f3', 'mountain', 'AI_1'), mk('f4', 'sol-ring', 'AI_1')];
+  const start = board({ hand: ['banishing-light#1'] }, { battlefield: foes });
+  let s = duel.arenaResolveTopOfStack(cast(start, 'PLAYER', 'banishing-light#1'));
+  const choice = duel.getTriggerTargetChoice(s, 'PLAYER')!;
+  assert.deepEqual(choice.targets.map((t) => t.permanentId).sort(), ['f1', 'f2', 'f4']);
+  s = duel.arenaChooseTriggerTarget(s, choice.itemId, choice.targets.find((t) => t.permanentId === 'f2'));
+  assert.equal(duel.getTriggerTargetChoice(s, 'PLAYER'), null);
+  s = resolveAll(s);
+  assert.deepEqual(s.seats.AI_1.battlefield.map((p) => p.instanceId), ['f1', 'f3', 'f4']);
+});
+test('Aviso de entrada sem alvo: só quando não há o que mirar', () => {
+  const light = CARDS_BY_ID.get('banishing-light')!;
+  assert.equal(duel.entersWithoutTarget(board({}, { battlefield: [mk('l', 'mountain', 'AI_1')] }), 'PLAYER', light), true);
+  assert.equal(duel.entersWithoutTarget(board({}, { battlefield: [mk('g', 'goblin-guide', 'AI_1')] }), 'PLAYER', light), false);
+  assert.equal(duel.entersWithoutTarget(board(), 'PLAYER', CARDS_BY_ID.get('serra-angel')!), false);
+});
+
+// ---------------------------------------------------------------- imported cards (Commander "Jace" deck)
+registerDynamicCards(importedCards as Parameters<typeof registerDynamicCards>[0], false);
+const DECK = ['mountain', 'shock', 'serra-angel', 'mountain', 'goblin-guide', 'island'];
+const jace = () => mk('pw', 'sf_jace-multiverse-architect', 'PLAYER', { counters: { ...emptyCounters(), loyalty: 5 } });
+const goblin = () => mk('g', 'goblin-guide', 'PLAYER');
+const angel = () => mk('f', 'serra-angel', 'AI_1');
+const names = (s: ArenaDuelState, seat: SeatId = 'PLAYER') => s.seats[seat].battlefield.map((p) => p.cardId);
+
+test('Polymorph: destrói qualquer criatura e o controlador dela busca a próxima', () => {
+  const start = board({ hand: ['sf_polymorph#1'], battlefield: [goblin()], deck: DECK }, { battlefield: [angel()], deck: ['island', 'goblin-guide'] });
+  let s = resolveAll(cast(start, 'PLAYER', 'sf_polymorph#1', { seatId: 'PLAYER', permanentId: 'g' }));
+  assert.deepEqual([names(s), s.seats.PLAYER.deck.length], [['serra-angel'], 5]);
+  s = resolveAll(cast(start, 'PLAYER', 'sf_polymorph#1', { seatId: 'AI_1', permanentId: 'f' }));
+  assert.deepEqual([names(s, 'AI_1'), names(s)], [['goblin-guide'], ['goblin-guide']]);
+});
+test('Mass Polymorph troca todas; Synthetic Destiny só devolve no passo final', () => {
+  const s = board({ hand: ['sf_mass-polymorph#1', 'sf_synthetic-destiny#1'], battlefield: [goblin(), mk('g2', 'goblin-guide', 'PLAYER')], deck: DECK });
+  assert.deepEqual(names(resolveAll(cast(s, 'PLAYER', 'sf_mass-polymorph#1'))), ['serra-angel', 'goblin-guide']);
+  const gone = resolveAll(cast(s, 'PLAYER', 'sf_synthetic-destiny#1'));
+  assert.deepEqual(names(gone), []);
+  assert.deepEqual(names(arenaPassTurn(gone)), ['serra-angel', 'goblin-guide']);
+});
+test('Jace: +1 deixa escolher a carta que vai para o fundo; −3 troca uma criatura sua', () => {
+  let s = loyal(board({ battlefield: [jace()], hand: ['opt#1'], deck: DECK }), 0);
+  assert.equal(s.pendingHandReveal?.action, 'OWN_TO_BOTTOM');
+  s = duel.arenaResolveHandReveal(s, 0);
+  assert.deepEqual([s.pendingHandReveal, s.seats.PLAYER.hand.length, s.seats.PLAYER.deck.at(-1)], [null, 2, 'opt#1']);
+  const start = board({ battlefield: [jace(), goblin()], deck: ['mountain', 'sf_elspeth-sun-s-champion'] });
+  const text = getPlaneswalkerAbilities(CARDS_BY_ID.get('sf_jace-multiverse-architect')!, 'OFFICIAL_MTG')[1].description;
+  assert.deepEqual(getLoyaltyAbilityTargets(start, 'PLAYER', 'pw', text), [{ seatId: 'PLAYER', permanentId: 'g' }]);
+  s = loyal(start, 1, { seatId: 'PLAYER', permanentId: 'g' });
+  assert.deepEqual(names(s), ['sf_jace-multiverse-architect', 'sf_elspeth-sun-s-champion']);
+  assert.equal(find(s, 'PLAYER', 'sf_elspeth-sun-s-champion')!.counters.loyalty, 4);
+});
+test('Atacar o Jace custa {2}; sem pagar, o ataque vai para o jogador', () => {
+  const attack = (lands: ArenaPermanent[]) =>
+    duel.arenaDeclareAttackers(
+      board({ battlefield: [jace()] }, { battlefield: [angel(), ...lands] }, { activeSeatId: 'AI_1' }),
+      ['f'],
+      'PLAYER',
+      { f: 'pw' }
+    ).log.join('\n');
+  assert.match(attack([]), /não pagou \{2\}/);
+  assert.match(attack([mk('i', 'mountain', 'AI_1'), mk('j', 'mountain', 'AI_1')]), /pagou \{2\}/);
+});
+test('Trocas por habilidade: Bastão de Proteus, Jalira e Eco de Identidade', () => {
+  const use = (cardId: string, target?: ArenaTarget, extra: Partial<ArenaDuelState> = {}) =>
+    arenaActivateCardAbility(
+      board({ battlefield: [mk('src', cardId, 'PLAYER'), goblin()], deck: DECK }, { battlefield: [angel()], deck: ['island', 'goblin-guide'] }, extra),
+      'PLAYER',
+      'src',
+      abilityOf(cardId),
+      target
+    );
+  let s = use('sf_proteus-staff', { seatId: 'AI_1', permanentId: 'f' });
+  assert.deepEqual([names(s, 'AI_1'), s.seats.AI_1.deck.includes('serra-angel')], [['goblin-guide'], true]);
+  s = use('sf_proteus-staff', { seatId: 'AI_1', permanentId: 'f' }, { activeSeatId: 'AI_1' });
+  assert.deepEqual(names(s, 'AI_1'), ['serra-angel'], 'só na sua fase principal');
+  s = use('sf_jalira-master-polymorphist');
+  assert.deepEqual([names(s), s.seats.PLAYER.graveyard], [['sf_jalira-master-polymorphist', 'serra-angel'], ['goblin-guide']]);
+  assert.deepEqual(names(use('sf_identity-echo', { seatId: 'AI_1', permanentId: 'f' }), 'AI_1'), ['serra-angel']);
+  assert.deepEqual(names(use('sf_identity-echo', { seatId: 'PLAYER', permanentId: 'g' })), ['sf_identity-echo', 'serra-angel']);
+});
+test('Nissa: terreno compra uma carta e só o primeiro do turno busca criatura', () => {
+  let s = board({ battlefield: [mk('n', 'sf_nissa-leyline-tamer', 'PLAYER')], hand: ['forest#1', 'forest#2'], deck: DECK });
+  s = resolveAll(arenaPlayLand(s, 'PLAYER', 'forest#1'));
+  assert.deepEqual([s.seats.PLAYER.hand.length, names(s)], [2, ['sf_nissa-leyline-tamer', 'forest', 'serra-angel']]);
+  s = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, landsPlayedThisTurn: 0 } } };
+  s = resolveAll(arenaPlayLand(s, 'PLAYER', 'forest#2'));
+  assert.equal(s.seats.PLAYER.battlefield.length, 4);
+});
+test('Golpe Marcial com X=5 poupa as fichas novas; Despark exige valor de mana 4', () => {
+  const s = resolveAll(cast(board({ hand: ['sf_martial-coup#1'], battlefield: [goblin()] }, { battlefield: [angel()] }), 'PLAYER', 'sf_martial-coup#1', undefined, undefined, 5));
+  assert.deepEqual([s.seats.PLAYER.battlefield.length, s.seats.AI_1.battlefield.length], [5, 0]);
+  const spark = CARDS_BY_ID.get('sf_despark')!;
+  const b = board({}, { battlefield: [angel(), mk('small', 'goblin-guide', 'AI_1')] });
+  assert.equal(canCastSpellAtTarget(b, 'PLAYER', spark, { seatId: 'AI_1', permanentId: 'small' }), false);
+  assert.equal(canCastSpellAtTarget(b, 'PLAYER', spark, { seatId: 'AI_1', permanentId: 'f' }), true);
+});
+test('Epifania Oculta: descarta X e faz um Espírito por tipo de carta', () => {
+  let s = resolveAll(cast(board({ hand: ['sf_occult-epiphany#1'], deck: DECK }), 'PLAYER', 'sf_occult-epiphany#1', undefined, undefined, 3));
+  while (s.pendingHandReveal) s = duel.arenaResolveHandReveal(s, 0);
+  assert.deepEqual([s.seats.PLAYER.hand.length, s.seats.PLAYER.battlefield.length], [0, 3]);
+});
+test('Olhar o topo: Stock Up pega duas; Fact or Fiction entrega uma das pilhas', () => {
+  let s = resolveAll(cast(board({ hand: ['sf_stock-up#1'], deck: DECK }), 'PLAYER', 'sf_stock-up#1'));
+  s = duel.arenaResolveHandReveal(duel.arenaResolveHandReveal(s, 2), 0);
+  assert.deepEqual([s.seats.PLAYER.hand, s.seats.PLAYER.deck.length], [['serra-angel', 'mountain'], 4]);
+  s = resolveAll(cast(board({ hand: ['sf_fact-or-fiction#1'], deck: DECK }), 'PLAYER', 'sf_fact-or-fiction#1'));
+  s = duel.arenaResolveHandReveal(s, 0);
+  assert.equal(s.seats.PLAYER.hand.length + s.seats.PLAYER.graveyard.length, 6);
+});
+test('Visão Ancestral: não se conjura sem custo; suspensa, compra 3 no quarto turno', () => {
+  const id = 'sf_ancestral-vision#1';
+  let s = board({ hand: [id], deck: Array(30).fill('mountain') }, { deck: Array(30).fill('mountain') });
+  assert.equal(cast(s, 'PLAYER', id).stack.length, 0);
+  s = arenaUseHandPlaySmart(s, 'PLAYER', id, duel.getHandPlays(s, 'PLAYER', id)[0]);
+  assert.deepEqual(s.seats.PLAYER.suspended, [{ cardId: 'sf_ancestral-vision', counters: 4 }]);
+  for (let turn = 1; turn <= 4; turn += 1) {
+    assert.equal(s.seats.PLAYER.graveyard.length, 0);
+    s = resolveAll(arenaPassTurn(resolveAll(arenaPassTurn(s))));
+  }
+  assert.deepEqual([s.seats.PLAYER.hand.length, s.seats.PLAYER.graveyard], [7, ['sf_ancestral-vision']]);
+});
+test('Juramento de Teferi: tira e devolve uma permanente e libera duas ativações', () => {
+  let s = board({ battlefield: [goblin(), mk('l', 'island', 'PLAYER'), jace()], hand: ['sf_oath-of-teferi#1'], deck: DECK });
+  s = duel.arenaResolveTopOfStack(cast(s, 'PLAYER', 'sf_oath-of-teferi#1'));
+  const choice = duel.getTriggerTargetChoice(s, 'PLAYER')!;
+  assert.equal(choice.targets.length, 3);
+  s = resolveAll(duel.arenaChooseTriggerTarget(s, choice.itemId, { seatId: 'PLAYER', permanentId: 'g' }));
+  assert.equal(find(s, 'PLAYER', 'goblin-guide'), undefined);
+  assert.ok(find(arenaPassTurn(s), 'PLAYER', 'goblin-guide'));
+  for (let i = 0; i < 3; i += 1) {
+    s = loyal(s, 0);
+    while (s.pendingHandReveal) s = duel.arenaResolveHandReveal(s, 0);
+  }
+  assert.equal(find(s, 'PLAYER', 'sf_jace-multiverse-architect')!.counters.loyalty, 7);
+});
+test('Anjos e demônios: Avacyn devolve, Darksteel não deixa perder, Archfiend dobra a perda, Ulamog exila', () => {
+  let s = board({ battlefield: [mk('a', 'sf_avacyn-angel-of-horror', 'PLAYER'), mk('g', 'goblin-guide', 'PLAYER')] }, { hand: ['shock#k'], manaPool: LOTS });
+  s = resolveAll(cast(s, 'AI_1', 'shock#k', { seatId: 'PLAYER', permanentId: 'g' }));
+  assert.equal(names(s).length, 1);
+  assert.equal(names(arenaPassTurn(s)).length, 2);
+  assert.equal(runStateBasedActions(board({ life: 0, battlefield: [mk('d', 'sf_darksteel-angel', 'PLAYER')] })).winnerTeam ?? null, null);
+  s = resolveAll(cast(board({ hand: ['shock#1'], battlefield: [mk('a', 'sf_archfiend-of-despair', 'PLAYER')] }), 'PLAYER', 'shock#1', { seatId: 'AI_1', face: true }));
+  assert.equal(arenaPassTurn(s).seats.AI_1.life, 16);
+  s = resolveAll(cast(board({ hand: ['sf_ulamog-the-ceaseless-hunger#1'] }, { battlefield: [angel(), mk('m', 'mountain', 'AI_1'), mk('x', 'sol-ring', 'AI_1')] }), 'PLAYER', 'sf_ulamog-the-ceaseless-hunger#1'));
+  assert.deepEqual([names(s, 'AI_1'), names(s)], [['mountain'], ['sf_ulamog-the-ceaseless-hunger']]);
+});
+test('Archon of Cruelty ao entrar e ao atacar; Staff conta fichas; Siege cria Goblin', () => {
+  let s = board({ hand: ['sf_archon-of-cruelty#1'] }, { hand: ['shock#9', 'opt#9'], battlefield: [angel()] });
+  s = resolveAll(cast(s, 'PLAYER', 'sf_archon-of-cruelty#1'));
+  assert.deepEqual([s.seats.AI_1.life, s.seats.AI_1.battlefield.length, s.seats.AI_1.hand.length], [17, 0, 1]);
+  assert.deepEqual([s.seats.PLAYER.life, s.seats.PLAYER.hand.length], [23, 1]);
+  s = board({ battlefield: [mk('a', 'sf_archon-of-cruelty', 'PLAYER')] });
+  s = resolveAll(arenaDeclareAttackers(s, ['a'], 'AI_1'));
+  assert.equal(s.seats.AI_1.life, 17);
+
+  s = resolveAll(cast(board({ hand: ['sf_staff-of-the-storyteller#1'] }), 'PLAYER', 'sf_staff-of-the-storyteller#1'));
+  const staff = find(s, 'PLAYER', 'sf_staff-of-the-storyteller')!;
+  assert.equal(staff.counters.charge, 1);
+  s = arenaActivateCardAbility(s, 'PLAYER', staff.instanceId, abilityOf('sf_staff-of-the-storyteller'));
+  assert.deepEqual([s.seats.PLAYER.hand.length, find(s, 'PLAYER', 'sf_staff-of-the-storyteller')!.counters.charge], [1, 0]);
+
+  s = resolveAll(arenaPassTurn(board({}, { battlefield: [mk('w', 'sf_windcrag-siege', 'AI_1')] })));
+  assert.equal(s.seats.AI_1.battlefield.some((p) => p.isToken), true);
+});
+
+// ---------------------------------------------------------------- decks: official construction
+test('Comandante Planeswalker, cores do texto e 99 + 1 cartas', () => {
+  const id = 'sf_jace-multiverse-architect';
+  assert.equal(isLegalCommanderCard(id).legal, true);
+  const deck = [{ cardId: 'island', qty: 60 }, { cardId: 'swamp', qty: 39 }];
+  assert.equal(getDeckFormatIssue(deck, 'COMMANDER', id), undefined);
+  assert.match(getDeckFormatIssue([{ cardId: 'island', qty: 98 }], 'COMMANDER', id) ?? '', /100/);
+  assert.ok(getDeckFormatIssue([{ cardId: 'forest', qty: 99 }], 'COMMANDER', id));
+  assert.equal(fitsCommander('sf_reflecting-pool', id), true, 'terreno de qualquer cor não tem identidade');
+});
+test('Duelo usa exatamente o deck e o comandante escolhidos', () => {
+  const ids = [...Array(60).fill('island'), ...Array(39).fill('swamp')];
+  const s = createArenaDuel({
+    format: '1V1', difficulty: 2, rulesMode: 'OFFICIAL_MTG', mtgFormat: 'COMMANDER', startingLifeMode: 'COMMANDER_40',
+    playerCommanderId: 'sf_jace-multiverse-architect', playerDeckCardIds: [...ids, 'sf_jace-multiverse-architect'],
+    primaryOpponent: SEED_NPCS[0], activeLocation: null, rng: () => 0.42,
+  });
+  const p = s.seats.PLAYER;
+  const all = [...p.deck, ...p.hand].map((x) => x.split('#')[0]).sort();
+  assert.deepEqual(all, [...ids].sort());
+  assert.deepEqual([p.commanderCardId, p.commanderInZone], ['sf_jace-multiverse-architect', true]);
+});
+test('Decks dos rivais: legais, com o tamanho certo e mana de todas as cores em cada formato', () => {
+  for (const mtgFormat of ['STANDARD', 'PAUPER', 'COMMANDER', 'MODERN', 'LEGACY'] as const) {
+    ALL_ARCHETYPES.filter((_, i) => i % 9 === 0).forEach((arch) => {
+      const s = createArenaDuel({
+        format: '1V1', difficulty: 3, rulesMode: 'OFFICIAL_MTG', mtgFormat,
+        startingLifeMode: mtgFormat === 'COMMANDER' ? 'COMMANDER_40' : 'STANDARD',
+        playerDeckCardIds: Array(60).fill('plains'), activeLocation: null, rng: () => 0.42,
+        primaryOpponent: { ...SEED_NPCS[0], deckId: arch.id },
+      });
+      const { deck, hand, commanderCardId } = s.seats.AI_1;
+      const count = new Map<string, number>();
+      for (const id of [...deck, ...hand]) count.set(id.split('#')[0], (count.get(id.split('#')[0]) ?? 0) + 1);
+      const entries = [...count].map(([cardId, qty]) => ({ cardId, qty }));
+      assert.equal(getDeckFormatIssue(entries, mtgFormat, commanderCardId), undefined, `${arch.id} em ${mtgFormat}`);
+      const shape = getDeckShape(entries);
+      for (const c of shape.colors) assert.ok(shape.sources[c] > 0, `${arch.id} em ${mtgFormat}: sem mana ${c}`);
+    });
+  }
 });
 
 console.log(process.exitCode ? '\n✘ Há falhas na validação do motor.' : `\n🏆 Validação do motor: ${passed} cenários OK!`);
