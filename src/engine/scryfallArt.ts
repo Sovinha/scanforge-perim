@@ -280,6 +280,16 @@ const CHARACTER_PORTRAIT_EXACT: Record<string, string> = {
   'career-cast-crispim': 'Old Rutstein',
   'career-cast-quill': 'Kangee, Aerie Keeper',
   'career-cast-vesper': 'Vela the Night-Clad',
+  // Planeswalkers of the career season
+  'career-pw-jace': 'Jace, Wielder of Mysteries',
+  'career-pw-chandra': 'Chandra, Torch of Defiance',
+  'career-pw-liliana': 'Liliana, Dreadhorde General',
+  'career-pw-nissa': 'Nissa, Who Shakes the World',
+  'career-pw-ajani': 'Ajani, the Greathearted',
+  'career-pw-teferi': 'Teferi, Hero of Dominaria',
+  'career-pw-vraska': "Vraska, Swarm's Eminence",
+  'career-pw-garruk': 'Garruk, Cursed Huntsman',
+  'career-pw-sorin': 'Sorin, Vengeful Bloodlord',
 };
 
 /** Career circuit players: one row per deck style, one face per tier. */

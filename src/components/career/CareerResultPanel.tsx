@@ -1,7 +1,7 @@
 'use client';
 
-import { CAREER_LEAGUES, getCareerLevel } from '@/engine/career/careerProgress';
-import { getCareerEdition } from '@/engine/career/careerEditions';
+import { getCareerLeague, getCareerLevel } from '@/engine/career/careerProgress';
+import { describeCareerEditionPrize } from '@/engine/career/careerEditions';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { describeCareerBoon } from '@/engine/career/careerTower';
@@ -12,7 +12,7 @@ import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
 export function CareerResultPanel({ result }: { result: CareerMatchResolveResult }) {
   const before = getCareerLevel(result.xpBefore ?? 0);
   const after = getCareerLevel(result.save.xp ?? 0);
-  const season = result.seasonResult;
+  const round = result.round;
   const missions = (result.save.daily?.missions ?? []).filter((m) => !m.claimed && m.progress >= m.target);
   return (
     <div className="space-y-4 rounded-xl bg-black/45 p-4 text-left ring-1 ring-white/10">
@@ -46,20 +46,14 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
         )}
       </div>
 
-      {season && (
+      {round && (
         <div className="flex items-center gap-3 rounded-lg bg-[#2a2112] p-3">
-          <LeagueEmblem league={season.leagueAfter} size={52} />
+          <LeagueEmblem league={getCareerLeague(result.save).index} size={52} />
           <div className="text-sm text-slate-200">
-            <p className="font-display text-base font-bold text-[#fbeecb]">
-              Temporada {season.index}: {season.place}º lugar
-            </p>
+            <p className="font-display text-base font-bold text-[#fbeecb]">{round.after}º lugar na temporada</p>
             <p>
-              {season.leagueAfter > season.leagueBefore
-                ? `Você subiu para a Liga ${CAREER_LEAGUES[season.leagueAfter].name}. `
-                : season.leagueAfter < season.leagueBefore
-                  ? `Você caiu para a Liga ${CAREER_LEAGUES[season.leagueAfter].name}. `
-                  : ''}
-              A premiação chegou nas mensagens.
+              {result.won ? '3 pontos na tabela. ' : 'Sem pontos nesta rodada. '}
+              {round.after < round.before ? `Você estava em ${round.before}º.` : round.after > round.before ? `Você caiu do ${round.before}º.` : 'A posição não mudou.'}
             </p>
           </div>
         </div>
@@ -98,7 +92,7 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
           </li>
         )}
         {result.bossEdition && (
-          <li className="text-sky-200">Primeira vitória sobre este chefe: booster de {getCareerEdition(result.bossEdition)?.name ?? 'edição'} na aba Boosters</li>
+          <li className="text-sky-200">Primeira vitória sobre este chefe: 1 {describeCareerEditionPrize(result.bossEdition, result.save.formatId)}, na aba Boosters</li>
         )}
         {result.weeklyCompleted?.map((label) => (
           <li key={label} className="text-emerald-300">Objetivo da semana pronto para coletar: {label}</li>

@@ -1,5 +1,5 @@
 import { STORY_ERAS } from '../story/storyProgress';
-import { getCareerEdition } from './careerEditions';
+import { creditCareerEdition, getCareerEdition } from './careerEditions';
 import type { CareerSave } from './careerTypes';
 
 /** The booster each story chapter is worth: the edition that told that part of the story. */
@@ -85,11 +85,9 @@ export function getStoryBoosterClaims(save: CareerSave, done: ReadonlyArray<stri
 export function claimStoryBoosters(save: CareerSave, done: ReadonlyArray<string>): CareerSave {
   const claims = getStoryBoosterClaims(save, done);
   if (claims.length === 0) return save;
-  const credits = { ...(save.editionBoosterCredits ?? {}) };
-  for (const { setCode } of claims) credits[setCode] = (credits[setCode] ?? 0) + 1;
+  const paid = claims.reduce((acc, { setCode }) => creditCareerEdition(acc, setCode, 1), save);
   return {
-    ...save,
-    editionBoosterCredits: credits,
+    ...paid,
     storyClaimed: [...(save.storyClaimed ?? []), ...claims.map((c) => c.key)],
   };
 }

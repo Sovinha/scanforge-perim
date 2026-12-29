@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { getDynamicCardRecord } from '@/engine/dynamicCards';
-import { getAlbumMilestones, getAlbumTotal, getCareerAlbum, getCareerEdition, getUnclaimedAlbumMilestones, type CareerSave } from '@/engine/career';
+import { getAlbumMilestones, getAlbumTotal, getCareerAlbum, getCareerEdition, getUnclaimedAlbumMilestones, isCareerEditionAllowed, type CareerSave } from '@/engine/career';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
@@ -23,7 +23,8 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
     () =>
       [...getCareerAlbum(save)]
         .map(([code, ids]) => ({ code, ids, entry: getCareerEdition(code), ready: getUnclaimedAlbumMilestones(save, code, ids.length) }))
-        .filter((p) => p.entry)
+        // Loose cards of editions the format does not sell are no page to fill.
+        .filter((p) => p.entry && (isCareerEditionAllowed(p.code, save.formatId) || p.ids.length >= (getAlbumMilestones(p.code, save.formatId)[0]?.cards ?? Infinity)))
         .sort((a, b) => b.ready.length - a.ready.length || b.ids.length - a.ids.length),
     [save]
   );

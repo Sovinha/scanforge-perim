@@ -24,6 +24,7 @@ import {
   setCareerHardness,
   formatCareerDay,
   getCareerDayEvents,
+  getCareerSeasonView,
   skipCareerTo,
   type CareerHardness,
   clearCareerSave,
@@ -63,6 +64,7 @@ import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHeader } from '@/components/career/CareerHeader';
 import { CareerCalendar, CareerDayBar } from '@/components/career/CareerCalendar';
 import { CareerCity } from '@/components/career/CareerCity';
+import { RankingDialog } from '@/components/career/CareerRanking';
 import { CareerHub } from '@/components/career/CareerHub';
 import { HardnessPicker } from '@/components/career/HardnessPicker';
 import { CareerDialog } from '@/components/career/CareerDialog';
@@ -95,13 +97,16 @@ const TABS = [
 
 type CareerTab = (typeof TABS)[number]['id'];
 
+const lastRecap = (save: CareerSave) => (save.recaps?.[0]?.old ? 0 : (save.recaps?.[0]?.index ?? 0));
+const hasNewRecap = (save: CareerSave) => lastRecap(save) > (save.recapSeen ?? 0);
+
 export default function CareerPage() {
   const router = useRouter();
   const storyDone = useGameStore((s) => s.completedStoryChapterIds);
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
   const [tab, setTabState] = useState<CareerTab>('city');
-  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | 'CALENDAR' | null>(null);
+  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | 'CALENDAR' | 'TABLE' | null>(null);
   const [showIntro, setShowIntro] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [openingMany, setOpeningMany] = useState<string | null>(null);
@@ -124,8 +129,9 @@ export default function CareerPage() {
     hydrateDynamicCardsFromStorage();
     const loaded = loadCareerSave();
     if (loaded) {
-      persist(updateCareerDeckRules(refreshCareerWeek(loaded)));
-      if ((loaded.recaps?.[0]?.index ?? 0) > (loaded.recapSeen ?? 0)) setDialog('RECAP');
+      const fresh = updateCareerDeckRules(refreshCareerWeek(loaded));
+      persist(fresh);
+      if (hasNewRecap(fresh)) setDialog('RECAP');
     }
     const params = new URLSearchParams(window.location.search);
     const wanted = TABS.find((t) => t.id === params.get('tab'));
@@ -209,9 +215,11 @@ export default function CareerPage() {
     }
     playSfx('PORTAL');
     persist(res.save);
-    setDialog(null);
-    const [event] = getCareerDayEvents(target);
-    notify(event ? `${formatCareerDay(target)}: ${event.title}.` : `Agora é ${formatCareerDay(target)}.`);
+    setDialog(hasNewRecap(res.save) ? 'RECAP' : null);
+    const [event] = getCareerDayEvents(target, res.save);
+    const { place, waiting } = getCareerSeasonView(res.save);
+    const table = `Você está em ${place}º${waiting.length > 0 ? `, com ${waiting.length} ${waiting.length === 1 ? 'duelo aberto' : 'duelos abertos'}` : ''}.`;
+    notify(`${formatCareerDay(target)}${event ? `: ${event.title}` : ''}. ${table}`);
   };
   const closeReward = useCallback(() => setReward(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
@@ -328,6 +336,7 @@ export default function CareerPage() {
             onSwapWeekly={swapWeekly}
             onClaimOccasion={claimOccasion}
             onClaimOccasionPrize={claimOccasionPrize}
+            onOpenTable={() => setDialog('TABLE')}
             onOpenTab={setTab}
             onOpenInbox={() => setDialog('INBOX')}
             onOpenSettings={() => setDialog('SETTINGS')}
@@ -358,6 +367,7 @@ export default function CareerPage() {
                 notify(`${next.club?.sponsor?.name} é o seu patrocinador nesta temporada.`);
               }}
               onOpenRecaps={() => setDialog('RECAP')}
+              onOpenTable={() => setDialog('TABLE')}
               onOpenTower={() => setTab('tower')}
               onClaimWeekly={claimWeekly}
               onClaimWeeklyBonus={claimWeeklyBonus}
@@ -399,12 +409,13 @@ export default function CareerPage() {
         />
       )}
       {dialog === 'CALENDAR' && <CareerCalendar save={save} onSkip={handleSkip} onClose={closeDialog} />}
+      {dialog === 'TABLE' && <RankingDialog save={save} onClose={closeDialog} />}
       {dialog === 'RECAP' && (
         <SeasonRecapDialog
           recaps={save.recaps ?? []}
           onClose={() => {
             const current = saveRef.current ?? save;
-            persist({ ...current, recapSeen: current.recaps?.[0]?.index ?? 0 });
+            persist({ ...current, recapSeen: lastRecap(current) });
             closeDialog();
           }}
         />

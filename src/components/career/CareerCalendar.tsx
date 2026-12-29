@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Dumbbell, Flag, Gavel, MoonStar, Sparkles, Tag, Trophy, type LucideIcon } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Dumbbell, Flag, Gavel, MoonStar, Sparkles, Swords, Tag, Trophy, type LucideIcon } from 'lucide-react';
 import {
   addCareerDays,
   CAREER_SKIP_MAX,
@@ -18,6 +18,8 @@ import { GameButton } from '@/components/ui/GameControls';
 import { CareerDialog } from './CareerDialog';
 
 const LOOK: Record<CareerDayEventKind, { icon: LucideIcon; color: string }> = {
+  ROUND: { icon: Swords, color: 'text-rose-300' },
+  SEASON: { icon: Flag, color: 'text-[#f2cf84]' },
   TOURNAMENT: { icon: Trophy, color: 'text-[#f2cf84]' },
   AUCTION: { icon: Gavel, color: 'text-orange-300' },
   FAIR: { icon: Tag, color: 'text-emerald-300' },
@@ -33,8 +35,8 @@ const monthName = (month: string) => capital(new Date(`${month}-15T12:00:00Z`).t
 /** Date of the career, what is on today and tomorrow, and the way to the calendar. */
 export function CareerDayBar({ save, onOpen }: { save: CareerSave; onOpen: () => void }) {
   const today = getCareerToday(save);
-  const next = getCareerDayEvents(addCareerDays(today, 1))[0];
-  const now = getCareerDayEvents(today);
+  const next = getCareerDayEvents(addCareerDays(today, 1), save)[0];
+  const now = getCareerDayEvents(today, save);
   return (
     <section aria-label="Dia da carreira" className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-panel px-4 py-2.5 ring-1 ring-white/10">
       <p className="flex items-center gap-2.5 font-display font-bold text-[#fbeecb]">
@@ -73,7 +75,7 @@ export function CareerCalendar({ save, onSkip, onClose }: { save: CareerSave; on
   const before = addCareerDays(first, -1).slice(0, 7);
   const blanks = (getCareerWeekday(first) + 6) % 7;
   const size = Number(addCareerDays(`${next}-01`, -1).slice(8));
-  const events = getCareerDayEvents(picked);
+  const events = getCareerDayEvents(picked, save);
   const losses = getCareerSkipLosses(save, picked);
   const ahead = picked > today;
   const jump = Math.round((Date.parse(picked) - Date.parse(today)) / 86_400_000);
@@ -103,7 +105,7 @@ export function CareerCalendar({ save, onSkip, onClose }: { save: CareerSave; on
             ))}
             {Array.from({ length: size }, (_, i) => {
               const key = `${month}-${String(i + 1).padStart(2, '0')}`;
-              const list = getCareerDayEvents(key);
+              const list = getCareerDayEvents(key, save);
               const isToday = key === today;
               const open = key >= today && key <= limit;
               return (

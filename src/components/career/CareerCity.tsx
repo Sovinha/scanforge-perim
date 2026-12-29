@@ -21,7 +21,6 @@ import {
   getCareerVisitingBoss,
   getStoryBoosterClaims,
   isCareerEmailClaimable,
-  isCareerSeasonFinale,
   type CareerPlaceId,
   type CareerSave,
 } from '@/engine/career';
@@ -113,13 +112,13 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
     const canPay = star && !star.done && getCareerTradePayment(save, star).reduce((n, r) => n + r.spare, 0) >= star.count;
     const visitor = getCareerVisitingBoss(save);
     return {
-      ARENA: getCareerWeekendEvent(save) ? 'Torneio de sábado' : cup ? cup.label.replace('Copa de Perim: ', 'Copa: ') : rivalOpen ? (isCareerSeasonFinale(save) ? 'Decisão da temporada' : 'Kaelen aceita duelo') : undefined,
+      ARENA: getCareerWeekendEvent(save) ? 'Torneio de sábado' : season.waiting.length > 0 ? `Rodada ${season.waiting[0].round + 1}: ${season.waiting[0].name.split(',')[0]}` : cup ? cup.label.replace('Copa de Perim: ', 'Copa: ') : rivalOpen ? 'Kaelen aceita duelo' : undefined,
       PLAZA: weekly > 0 ? `${weekly} ${weekly === 1 ? 'prêmio' : 'prêmios'} para coletar` : getCareerOccasion(save.occasion)?.name,
       SHOP: boosters > 0 ? `${boosters} ${boosters === 1 ? 'booster grátis' : 'boosters grátis'}` : undefined,
       MARKET: canPay ? 'Você pode trocar pelo destaque' : undefined,
       LIBRARY: visitor.beaten ? undefined : `${visitor.chapter.opponents[0].name.split(',')[0]} está aqui`,
     };
-  }, [save, storyDone]);
+  }, [save, storyDone, season]);
 
   const visit = (place: CareerPlaceId) => {
     if (walking) return;

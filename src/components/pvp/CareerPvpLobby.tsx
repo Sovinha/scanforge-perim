@@ -137,7 +137,7 @@ export function CareerPvpLobby({ invite, busy, error, onEnter }: { invite: PvpIn
                     Derrota: <Gold value={CAREER_PVP_LOSS_GOLD} /> se a partida passar do começo
                   </li>
                   {day.booster && <li>Primeira vitória do dia: 1 booster</li>}
-                  <li>Contam na temporada, nas missões e no XP.</li>
+                  <li>Contam nas missões e no XP. A tabela da temporada é só contra os 20 adversários.</li>
                 </ul>
               ) : (
                 <p className="text-[15px] leading-snug text-slate-200">Os de hoje acabaram e voltam à meia-noite. Até lá, os duelos são amistosos: só entram no seu placar.</p>

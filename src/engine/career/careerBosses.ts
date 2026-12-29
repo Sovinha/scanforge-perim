@@ -5,6 +5,7 @@ import { STORY_ERAS, findStoryChapter } from '../story/storyProgress';
 import type { StoryChapterDef } from '../storyCampaign';
 import type { AiProfile } from '../types';
 import { getCareerFestival } from './careerCalendar';
+import { creditCareerEdition } from './careerEditions';
 import type { CareerOpponentDef } from './careerOpponents';
 import { getStoryChapterEdition } from './careerStory';
 import type { CareerEventDef, CareerSave } from './careerTypes';
@@ -105,7 +106,5 @@ export function getCareerBossOpponent(save: CareerSave, boss: CareerStoryBoss): 
 export function rewardCareerBoss(save: CareerSave, boss: CareerStoryBoss): CareerSave {
   if (boss.beaten) return save;
   const boosters = getCareerFestival(save.weekKey).id === 'BOSSES' ? 2 : 1;
-  const credits = { ...(save.editionBoosterCredits ?? {}) };
-  credits[boss.setCode] = (credits[boss.setCode] ?? 0) + boosters;
-  return { ...save, editionBoosterCredits: credits, bossesBeaten: [...(save.bossesBeaten ?? []), boss.chapter.id] };
+  return { ...creditCareerEdition(save, boss.setCode, boosters), bossesBeaten: [...(save.bossesBeaten ?? []), boss.chapter.id] };
 }

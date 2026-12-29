@@ -7,7 +7,7 @@ import { bookCareerGold } from './careerSeason';
 import { getCareerCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
-import { getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditions';
+import { getCareerEditions, getEditionBoosterProfile } from './careerEditions';
 import { CAREER_WEEKDAYS, getCareerWeekday } from './careerCalendar';
 import { CAREER_CAST } from './careerCast';
 import type { CareerMarketStock, CareerSave } from './careerTypes';
@@ -322,7 +322,7 @@ export interface CareerBoosterOffer {
  * rotação) com 10 a 30% de desconto sobre o preço do booster daquela edição.
  */
 export function getCareerBoosterOffers(save: CareerSave): CareerBoosterOffer[] {
-  const pool = SETS_INDEX.filter((s) => isCareerBoosterEdition(s));
+  const pool = getCareerEditions(save.formatId);
   if (pool.length === 0) return [];
   const rotation = save.marketRotation ?? 0;
   const seed =

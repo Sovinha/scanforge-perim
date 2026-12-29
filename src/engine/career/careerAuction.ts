@@ -1,11 +1,10 @@
 import { CARDS_BY_ID } from '../catalog';
-import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
-import { isStandardSet } from '../banlist';
+import type { SetIndexEntry } from '../fullCatalog';
 import type { CardDef } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
 import { CAREER_CAST } from './careerCast';
 import { CAREER_WEEKDAYS, getCareerDate, getCareerNextWeekday } from './careerCalendar';
-import { getCareerEdition, getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditions';
+import { creditCareerEdition, getCareerEdition, getCareerEditions, getEditionBoosterProfile } from './careerEditions';
 import { getCareerCardPrice, getCareerUpgradeFinder } from './careerMarket';
 import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME } from './careerNemesis';
 import { getCareerCardPool } from './careerPool';
@@ -72,7 +71,7 @@ export const getAuctionNextBid = (lot: CareerAuctionLot): number => (lot.leader 
 // ---------------------------------------------------------------------------
 
 const MAIN_SETS = new Set(['core', 'expansion', 'masters', 'draft_innovation']);
-const LOT_EDITIONS = SETS_INDEX.filter((s) => isCareerBoosterEdition(s) && MAIN_SETS.has(s.setType) && s.cardCount >= 150);
+const getLotEditions = (save: CareerSave) => getCareerEditions(save.formatId).filter((s) => MAIN_SETS.has(s.setType) && s.cardCount >= 150);
 
 /** What the lot would cost one by one in the shop. */
 export function getAuctionShopPrice(lot: Pick<CareerAuctionLot, 'setCode' | 'cardId' | 'qty'>): number {
@@ -85,10 +84,11 @@ export function getAuctionShopPrice(lot: Pick<CareerAuctionLot, 'setCode' | 'car
 }
 
 function drawEditions(save: CareerSave, seed: number): SetIndexEntry[] {
-  const pool = LOT_EDITIONS.filter((s) => save.formatId !== 'STANDARD' || isStandardSet(s.code));
+  const pool = getLotEditions(save);
   const album = getCareerAlbum(save);
   // One lot is always an album page already under way, when there is one.
-  const started = LOT_EDITIONS.map((entry) => ({ entry, have: album.get(entry.code)?.length ?? 0 }))
+  const started = pool
+    .map((entry) => ({ entry, have: album.get(entry.code)?.length ?? 0 }))
     .filter(({ entry, have }) => have >= 10 && have < getAlbumTotal(entry.code, save.formatId) * 0.95)
     .sort((a, b) => b.have - a.have)
     .slice(0, 3)
@@ -96,7 +96,7 @@ function drawEditions(save: CareerSave, seed: number): SetIndexEntry[] {
   const picked: SetIndexEntry[] = [];
   [pool, started.length > 0 ? started : pool, pool].forEach((from, i) => {
     const left = from.filter((s) => !picked.includes(s));
-    const open = left.length > 0 ? left : LOT_EDITIONS.filter((s) => !picked.includes(s));
+    const open = left.length > 0 ? left : pool.filter((s) => !picked.includes(s));
     picked.push(open[Math.floor(careerRandom(seed, i) * open.length)]);
   });
   return picked;
@@ -210,9 +210,7 @@ function close(save: CareerSave, lot: CareerAuctionLot): CareerSave {
   if (lot.cardId) {
     return bookCareerGold({ ...paid, collection: { ...paid.collection, [lot.cardId]: (paid.collection[lot.cardId] ?? 0) + lot.qty } }, 'MARKET', -lot.price);
   }
-  const code = lot.setCode!;
-  const credits = paid.editionBoosterCredits ?? {};
-  return bookCareerGold({ ...paid, editionBoosterCredits: { ...credits, [code]: (credits[code] ?? 0) + lot.qty } }, 'BOOSTERS', -lot.price);
+  return bookCareerGold(creditCareerEdition(paid, lot.setCode!, lot.qty), 'BOOSTERS', -lot.price);
 }
 
 /** Puts the next lot on the block. Rivals set their limits here, before any bid. */

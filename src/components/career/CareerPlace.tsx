@@ -11,8 +11,8 @@ import {
   canTalkToCareerCast,
   getCareerBond,
   getCareerBossOpponent,
+  describeCareerEditionPrize,
   getCareerCastOpponent,
-  getCareerEdition,
   getCareerEventById,
   getCareerEventTerms,
   getCareerFriendlyEventId,
@@ -36,6 +36,7 @@ import { CardArt, PowerBadge } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
 import { BossPoster, EventPoster } from './CareerHub';
 import { CareerDialog } from './CareerDialog';
+import { RoundPoster } from './CareerRanking';
 import { CupPoster, SeasonGoals } from './CareerSeason';
 import { CareerTrades } from './CareerTrades';
 import { TowerPoster } from './TowerPoster';
@@ -56,6 +57,7 @@ export interface CareerPlaceActions {
   onSave: (next: CareerSave) => void;
   notify: (message: string) => void;
   onStartEvent: (eventId: string) => void;
+  onOpenTable: () => void;
   onResumeMatch: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
@@ -156,7 +158,7 @@ export function CareerPlace(props: CareerPlaceProps) {
   );
 }
 
-function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTab }: CareerPlaceProps) {
+function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTable, onOpenTab }: CareerPlaceProps) {
   const find = (type: string) => save.events.find((e) => e.type === type);
   const posters = (types: string[]) =>
     types.flatMap((type) => {
@@ -167,6 +169,9 @@ function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTab }: Career
     const rival = find('RIVAL_BOSS');
     return (
       <div className="stagger grid gap-3.5 lg:grid-cols-[1fr_1fr_300px]">
+        <div className="lg:col-span-3">
+          <RoundPoster save={save} onStart={onStartEvent} onOpenTable={onOpenTable} />
+        </div>
         <CupPoster save={save} onStart={onStartEvent} />
         {rival && <BossPoster save={save} event={rival} onStart={() => onStartEvent(rival.id)} />}
         {posters(['DUEL_1V1'])}
@@ -251,7 +256,7 @@ function StoryBossPoster({ save, boss, onStart }: { save: CareerSave; boss: Care
       <div className="my-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-200">
         <PowerBadge size="sm" value={rateCareerOpponent(foe, save.formatId).overall} />
         <span>+{boss.extraLife} de vida</span>
-        {!boss.beaten && <span className="text-sky-200">Booster de {getCareerEdition(boss.setCode)?.name}</span>}
+        {!boss.beaten && <span className="text-sky-200">1 {describeCareerEditionPrize(boss.setCode, save.formatId)}</span>}
       </div>
       <GameButton variant={poor ? 'secondary' : 'danger'} disabled={poor} onClick={onStart}>
         {poor ? `Faltam ${terms.entryCost - save.gold} Gold` : `Desafiar por ${terms.entryCost}`}

@@ -1,5 +1,9 @@
 import { SETS_INDEX, type CatalogCardView, type SetIndexEntry } from '../fullCatalog';
+import albumTotals from '../../data/albumTotals.json';
+import { isStandardSet } from '../banlist';
+import type { MtgFormatId } from '../formats';
 import type { CardTierCap } from '../types';
+import type { CareerSave } from './careerTypes';
 
 /** Product families: each one has its own real-world pack recipe, price and odds. */
 export type EditionBoosterKind =
@@ -131,6 +135,56 @@ const EDITIONS_BY_CODE: ReadonlyMap<string, SetIndexEntry> = new Map(
 
 export function getCareerEdition(code: string): SetIndexEntry | undefined {
   return EDITIONS_BY_CODE.get(code.trim().toLowerCase());
+}
+
+const COUNTS = albumTotals as Record<string, Partial<Record<MtgFormatId | 'ANY', number>>>;
+/** Fewer commons than this and the boosters of the edition would all look the same in Pauper. */
+const PAUPER_MINIMUM = 40;
+/** Share of legal cards: leaves room for the banned ones, not for editions made for another format. */
+const LEGAL_SHARE = 0.9;
+
+/** Whether the boosters of an edition are sold in a career of this format. */
+export function isCareerEditionAllowed(code: string, formatId: MtgFormatId): boolean {
+  const entry = getCareerEdition(code);
+  if (!entry || !isCareerBoosterEdition(entry)) return false;
+  if (formatId === 'STANDARD') return isStandardSet(entry.code);
+  const count = COUNTS[entry.code.toLowerCase()];
+  const legal = count?.[formatId] ?? 0;
+  return formatId === 'PAUPER' ? legal >= PAUPER_MINIMUM : legal >= (count?.ANY ?? Infinity) * LEGAL_SHARE;
+}
+
+const BY_FORMAT = new Map<MtgFormatId, ReadonlyArray<SetIndexEntry>>();
+/** Every edition on sale in this format, newest first. */
+export function getCareerEditions(formatId: MtgFormatId): ReadonlyArray<SetIndexEntry> {
+  let list = BY_FORMAT.get(formatId);
+  if (!list) {
+    list = SETS_INDEX.filter((s) => isCareerEditionAllowed(s.code, formatId)).sort((a, b) => b.releasedAt.localeCompare(a.releasedAt));
+    BY_FORMAT.set(formatId, list);
+  }
+  return list;
+}
+
+/** Gives boosters of an edition; when the format does not take it, they open any edition that it does. */
+export function creditCareerEdition(save: CareerSave, code: string, qty: number): CareerSave {
+  if (!isCareerEditionAllowed(code, save.formatId)) return { ...save, freeBoosterCredits: (save.freeBoosterCredits ?? 0) + qty };
+  const credits = save.editionBoosterCredits ?? {};
+  return { ...save, editionBoosterCredits: { ...credits, [code]: (credits[code] ?? 0) + qty } };
+}
+
+/** What a prize of this edition really is in this format. */
+export const describeCareerEditionPrize = (code: string, formatId: MtgFormatId): string =>
+  isCareerEditionAllowed(code, formatId) ? `booster de ${getCareerEdition(code)!.name}` : 'booster à sua escolha';
+
+/** Boosters kept from editions the format does not take become free ones, of any edition on sale. */
+export function exchangeCareerCredits(save: CareerSave): CareerSave {
+  const foreign = Object.entries(save.editionBoosterCredits ?? {}).filter(([code, qty]) => qty > 0 && !isCareerEditionAllowed(code, save.formatId));
+  if (foreign.length === 0) return save;
+  const codes = new Set(foreign.map(([code]) => code));
+  return {
+    ...save,
+    editionBoosterCredits: Object.fromEntries(Object.entries(save.editionBoosterCredits ?? {}).filter(([code]) => !codes.has(code))),
+    freeBoosterCredits: (save.freeBoosterCredits ?? 0) + foreign.reduce((n, [, qty]) => n + qty, 0),
+  };
 }
 
 export function getEditionBoosterProfile(entry: SetIndexEntry): EditionBoosterProfile {

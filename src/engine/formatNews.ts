@@ -120,9 +120,11 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: 'Temporada com 20 adversários', text: 'Na carreira, você e mais 20 jogam todos contra todos em 50 dias. Eles também duelam entre si, a tabela muda a cada rodada, e a cada temporada todos trocam de deck.', href: '/career?tab=circuit', linkLabel: 'Ver a tabela' },
+  { date: '2026-12-29', title: 'Boosters do seu formato', text: 'A loja da carreira vende só as edições que o formato aceita. Os prêmios de outras edições viram booster à sua escolha.', href: '/career?tab=market', linkLabel: 'Ver os boosters' },
   { date: '2026-12-29', title: 'A mesa ganhou vida', text: 'Cada mágica tem o efeito da sua cor, criaturas lendárias entram com destaque e o fim do duelo tem tela própria. Também no PvP.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-29', title: 'Gold e XP só na carreira', text: 'Fora da carreira não há mais moeda nem nível. Títulos vêm das suas vitórias, e o draft paga em cartas.', href: '/career', linkLabel: 'Abrir a carreira' },
-  { date: '2026-12-29', title: 'Sua carreira contra a de outra pessoa', text: 'Desafie outros jogadores com o deck da sua carreira. Três duelos por dia pagam Gold e contam na temporada.', href: '/pvp?career=1', linkLabel: 'Procurar adversário' },
+  { date: '2026-12-29', title: 'Sua carreira contra a de outra pessoa', text: 'Desafie outros jogadores com o deck da sua carreira. Três duelos por dia pagam Gold, XP e contam nas missões.', href: '/pvp?career=1', linkLabel: 'Procurar adversário' },
   { date: '2026-12-29', title: 'O calendário é seu', text: 'Na carreira, o dia só passa quando você quer. Quer o leilão de domingo hoje? Pule para lá. O que ficou para trás não volta.', href: '/career?tab=circuit', linkLabel: 'Abrir a carreira' },
   { date: '2026-12-29', title: 'Leilão de domingo', text: 'Todo domingo do calendário da carreira, dispute cartas e lotes de 10 a 50 boosters com Kaelen e os moradores da cidade. Boosters guardados podem ser abertos de dez em dez.', href: '/career?tab=cards', linkLabel: 'Ver o leilão' },
   { date: '2026-12-29', title: 'Mercado que conhece o seu deck', text: 'As ofertas da carreira trazem cartas que melhoram o seu deck, com oferta do dia, lista de desejos e venda das repetidas de uma vez.', href: '/career?tab=cards', linkLabel: 'Ver o mercado' },

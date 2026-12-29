@@ -2,7 +2,7 @@
 
 import { useDeferredValue, useMemo, useState } from 'react';
 import { RefreshCw, Search } from 'lucide-react';
-import { SETS_INDEX, type SetIndexEntry } from '@/engine/fullCatalog';
+import type { SetIndexEntry } from '@/engine/fullCatalog';
 import {
   buyCareerBoosterOffer,
   CAREER_MARKET_REFRESH_COST,
@@ -14,13 +14,13 @@ import {
   getCareerBoosterPrice,
   getCareerEdition,
   getEditionBoosterProfile,
-  isCareerBoosterEdition,
+  getCareerEditions,
+  isCareerEditionAllowed,
   refreshCareerMarket,
   type CareerSave,
   type EditionBoosterKind,
   type EditionSlotKind,
 } from '@/engine/career';
-import { isStandardSet } from '@/engine/banlist';
 import { MTG_FORMATS_BY_ID } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
@@ -38,10 +38,6 @@ interface CareerBoostersProps {
   onOpenMany: (setCode: string) => void;
   notify: (message: string) => void;
 }
-
-const EDITIONS = SETS_INDEX.filter((entry) => isCareerBoosterEdition(entry)).sort((a, b) =>
-  b.releasedAt.localeCompare(a.releasedAt)
-);
 
 const KIND_FILTERS: Array<{ id: EditionBoosterKind | 'ALL'; label: string }> = [
   { id: 'ALL', label: 'Todas' },
@@ -105,11 +101,6 @@ function EditionDetail({ save, entry, onOpen }: { save: CareerSave; entry: SetIn
             <ProgressBar value={pity} max={CAREER_MYTHIC_PITY} label="Garantia de mítica" className="h-1.5" color="linear-gradient(90deg,#a7431c,#ff8b3d)" />
           </div>
         )}
-        {save.formatId === 'STANDARD' && !isStandardSet(entry.code) && (
-          <p className="rounded-lg bg-amber-300/10 p-3 text-[13px] leading-snug text-amber-100 ring-1 ring-amber-300/30">
-            Esta edição já saiu do Padrão. As cartas valem para o álbum, trocas e reciclagem, mas quase nenhuma entra no seu deck.
-          </p>
-        )}
         <p className="text-[13px] text-slate-400">
           Você tem {owned} de {Math.max(owned, getAlbumTotal(entry.code, save.formatId))} cartas desta edição. Cópias acima do limite do formato viram Gold.
         </p>
@@ -128,12 +119,15 @@ function EditionDetail({ save, entry, onOpen }: { save: CareerSave; entry: SetIn
 }
 
 export function CareerBoosters({ save, onSave, onOpen, onOpenMany, notify }: CareerBoostersProps) {
-  const [selected, setSelected] = useState<SetIndexEntry>(() => getCareerEdition('fdn') ?? EDITIONS[0]);
+  const onSale = getCareerEditions(save.formatId);
+  const format = MTG_FORMATS_BY_ID.get(save.formatId)!;
+  const [selected, setSelected] = useState<SetIndexEntry>(() => (isCareerEditionAllowed('fdn', save.formatId) && getCareerEdition('fdn')) || onSale[0]);
   const [kind, setKind] = useState<EditionBoosterKind | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
   const [limit, setLimit] = useState(PAGE_SIZE);
   const query = useDeferredValue(search.trim().toLowerCase());
 
+  const kinds = useMemo(() => new Set(onSale.map((s) => getEditionBoosterProfile(s).kind)), [onSale]);
   const offers = useMemo(() => getCareerBoosterOffers(save), [save]);
   const credits = save.editionBoosterCredits ?? {};
   const waiting = Object.entries(credits)
@@ -145,12 +139,12 @@ export function CareerBoosters({ save, onSave, onOpen, onOpenMany, notify }: Car
 
   const editions = useMemo(
     () =>
-      EDITIONS.filter(
+      onSale.filter(
         (s) =>
           (kind === 'ALL' || getEditionBoosterProfile(s).kind === kind) &&
           (!query || s.name.toLowerCase().includes(query) || s.code.includes(query) || String(s.year) === query)
       ).sort((a, b) => Number(b.code === query) - Number(a.code === query)),
-    [kind, query]
+    [onSale, kind, query]
   );
 
   const apply = (res: { ok: boolean; error?: string; save?: CareerSave }, message: string): boolean => {
@@ -175,7 +169,7 @@ export function CareerBoosters({ save, onSave, onOpen, onOpenMany, notify }: Car
       <PageHero
         art="Bazaar of Baghdad"
         title="Boosters"
-        description={`${EDITIONS.length} edições reais, de Alpha até hoje. Cada pacote segue a receita, as chances e o preço da sua época.`}
+        description={`Sua carreira é no formato ${format.label}: aqui só entram as ${onSale.length} edições que ele aceita. Cada pacote segue a receita, as chances e o preço da sua época.`}
       />
 
       <StoryExchange save={save} onSave={onSave} notify={notify} />
@@ -269,7 +263,7 @@ export function CareerBoosters({ save, onSave, onOpen, onOpenMany, notify }: Car
                   className="h-10 w-full rounded-lg bg-panel pl-9 pr-3 text-sm text-white ring-1 ring-white/15 placeholder:text-slate-400 focus:outline-none focus:ring-[#f2cf84]"
                 />
               </label>
-              {KIND_FILTERS.map((f) => (
+              {kinds.size > 1 && KIND_FILTERS.filter((f) => f.id === 'ALL' || kinds.has(f.id)).map((f) => (
                 <button
                   key={f.id}
                   type="button"
@@ -287,7 +281,7 @@ export function CareerBoosters({ save, onSave, onOpen, onOpenMany, notify }: Car
               ))}
             </div>
             {editions.length === 0 ? (
-              <p className="py-8 text-sm text-slate-400">Nenhuma edição com esse nome. Tente a sigla de três letras ou o ano.</p>
+              <p className="py-8 text-sm text-slate-400">Nenhuma edição do seu formato com esse nome. Tente a sigla de três letras ou o ano.</p>
             ) : (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {editions.slice(0, limit).map((entry) => {

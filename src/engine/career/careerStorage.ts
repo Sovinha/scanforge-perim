@@ -8,6 +8,7 @@ import {
 import { CAREER_HARDNESS } from './careerCalendar';
 import { CAREER_WEEKEND_LOSSES, CAREER_WEEKEND_WINS } from './careerDated';
 import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast';
+import { getCareerSeasonNpc } from './careerRoster';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
 import { CAREER_WISH_MAX } from './careerMarket';
@@ -115,6 +116,13 @@ function sanitizeAuction(raw: CareerAuction | undefined): CareerAuction | undefi
         ['WAITING', 'LIVE', 'DONE'].includes(l.status) && Array.isArray(l.bidders) && Array.isArray(l.log)
     );
   return fine ? raw : undefined;
+}
+
+/** A season without a first day is from the old format, or damaged: a new one starts. */
+function sanitizeSeason(raw: CareerSave['season']): CareerSave['season'] {
+  if (!isDay(raw?.startedOn)) return undefined;
+  const results = Object.entries(raw.results ?? {}).filter(([id, won]) => getCareerSeasonNpc(id) && typeof won === 'boolean');
+  return { index: Math.max(1, count(raw.index)), startedOn: raw.startedOn, results: Object.fromEntries(results) };
 }
 
 /** A damaged season sheet is dropped: a fresh one is built from the save. */
@@ -242,7 +250,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     bossClearedWeek:
       typeof input.bossClearedWeek === 'string' ? input.bossClearedWeek : undefined,
     fans: numberOr(input.fans, 20),
-    season: input.season ?? undefined,
+    season: sanitizeSeason(input.season),
     weekly: Array.isArray(input.weekly?.goals) && typeof input.weekly.weekKey === 'string' ? input.weekly : undefined,
     ...sanitizeDated(input),
     hardness: CAREER_HARDNESS.some((h) => h.id === input.hardness) ? input.hardness : 'NORMAL',

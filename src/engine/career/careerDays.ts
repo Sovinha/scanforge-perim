@@ -1,9 +1,10 @@
 import { getCareerAuctionDay } from './careerAuction';
 import { collectCareerPrizes } from './careerAdvice';
 import { addCareerDays, CAREER_WEEKDAYS, getCareerDate, getCareerFestival, getCareerNow, getCareerWeekday } from './careerCalendar';
-import { getCareerOccasions, getCareerWeekend, isCareerWeekendOver } from './careerDated';
+import { formatCareerDay, getCareerOccasions, getCareerWeekend, isCareerWeekendOver } from './careerDated';
 import { getCareerWeekKey } from './careerEvents';
 import { refreshCareerWeek } from './careerLogic';
+import { getCareerSeasonView } from './careerRanking';
 import { bookCareerGold } from './careerSeason';
 import type { CareerSave } from './careerTypes';
 
@@ -12,7 +13,7 @@ import type { CareerSave } from './careerTypes';
 /** How far ahead one jump may go. */
 export const CAREER_SKIP_MAX = 31;
 
-export type CareerDayEventKind = 'WEEK' | 'FAIR' | 'TRAINING' | 'TOURNAMENT' | 'AUCTION' | 'OCCASION';
+export type CareerDayEventKind = 'ROUND' | 'SEASON' | 'WEEK' | 'FAIR' | 'TRAINING' | 'TOURNAMENT' | 'AUCTION' | 'OCCASION';
 export interface CareerDayEvent {
   kind: CareerDayEventKind;
   title: string;
@@ -22,9 +23,15 @@ export interface CareerDayEvent {
 const noon = (key: string) => new Date(`${key}T15:00:00Z`);
 export const getCareerToday = (save: Pick<CareerSave, 'today'>): string => getCareerDate(getCareerNow(save));
 
-/** Everything special about a date, the same for every career. */
-export function getCareerDayEvents(key: string): CareerDayEvent[] {
+/** Everything special about a date. With the save, also what the season has on it. */
+export function getCareerDayEvents(key: string, save?: CareerSave): CareerDayEvent[] {
   const list: CareerDayEvent[] = [];
+  if (save) {
+    const { duels, index, lastDate } = getCareerSeasonView(save);
+    const duel = duels.find((d) => d.date === key);
+    if (key === lastDate) list.push({ kind: 'SEASON', title: `Último dia da Temporada ${index}`, detail: 'Duelo da temporada que ficar sem jogar conta como derrota.' });
+    if (duel) list.push({ kind: 'ROUND', title: `Rodada ${duel.round + 1}: ${duel.name}`, detail: duel.won === undefined ? `Joga de ${duel.deck.name}. Dá para jogar desta data até ${formatCareerDay(lastDate)}.` : duel.won ? 'Você venceu.' : 'Você perdeu.' });
+  }
   const weekday = getCareerWeekday(key);
   const { current } = getCareerOccasions(noon(key));
   if (weekday === CAREER_WEEKDAYS.TOURNAMENT) {
@@ -56,6 +63,9 @@ export function getCareerSkipLosses(save: CareerSave, target: string): string[] 
   }
   const lots = save.auction?.lots.filter((l) => l.status !== 'DONE').length ?? 0;
   if (lots > 0) list.push(`${count(lots, 'lote', 'lotes')} do leilão de hoje`);
+  const season = getCareerSeasonView(save);
+  const unplayed = season.duels.filter((d) => d.won === undefined).length;
+  if (target > season.lastDate && unplayed > 0) list.push(`${count(unplayed, 'duelo da temporada, que conta', 'duelos da temporada, que contam')} como derrota`);
   const missions = save.daily?.missions.filter((m) => m.progress < m.target).length ?? 0;
   if (missions > 0) list.push(`${count(missions, 'missão', 'missões')} de hoje`);
 

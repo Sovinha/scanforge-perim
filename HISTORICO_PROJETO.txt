@@ -416,3 +416,13 @@ npm run build        # Gera o build otimizado de produção
 - Parado, o duelo gasta 3 ms por segundo da linha principal (antes 38), medido com processador 4x mais lento.
 - Luz que atravessa a tela precisa de overflow: hidden no pai; sem isso o celular alarga a pagina (aconteceu com .site-nav-sweep).
 - Fora da carreira nao ha mais Gold, XP, nivel nem shards. Os campos continuam no save por compatibilidade. Titulos vem das vitorias (WIN_TITLES); o XP antigo ainda vale para quem ja tinha o titulo.
+
+[CARREIRA] TEMPORADA DE 50 DIAS COM 20 ADVERSARIOS E BOOSTERS POR FORMATO (29/12/2026)
+- Tabela unica de 21 (jogador e 20 adversarios), todos contra todos uma vez. Rodadas entre os dias 1 e 48. O duelo do jogador abre na data e vale ate o dia 50; o que nao jogar conta como derrota. So esses 20 duelos contam na tabela.
+- Quem joga e com que deck: careerRoster.ts. E o arquivo a editar para mudar decks ou criar a temporada 4; hoje, da quarta em diante, os tres conjuntos se repetem.
+- Os duelos entre adversarios nao ficam no save: saem sempre iguais da semente da carreira (careerRanking.ts). Mudar habilidade, ordem dos adversarios ou formula muda resultados ja mostrados em temporadas em andamento.
+- Quatro primeiros sobem de liga, quatro ultimos caem. Quem joga menos de 10 duelos nao recebe premio, rendimento, piso de 1000 Gold nem patrocinio na seguinte; sem isso, pular dias rendia Gold.
+- Boosters: a loja, as ofertas, o leilao e os premios usam so as edicoes do formato (isCareerEditionAllowed). Premio de edicao proibida vira booster livre.
+- Commander: o motor so tem comandantes para WU, WB, BR, UG e RW. Os decks de Commander usam esses pares (COMMANDER_COLORS) e ficam parecidos entre si ate haver mais criaturas lendarias.
+- Carreiras antigas passam para a Temporada 1 com 150 Gold e 2 boosters por mensagem.
+- Testes nas secoes 21 e 22 de test:career.

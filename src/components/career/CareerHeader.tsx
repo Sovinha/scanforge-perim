@@ -2,7 +2,7 @@
 
 import { Flame, Mail, PackageOpen, Settings } from 'lucide-react';
 import {
-  CAREER_SEASON_ROUNDS,
+  CAREER_SEASON_DAYS,
   getCareerDeckPower,
   getCareerLeague,
   getCareerLevel,
@@ -89,8 +89,7 @@ export function CareerHeader({
               {season.place}º lugar
             </p>
             <p className="text-sm text-slate-200 [text-shadow:0_1px_6px_#000]">
-              Temporada {season.index}, duelo {Math.min(season.round + 1, CAREER_SEASON_ROUNDS)} de{' '}
-              {CAREER_SEASON_ROUNDS}
+              Temporada {season.index}, dia {season.day} de {CAREER_SEASON_DAYS}
             </p>
           </div>
         </div>

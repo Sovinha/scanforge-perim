@@ -213,9 +213,13 @@ export function splitBasicLands(
   const active = COLOR_KEYS.filter((c) => pips[c] > 0);
   if (active.length === 0) return [{ cardId: BASIC_BY_COLOR[fallback], qty: count }];
   const total = active.reduce((sum, c) => sum + pips[c], 0);
+  // The smaller colour gets more than its strict share, or its cards rot in hand; a mere splash does not.
+  const real = active.filter((c) => pips[c] / total >= 0.15).length;
+  const weights = active.map((c) => (real > 1 && pips[c] / total >= 0.15 ? 0.6 * (pips[c] / total) + 0.4 / real : pips[c] / total));
+  const sum = weights.reduce((a, b) => a + b, 0);
   // Largest remainder, with at least one land of every colour that fits.
-  const shares = active.map((color) => {
-    const exact = (pips[color] / total) * count;
+  const shares = active.map((color, i) => {
+    const exact = (weights[i] / sum) * count;
     return { color, qty: Math.floor(exact), rest: exact - Math.floor(exact) };
   });
   let left = count - shares.reduce((sum, s) => sum + s.qty, 0);

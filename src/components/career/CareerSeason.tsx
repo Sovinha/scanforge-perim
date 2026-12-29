@@ -40,10 +40,10 @@ const SPONSOR_ART: Record<CareerSponsorId, string> = {
 /** Three offers at the start of a season. Signing is final. */
 export function SponsorPicker({ save, onSign }: { save: CareerSave; onSign: (id: CareerSponsorId) => void }) {
   if (!canSignCareerSponsor(save)) return null;
-  const left = CAREER_SPONSOR_WINDOW - (save.season?.round ?? 0);
+  const left = CAREER_SPONSOR_WINDOW - getCareerSeasonView(save).day + 1;
   return (
     <section>
-      <SectionTitle aside={left === 1 ? 'As propostas vencem depois do próximo duelo' : `As propostas valem por mais ${left} duelos`}>
+      <SectionTitle aside={left === 1 ? 'As propostas vencem hoje' : `As propostas valem por ${left} dias`}>
         Escolha o patrocinador da temporada
       </SectionTitle>
       <div className="stagger grid gap-3.5 md:grid-cols-3">
@@ -80,7 +80,7 @@ export function SeasonGoals({ save }: { save: CareerSave }) {
               </div>
               {goal.kind === 'PLACE' ? (
                 <p className={`text-[13px] ${place <= goal.target ? 'text-emerald-300' : 'text-amber-300'}`}>
-                  {goal.done ? '' : `Você está em ${place}º. Vale a posição do último duelo.`}
+                  {goal.done ? '' : `Você está em ${place}º. Vale a posição do último dia.`}
                 </p>
               ) : (
                 <ProgressBar value={goal.done ? goal.target : value} max={goal.target} label={goal.label} className="h-1.5" />
@@ -92,8 +92,8 @@ export function SeasonGoals({ save }: { save: CareerSave }) {
       {club.sponsor && (
         <p className="mt-4 border-t border-white/[0.07] pt-3 text-sm text-slate-300">
           Patrocínio de <strong className="text-white">{club.sponsor.name}</strong>
-          {club.sponsor.perWin > 0 && <>: <Gold value={club.sponsor.perWin} /> por vitória</>}
-          {club.sponsor.podium > 0 && <>: <Gold value={club.sponsor.podium} /> se terminar em 1º ou 2º</>}
+          {club.sponsor.perWin > 0 && <>: <Gold value={club.sponsor.perWin} /> por vitória na tabela</>}
+          {club.sponsor.podium > 0 && <>: <Gold value={club.sponsor.podium} /> se terminar entre os 3 primeiros</>}
         </p>
       )}
     </section>
@@ -150,8 +150,8 @@ export function CupPoster({ save, onStart }: { save: CareerSave; onStart: (event
               : event && opponent
                 ? `${opponent.name} está na sua frente. Sem taxa, mas perder elimina.`
                 : cup.opensIn === 1
-                  ? 'Abre depois do próximo duelo.'
-                  : `Abre daqui a ${cup.opensIn} duelos.`}
+                  ? 'Abre amanhã.'
+                  : `Abre daqui a ${cup.opensIn} dias.`}
         </p>
         {event && opponent && !closed && (
           <span className="flex items-center gap-4">
@@ -232,6 +232,8 @@ const cupText = (recap: CareerSeasonRecap) =>
         ? 'Copa: não jogou'
         : 'Copa: não terminou';
 
+const recapName = (r: CareerSeasonRecap) => (r.old ? `Temporada antiga ${r.index}` : `Temporada ${r.index}`);
+
 /** End-of-season report, also used as the history of past seasons. */
 export function SeasonRecapDialog({ recaps, onClose }: { recaps: ReadonlyArray<CareerSeasonRecap>; onClose: () => void }) {
   const [at, setAt] = useState(0);
@@ -239,7 +241,7 @@ export function SeasonRecapDialog({ recaps, onClose }: { recaps: ReadonlyArray<C
   if (!recap) return null;
   const moved = recap.leagueAfter - recap.leagueBefore;
   return (
-    <CareerDialog title={`Temporada ${recap.index}`} onClose={onClose} wide>
+    <CareerDialog title={recapName(recap)} onClose={onClose} wide>
       <div className="flex flex-wrap items-center gap-5">
         <LeagueEmblem league={recap.leagueAfter} size={88} />
         <div>
@@ -253,8 +255,24 @@ export function SeasonRecapDialog({ recaps, onClose }: { recaps: ReadonlyArray<C
                 : `Segue na Liga ${CAREER_LEAGUES[recap.leagueAfter].name}.`}
           </p>
           <p className="text-[15px] text-slate-200">{cupText(recap)}.</p>
+          {recap.absent && <p className="mt-1 text-[15px] text-amber-200">Você jogou poucos duelos da tabela, então esta temporada não pagou prêmio.</p>}
         </div>
       </div>
+      {recap.podium && (
+        <ol className="mt-6 grid gap-2 sm:grid-cols-3">
+          {recap.podium.map((p, i) => (
+            <li key={p.name} className={`flex items-center gap-3 rounded-lg px-4 py-3 ${i === 0 ? 'bg-[#2a2112] ring-1 ring-[#f2cf84]/60' : 'bg-panel-2'}`}>
+              <span className="font-display text-2xl font-extrabold text-[#f2cf84]">{i + 1}º</span>
+              <span className="min-w-0">
+                <span className="block truncate font-semibold text-white">{p.name}</span>
+                <span className="text-[13px] text-slate-300">
+                  {p.wins} vitórias, {p.losses} derrotas
+                </span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
       <div className="mt-7 grid grid-cols-3 gap-3 border-y border-white/10 py-5">
         <Delta label="Força do deck" from={recap.powerStart} to={recap.powerEnd} />
         <Delta label="Cartas diferentes" from={recap.cardsStart} to={recap.cardsEnd} />
@@ -285,7 +303,7 @@ export function SeasonRecapDialog({ recaps, onClose }: { recaps: ReadonlyArray<C
             Ver outra
             <select value={at} onChange={(e) => setAt(Number(e.target.value))} className="h-10 rounded-lg bg-panel-2 px-3 text-slate-100 ring-1 ring-white/10">
               {recaps.map((r, i) => (
-                <option key={r.index} value={i}>Temporada {r.index}</option>
+                <option key={i} value={i}>{recapName(r)}</option>
               ))}
             </select>
           </label>

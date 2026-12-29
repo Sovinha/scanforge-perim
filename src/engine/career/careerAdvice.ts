@@ -19,7 +19,8 @@ import {
   getUnclaimedAlbumMilestones,
 } from './careerProgress';
 import { CAREER_SCOUT_COST, CAREER_SCOUT_DUELS, getCareerScoutPicks, getCareerScoutWait } from './careerScout';
-import { canSignCareerSponsor, getCareerCupEvent } from './careerSeason';
+import { getCareerRoundEvent, getCareerRoundEventId, getCareerSeasonView } from './careerRanking';
+import { CAREER_SPONSOR_WINDOW, canSignCareerSponsor, getCareerCupEvent } from './careerSeason';
 import type { CareerEventDef, CareerSave } from './careerTypes';
 import { claimCareerWeeklyBonus, claimCareerWeeklyGoal } from './careerWeekly';
 
@@ -78,7 +79,7 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
     add('collect', 'Pegue os seus prêmios', prizes ? `${prizes}, de tudo o que você já cumpriu.` : 'Você já cumpriu e ainda não coletou.', 'Coletar tudo', { kind: 'COLLECT' });
   }
   if (!pending && canSignCareerSponsor(save)) {
-    add('sponsor', 'Escolha um patrocinador', 'Só dá para assinar nos três primeiros duelos da temporada.', 'Ver propostas', { kind: 'SPONSOR' });
+    add('sponsor', 'Escolha um patrocinador', `Só dá para assinar nos ${CAREER_SPONSOR_WINDOW} primeiros dias da temporada.`, 'Ver propostas', { kind: 'SPONSOR' });
   }
   const credits = (save.freeBoosterCredits ?? 0) + Object.values(save.editionBoosterCredits ?? {}).reduce((n, qty) => n + qty, 0);
   if (credits > 0) add('boosters', plural(credits, 'booster grátis', 'boosters grátis'), 'Abra e veja se vem reforço para o deck.', 'Abrir boosters', { kind: 'TAB', tab: 'market' });
@@ -94,6 +95,11 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
   };
   const cup = getCareerCupEvent(save);
   duel('cup', cup, cup?.label ?? '');
+  const { waiting, daysLeft } = getCareerSeasonView(save);
+  if (waiting[0]) {
+    const late = daysLeft <= 7 ? `Faltam ${plural(daysLeft + 1, 'dia', 'dias')} de temporada` : waiting.length > 1 ? `${waiting.length} duelos da temporada esperam` : 'Duelo da temporada';
+    duel('round', getCareerRoundEvent(save, getCareerRoundEventId(save, waiting[0].npcId)), late);
+  }
 
   const swaps = suggestDeckSwaps(save.deck.entries, { owned: save.collection, formatId: save.formatId, commanderCardId: save.deck.commanderCardId }, 10);
   if (swaps.length > 0) {
@@ -128,7 +134,7 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
   if (getCareerScoutWait(save) === null && save.gold >= CAREER_SCOUT_COST * 2) {
     add('scout', 'Mande o olheiro viajar', `Por ${CAREER_SCOUT_COST} Gold, ele volta em ${CAREER_SCOUT_DUELS} duelos com cartas das suas cores.`, 'Ver o olheiro', { kind: 'TAB', tab: 'cards' });
   }
-  if (!pending && save.daily?.bonusClaimed && !getAuctionLot(save) && !getCareerWeekendEvent(save)) {
+  if (!pending && save.daily?.bonusClaimed && waiting.length === 0 && !getAuctionLot(save) && !getCareerWeekendEvent(save)) {
     add('day', 'Passe para o próximo dia', 'As missões de hoje acabaram. Amanhã tem missões, oferta e trocas novas.', 'Abrir o calendário', { kind: 'CALENDAR' });
   }
   // The duel that pays the most for what it costs.

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { claimStoryBoosters, getCareerEdition, getStoryBoosterClaims, getStoryChapterEditionName, type CareerSave } from '@/engine/career';
+import { claimStoryBoosters, describeCareerEditionPrize, getCareerEdition, getStoryBoosterClaims, getStoryChapterEdition, isCareerEditionAllowed, type CareerSave } from '@/engine/career';
 import { getStoryResume, STORY_CHAPTER_TOTAL } from '@/engine/story/storyProgress';
 import { playSfx } from '@/engine/sfx';
 import { useGameStore } from '@/store/useGameStore';
@@ -14,7 +14,11 @@ export function StoryExchange({ save, onSave, notify }: { save: CareerSave; onSa
   const done = useGameStore((s) => s.completedStoryChapterIds);
   const claims = getStoryBoosterClaims(save, done);
   const packs = new Map<string, number>();
-  for (const { setCode } of claims) packs.set(setCode, (packs.get(setCode) ?? 0) + 1);
+  let free = 0;
+  for (const { setCode } of claims) {
+    if (isCareerEditionAllowed(setCode, save.formatId)) packs.set(setCode, (packs.get(setCode) ?? 0) + 1);
+    else free += 1;
+  }
   const total = claims.length;
   const next = done.length < STORY_CHAPTER_TOTAL ? getStoryResume(done).chapter : null;
 
@@ -36,6 +40,11 @@ export function StoryExchange({ save, onSave, notify }: { save: CareerSave; onSa
               );
             })}
           </ul>
+          {free > 0 && (
+            <p className={`text-sm leading-relaxed text-slate-200 ${packs.size > 0 ? 'mt-4' : ''}`}>
+              {free === 1 ? '1 booster à sua escolha' : `${free} boosters à sua escolha`}: a edição do capítulo não vale no seu formato, então você abre a que quiser entre as que valem.
+            </p>
+          )}
           <GameButton
             variant="primary"
             className="mt-4"
@@ -51,7 +60,7 @@ export function StoryExchange({ save, onSave, notify }: { save: CareerSave; onSa
       ) : next ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="max-w-xl text-sm leading-relaxed text-slate-200">
-            Vença &quot;{next.title}&quot; na história e troque a vitória por um booster de {getStoryChapterEditionName(next.id)}. Terminar uma
+            Vença &quot;{next.title}&quot; na história e troque a vitória por um {describeCareerEditionPrize(getStoryChapterEdition(next.id) ?? '', save.formatId)}. Terminar uma
             era vale mais um.
           </p>
           <Link href="/story" className="rounded-lg bg-white/10 px-4 py-2.5 font-display text-sm font-bold text-white hover:bg-white/20">

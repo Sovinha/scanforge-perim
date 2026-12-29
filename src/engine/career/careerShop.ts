@@ -1,5 +1,5 @@
 import { openCareerBooster } from './careerBoosters';
-import { getCareerEdition, getEditionBoosterProfile, type CareerPackCard } from './careerEditions';
+import { getCareerEdition, getEditionBoosterProfile, isCareerEditionAllowed, type CareerPackCard } from './careerEditions';
 import { getCardSetCode } from './careerPool';
 import { bumpCareerStats, progressCareerMissions } from './careerProgress';
 import { bookCareerGold } from './careerSeason';
@@ -98,6 +98,7 @@ export function getCareerBoosterPayment(
   setCode?: string
 ): CareerBoosterPayment | null {
   const key = setCode?.trim().toLowerCase();
+  if (key && !isCareerEditionAllowed(key, save.formatId)) return null;
   if (key && (save.editionBoosterCredits?.[key] ?? 0) > 0) return 'EDITION_CREDIT';
   if ((save.freeBoosterCredits ?? 0) > 0) return 'FREE_CREDIT';
   return save.gold >= getCareerBoosterPrice(key) ? 'GOLD' : null;
@@ -112,6 +113,7 @@ export function purchaseCareerBooster(
   options?: CareerBoosterOptions
 ): CareerBoosterPurchaseResult {
   const setKey = options?.setCode?.trim().toLowerCase();
+  if (setKey && !isCareerEditionAllowed(setKey, save.formatId)) return { ok: false, error: 'Esta edição não vale no formato da sua carreira.' };
   const price = getCareerBoosterPrice(setKey);
   const payment = getCareerBoosterPayment(save, setKey);
   if (!payment) {

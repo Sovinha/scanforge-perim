@@ -1,6 +1,7 @@
 import { getDeckTargetSize, rateDeck } from '../deckRating';
 import { isBasicLandId } from '../collection';
 import { FAST_WIN_TURNS, getCareerLeague } from './careerProgress';
+import { getCareerSeason, getCareerSeasonDay } from './careerRanking';
 import { careerRandom } from './careerRng';
 import type {
   CareerChallenge,
@@ -21,8 +22,7 @@ export function getCareerDeckPower(save: CareerSave): number {
   return rateDeck(save.deck.entries, getDeckTargetSize(save.formatId)).overall;
 }
 
-const seasonIndexOf = (save: CareerSave) => save.season?.index ?? 1;
-const seasonRoundOf = (save: CareerSave) => save.season?.round ?? 0;
+const seasonIndexOf = (save: CareerSave) => getCareerSeason(save).index;
 
 export const countCareerCards = (save: CareerSave): number =>
   Object.entries(save.collection).filter(([id, qty]) => qty > 0 && !isBasicLandId(id)).length;
@@ -38,18 +38,18 @@ function buildGoals(save: CareerSave, power: number): CareerGoal[] {
   // Asking for a better deck only makes sense where the card pool allows one.
   const deckGoal: CareerGoal =
     save.formatId !== 'PAUPER' && power >= 40 && power < 78
-      ? { kind: 'DECK_POWER', label: `Suba a força do deck para ${power + 2}`, target: power + 2, gold: pay(30), boosters: 1, done: false }
-      : { kind: 'NEW_CARDS', label: 'Consiga 12 cartas novas', target: 12, gold: pay(30), boosters: 1, done: false };
+      ? { kind: 'DECK_POWER', label: `Suba a força do deck para ${power + 3}`, target: power + 3, gold: pay(60), boosters: 2, done: false }
+      : { kind: 'NEW_CARDS', label: 'Consiga 30 cartas novas', target: 30, gold: pay(60), boosters: 2, done: false };
   const rotating: ReadonlyArray<CareerGoal> = [
-    { kind: 'CUP_WINS', label: 'Vença a estreia na Copa de Perim', target: 1, gold: pay(50), done: false },
-    { kind: 'PAID_WINS', label: 'Vença 4 eventos com taxa', target: 4, gold: pay(50), done: false },
-    { kind: 'CHALLENGES', label: 'Cumpra 3 desafios de mesa', target: 3, gold: pay(60), done: false },
-    { kind: 'MULTI_WINS', label: 'Vença uma mesa 2v2 ou de 4 jogadores', target: 1, gold: pay(60), done: false },
+    { kind: 'CUP_WINS', label: 'Vença a estreia na Copa de Perim', target: 1, gold: pay(100), done: false },
+    { kind: 'PAID_WINS', label: 'Vença 8 eventos com taxa', target: 8, gold: pay(120), done: false },
+    { kind: 'CHALLENGES', label: 'Cumpra 6 desafios de mesa', target: 6, gold: pay(120), done: false },
+    { kind: 'MULTI_WINS', label: 'Vença 2 mesas 2v2 ou de 4 jogadores', target: 2, gold: pay(120), done: false },
   ];
   const pick = Math.floor(careerRandom(save.rngSeed ^ 0x51ed27, index) * rotating.length) % rotating.length;
-  const place = league.index >= 3 ? 2 : 3;
+  const place = league.index >= 3 ? 5 : 8;
   return [
-    { kind: 'PLACE', label: `Termine entre os ${place} primeiros`, target: place, gold: pay(50), done: false },
+    { kind: 'PLACE', label: `Termine entre os ${place} primeiros`, target: place, gold: pay(120), done: false },
     deckGoal,
     rotating[pick],
   ];
@@ -105,31 +105,32 @@ export function isCareerGoalMet(
 // Sponsor
 // ---------------------------------------------------------------------------
 
-/** Duels into the season while a sponsor can still be signed. */
-export const CAREER_SPONSOR_WINDOW = 3;
+/** Last day of the season a sponsor can still be signed. */
+export const CAREER_SPONSOR_WINDOW = 10;
 
 export interface CareerSponsorOffer {
   id: CareerSponsorId;
   name: string;
   terms: string;
   upfront: number;
+  /** Paid for each win in the season table. */
   perWin: number;
-  /** Paid at the end when the player finishes in the top two. */
+  /** Paid at the end when the player finishes in the top three. */
   podium: number;
 }
 
 export function getCareerSponsorOffers(save: CareerSave): CareerSponsorOffer[] {
   const pay = (gold: number) => Math.round(gold * getCareerLeague(save).prizeMultiplier);
-  const [upfront, perWin, podium] = [pay(55), pay(9), pay(140)];
+  const [upfront, perWin, podium] = [pay(110), pay(14), pay(350)];
   return [
     { id: 'SAFE', name: 'Mercado de Perim', terms: `${upfront} Gold agora, sem condições.`, upfront, perWin: 0, podium: 0 },
-    { id: 'WINS', name: 'Forja Duas Torres', terms: `${perWin} Gold por vitória até o fim da temporada.`, upfront: 0, perWin, podium: 0 },
-    { id: 'BOLD', name: 'Casa de Apostas Ignis', terms: `${podium} Gold se você terminar em 1º ou 2º. Fora disso, nada.`, upfront: 0, perWin: 0, podium },
+    { id: 'WINS', name: 'Forja Duas Torres', terms: `${perWin} Gold por vitória na tabela da temporada.`, upfront: 0, perWin, podium: 0 },
+    { id: 'BOLD', name: 'Casa de Apostas Ignis', terms: `${podium} Gold se você terminar entre os 3 primeiros. Fora disso, nada.`, upfront: 0, perWin: 0, podium },
   ];
 }
 
 export function canSignCareerSponsor(save: CareerSave): boolean {
-  return !ensureCareerClub(save).sponsor && seasonRoundOf(save) < CAREER_SPONSOR_WINDOW;
+  return !save.recaps?.[0]?.absent && !ensureCareerClub(save).sponsor && getCareerSeasonDay(save) <= CAREER_SPONSOR_WINDOW;
 }
 
 export function signCareerSponsor(save: CareerSave, id: CareerSponsorId): CareerSave {
@@ -150,24 +151,24 @@ export function signCareerSponsor(save: CareerSave, id: CareerSponsorId): Career
 
 export const CAREER_CUP_STAGES: ReadonlyArray<{
   label: string;
-  /** Season duels needed before this match opens. */
+  /** Day of the season this match opens. */
   opensAt: number;
   gold: number;
   boosters: number;
   difficulty: 2 | 3 | 4;
 }> = [
-  { label: 'Quartas de final', opensAt: 2, gold: 50, boosters: 0, difficulty: 2 },
-  { label: 'Semifinal', opensAt: 5, gold: 80, boosters: 0, difficulty: 3 },
-  { label: 'Final', opensAt: 8, gold: 120, boosters: 2, difficulty: 4 },
+  { label: 'Quartas de final', opensAt: 10, gold: 80, boosters: 0, difficulty: 2 },
+  { label: 'Semifinal', opensAt: 25, gold: 130, boosters: 0, difficulty: 3 },
+  { label: 'Final', opensAt: 40, gold: 200, boosters: 3, difficulty: 4 },
 ];
 
 export function getCareerCupState(save: CareerSave): CareerCupState & {
-  /** Duels left before the next cup match opens. */
+  /** Days left before the next cup match opens. */
   opensIn: number;
 } {
   const { cup } = ensureCareerClub(save);
   const stage = CAREER_CUP_STAGES[cup.stage];
-  return { ...cup, opensIn: stage ? Math.max(0, stage.opensAt - seasonRoundOf(save)) : 0 };
+  return { ...cup, opensIn: stage ? Math.max(0, stage.opensAt - getCareerSeasonDay(save)) : 0 };
 }
 
 /** The cup match that can be played right now, if any. */
@@ -271,7 +272,8 @@ export function buildCareerRecap(
   save: CareerSave,
   place: number,
   leagueBefore: number,
-  leagueAfter: number
+  leagueAfter: number,
+  table: { wins: number; losses: number; podium: CareerSeasonRecap['podium']; absent?: boolean }
 ): CareerSeasonRecap {
   const club = ensureCareerClub(save);
   return {
@@ -279,8 +281,7 @@ export function buildCareerRecap(
     place,
     leagueBefore,
     leagueAfter,
-    wins: club.counters.wins,
-    losses: club.counters.losses,
+    ...table,
     powerStart: club.start.power,
     powerEnd: getCareerDeckPower(save),
     cardsStart: club.start.cards,

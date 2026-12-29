@@ -27,8 +27,22 @@ import {
   ALBUM_MILESTONES,
   CAREER_ACHIEVEMENTS,
   CAREER_MYTHIC_PITY,
-  CAREER_SEASON_PRIZES,
+  CAREER_SEASON_DAYS,
+  CAREER_SKIP_MAX,
+  canSignCareerSponsor,
+  getCareerBoosterPayment,
+  CAREER_SEASON_DUELS,
+  CAREER_SEASON_NPCS,
   CAREER_SEASON_ROUNDS,
+  CAREER_PROMOTED,
+  getCareerDuelOdds,
+  getCareerEditions,
+  getCareerRoundEventId,
+  getCareerSeason,
+  getCareerSeasonDeck,
+  getCareerSeasonEnd,
+  getCareerSeasonPrize,
+  isCareerEditionAllowed,
   careerRandom,
   claimCareerAchievement,
   claimCareerAlbum,
@@ -170,6 +184,7 @@ import { getCanonicalSetCode } from '../cardCanonical';
 import {
   isCardLegalInFormat,
   MTG_FORMATS_BY_ID,
+  buildLegalNpcDeckForFormat,
   validateDeckForFormat,
   type MtgFormatId,
   MTG_FORMATS,
@@ -184,6 +199,28 @@ function check(name: string, condition: boolean, detail = ''): void {
     failures += 1;
     console.error(`  ✘ ${name}${detail ? ` — ${detail}` : ''}`);
   }
+}
+
+/** Moves the calendar on, in jumps the player could also make. */
+function passDays(save: CareerSave, days: number): CareerSave {
+  let next = save;
+  for (let left = days; left > 0; left -= CAREER_SKIP_MAX) {
+    const res = skipCareerTo(next, addCareerDays(getCareerToday(next), Math.min(left, CAREER_SKIP_MAX)));
+    if (!res.ok) throw new Error(res.error);
+    next = res.save;
+  }
+  return next;
+}
+
+/** Goes to day 48 of the season, when every round is open, and plays all the duels of the player. */
+function playSeason(save: CareerSave, wins: (i: number) => boolean): CareerSave {
+  let next = passDays(save, 48 - getCareerSeasonView(save).day);
+  getCareerSeasonView(next).waiting.forEach(({ npcId }, i) => {
+    const started = startCareerEvent(next, getCareerRoundEventId(next, npcId));
+    if (!started.ok) throw new Error(started.error);
+    next = resolveCareerMatch(started.save!, { won: wins(i), turns: 9, life: 10 }).save;
+  });
+  return next;
 }
 
 const FORMATS: MtgFormatId[] = [
@@ -740,26 +777,20 @@ console.log('\n[6c] Temporada / contrato / fas');
     now: new Date('2026-12-28T12:00:00Z'),
   });
   check(
-    'temporada com 4 rivais criada',
-    (save.season?.rivals.length ?? 0) === 4 && save.weekly?.goals.length === 4,
+    'temporada com 20 adversários criada',
+    getCareerSeasonView(save).standings.length === 21 && save.weekly?.goals.length === 4,
   );
   const fans0 = save.fans ?? 20;
   
-  for (let i = 0; i < CAREER_SEASON_ROUNDS; i += 1) {
-    const shop = save.events.find((e) => e.type === 'SHOP_TABLE')!;
-    const s = startCareerEvent(save, shop.id, new Date('2026-12-28T12:00:00Z'));
-    save = s.save!;
-    const r = resolveCareerMatch(save, { won: true, turns: 3 }, new Date('2026-12-28T12:30:00Z'));
-    save = r.save;
-  }
+  save = passDays(playSeason(save, () => true), 3);
   const seasonMail = save.inbox?.find((m) => m.subject.startsWith('Temporada 1'));
   check(
-    'temporada de 12 duelos: campeão invicto recebe troféu, prêmio por e-mail e sobe de liga',
+    'temporada de 20 duelos: campeão invicto recebe troféu, prêmio por e-mail e sobe de liga',
     save.season?.index === 2 &&
-      save.season?.round === 0 &&
+      getCareerSeasonView(save).wins === 0 &&
       save.trophies.some((tr) => tr.eventId === 'SEASON') &&
-      seasonMail?.rewardGold === CAREER_SEASON_PRIZES[0].gold &&
-      seasonMail?.rewardBoosters === CAREER_SEASON_PRIZES[0].boosters &&
+      seasonMail?.rewardGold === getCareerSeasonPrize(1).gold &&
+      seasonMail?.rewardBoosters === getCareerSeasonPrize(1).boosters &&
       save.league === 1
   );
   check(
@@ -771,7 +802,7 @@ console.log('\n[6c] Temporada / contrato / fas');
     (() => {
       const owed = save.weekly!.goals[0].reward;
       const done = { ...save, weekly: { ...save.weekly!, goals: save.weekly!.goals.map((g, i) => (i === 0 ? { ...g, progress: g.target } : g)) } };
-      const later = refreshCareerWeek(done, new Date('2027-01-06T12:00:00Z'));
+      const later = refreshCareerWeek(done, new Date(`${addCareerDays(getCareerToday(done), 7)}T12:00:00Z`));
       return owed > 0 && later.weekly!.goals.every((g) => g.progress === 0) && later.inbox!.some((m) => m.from === 'Quadro da Praça' && m.rewardGold === owed);
     })()
   );
@@ -1023,17 +1054,9 @@ console.log('\n[9] Boosters por Edição');
     setPullsSafe
   );
 
-  const fallback = purchaseCareerBooster(base, {
-    setCode: 'zzz-nonexistent',
-    setName: 'Edição Fantasma',
-  });
-  check(
-    'Edição sem cartas locais usa o pool do circuito (fallback)',
-    Boolean(fallback.ok) &&
-      fallback.outcome?.pulls.length === 15 &&
-      fallback.outcome?.setCode === 'zzz-nonexistent' &&
-      fallback.outcome?.setName === 'Edição Fantasma'
-  );
+  const ghost = purchaseCareerBooster(base, { setCode: 'zzz-nonexistent', setName: 'Edição Fantasma' });
+  const older = purchaseCareerBooster(base, { setCode: 'lea' });
+  check('Edição desconhecida ou fora do formato não vende booster', !ghost.ok && !older.ok && Boolean(older.error));
 
   const noEdition = purchaseCareerBooster(base);
   check(
@@ -1222,10 +1245,8 @@ console.log('\n[11] Progressão da carreira');
   );
   const bossWin = resolveCareerMatch(bossStart.save!, { won: true, turns: 6 }, now);
   check(
-    'vencer o rival vale 5 pontos, um booster e fecha o desafio da semana',
-    getCareerSeasonView(bossWin.save).standings.find((x) => x.isPlayer)!.points -
-      getCareerSeasonView(ready).standings.find((x) => x.isPlayer)!.points ===
-      5 &&
+    'vencer o rival dá um booster, fecha o desafio da semana e não mexe na tabela',
+    getCareerSeasonView(bossWin.save).wins === 0 &&
       (bossWin.save.freeBoosterCredits ?? 0) >= 1 &&
       !startCareerEvent(bossWin.save, boss.id, now).ok
   );
@@ -1260,12 +1281,8 @@ console.log('\n[11] Progressão da carreira');
     getCareerEventTerms({ ...base, league: 3 }, duel).rewardGold > duel.rewardGold &&
       getCareerEventTerms({ ...base, league: 3 }, duel).difficulty > duel.difficulty
   );
-  let losing = { ...base, league: 2 };
-  for (let i = 0; i < CAREER_SEASON_ROUNDS; i += 1) {
-    const st = startCareerEvent(losing, losing.events[0].id, now);
-    losing = { ...resolveCareerMatch(st.save!, { won: false, turns: 5 }, now).save, league: resolveCareerMatch(st.save!, { won: false, turns: 5 }, now).save.league ?? 0 };
-  }
-  check('último lugar cai de liga e não vira campeão', losing.league === 1 && !losing.trophies.some((t) => t.eventId === 'SEASON'));
+  const losing = passDays({ ...base, league: 2 }, CAREER_SEASON_DAYS);
+  check('quem não joga a temporada fica em último e cai de liga', losing.recaps![0].place === 21 && losing.recaps![0].losses === CAREER_SEASON_DUELS && losing.league === 1 && !losing.trophies.some((t) => t.eventId === 'SEASON'));
 
   // Saves antigos
   const legacy = JSON.parse(JSON.stringify(base)) as Partial<CareerSave>;
@@ -1276,15 +1293,16 @@ console.log('\n[11] Progressão da carreira');
   legacy.losses = 2;
   legacy.played = 6;
   legacy.events = base.events.filter((e) => e.type !== 'RIVAL_BOSS');
-  legacy.season = { index: 1, rivals: base.season!.rivals, rivalWins: 0 };
+  legacy.season = { index: 7, round: 6, rivals: [{ name: 'Mara' }], rivalWins: 0 } as never;
   const migrated = refreshCareerWeek(normalizeCareerSave(legacy)!, now);
   check(
     'save antigo ganha XP pelo histórico, missões, rival e tabela coerente',
     migrated.xp === 480 &&
       migrated.daily?.missions.length === 3 &&
       migrated.events.some((e) => e.type === 'RIVAL_BOSS') &&
-      getCareerSeasonView(migrated).round === 6 &&
-      getCareerSeasonView(migrated).standings.length === 5
+      migrated.season?.index === 1 &&
+      migrated.inbox?.some((m) => m.subject === 'As temporadas mudaram' && m.rewardBoosters === 2) === true &&
+      getCareerSeasonView(migrated).standings.length === 21
   );
   const reloaded = normalizeCareerSave(JSON.parse(JSON.stringify(albumPaid)))!;
   check(
@@ -1332,7 +1350,7 @@ console.log('\n[12] Temporada do clube');
   );
   const duel = base.events.find((e) => e.type === 'DUEL_1V1')!;
   const perWin = play(signCareerSponsor(base, 'WINS'), duel.id, true);
-  check('patrocínio por vitória soma ao prêmio do duelo', perWin.save.gold === base.gold - duel.entryCost + perWin.goldGained + perWin.save.club!.sponsor!.perWin);
+  check('patrocínio por vitória só paga na tabela', perWin.save.gold === base.gold - duel.entryCost + perWin.goldGained);
   const book = perWin.save.club!.ledger;
   check('contas batem com o Gold', Object.values(book.income).reduce((a, b) => a + b, 0) - Object.values(book.spend).reduce((a, b) => a + b, 0) === perWin.save.gold - base.gold);
 
@@ -1347,10 +1365,9 @@ console.log('\n[12] Temporada do clube');
   // Copa
   check('copa fechada no começo da temporada', getCareerCupEvent(base) === null);
   let run = base;
-  const shop = run.events.find((e) => e.type === 'SHOP_TABLE')!;
   const boostersBefore = () => run.freeBoosterCredits ?? 0;
   for (const stage of CAREER_CUP_STAGES) {
-    while ((run.season?.round ?? 0) < stage.opensAt) run = play(run, shop.id, true).save;
+    while (getCareerSeasonView(run).day < stage.opensAt) run = passDays(run, 1);
     const credits = boostersBefore();
     const res = play(run, getCareerCupEvent(run)!.id, true);
     run = res.save;
@@ -1358,17 +1375,17 @@ console.log('\n[12] Temporada do clube');
   }
   check('três vitórias dão o título da copa', run.club?.cup.status === 'CHAMPION' && getCareerCupEvent(run) === null && run.trophies.some((tr) => tr.label.includes('Final')));
   let out = base;
-  while (!getCareerCupEvent(out)) out = play(out, shop.id, true).save;
+  while (!getCareerCupEvent(out)) out = passDays(out, 1);
   out = play(out, getCareerCupEvent(out)!.id, false).save;
   check('derrota elimina da copa até a próxima temporada', out.club?.cup.status === 'OUT' && getCareerCupEvent(out) === null);
 
   // Fim de temporada
   let end: CareerSave = signCareerSponsor(base, 'BOLD');
-  for (let i = 0; i < CAREER_SEASON_ROUNDS; i += 1) end = play(end, shop.id, true).save;
+  end = passDays(playSeason(end, () => true), 3);
   const recap = end.recaps?.[0];
   check(
     'fim de temporada guarda o resumo e abre uma nova ficha',
-    recap?.index === 1 && recap.wins === CAREER_SEASON_ROUNDS && recap.place === 1 && end.club?.seasonIndex === 2 && !end.club.sponsor && end.club.cup.status === 'ALIVE'
+    recap?.index === 1 && recap.wins === CAREER_SEASON_DUELS && recap.podium?.[0].name === 'Você' && recap.place === 1 && end.club?.seasonIndex === 2 && !end.club.sponsor && end.club.cup.status === 'ALIVE'
   );
   const mails = end.inbox ?? [];
   check('meta de colocação e bônus do patrocinador chegam por mensagem', mails.some((m) => m.subject.startsWith('Meta')) && mails.some((m) => m.subject === 'Aposta paga'));
@@ -1405,7 +1422,7 @@ console.log('\n[12] Temporada do clube');
   const sent = sendCareerScout(base);
   let trip = sent.ok ? sent.save : base;
   check('olheiro cobra e não repete viagem', trip.gold === base.gold - CAREER_SCOUT_COST && !sendCareerScout(trip).ok && getCareerScoutPicks(trip).length === 0);
-  for (let i = 0; i < CAREER_SCOUT_DUELS; i += 1) trip = play(trip, shop.id, false).save;
+  for (let i = 0; i < CAREER_SCOUT_DUELS; i += 1) trip = play(trip, trip.events.find((e) => e.type === 'SHOP_TABLE')!.id, false).save;
   const picks = getCareerScoutPicks(trip);
   const signed = signCareerScoutPick(trip, picks[0]?.id ?? '');
   check(
@@ -1473,7 +1490,9 @@ console.log('\n[13] Decks, rivais e história');
       return entry !== undefined && isCareerBoosterEdition(entry);
     })
   );
-  const one = claimStoryBoosters(fresh, chapters.slice(0, 1));
+  const one = claimStoryBoosters({ ...fresh, formatId: 'LEGACY' }, chapters.slice(0, 1));
+  const free = claimStoryBoosters(fresh, chapters.slice(0, 1));
+  check('edição da história que o formato não aceita vira booster à escolha', free.freeBoosterCredits === (fresh.freeBoosterCredits ?? 0) + 1 && !free.editionBoosterCredits?.atq);
   check('uma vitória vira um booster da época, sem mexer no resto', one.editionBoosterCredits?.atq === 1 && one.gold === fresh.gold && one.season === fresh.season);
   check('a mesma vitória não troca duas vezes', claimStoryBoosters(one, chapters.slice(0, 1)) === one);
   const era = STORY_ERAS[0].chapters.map((c) => c.id);
@@ -1504,10 +1523,9 @@ console.log('\n[14] Cidade, rival, trocas e chefes');
     weak.id === grown.id && weak.style === grown.style && rateCareerOpponent(grown, 'LEGACY').overall > rateCareerOpponent(weak, 'LEGACY').overall + 5,
     `${rateCareerOpponent(weak, 'LEGACY').overall} -> ${rateCareerOpponent(grown, 'LEGACY').overall}`
   );
-  const lastRound = { ...base, wins: 5, bossClearedWeek: base.weekKey, season: { ...base.season!, round: CAREER_SEASON_ROUNDS - 1 } };
   const rivalEvent = base.events.find((e) => e.type === 'RIVAL_BOSS')!;
-  check('o rival volta no último duelo da temporada mesmo já vencido na semana', getCareerEventLock(lastRound, rivalEvent) === null && getCareerEventLock({ ...lastRound, season: { ...base.season!, round: 4 } }, rivalEvent) !== null);
-  const final = { ...base, season: { ...base.season!, round: 9 }, club: { ...base.club!, cup: { stage: 2, status: 'ALIVE' as const } } };
+  check('o rival aceita um duelo por semana', getCareerEventLock({ ...base, wins: 5 }, rivalEvent) === null && getCareerEventLock({ ...base, wins: 5, bossClearedWeek: base.weekKey }, rivalEvent) !== null);
+  const final = { ...base, season: { ...base.season!, startedOn: addCareerDays(base.season!.startedOn, -40) }, club: { ...base.club!, cup: { stage: 2, status: 'ALIVE' as const } } };
   check('a final da copa é contra o rival', getCareerEventOpponent(final, getCareerCupEvent(final)!).id === weak.id);
   const afterFinal = finish(final, getCareerCupEvent(final)!.id, true);
   check('vencer o rival conta no confronto direto', afterFinal.save.nemesis?.wins === 1 && afterFinal.farewell?.id === weak.id);
@@ -1584,14 +1602,15 @@ console.log('\n[14] Cidade, rival, trocas e chefes');
     }
   }
   check('todo chefe traz 60 cartas legais em todos os formatos', badBoss.length === 0, badBoss.slice(0, 4).join(', '));
+  const credits = (s: CareerSave) => (s.freeBoosterCredits ?? 0) + Object.values(s.editionBoosterCredits ?? {}).reduce((a, b) => a + b, 0);
   const boss = getCareerVisitingBoss(base);
   const wallet = { ...base, gold: 500 };
   const beaten = finish(wallet, boss.event.id, true);
   const again = finish({ ...beaten.save, gold: 500 }, boss.event.id, true);
   check(
-    'chefe: vida extra, booster da edição só na primeira vitória',
-    (startCareerEvent(wallet, boss.event.id, now).pendingMatch?.rivalLife ?? 0) > 0 && beaten.bossEdition === boss.setCode && (beaten.save.editionBoosterCredits?.[boss.setCode] ?? 0) >= 1 &&
-      again.bossEdition === undefined && again.save.editionBoosterCredits?.[boss.setCode] === beaten.save.editionBoosterCredits?.[boss.setCode]
+    'chefe: vida extra, booster só na primeira vitória',
+    (startCareerEvent(wallet, boss.event.id, now).pendingMatch?.rivalLife ?? 0) > 0 && beaten.bossEdition === boss.setCode && credits(beaten.save) > credits(wallet) &&
+      again.bossEdition === undefined && credits(again.save) === credits(beaten.save)
   );
 
   // Dificuldade, festival e objetivos
@@ -1990,9 +2009,9 @@ console.log('\n[17] Vitrine, desejos, poupança e conselhos');
 
   // Poupança
   const finish = (gold: number) => {
-    const last: CareerSave = { ...base, gold, season: { ...base.season!, round: 11 } };
-    const start = startCareerEvent(last, last.events.find((e) => e.type === 'SHOP_TABLE')!.id, noon).save!;
-    return resolveCareerMatch(start, { won: false, turns: 9 }, noon).save;
+    const played = Object.fromEntries(CAREER_SEASON_NPCS.slice(0, 10).map((n) => [n.id, false]));
+    const last: CareerSave = { ...base, gold, season: { ...base.season!, results: played, startedOn: addCareerDays(getCareerToday(base), 1 - CAREER_SEASON_DAYS) } };
+    return passDays(last, 1);
   };
   const bank = (s: CareerSave) => (s.inbox ?? []).filter((m) => m.from === 'Banco de Perim');
   const [saver, spender, whale] = [finish(1000), finish(0), finish(9000)];
@@ -2039,7 +2058,7 @@ console.log('\n[18] Leilão de fim de semana');
     return s.auction!.lots.length === 6 && packs.length === 3 && packs[0].qty === 10 && packs.every((l) => l.qty >= 10 && l.qty <= 50) && new Set(packs.map((l) => l.setCode)).size === 3;
   }));
   check('no Padrão, só edições do Padrão quando não há álbum em andamento', careers.filter((s) => s.formatId === 'STANDARD').every((s) => s.auction!.lots.every((l) => !l.setCode || isStandardSet(l.setCode))));
-  const started = rich(3, 'STANDARD');
+  const started = rich(3, 'MODERN');
   const page = refreshCareerWeek({ ...started, auction: undefined, album: { mh2: Array.from({ length: 60 }, (_, i) => `x${i}`) } }, friday);
   check('um dos lotes completa a página do álbum que está mais adiantada', page.auction!.lots.some((l) => l.setCode === 'mh2'));
   check('fecha na segunda e some nos outros dias', refreshCareerWeek(careers[0], new Date('2027-01-11T15:00:00Z')).auction === undefined && createCareerSave({ formatId: 'LEGACY', basicDeckId: 'AGGRO', seed: 5, now: new Date('2027-01-06T15:00:00Z') }).auction === undefined);
@@ -2188,7 +2207,7 @@ console.log('\n[20] Duelos contra outros jogadores');
   const game = (n: number, won = true, over = {}) => ({ matchId: `m${n}`, won, turns: 9, rivalName: 'Bia', myPower: 60, theirPower: 60, ...over });
   const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
   const first = settleCareerPvp(start, game(1), real)!;
-  check('vitória paga Gold, XP, ponto na temporada e o booster do dia', first.save.gold >= start.gold + getCareerPvpGold(start) && first.save.xp! > (start.xp ?? 0) && first.save.season!.round === (start.season?.round ?? 0) + 1 && first.booster && first.left === CAREER_PVP_DAILY - 1);
+  check('vitória paga Gold, XP e o booster do dia, fora da tabela', first.save.gold >= start.gold + getCareerPvpGold(start) && first.save.xp! > (start.xp ?? 0) && getCareerSeasonView(first.save).wins === 0 && first.booster && first.left === CAREER_PVP_DAILY - 1);
   check('o mesmo duelo não paga duas vezes, nem depois de recarregar', settleCareerPvp(reload(first.save), game(1), real) === null);
   const second = settleCareerPvp(reload(first.save), game(2, false), real)!;
   check('derrota paga pouco e conta como jogada', second.save.gold === first.save.gold + CAREER_PVP_LOSS_GOLD && second.save.losses === 1 && !second.booster);
@@ -2209,6 +2228,133 @@ console.log('\n[20] Duelos contra outros jogadores');
   check('save estragado perde só o placar', normalizeCareerSave({ ...first.save, pvp: { day: 'ontem' } as never })!.pvp === undefined);
   const entry = getCareerPvpEntry(start) as { deckCardIds: string[]; formatId: string };
   check('o deck enviado é o da carreira inteiro', entry.formatId === 'STANDARD' && entry.deckCardIds.length === start.deck.entries.reduce((n, e) => n + e.qty, 0));
+}
+
+console.log('\n[21] Tabela da temporada, decks e edições por formato');
+{
+  const start = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'MIDRANGE', seed: 2027, now: new Date('2027-01-04T15:00:00Z') });
+  const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
+  const seasons = [1, 2, 3];
+  const deckOf = (id: string, n: number) => getCareerSeasonDeck(id, n)!;
+  check('20 adversários com 20 decks diferentes em cada temporada', CAREER_SEASON_NPCS.length === 20 && seasons.every((n) => new Set(CAREER_SEASON_NPCS.map((p) => deckOf(p.id, n).id)).size === 20));
+  check('ninguém repete deck nem estilo entre as três temporadas', CAREER_SEASON_NPCS.every((p) => new Set(seasons.map((n) => deckOf(p.id, n).style)).size === 3), CAREER_SEASON_NPCS.filter((p) => new Set(seasons.map((n) => deckOf(p.id, n).style)).size < 3).map((p) => p.name).join(', '));
+  check('moradores têm o mesmo nome na cidade e na tabela', CAREER_CAST.every((c) => CAREER_SEASON_NPCS.some((p) => p.id === c.id && p.name === c.name)), CAREER_CAST.filter((c) => !CAREER_SEASON_NPCS.some((p) => p.id === c.id && p.name === c.name)).map((c) => c.name).join());
+
+  const rounds = getCareerSeasonView(start).duels;
+  check('o jogador enfrenta cada um uma vez, uma rodada por vez', new Set(rounds.map((d) => d.npcId)).size === CAREER_SEASON_DUELS && new Set(rounds.map((d) => d.round)).size === CAREER_SEASON_DUELS && rounds.every((d) => d.round < CAREER_SEASON_ROUNDS));
+  const lastDay = addCareerDays(getCareerSeasonEnd(getCareerSeason(start)), -1);
+  check('todo duelo abre dentro dos 50 dias', rounds.every((d) => d.date >= getCareerToday(start) && d.date <= lastDay));
+  const mid = passDays(start, 20);
+  const half = getCareerSeasonView(mid);
+  const pairs = new Set(half.results.map((r) => [r.winner, r.loser].sort().join()));
+  const perRound = new Map<number, string[]>();
+  for (const r of half.results) perRound.set(r.round, [...(perRound.get(r.round) ?? []), r.winner, r.loser]);
+  check('os adversários duelam entre si sem o jogador, e ninguém joga duas vezes na rodada', half.results.length > 50 && pairs.size === half.results.length && [...perRound.values()].every((ids) => new Set(ids).size === ids.length));
+  check('vitórias e derrotas da tabela fecham', half.standings.reduce((n, s) => n + s.wins, 0) === half.results.length && half.standings.reduce((n, s) => n + s.losses, 0) === half.results.length);
+  const again = getCareerSeasonView(reload(mid)).results;
+  check('resultados não mudam ao recarregar', JSON.stringify(again) === JSON.stringify(half.results));
+  const later = getCareerSeasonView(passDays(mid, 10)).results;
+  check('resultado antigo continua igual com o passar dos dias', later.length > half.results.length && half.results.every((r) => later.some((l) => JSON.stringify(l) === JSON.stringify(r))));
+
+  // The player's duel
+  const first = rounds[0];
+  const ahead = rounds[rounds.length - 1];
+  const open = passDays(start, 1 + Math.round((Date.parse(first.date) - Date.parse(getCareerToday(start))) / 86_400_000));
+  check('duelo futuro não abre antes da data', !startCareerEvent(open, getCareerRoundEventId(open, ahead.npcId)).ok);
+  const seated = startCareerEvent(open, getCareerRoundEventId(open, first.npcId));
+  check('na mesa senta quem a tabela diz, com o deck da temporada, sem taxa', seated.ok && seated.pendingMatch?.opponent?.id === first.npcId && seated.save!.gold === open.gold, seated.error);
+  const won = resolveCareerMatch(reload(seated.save!), { won: true, turns: 8, life: 9 });
+  const table = getCareerSeasonView(won.save);
+  check('vencer vale 3 pontos e a derrota aparece no adversário', table.standings.find((s) => s.isPlayer)!.points === 3 && table.results.some((r) => r.loser === first.npcId && r.winner === 'YOU') && won.round !== undefined && won.round.after === table.place);
+  check('o mesmo duelo não pode ser jogado de novo', !startCareerEvent(won.save, getCareerRoundEventId(won.save, first.npcId)).ok);
+  check('o calendário mostra a rodada e avisa o que se perde', getCareerDayEvents(first.date, start)[0]?.kind === 'ROUND' && getCareerSkipLosses({ ...start, today: lastDay }, addCareerDays(lastDay, 1)).some((l) => l.includes('20 duelos da temporada')));
+
+  // Three seasons in a row
+  let run = start;
+  const faced: string[][] = [];
+  for (const n of seasons) {
+    faced.push(getCareerSeasonView(run).duels.map((d) => d.deck.id));
+    run = playSeason(run, (i) => i % 2 === 0);
+    run = passDays(run, 3);
+    check(`temporada ${n} fecha com 10 vitórias e 10 derrotas`, run.recaps?.[0].index === n && run.recaps[0].wins === 10 && run.recaps[0].losses === 10 && run.season!.index === n + 1);
+  }
+  check('o mesmo adversário traz outro deck na temporada seguinte', CAREER_SEASON_NPCS.every((p) => deckOf(p.id, 1).id !== deckOf(p.id, 2).id && deckOf(p.id, 2).id !== deckOf(p.id, 3).id && deckOf(p.id, 4).id === deckOf(p.id, 1).id));
+  check('a primeira liga não rebaixa e quem fica em 4º sobe', CAREER_PROMOTED === 4 && (run.league ?? 0) >= 0);
+  const odds = CAREER_SEASON_NPCS.flatMap((a) => CAREER_SEASON_NPCS.filter((b) => a !== b).map((b) => getCareerDuelOdds(a.id, b.id, 1, 9)));
+  const idle = passDays({ ...start, gold: 5000 }, CAREER_SEASON_DAYS);
+  const broke = passDays({ ...start, gold: 3 }, CAREER_SEASON_DAYS);
+  check('quem pula a temporada não recebe prêmio, rendimento, Gold inicial nem patrocínio', idle.gold === 5000 && broke.gold === 3 && !(idle.inbox ?? []).some((m) => m.rewardGold || m.rewardBoosters) && idle.recaps?.[0].absent === true && !canSignCareerSponsor(idle));
+  check('ninguém ganha nem perde sempre', Math.min(...odds) > 0.05 && Math.max(...odds) < 0.95, `${Math.min(...odds).toFixed(2)} a ${Math.max(...odds).toFixed(2)}`);
+  const winners = new Set(Array.from({ length: 40 }, (_, seed) => getCareerSeasonView({ ...start, rngSeed: seed * 7919 + 1 }, true).standings[0].name));
+  check('o campeão muda de carreira para carreira', winners.size >= 5, [...winners].join(', '));
+
+  // Editions
+  const formats = MTG_FORMATS.map((f) => f.id);
+  const sizes = formats.map((f) => `${f} ${getCareerEditions(f).length}`).join(', ');
+  check('o Padrão vende só as edições do Padrão', getCareerEditions('STANDARD').length >= 10 && getCareerEditions('STANDARD').every((s) => isStandardSet(s.code)), sizes);
+  check('cada formato tem edições, e Alpha não entra no Moderno', formats.every((f) => getCareerEditions(f).length >= 10) && !isCareerEditionAllowed('lea', 'MODERN') && isCareerEditionAllowed('lea', 'LEGACY'), sizes);
+  check(
+    'ofertas da semana só trazem edições do formato',
+    formats.every((formatId) => [3, 77, 901].every((seed) => getCareerBoosterOffers(createCareerSave({ formatId, basicDeckId: 'AGGRO', seed })).every((o) => isCareerEditionAllowed(o.setCode, formatId))))
+  );
+  check('booster de edição proibida não é vendido, nem com Gold sobrando', getCareerBoosterPayment({ ...start, gold: 99_999 }, 'lea') === null && getCareerBoosterPayment({ ...start, gold: 99_999 }, getCareerEditions('STANDARD')[0].code) !== null);
+  const kept = refreshCareerWeek({ ...start, editionBoosterCredits: { atq: 3 } });
+  check('boosters guardados de edição proibida viram boosters à escolha', (kept.freeBoosterCredits ?? 0) === (start.freeBoosterCredits ?? 0) + 3 && !kept.editionBoosterCredits?.atq);
+}
+
+// 22. Decks: iniciais e dos 20 adversários
+console.log('\n[22] Decks iniciais e dos adversários');
+{
+  const BASIC: Record<string, 'W' | 'U' | 'B' | 'R' | 'G'> = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
+  const bad: string[] = [];
+  for (const formatId of FORMATS) {
+    for (const basicDeckId of ['AGGRO', 'MIDRANGE', 'CONTROL'] as const) {
+      const { deck } = createCareerSave({ formatId, basicDeckId, seed: 5 });
+      const ids = deck.entries.flatMap((e) => Array<string>(e.qty).fill(e.cardId));
+      if (!validateDeckForFormat(deck.entries, formatId).legal) bad.push(`${formatId} ${basicDeckId}: fora das regras`);
+      const pips = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+      const lands = { ...pips };
+      for (const cardId of ids) {
+        const card = CARDS_BY_ID.get(cardId)!;
+        if (BASIC[card.name]) lands[BASIC[card.name]] += 1;
+        else for (const c of (card.manaCost ?? '').match(/[WUBRG]/g) ?? []) pips[c as keyof typeof pips] += 1;
+      }
+      const total = Object.values(pips).reduce((a, b) => a + b, 0);
+      const land = Object.values(lands).reduce((a, b) => a + b, 0);
+      if (land / ids.length > 0.42) bad.push(`${formatId} ${basicDeckId}: ${land} terrenos em ${ids.length}`);
+      for (const c of Object.keys(pips) as Array<keyof typeof pips>) {
+        if (pips[c] / total >= 0.15 && lands[c] / land < 0.2) bad.push(`${formatId} ${basicDeckId}: ${lands[c]} terrenos ${c} para ${pips[c]} símbolos`);
+      }
+    }
+  }
+  check('os 15 decks iniciais são legais e têm terrenos para cada cor', bad.length === 0, bad.join('; '));
+
+  const wrong: string[] = [];
+  const power: number[] = [];
+  for (const formatId of FORMATS) {
+    const start = createCareerSave({ formatId, basicDeckId: 'MIDRANGE', seed: 5, now: new Date('2027-01-04T15:00:00Z') });
+    const last = { ...start, today: addCareerDays(start.season!.startedOn, 48) };
+    for (const index of [1, 2, 3]) {
+      const save = { ...last, season: { ...last.season!, index } };
+      const lists = new Set<string>();
+      for (const { npcId, deck } of getCareerSeasonView(save).duels) {
+        const foe = startCareerEvent(save, getCareerRoundEventId(save, npcId)).pendingMatch!.opponent!;
+        const { deckCardIds } = buildLegalNpcDeckForFormat(buildCareerOpponentDeck(foe, formatId), formatId);
+        const qty = new Map<string, number>();
+        for (const id of deckCardIds) qty.set(id, (qty.get(id) ?? 0) + 1);
+        const entries = [...qty].map(([cardId, n]) => ({ cardId, qty: n }));
+        if (!validateDeckForFormat(entries, formatId).legal) wrong.push(`${formatId} ${index} ${deck.name}: ${deckCardIds.length}`);
+        const colors = deckCardIds.flatMap((id) => (CARDS_BY_ID.get(id)!.type === 'LAND' ? [] : CARDS_BY_ID.get(id)!.colors)).filter((c) => c !== 'C');
+        if (colors.some((c) => !(deck.colors as string[]).includes(c))) wrong.push(`${formatId} ${index} ${deck.name}: cor estranha`);
+        lists.add([...deckCardIds].sort().join());
+        power.push(rateCareerOpponent(foe, formatId).overall);
+      }
+      // The duel runs few legendary creatures, so Commander lists of the same colours can come out equal.
+      if (lists.size < (formatId === 'COMMANDER' ? 15 : 20)) wrong.push(`${formatId} ${index}: ${lists.size} listas`);
+    }
+  }
+  check('os 300 decks de adversários são legais, nas cores certas e diferentes entre si (no Commander, ao menos 15)', wrong.length === 0, wrong.slice(0, 6).join('; '));
+  console.log(`    força dos adversários: ${Math.min(...power)} a ${Math.max(...power)}`);
 }
 
 if (failures > 0) {

@@ -7,6 +7,8 @@ import { getCareerSellableCopies } from './careerMarket';
 import type { CareerOpponentDef } from './careerOpponents';
 import { getCareerCardPool } from './careerPool';
 import { getCareerLeague, progressCareerMissions } from './careerProgress';
+import { getCareerSeason } from './careerRanking';
+import { getCareerSeasonDeck } from './careerRoster';
 import type { CareerPlaceId, CareerSave } from './careerTypes';
 
 // The people of the city: where they are, what they say and how friendship grows.
@@ -17,7 +19,7 @@ export interface CareerCastMember {
   id: string;
   name: string;
   role: string;
-  /** One of the opponent styles: decides the deck. */
+  /** The way they like to play. The deck of the season is in careerRoster.ts. */
   style: string;
   /** Cards of these colours are the best gifts. */
   likes: CareerCastColor;
@@ -45,7 +47,7 @@ export const CAREER_CAST: ReadonlyArray<CareerCastMember> = [
       'Quando você entra na arena eu já escolho outra mesa. Só quando valer troféu eu sento na sua.',
       'Se um dia eu parar de competir, este deck é seu. Não conte para ninguém.',
     ],
-    thanks: 'Isso vai direto para o deck.', afterWin: 'Boa. Na próxima eu começo jogando.', afterLoss: 'Faltou bloqueador no turno três. Você sabe disso.',
+    thanks: 'Isso vai direto para o deck.', afterWin: 'Boa. Na próxima eu começo jogando.', afterLoss: 'Faltou resposta no turno três. Você sabe disso.',
   },
   {
     id: 'career-cast-teodoro', name: 'Teodoro Vasc', role: 'Juiz aposentado', style: 'Controle', likes: 'U',
@@ -157,7 +159,7 @@ export const CAREER_CAST: ReadonlyArray<CareerCastMember> = [
       'Aprendi a reconhecer o seu passo. É mais leve quando você ganha.',
       'Se precisar de alguém olhando por você, é só levantar a cabeça.',
     ],
-    thanks: 'Vai para o ninho, no melhor lugar.', afterWin: 'Voou mais alto. Parabéns.', afterLoss: 'Faltou quem bloqueasse lá em cima.',
+    thanks: 'Vai para o ninho, no melhor lugar.', afterWin: 'Voou mais alto. Parabéns.', afterLoss: 'Daqui de cima eu já via como ia acabar.',
   },
   {
     id: 'career-cast-vesper', name: 'Vesper', role: 'Musicista da taverna', style: 'Mill', likes: 'B',
@@ -301,14 +303,17 @@ export function getCareerGiftOptions(save: CareerSave, member: CareerCastMember)
 export function getCareerCastOpponent(save: CareerSave, castId: string): CareerOpponentDef | undefined {
   const member = getCareerCastMember(castId);
   if (!member) return undefined;
+  // The same deck they bring to the season.
+  const deck = getCareerSeasonDeck(castId, getCareerSeason(save).index, save.formatId)!;
   const level = 1 + getCareerLeague(save).index * 0.7 + getCareerHearts(save, castId) * 0.3 + getCareerHardness(save).shift * 0.7;
   return {
     id: member.id,
     name: member.name,
-    title: `${member.role} · ${member.style}`,
-    style: member.style,
+    title: `${deck.name} · ${deck.style}`,
+    style: deck.style,
+    colors: deck.colors,
     difficulty: Math.max(1, Math.min(5, Math.round(level))),
-    seed: 7001 + CAREER_CAST.indexOf(member) * 6133,
+    seed: deck.seed,
   };
 }
 

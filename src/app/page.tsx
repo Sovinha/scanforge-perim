@@ -91,13 +91,13 @@ export default function DashboardPage() {
   useEffect(() => {
     void Promise.all([
       import('@/engine/career/careerStorage'),
-      import('@/engine/career/careerLogic'),
+      import('@/engine/career/careerRanking'),
       import('@/engine/career/careerProgress'),
-    ]).then(([storage, logic, progress]) => {
+    ]).then(([storage, ranking, progress]) => {
       const save = storage.loadCareerSave();
       if (!save) return;
       const league = progress.getCareerLeague(save);
-      setCareer({ place: logic.getCareerSeasonView(save).place, gold: save.gold, league: league.index, leagueName: league.name });
+      setCareer({ place: ranking.getCareerSeasonView(save).place, gold: save.gold, league: league.index, leagueName: league.name });
     });
   }, []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

@@ -1,20 +1,16 @@
 import { getCareerHardness } from './careerCalendar';
 import type { CareerOpponentDef } from './careerOpponents';
 import { getCareerLeague } from './careerProgress';
+import { getCareerSeason } from './careerRanking';
+import { getCareerSeasonDeck } from './careerRoster';
 import { getCareerDeckPower } from './careerSeason';
-import type { CareerBasicDeckId, CareerSave } from './careerTypes';
+import type { CareerSave } from './careerTypes';
 
-// One rival for the whole career. The deck follows the strength of the player's own.
+// One rival for the whole career. The deck changes with the season and follows the strength of the player's own.
 
 export const CAREER_NEMESIS_NAME = 'Kaelen, o Fúria';
 export const CAREER_NEMESIS_ID = 'career-rival-0';
 
-/** Picked to be an uncomfortable match for the deck the player started with. */
-const NEMESIS_STYLE: Record<CareerBasicDeckId, string> = {
-  AGGRO: 'Midrange',
-  MIDRANGE: 'Voadores',
-  CONTROL: 'Aggro',
-};
 
 export interface CareerNemesis {
   opponent: CareerOpponentDef;
@@ -27,7 +23,8 @@ export interface CareerNemesis {
 
 export function getCareerNemesis(save: CareerSave): CareerNemesis {
   const { wins, losses } = save.nemesis ?? { wins: 0, losses: 0 };
-  const style = NEMESIS_STYLE[save.basicDeckId];
+  // The deck of the season; the strength is his own.
+  const deck = getCareerSeasonDeck(CAREER_NEMESIS_ID, getCareerSeason(save).index, save.formatId)!;
   const mine = getCareerDeckPower(save);
   // Every defeat makes him train harder; hardness and league set the ceiling.
   const training = Math.min(8, wins) + getCareerLeague(save).index * 2 + getCareerHardness(save).shift * 5;
@@ -49,7 +46,7 @@ export function getCareerNemesis(save: CareerSave): CareerNemesis {
               ? 'De novo? Admiro a coragem.'
               : 'Quando quiser a revanche, sabe onde me achar.';
   return {
-    opponent: { id: CAREER_NEMESIS_ID, name: CAREER_NEMESIS_NAME, title: `Seu rival · ${style}`, style, difficulty: level, seed: 90210, power },
+    opponent: { id: CAREER_NEMESIS_ID, name: CAREER_NEMESIS_NAME, title: `${deck.name} · ${deck.style}`, style: deck.style, colors: deck.colors, difficulty: level, seed: deck.seed, power },
     wins,
     losses,
     stage,

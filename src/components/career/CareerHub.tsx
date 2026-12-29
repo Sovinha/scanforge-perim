@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, ChevronDown, ChevronUp, Gift, Lock, Target, Users } from 'lucide-react';
+import { Check, Gift, Lock, Target, Users } from 'lucide-react';
 import {
   CAREER_DAILY_WIN_BONUS,
   CAREER_FANS_BONUS,
@@ -9,8 +9,6 @@ import {
   type CareerAdviceAction,
   type CareerSponsorId,
   CAREER_LEAGUES,
-  CAREER_SEASON_PRIZES,
-  CAREER_SEASON_ROUNDS,
   getCareerToday,
   getCareerEventLock,
   getCareerEventOpponent,
@@ -19,8 +17,6 @@ import {
   getCareerLevel,
   getCareerLevelReward,
   getCareerNemesis,
-  isCareerSeasonFinale,
-  getCareerSeasonView,
   getCareerWeekendEvent,
   MISSION_XP,
   type CareerEventDef,
@@ -34,6 +30,7 @@ import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { AdviceBoard } from './AdviceBoard';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
+import { RoundPoster, SeasonLadder } from './CareerRanking';
 import { WeeklyBoard } from './WeeklyBoard';
 import { NextWinBonus, TowerPoster } from './TowerPoster';
 import { PvpPoster } from './PvpPoster';
@@ -49,6 +46,7 @@ interface CareerHubProps {
   onClaimDailyBonus: () => void;
   onSignSponsor: (id: CareerSponsorId) => void;
   onOpenRecaps: () => void;
+  onOpenTable: () => void;
   onOpenTower: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
@@ -157,9 +155,7 @@ export function BossPoster({ save, event, onStart }: { save: CareerSave; event: 
           </h3>
           <p className="mt-1 text-sm leading-snug text-slate-200 [text-shadow:0_1px_6px_#000]">
             {lock ??
-              (isCareerSeasonFinale(save)
-                ? 'Último duelo da temporada: a decisão vale 5 pontos e um booster.'
-                : 'Um duelo por semana. Vencer vale 5 pontos na temporada e um booster.')}
+              'Um duelo por semana, fora da tabela. Vencer vale Gold e um booster.'}
           </p>
           <p className="mt-2 text-[15px] italic leading-snug text-[#fbeecb] [text-shadow:0_1px_6px_#000]">“{nemesis.line}”</p>
           <p className="mt-1 text-[13px] text-slate-300 [text-shadow:0_1px_6px_#000]">{nemesis.stage}. O deck dele melhora junto com o seu.</p>
@@ -177,48 +173,6 @@ export function BossPoster({ save, event, onStart }: { save: CareerSave; event: 
         )}
       </div>
     </article>
-  );
-}
-
-function SeasonLadder({ save, onOpenRecaps }: { save: CareerSave; onOpenRecaps: () => void }) {
-  const season = getCareerSeasonView(save);
-  const league = getCareerLeague(save);
-  const left = CAREER_SEASON_ROUNDS - season.round;
-  return (
-    <section className={PANEL}>
-      <SectionTitle aside={left === 1 ? 'Último duelo' : `Faltam ${left} duelos`}>Temporada {season.index}</SectionTitle>
-      <ol className="space-y-1">
-        {season.standings.map((row, i) => {
-          const promoted = i < 2 && league.index < CAREER_LEAGUES.length - 1;
-          const relegated = i === season.standings.length - 1 && league.index > 0;
-          return (
-            <li
-              key={row.name}
-              className={`flex items-center gap-3 rounded-lg px-3 py-2 ${
-                row.isPlayer ? 'bg-[#c99a45]/20 text-white' : 'text-slate-300'
-              }`}
-            >
-              <span className="w-4 font-display text-base font-bold tabular-nums text-slate-400">{i + 1}</span>
-              <span className={`min-w-0 flex-1 truncate text-sm ${row.isPlayer ? 'font-bold' : ''}`}>{row.name}</span>
-              {promoted && <ChevronUp className="h-4 w-4 text-emerald-400" aria-label="Sobe de liga" />}
-              {relegated && <ChevronDown className="h-4 w-4 text-rose-400" aria-label="Cai de liga" />}
-              <span className="text-[13px]">
-                <RewardChips reward={CAREER_SEASON_PRIZES[i]} className="opacity-90" />
-              </span>
-              <span className="w-8 text-right font-display text-base font-bold tabular-nums">{row.points}</span>
-            </li>
-          );
-        })}
-      </ol>
-      <p className="mt-3 text-[13px] leading-snug text-slate-400">
-        Vitória vale 3 pontos. Os dois primeiros sobem de liga, onde prêmios, taxas e rivais crescem.
-      </p>
-      {(save.recaps?.length ?? 0) > 0 && (
-        <button type="button" onClick={onOpenRecaps} className="mt-2 min-h-10 text-sm font-semibold text-[#f2cf84] underline-offset-4 hover:underline">
-          Ver temporadas anteriores
-        </button>
-      )}
-    </section>
   );
 }
 
@@ -348,7 +302,7 @@ function Fans({ save }: { save: CareerSave }) {
   );
 }
 
-export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
+export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTable, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerToday(save);
@@ -396,6 +350,9 @@ export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaim
             </article>
           ) : (
             <div className="stagger grid gap-3.5 sm:grid-cols-2 2xl:grid-cols-4">
+              <div className="order-first sm:col-span-2 2xl:col-span-4">
+                <RoundPoster save={save} onStart={onStartEvent} onOpenTable={onOpenTable} />
+              </div>
               <div className="sm:col-span-2">
                 <CupPoster save={save} onStart={onStartEvent} />
               </div>
@@ -425,7 +382,7 @@ export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaim
 
       <aside className="space-y-4">
         <OccasionPanel save={save} onClaim={onClaimOccasion} onPrize={onClaimOccasionPrize} />
-        <SeasonLadder save={save} onOpenRecaps={onOpenRecaps} />
+        <SeasonLadder save={save} onOpenTable={onOpenTable} onOpenRecaps={onOpenRecaps} />
         <SeasonGoals save={save} />
         <Missions save={save} onClaim={onClaimMission} onBonus={onClaimDailyBonus} />
         <WeeklyBoard save={save} onClaim={onClaimWeekly} onBonus={onClaimWeeklyBonus} onSwap={onSwapWeekly} />

@@ -84,7 +84,6 @@ import { resolveCareerMatch } from '@/engine/career/careerLogic';
 import { loadCareerSave, saveCareerSave } from '@/engine/career/careerStorage';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { buildCareerOpponentDeck, getCareerAiProfile, getCareerTableMates } from '@/engine/career/careerOpponents';
-import { getStoryChapterEditionName } from '@/engine/career/careerStory';
 import { getCareerPartner } from '@/engine/career/careerCast';
 import { CareerResultPanel } from '@/components/career/CareerResultPanel';
 import { DuelResult } from '@/components/duel/DuelResult';
@@ -2161,7 +2160,7 @@ export function DuelBoard() {
       const res = recordStoryVictory(arena.storyChapterId);
       const card = res.rewardScan && CARDS_BY_ID.get(res.rewardScan.cardId)?.name;
       if (card) got.push(`${card} entrou na sua coleção`);
-      if (res.firstTime) got.push(`Vale 1 booster de ${getStoryChapterEditionName(arena.storyChapterId)} na carreira`);
+      if (res.firstTime) got.push('Vale 1 booster na carreira');
     } else {
       const res = recordDuelVictory(
         arena.primaryOpponent.id,

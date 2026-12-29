@@ -16,7 +16,8 @@ export type CareerEventType =
   | 'STORY_BOSS'
   | 'RIFT'
   | 'WEEKEND'
-  | 'PVP';
+  | 'PVP'
+  | 'ROUND';
 
 export type CareerPeriod = 'MORNING' | 'AFTERNOON' | 'NIGHT';
 export type CareerHardness = 'EASY' | 'NORMAL' | 'HARD' | 'LEGEND';
@@ -136,8 +137,23 @@ export interface CareerClub {
   start: { power: number; gold: number; cards: number };
 }
 
+/** Season of 50 days against twenty NPCs. Everything else about the table is worked out from this. */
+export interface CareerSeason {
+  index: number;
+  /** First day, in the calendar of the career. */
+  startedOn: string;
+  /** Duels the player already played: NPC id and whether it was won. */
+  results: Record<string, boolean>;
+}
+
 export interface CareerSeasonRecap {
   index: number;
+  /** From the short seasons of twelve duels. */
+  old?: boolean;
+  /** Too few duels played: the season paid nothing. */
+  absent?: boolean;
+  /** The first three, from the champion. */
+  podium?: Array<{ name: string; wins: number; losses: number }>;
   place: number;
   leagueBefore: number;
   leagueAfter: number;
@@ -383,15 +399,7 @@ export interface CareerSave {
   freeBoosterCredits?: number;
   /** Bonus gold applied to the NEXT win (from pre-match events). */
   bonusNextWinGold?: number;
-  /** Season of CAREER_SEASON_ROUNDS duels against simulated rivals. */
-  season?: {
-    index: number;
-    /** Duels already played this season. */
-    round?: number;
-    points?: number;
-    rivals: Array<{ name: string; points: number }>;
-    rivalWins: number;
-  };
+  season?: CareerSeason;
   /** Board of goals of the week. */
   weekly?: CareerWeekly;
   weekend?: CareerWeekendRun;
@@ -519,21 +527,14 @@ export interface CareerMatchResolveResult {
   postMatchEvent?: CareerPostMatchEvent;
   xpGained?: number;
   xpBefore?: number;
-  /** Set when this duel closed the season. */
-  seasonResult?: {
-    index: number;
-    place: number;
-    leagueBefore: number;
-    leagueAfter: number;
-    gold: number;
-    boosters: number;
-  };
   /** Weekly goals ready to collect because of this duel. */
   weeklyCompleted?: string[];
   /** Same, for the goals of the event on the calendar. */
   occasionCompleted?: string[];
   /** The weekend tournament after this duel, with the prize when it ended. */
   weekend?: { wins: number; losses: number; prize?: { gold: number; boosters: number } };
+  /** Place in the season table before and after a duel that counts for it. */
+  round?: { before: number; after: number };
   /** What the opponent says after the duel. */
   farewell?: { id: string; name: string; text: string };
   /** Floor of the tower beaten by this duel, and the bonus it left. */
