@@ -44,6 +44,48 @@ const MAX_RESOLVE_ROUNDS = 5;
 
 const keyOf = (name: string) => name.trim().toLowerCase();
 
+/** Cards already asked for in this visit, by name; null when nobody knows the card. */
+const asked = new Map<string, DynamicMtgCardRecord | null>();
+const ASK_AT_ONCE = 90;
+
+/** Rules and pictures of these cards. Null when the server did not answer. */
+async function askCards(names: string[]): Promise<Array<DynamicMtgCardRecord | null> | null> {
+  const missing = [...new Set(names)].filter((name) => !asked.has(keyOf(name)));
+  if (asked.size > 3000) asked.clear();
+  for (let i = 0; i < missing.length; i += ASK_AT_ONCE) {
+    const batch = missing.slice(i, i + ASK_AT_ONCE);
+    try {
+      const res = await fetch('/api/scryfall-resolve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ names: batch }),
+      });
+      if (!res.ok) return null;
+      const json = (await res.json()) as { resolved?: DynamicMtgCardRecord[]; failed?: string[] };
+      const byName = new Map<string, DynamicMtgCardRecord>();
+      for (const rec of json.resolved ?? []) {
+        for (const alias of [rec.exactName, rec.card.name, ...(rec.aliases ?? [])]) byName.set(keyOf(alias), rec);
+      }
+      const failed = new Set(json.failed);
+      for (const name of batch) if (!failed.has(name)) asked.set(keyOf(name), byName.get(keyOf(name)) ?? byName.get(keyOf(name.split('//')[0])) ?? null);
+    } catch {
+      return null;
+    }
+  }
+  // A card nobody answered about is not a card that does not exist.
+  if (names.some((name) => !asked.has(keyOf(name)))) return null;
+  return names.map((name) => asked.get(keyOf(name)) ?? null);
+}
+
+/** Fetches a whole edition in a few requests, for whoever is about to open many packs of it. */
+export async function warmEditionCards(setCode: string): Promise<void> {
+  const entry = getCareerEdition(setCode);
+  if (!entry) return;
+  const { cards, source } = await loadSetCards(entry.code, { maxPages: 6 });
+  if (source === 'LOCAL_FALLBACK') return;
+  await askCards(cards.filter((c) => !(c.localCardId && CARDS_BY_ID.has(c.localCardId)) && !resolveDynamicAliasCard(c.name)).map((c) => c.name));
+}
+
 function isPlayable(cardId: string, formatId: MtgFormatId | null): boolean {
   const card = CARDS_BY_ID.get(cardId);
   if (!card || (formatId && !isCardLegalInFormat(cardId, formatId))) return false;
@@ -114,34 +156,15 @@ async function rollEditionPack(
   };
 
   const resolveNames = async (names: string[]): Promise<boolean> => {
-    try {
-      const res = await fetch('/api/scryfall-resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ names }),
-      });
-      if (!res.ok) return false;
-      const json = (await res.json()) as { resolved?: DynamicMtgCardRecord[] };
-      const records = json.resolved ?? [];
-      registerDynamicCards(records, false);
-      const byName = new Map<string, DynamicMtgCardRecord>();
-      for (const rec of records) {
-        for (const alias of [rec.exactName, rec.card.name, ...(rec.aliases ?? [])]) {
-          byName.set(keyOf(alias), rec);
-        }
-      }
-      for (const name of names) {
-        const rec = byName.get(keyOf(name)) ?? byName.get(keyOf(name.split('//')[0]));
-        if (rec) downloaded.set(rec.card.id, rec);
-        known.set(
-          keyOf(name),
-          rec && isPlayable(rec.card.id, legalIn) ? rec.card.id : null
-        );
-      }
-      return true;
-    } catch {
-      return false;
-    }
+    const records = await askCards(names);
+    if (!records) return false;
+    registerDynamicCards(records.filter((r): r is DynamicMtgCardRecord => Boolean(r)), false);
+    names.forEach((name, i) => {
+      const rec = records[i];
+      if (rec) downloaded.set(rec.card.id, rec);
+      known.set(keyOf(name), rec && isPlayable(rec.card.id, legalIn) ? rec.card.id : null);
+    });
+    return true;
   };
 
   for (let round = 0; round < MAX_RESOLVE_ROUNDS; round += 1) {

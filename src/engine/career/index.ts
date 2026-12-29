@@ -17,6 +17,7 @@ export * from './careerEvents';
 export * from './careerSeason';
 export * from './careerScout';
 export * from './careerMarket';
+export * from './careerAuction';
 export * from './careerLogic';
 export * from './careerAdvice';
 export * from './careerShop';

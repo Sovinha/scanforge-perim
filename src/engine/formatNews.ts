@@ -120,6 +120,7 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: 'Leilão de fim de semana', text: 'De sexta a domingo, dispute cartas e lotes de 10 a 50 boosters com Kaelen e os moradores da cidade. Boosters guardados podem ser abertos de dez em dez.', href: '/career?tab=cards', linkLabel: 'Ver o leilão' },
   { date: '2026-12-29', title: 'Mercado que conhece o seu deck', text: 'As ofertas da carreira trazem cartas que melhoram o seu deck, com oferta do dia, lista de desejos e venda das repetidas de uma vez.', href: '/career?tab=cards', linkLabel: 'Ver o mercado' },
   { date: '2026-12-29', title: 'O que fazer agora', text: 'A Temporada mostra as três melhores ações do momento e coleta todos os prêmios com um botão. Quem guarda Gold ganha um bônus no fim.', href: '/career?tab=circuit', linkLabel: 'Ver a temporada' },
   { date: '2026-12-29', title: 'Torneio de fim de semana e eventos', text: 'De sexta a domingo há torneio na carreira. Durante o ano, 12 eventos com data dão troféus.', href: '/career?tab=circuit', linkLabel: 'Ver os eventos' },

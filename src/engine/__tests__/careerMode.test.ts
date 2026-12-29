@@ -1,3 +1,4 @@
+import { isStandardSet } from '../banlist';
 import {
   applyCareerBooster,
   applyCareerPullToCollection,
@@ -141,6 +142,13 @@ import {
   getCareerSavingsBonus,
   getCareerAdvice,
   collectCareerPrizes,
+  AUCTION_PLAYER,
+  bidAuction,
+  getAuctionLot,
+  getAuctionNextBid,
+  getAuctionShopPrice,
+  leaveAuctionLot,
+  openAuctionLot,
 } from '../career';
 import { applyDeckSwap, autoBuildDeck, getCardPower, getDeckShape, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
 import type { CatalogCardView } from '../fullCatalog';
@@ -1895,11 +1903,18 @@ console.log('\n[17] Vitrine, desejos, poupança e conselhos');
     'oferta do dia: 30% mais barata, uma cópia, fora da vitrine',
     deal.price === Math.round(deal.fullPrice! * 0.7) && dealt.gold === base.gold - deal.price && !buyCareerMarketOffer(dealt, deal.offerId).ok && !shelf.some((o) => o.cardId === deal.cardId)
   );
+  // Um morador pode levar no máximo uma cópia por dia; cartas e preços ficam.
+  const names = (s: CareerSave) => getCareerMarketOffers(s).map((o) => `${o.offerId}:${o.price}`).join();
+  const stockLost = (s: CareerSave) => (names(s) !== names(base) ? 99 : getCareerMarketOffers(base).reduce((n, o) => n + o.stock, 0) - getCareerMarketOffers(s).reduce((n, o) => n + o.stock, 0));
+  const market = Array.from({ length: 60 }, (_, i) => createCareerSave({ formatId: 'LEGACY', basicDeckId: 'AGGRO', seed: i * 7919 + 3, now: noon }));
+  const shopped = market.map((s) => refreshCareerWeek(s, at('2027-03-03T15:00:00Z')));
+  const buyers = shopped.filter((s) => getCareerMarketOffers(s).some((o) => o.takenBy)).length;
+  check('moradores compram no mercado em cerca de metade dos dias, uma vez por dia', buyers > market.length * 0.3 && buyers < market.length * 0.7 && shopped.every((s) => refreshCareerWeek(s, at('2027-03-03T18:00:00Z')).market === s.market));
   const lateNight = refreshCareerWeek(dealt, at('2027-03-03T02:59:00Z'));
   const nextDay = refreshCareerWeek(dealt, at('2027-03-03T03:01:00Z'));
   check(
     'a oferta do dia vira à meia-noite de Brasília, sem mexer na vitrine nem ser trocada por Gold',
-    getCareerDailyDeal(lateNight)?.stock === 0 && getCareerDailyDeal(nextDay)?.offerId !== deal.offerId && getCareerDailyDeal(nextDay)?.stock === 1 && ids(nextDay) === ids(base) &&
+    getCareerDailyDeal(lateNight)?.stock === 0 && getCareerDailyDeal(nextDay)?.offerId !== deal.offerId && getCareerDailyDeal(nextDay)?.stock === 1 && stockLost(nextDay) <= 1 &&
       getCareerDailyDeal(refreshCareerMarket(dealt).save!)?.stock === 0
   );
   const old = JSON.parse(JSON.stringify(base));
@@ -1997,6 +2012,100 @@ console.log('\n[17] Vitrine, desejos, poupança e conselhos');
     getCareerAdvice(due)[0].id === 'collect' && all.gold >= due.gold + owed && (all.freeBoosterCredits ?? 0) >= 3 && all.daily!.bonusClaimed === true && all.weekly!.bonusClaimed === true && collectCareerPrizes(all, noon) === all &&
       getCareerAdvice(all).every((a) => a.id !== 'collect')
   );
+}
+
+console.log('\n[18] Leilão de fim de semana');
+{
+  const friday = new Date('2027-01-08T15:00:00Z');
+  const formats = ['STANDARD', 'PAUPER', 'COMMANDER', 'MODERN', 'LEGACY'] as const;
+  const rich = (seed: number, formatId: (typeof formats)[number] = 'LEGACY', gold = 99_999): CareerSave => ({ ...createCareerSave({ formatId, basicDeckId: 'AGGRO', seed: seed * 7919, now: friday }), gold });
+  const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
+  const careers = formats.flatMap((f) => [1, 2, 3, 4, 5, 6].map((n) => rich(n, f)));
+
+  check('abre na sexta com seis lotes, três deles de 10 a 50 boosters', careers.every((s) => {
+    const packs = s.auction!.lots.filter((l) => l.setCode);
+    return s.auction!.lots.length === 6 && packs.length === 3 && packs[0].qty === 10 && packs.every((l) => l.qty >= 10 && l.qty <= 50) && new Set(packs.map((l) => l.setCode)).size === 3;
+  }));
+  check('no Padrão, só edições do Padrão quando não há álbum em andamento', careers.filter((s) => s.formatId === 'STANDARD').every((s) => s.auction!.lots.every((l) => !l.setCode || isStandardSet(l.setCode))));
+  const started = rich(3, 'STANDARD');
+  const page = refreshCareerWeek({ ...started, auction: undefined, album: { mh2: Array.from({ length: 60 }, (_, i) => `x${i}`) } }, friday);
+  check('um dos lotes completa a página do álbum que está mais adiantada', page.auction!.lots.some((l) => l.setCode === 'mh2'));
+  check('fecha na segunda e some fora do fim de semana', refreshCareerWeek(careers[0], new Date('2027-01-11T15:00:00Z')).auction === undefined && createCareerSave({ formatId: 'LEGACY', basicDeckId: 'AGGRO', seed: 5, now: new Date('2027-01-06T15:00:00Z') }).auction === undefined);
+
+  // Os rivais não olham para o jogador
+  const limits = (s: CareerSave) => JSON.stringify(getAuctionLot(openAuctionLot(s))!.bidders);
+  check('limite dos rivais não depende do Gold nem da coleção do jogador', careers.every((s) => limits(s) === limits({ ...s, gold: 0, collection: {}, wins: 90, league: 5 })));
+
+  /** Plays the whole weekend paying up to a share of the shop price. */
+  const play = (start: CareerSave, share: number) => {
+    let s = start;
+    let fair = true;
+    const won: Array<{ kind: string; qty: number; ratio: number }> = [];
+    const lost: number[] = [];
+    while (getAuctionLot(s)) {
+      const { id } = getAuctionLot(s)!;
+      s = reload(openAuctionLot(s));
+      for (let guard = 0; guard < 300; guard += 1) {
+        const lot = s.auction!.lots.find((l) => l.id === id)!;
+        if (lot.status === 'DONE') break;
+        const next = getAuctionNextBid(lot);
+        const goldBefore = s.gold;
+        const res = next <= getAuctionShopPrice(lot) * share ? bidAuction(s, next) : null;
+        s = res?.ok ? res.save : leaveAuctionLot(s);
+        const after = s.auction!.lots.find((l) => l.id === id)!;
+        if (after.status !== 'DONE') fair &&= s.gold === goldBefore;
+        else if (after.leader === AUCTION_PLAYER) fair &&= s.gold === goldBefore - after.price;
+        else fair &&= s.gold === goldBefore;
+      }
+      const lot = s.auction!.lots.find((l) => l.id === id)!;
+      const limitOf = new Map(lot.bidders.map((b) => [b.id, b.limit]));
+      fair &&= lot.status === 'DONE' && lot.log.every((b, i) => (b.who === AUCTION_PLAYER || b.amount <= limitOf.get(b.who)!) && (i === 0 || b.amount > lot.log[i - 1].amount));
+      fair &&= lot.bidders.every((b) => b.limit <= b.purse);
+      // Whoever wins had to beat every other limit.
+      fair &&= !lot.leader || lot.bidders.every((b) => b.id === lot.leader || b.limit < getAuctionNextBid(lot));
+      const ratio = lot.price / getAuctionShopPrice(lot);
+      if (lot.leader === AUCTION_PLAYER) won.push({ kind: lot.setCode ? 'pack' : 'card', qty: lot.qty, ratio });
+      else if (lot.setCode) lost.push(ratio);
+    }
+    return { save: s, won, lost, fair };
+  };
+  const eager = careers.map((s) => play(s, 2));
+  const modest = careers.map((s) => play(s, 0.5));
+  check('ninguém passa do próprio limite, e só quem vence paga, uma vez', [...eager, ...modest].every((r) => r.fair));
+  check('quem cobre tudo leva todos os lotes', eager.every((r) => r.won.length === 6 && r.won.length === r.save.auction!.lots.length));
+  const packs = eager.flatMap((r) => r.won.filter((w) => w.kind === 'pack').map((w) => w.ratio));
+  const avg = packs.reduce((n, r) => n + r, 0) / packs.length;
+  const half = modest.flatMap((r) => r.won.filter((w) => w.kind === 'pack')).length / (careers.length * 3);
+  console.log(`    boosters saem por ${Math.round(avg * 100)}% da loja (de ${Math.round(Math.min(...packs) * 100)} a ${Math.round(Math.max(...packs) * 100)}%); parando na metade do preço, ganha ${Math.round(half * 100)}% dos lotes`);
+  check('comprar no lote sai mais barato que na loja, e a disputa existe', packs.every((r) => r < 0.72) && avg > 0.42 && half > 0.2 && half < 0.8);
+  check('os boosters e as cartas ganhos entram na conta', eager.every((r) => {
+    const lots = r.save.auction!.lots;
+    return lots.every((l) => (l.setCode ? r.save.editionBoosterCredits![l.setCode] === l.qty : r.save.collection[l.cardId!] >= 1)) && r.save.gold === 99_999 - lots.reduce((n, l) => n + l.price, 0);
+  }));
+  check('rival que compra fica com menos Gold para os próximos lotes', modest.every((r, i) => {
+    const spent = r.save.auction!.lots.filter((l) => l.leader && l.leader !== AUCTION_PLAYER).reduce((n, l) => n + l.price, 0);
+    const sum = (a: CareerSave) => Object.values(a.auction!.purses).reduce((n, g) => n + g, 0);
+    return sum(careers[i]) - sum(r.save) === spent;
+  }));
+
+  // Vender o que sai do lote nunca paga o lote
+  const resale = { COMMON: 1, UNCOMMON: 3, RARE: 12, MYTHIC: 30 };
+  const losing = careers.every((s) => s.auction!.lots.filter((l) => l.setCode).every((l) => {
+    const profile = getEditionBoosterProfile(getCareerEdition(l.setCode!)!);
+    const rare = resale.RARE + (resale.MYTHIC - resale.RARE) * profile.mythicChance;
+    const any = 0.58 * resale.COMMON + 0.28 * resale.UNCOMMON + 0.14 * rare;
+    const worth = profile.slots.reduce((n, { slot, count }) => n + count * (slot === 'COMMON' ? 1 : slot === 'UNCOMMON' ? 3 : slot === 'RARE' ? rare : any), 0);
+    return worth * l.qty < l.start;
+  }));
+  check('vender as cartas nunca paga o lance mínimo', losing);
+
+  const poor = openAuctionLot(rich(2, 'LEGACY', 0));
+  check('sem Gold não dá para dar lance, e o save fica igual', !bidAuction(poor, getAuctionNextBid(getAuctionLot(poor)!)).ok && bidAuction(poor, 1).save === poor && openAuctionLot(poor) === poor);
+  const live = openAuctionLot(careers[4]);
+  check('recarregar no meio do lote não muda nada', JSON.stringify(reload(refreshCareerWeek(reload(live), friday)).auction) === JSON.stringify(live.auction));
+  const cardLot = getAuctionLot(live)!;
+  check('carta com todas as cópias não aceita lance', Boolean(cardLot.cardId) && !bidAuction({ ...live, collection: { ...live.collection, [cardLot.cardId!]: 4 } }, getAuctionNextBid(cardLot)).ok);
+  check('save estragado perde só o leilão', normalizeCareerSave({ ...live, auction: { key: 'x', purses: {}, lots: [{ id: 1 }] } })?.auction === undefined);
 }
 
 if (failures > 0) {

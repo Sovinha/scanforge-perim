@@ -11,7 +11,7 @@ import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast'
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
 import { CAREER_WISH_MAX } from './careerMarket';
-import type { CareerClub, CareerMarketStock, CareerSave } from './careerTypes';
+import type { CareerAuction, CareerClub, CareerMarketStock, CareerSave } from './careerTypes';
 
 const VALID_ARENA_FORMATS: ReadonlyArray<ArenaFormat> = ['1V1', '2V2', 'FFA4'];
 
@@ -91,6 +91,22 @@ function sanitizeMarket({ market, scout }: Partial<CareerSave>): Pick<CareerSave
         ? { returnsAt: scout.returnsAt, seed: scout.seed, wish: stringList(scout.wish) }
         : undefined,
   };
+}
+
+/** A damaged auction is dropped: the weekend draws the same lots again. */
+function sanitizeAuction(raw: CareerAuction | undefined): CareerAuction | undefined {
+  const fine =
+    typeof raw?.key === 'string' &&
+    raw.purses &&
+    typeof raw.purses === 'object' &&
+    Array.isArray(raw.lots) &&
+    raw.lots.every(
+      (l) =>
+        l && typeof l.id === 'string' && (typeof l.cardId === 'string' || typeof l.setCode === 'string') &&
+        [l.qty, l.start, l.price].every((n) => Number.isFinite(n) && n > 0) &&
+        ['WAITING', 'LIVE', 'DONE'].includes(l.status) && Array.isArray(l.bidders) && Array.isArray(l.log)
+    );
+  return fine ? raw : undefined;
 }
 
 /** A damaged season sheet is dropped: a fresh one is built from the save. */
@@ -230,6 +246,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),
     ...sanitizeMarket(input),
+    auction: sanitizeAuction(input.auction),
     wishlist: stringList(input.wishlist).slice(0, CAREER_WISH_MAX),
     keep: [...new Set(stringList(input.keep))],
     storyClaimed: stringList(input.storyClaimed),

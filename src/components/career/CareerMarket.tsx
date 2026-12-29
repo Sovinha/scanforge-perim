@@ -34,6 +34,7 @@ import type { CardDef } from '@/engine/types';
 import { CardArt, CardInspector, cardTypeLine, ManaCost } from '@/components/deckbuilder/deckUi';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { GameButton } from '@/components/ui/GameControls';
+import { CareerAuction } from './CareerAuction';
 import { CareerDialog } from './CareerDialog';
 import { CareerWishlist } from './CareerWishlist';
 import { Gold, PANEL, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
@@ -42,6 +43,7 @@ interface CareerMarketProps {
   save: CareerSave;
   onSave: (next: CareerSave) => void;
   notify: (message: string) => void;
+  onOpenBoosters: () => void;
 }
 
 type MarketResult = { ok: boolean; save?: CareerSave; error?: string };
@@ -80,7 +82,7 @@ function OfferCard({ card, fit, onInspect, children }: { card: CardDef; fit?: Re
   );
 }
 
-export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
+export function CareerMarket({ save, onSave, notify, onOpenBoosters }: CareerMarketProps) {
   const [inspected, setInspected] = useState<CardDef | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const singles = useMemo(() => getCareerMarketOffers(save), [save]);
@@ -140,6 +142,8 @@ export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
         </div>
         <Gold value={save.gold} className="text-3xl" />
       </div>
+
+      <CareerAuction save={save} onSave={onSave} onInspect={setInspected} onOpenBoosters={onOpenBoosters} notify={notify} />
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {deal && dealCard && (
@@ -242,6 +246,7 @@ export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
                   <>
                     {fitOf(card)}
                     {offer.stock > 0 && <span className="mt-0.5 block text-slate-300">{offer.stock === 1 ? 'Última cópia' : `${offer.stock} cópias`}</span>}
+                    {offer.takenBy && <span className="mt-0.5 block text-slate-300">{offer.takenBy.split(' ')[0]} levou uma</span>}
                   </>
                 }
                 onInspect={() => setInspected(card)}

@@ -45,6 +45,7 @@ import {
   progressCareerMissions,
   refreshCareerDaily,
 } from './careerProgress';
+import { refreshCareerAuction } from './careerAuction';
 import { stockCareerMarket } from './careerMarket';
 import { getCareerCardPool } from './careerPool';
 import { CAREER_MYTHIC_PITY } from './careerShop';
@@ -306,7 +307,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     params.basicDeckId
   );
 
-  return stockCareerMarket(refreshCareerDated(withCareerClub({
+  return refreshCareerAuction(stockCareerMarket(refreshCareerDated(withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,
     createdAt: now.toISOString(),
     deckRules: CAREER_DECK_RULES,
@@ -352,7 +353,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     claimedAlbum: [],
     mythicPity: 0,
     recaps: [],
-  }), now));
+  }), now)), now);
 }
 
 /**
@@ -366,7 +367,7 @@ export function refreshCareerWeek(
   const currentWeek = getCareerWeekKey(now);
   const today = refreshCareerDated(withCareerClub(refreshCareerDaily(save, getCareerDayKey(now))), now);
   if (save.weekKey === currentWeek && save.events.length >= BASE_CAREER_EVENTS.length) {
-    return stockCareerMarket(refreshCareerWeekly(today, now));
+    return refreshCareerAuction(stockCareerMarket(refreshCareerWeekly(today, now)), now);
   }
   const { events, rngCursor } = generateCareerEvents(
     currentWeek,
@@ -374,7 +375,7 @@ export function refreshCareerWeek(
     save.rngCursor
   );
   const next: CareerSave = { ...today, weekKey: currentWeek, events, rngCursor };
-  return stockCareerMarket(refreshCareerWeekly(next, now));
+  return refreshCareerAuction(stockCareerMarket(refreshCareerWeekly(next, now)), now);
 }
 
 export function getCareerEventById(

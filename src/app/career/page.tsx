@@ -76,6 +76,8 @@ const CareerAchievements = dynamic(() => import('@/components/career/CareerAchie
 const CareerDeckbuilder = dynamic(() => import('@/components/career/CareerDeckbuilder').then((m) => m.CareerDeckbuilder), { loading: TabLoading });
 const CareerBoosterOpening = dynamic(() => import('@/components/career/CareerBoosterOpening').then((m) => m.CareerBoosterOpening));
 
+const CareerBulkOpening = dynamic(() => import('@/components/career/CareerBulkOpening').then((m) => m.CareerBulkOpening));
+
 const TABS = [
   { id: 'city', label: 'Cidade', icon: MapIcon },
   { id: 'circuit', label: 'Temporada', icon: Swords },
@@ -98,6 +100,7 @@ export default function CareerPage() {
   const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | null>(null);
   const [showIntro, setShowIntro] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
+  const [openingMany, setOpeningMany] = useState<string | null>(null);
   const [reward, setReward] = useState<{ title: string; reward: CareerReward } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [testMode, setTestMode] = useState(false);
@@ -194,6 +197,7 @@ export default function CareerPage() {
   const closeDialog = useCallback(() => setDialog(null), []);
   const closeIntro = useCallback(() => setShowIntro(false), []);
   const closeOpening = useCallback(() => setOpening(null), []);
+  const closeOpeningMany = useCallback(() => setOpeningMany(null), []);
 
   const handleStart = (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId, hardness: CareerHardness) => {
     persist(createCareerSave({ formatId, basicDeckId, hardness }));
@@ -256,7 +260,8 @@ export default function CareerPage() {
     city: countCareerWeeklyReady(save) + countCareerOccasionReady(save),
     market: getStoryBoosterClaims(save, storyDone).length,
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
-    cards: getCareerScoutWait(save) === 0 ? 1 : 0,
+    // The auction calls once per weekend, until its first lot opens.
+    cards: (getCareerScoutWait(save) === 0 ? 1 : 0) + (save.auction?.lots.every((l) => l.status === 'WAITING') ? 1 : 0),
     album: [...getCareerAlbum(save)].filter(([code, ids]) => getUnclaimedAlbumMilestones(save, code, ids.length).length > 0).length,
   };
 
@@ -280,7 +285,7 @@ export default function CareerPage() {
               {Boolean(badges[id]) && (
                 <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-rose-600 px-1 text-xs text-white">
                   {badges[id]}
-                  <span className="sr-only"> para coletar</span>
+                  <span className="sr-only"> para ver</span>
                 </span>
               )}
             </button>
@@ -352,8 +357,8 @@ export default function CareerPage() {
             onOpenDeck={() => setTab('deck')}
           />
         )}
-        {tab === 'market' && <CareerBoosters save={save} onSave={persist} onOpen={setOpening} notify={notify} />}
-        {tab === 'cards' && <CareerMarket save={save} onSave={persist} notify={notify} />}
+        {tab === 'market' && <CareerBoosters save={save} onSave={persist} onOpen={setOpening} onOpenMany={setOpeningMany} notify={notify} />}
+        {tab === 'cards' && <CareerMarket save={save} onSave={persist} notify={notify} onOpenBoosters={() => setTab('market')} />}
         {tab === 'album' && (
           <CareerAlbum save={save} onClaim={(code) => claim('Página do álbum premiada!', (s) => claimCareerAlbum(s, code))} onBrowseBoosters={() => setTab('market')} />
         )}
@@ -431,6 +436,7 @@ export default function CareerPage() {
         />
       )}
       {opening && <CareerBoosterOpening save={save} setCode={opening} onOpenPack={handleOpenPack} onClose={closeOpening} />}
+      {openingMany && <CareerBulkOpening save={save} setCode={openingMany} onOpenPack={handleOpenPack} onClose={closeOpeningMany} />}
       {reward && <CareerRewardPopup title={reward.title} reward={reward.reward} onDone={closeReward} />}
       {toast && (
         <div role="status" className="rise-in fixed inset-x-0 bottom-6 z-[75] mx-auto w-fit max-w-[90vw] rounded-lg bg-panel-2 px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#f2cf84]/50">

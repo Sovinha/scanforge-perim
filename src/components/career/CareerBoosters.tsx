@@ -25,6 +25,7 @@ import { playSfx } from '@/engine/sfx';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
 import { BoosterPack } from './BoosterPack';
+import { CAREER_BULK_SIZE } from './CareerBulkOpening';
 import { StoryExchange } from './StoryExchange';
 import { getEditionArtUrl } from './editionArt';
 import { Gold, PANEL, ProgressBar, SectionTitle } from './careerUi';
@@ -33,6 +34,7 @@ interface CareerBoostersProps {
   save: CareerSave;
   onSave: (next: CareerSave) => void;
   onOpen: (setCode: string) => void;
+  onOpenMany: (setCode: string) => void;
   notify: (message: string) => void;
 }
 
@@ -124,7 +126,7 @@ function EditionDetail({ save, entry, onOpen }: { save: CareerSave; entry: SetIn
   );
 }
 
-export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersProps) {
+export function CareerBoosters({ save, onSave, onOpen, onOpenMany, notify }: CareerBoostersProps) {
   const [selected, setSelected] = useState<SetIndexEntry>(() => getCareerEdition('fdn') ?? EDITIONS[0]);
   const [kind, setKind] = useState<EditionBoosterKind | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
@@ -182,12 +184,19 @@ export function CareerBoosters({ save, onSave, onOpen, notify }: CareerBoostersP
           <SectionTitle>Prontos para abrir</SectionTitle>
           <div className="flex flex-wrap gap-4">
             {waiting.map(({ entry, qty }) => (
-              <button key={entry.code} type="button" onClick={() => onOpen(entry.code)} className="group w-32 text-left">
+              <div key={entry.code} className="w-32">
+              <button type="button" onClick={() => onOpen(entry.code)} className="group w-full text-left">
                 <BoosterPack entry={entry} className="transition-transform group-hover:-translate-y-1.5" />
                 <span className="mt-2 block text-sm font-semibold text-sky-200">
                   {qty > 1 ? `Abrir (${qty})` : 'Abrir'}
                 </span>
               </button>
+              {qty > 2 && (
+                <GameButton size="sm" variant="primary" className="mt-2 w-full" disabled={Boolean(save.pendingMatch)} onClick={() => onOpenMany(entry.code)}>
+                  Abrir {Math.min(CAREER_BULK_SIZE, qty)} juntos
+                </GameButton>
+              )}
+              </div>
             ))}
           </div>
         </section>

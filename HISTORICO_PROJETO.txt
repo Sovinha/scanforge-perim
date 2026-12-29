@@ -385,3 +385,12 @@ npm run build        # Gera o build otimizado de produção
 - A copia fica em .art (ou SCANFORGE_ART_DIR), fora da pasta das contas. base/ = as 1366 imagens do site, nunca apagadas; extra/ = cartas importadas ou de boosters, limite de 3 GB (SCANFORGE_ART_MAX_MB), saem as mais antigas.
 - Encher ou completar a copia: npx tsx scripts/seed-art.ts (pode parar e repetir). Rodar de novo quando o site ganhar cartas ou artes novas.
 - /art/ so aceita endereco de imagem de carta. Testes: test:art.
+
+[CARREIRA] LEILAO DE FIM DE SEMANA E BOOSTERS DE DEZ EM DEZ (29/12/2026)
+- De sexta a domingo, no Mercado: seis lotes em ordem, tres cartas (raras ou miticas) e tres pilhas de boosters (10, 20 ou 30, 40 ou 50) da mesma edicao. Um dos lotes completa a pagina do album mais adiantada.
+- Disputa justa: o limite de cada rival sai quando o lote abre, do bolso e do gosto dele, sem olhar o Gold, a colecao ou os lances do jogador. Os limites aparecem no fim. Rival que compra fica com menos Gold.
+- Lance minimo de boosters: 40% da loja, acima do que as cartas rendem na venda. Quem mudar esse valor precisa manter o teste "vender as cartas nunca paga o lance minimo".
+- Boosters guardados abrem de dez em dez, com resumo das cartas novas (CareerBulkOpening.tsx).
+- Moradores compram no mercado: em metade dos dias, uma copia some da vitrine, com o nome de quem levou.
+- Motor em careerAuction.ts; testes na secao 18 de test:career.
+- Consulta de cartas ao Scryfall: nomes duplos vao pelo primeiro nome e pedidos recusados sao repetidos; antes essas cartas sumiam dos boosters em silencio.

@@ -8,6 +8,7 @@ import { getCareerCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
 import { getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditions';
+import { CAREER_CAST } from './careerCast';
 import type { CareerMarketStock, CareerSave } from './careerTypes';
 
 export const CAREER_MARKET_OFFER_COUNT = 6;
@@ -35,6 +36,7 @@ export interface CareerMarketOffer {
   rarity: CardTierCap;
   price: number;
   stock: number;
+  takenBy?: string;
   /** Price without the discount, on the card of the day. */
   fullPrice?: number;
 }
@@ -98,6 +100,16 @@ function drawDaily(save: CareerSave, pool: ReadonlyArray<CardDef>, key: string, 
   return { key, cardId: card.id, fullPrice, price: Math.round(fullPrice * (1 - CAREER_DAILY_DISCOUNT)), stock: 1 };
 }
 
+/** Other people shop here too: on half of the days one of them takes a copy home. */
+function rivalShopping(save: CareerSave, offers: CareerMarketStock[], day: string): CareerMarketStock[] {
+  const seed = (save.rngSeed ^ hashString(`${day}:rival`)) >>> 0;
+  const open = offers.filter((o) => o.stock > 0);
+  if (open.length === 0 || careerRandom(seed, 0) >= 0.5) return offers;
+  const target = open[Math.floor(careerRandom(seed, 1) * open.length)];
+  const buyer = CAREER_CAST[Math.floor(careerRandom(seed, 2) * CAREER_CAST.length)];
+  return offers.map((o) => (o === target ? { ...o, stock: o.stock - 1, takenBy: buyer.name } : o));
+}
+
 /** Restocks the shelves when the week, the paid rotation or the day changed. */
 export function stockCareerMarket(save: CareerSave): CareerSave {
   const key = `${save.weekKey}-${save.marketRotation ?? 0}`;
@@ -108,16 +120,18 @@ export function stockCareerMarket(save: CareerSave): CareerSave {
   if (sameWeek && sameDay) return save;
   const pool = getCareerCardPool(save.formatId).filter((c) => c.type !== 'LAND').sort((a, b) => a.id.localeCompare(b.id));
   const today = sameDay ? market.daily : undefined;
-  const offers = sameWeek ? market.offers : drawOffers(save, pool, today?.cardId);
-  const daily = today ?? drawDaily(save, pool, day, offers);
+  const shelves = sameWeek ? market.offers : drawOffers(save, pool, today?.cardId);
+  const daily = today ?? drawDaily(save, pool, day, shelves);
   // A day with nothing to discount is still a day already drawn.
   if (sameWeek && !daily && !market.daily) return save;
+  // Once a day: the deal of the day is what marks it as already seen.
+  const offers = sameWeek && !sameDay && daily ? rivalShopping(save, shelves, day) : shelves;
   return { ...save, market: { key, offers, daily } };
 }
 
-const toOffer = (offerId: string, { cardId, price, stock }: CareerMarketStock, fullPrice?: number): CareerMarketOffer[] => {
+const toOffer = (offerId: string, { cardId, price, stock, takenBy }: CareerMarketStock, fullPrice?: number): CareerMarketOffer[] => {
   const card = CARDS_BY_ID.get(cardId);
-  return card ? [{ offerId, cardId, name: card.name, rarity: card.tierCap, price, stock, fullPrice }] : [];
+  return card ? [{ offerId, cardId, name: card.name, rarity: card.tierCap, price, stock, takenBy, fullPrice }] : [];
 };
 
 export function getCareerMarketOffers(save: CareerSave): CareerMarketOffer[] {

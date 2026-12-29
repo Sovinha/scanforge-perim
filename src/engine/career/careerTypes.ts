@@ -295,6 +295,32 @@ export interface CareerMarketStock {
   price: number;
   /** Copies left. */
   stock: number;
+  /** Rival who bought the last copy sold. */
+  takenBy?: string;
+}
+
+export interface CareerAuctionLot {
+  id: string;
+  /** A card or a pile of boosters of one edition. */
+  cardId?: string;
+  setCode?: string;
+  qty: number;
+  start: number;
+  /** Last bid, or the opening price while nobody bid. */
+  price: number;
+  status: 'WAITING' | 'LIVE' | 'DONE';
+  /** Rival id, or AUCTION_PLAYER. With the lot done, who took it. */
+  leader?: string;
+  /** Settled when the lot opened; the screen shows the limits after the hammer. */
+  bidders: Array<{ id: string; limit: number; purse: number }>;
+  log: Array<{ who: string; amount: number }>;
+}
+
+/** Weekend auction. The Gold of each rival drops as they win. */
+export interface CareerAuction {
+  key: string;
+  purses: Record<string, number>;
+  lots: CareerAuctionLot[];
 }
 
 export interface CareerSave {
@@ -351,6 +377,7 @@ export interface CareerSave {
   /** Board of goals of the week. */
   weekly?: CareerWeekly;
   weekend?: CareerWeekendRun;
+  auction?: CareerAuction;
   occasion?: CareerOccasionRun;
   hardness?: CareerHardness;
   /** Duels against the fixed rival, from the player's side. */

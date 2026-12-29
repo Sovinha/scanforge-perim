@@ -1,6 +1,8 @@
 import { CARDS_BY_ID } from '../catalog';
 import { suggestDeckSwaps } from '../deckRating';
+import { getAuctionLot, getAuctionShopPrice } from './careerAuction';
 import { claimCareerOccasionGoal, claimCareerOccasionPrize, getCareerWeekendEvent } from './careerDated';
+import { getCareerEdition } from './careerEditions';
 import { claimCareerEmailReward, isCareerEmailClaimable } from './careerInbox';
 import { getCareerDeckIssue, getCareerEventLock, getCareerEventOpponent } from './careerLogic';
 import { getCareerDailyDeal, getCareerMarketOffers, getCareerUpgradeFinder } from './careerMarket';
@@ -103,6 +105,12 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
     );
   }
   duel('weekend', getCareerWeekendEvent(save), 'Torneio de fim de semana');
+  const lot = getAuctionLot(save);
+  if (lot && lot.start <= save.gold) {
+    const left = save.auction!.lots.filter((l) => l.status !== 'DONE').length;
+    const what = lot.setCode ? `${lot.qty} boosters de ${getCareerEdition(lot.setCode)?.name}` : CARDS_BY_ID.get(lot.cardId!)?.name;
+    add('auction', 'Leilão de fim de semana', `Próximo lote: ${what}, a partir de ${lot.start} Gold. Na loja custa ${getAuctionShopPrice(lot)}. ${plural(left, 'lote', 'lotes')} até domingo.`, 'Ir ao leilão', { kind: 'TAB', tab: 'cards' });
+  }
   duel('rival', save.events.find((e) => e.type === 'RIVAL_BOSS'), 'Desafie o seu rival');
 
   const upgrade = getCareerUpgradeFinder(save);

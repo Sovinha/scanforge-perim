@@ -32,5 +32,6 @@ export async function POST(req: Request) {
 
   const result = await resolveCardNames(uniqueNames);
   queueArt(result.resolved.flatMap((r) => [r.imageNormal, r.imageArtCrop, r.back?.imageNormal, r.back?.imageArtCrop]));
-  return NextResponse.json({ ok: true, ...result });
+  // Deck import lists what is missing, whatever the reason.
+  return NextResponse.json({ ok: true, ...result, notFound: [...result.notFound, ...result.failed] });
 }
