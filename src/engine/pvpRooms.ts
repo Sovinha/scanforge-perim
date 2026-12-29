@@ -21,25 +21,33 @@ import {
 import {
   arenaActivateLoyalty,
   arenaActivateToken,
+  arenaAnswerForAbsent,
   arenaAssignBlockers,
+  arenaBeginEndStep,
+  arenaCleanupExcess,
   arenaCrewVehicle,
   arenaDeclareAttackers,
   arenaEquipArtifact,
   arenaPassTurn,
   arenaPlayLand,
   arenaResolveCombat,
+  arenaResolveHandReveal,
+  arenaResolveScry,
   arenaResolveTopOfStack,
   arenaStationPermanent,
   arenaTransformPermanent,
   arenaUnlockRoom,
+  askOwnHandPick,
   canUseLoyaltyNow,
   createArenaDuel,
   getArenaPermanentCardDef,
   getCardsToBottomForMulligan,
   getHandPlays,
+  isCardEligibleForHandReveal,
   zoneAbilityBlock,
   type ArenaDuelState,
   type ArenaTarget,
+  type PendingHandReveal,
   type SeatId,
 } from './arenaDuel';
 import { getZoneAbilities } from './activatedAbilities';
@@ -85,6 +93,8 @@ export interface PvpRoom {
   passed: Slot[];
   /** The active player asked to end the turn. */
   ending: boolean;
+  /** This turn's end step already began. */
+  endStep?: boolean;
   lastLoser: Slot | null;
   lastEmote: PvpRoomView['lastEmote'];
   state: ArenaDuelState | null;
@@ -104,7 +114,7 @@ const HOST_GONE_MS = 75_000;
 const AWAY_MS = 120_000;
 const IDLE_MS = 5 * 60_000;
 /** How long an answer may take before the table can go on; blocks need more thought. */
-const FORCE_MS: Record<PvpWaitKind, number> = { STACK: 45_000, TRICK: 45_000, END: 45_000, BLOCK: 120_000 };
+const FORCE_MS: Record<PvpWaitKind, number> = { STACK: 45_000, TRICK: 45_000, END: 45_000, BLOCK: 120_000, CHOICE: 120_000 };
 /** Cards other players brought, kept in this server's memory. */
 const MAX_GUEST_CARDS = 6000;
 const MAX_NEW_CARDS = 120;
@@ -420,8 +430,7 @@ function startGame(room: PvpRoom): void {
   const first = seatId(starts);
   room.state = {
     ...duel,
-    // No screen asks questions in the middle of an effect: those are answered by themselves.
-    unattended: true,
+    online: true,
     phase: 'MAIN_1',
     startingSeatId: first,
     activeSeatId: first,
@@ -437,6 +446,7 @@ function startGame(room: PvpRoom): void {
   room.waiting = null;
   room.passed = [];
   room.ending = false;
+  room.endStep = false;
   host.ready = guest.ready = false;
 }
 
@@ -496,6 +506,11 @@ function settle(room: PvpRoom): void {
   for (let guard = 0; guard < 600; guard += 1) {
     const s = room.state!;
     if (s.winnerTeam) return;
+    const asked = s.pendingHandReveal?.viewerSeatId ?? s.pendingScry?.seatId;
+    if (asked) {
+      room.waiting = { kind: 'CHOICE', slot: slotOf(asked) };
+      return;
+    }
     const active = slotOf(s.activeSeatId);
     const top = s.stack[s.stack.length - 1];
     if (top) {
@@ -529,9 +544,20 @@ function settle(room: PvpRoom): void {
         room.waiting = { kind: 'END', slot: answers };
         return;
       }
-      room.ending = false;
+      if (!room.endStep) {
+        room.endStep = true;
+        room.state = arenaBeginEndStep(s);
+        continue;
+      }
+      const excess = arenaCleanupExcess(s);
+      // Cards from exile that expire now sit in the same hand: with them there, the engine picks.
+      if (excess > 0 && s.seats[s.activeSeatId].hand.length === excess + 7) {
+        room.state = askOwnHandPick(s, { viewerSeatId: s.activeSeatId, targetSeatId: s.activeSeatId, sourceCardName: 'Limite de 7 cartas na mão', action: 'OWN_DISCARD', remaining: excess });
+        if (room.state.pendingHandReveal) continue;
+      }
+      room.ending = room.endStep = false;
       room.passed = [];
-      room.state = arenaPassTurn(s);
+      room.state = arenaPassTurn(room.state!, true);
     } else return;
   }
 }
@@ -603,6 +629,10 @@ export interface PvpAction extends RawDeck {
   graveyardIndex?: unknown;
   cardId?: unknown;
   bottomIds?: unknown;
+  /** Answer to a question: position of what was chosen, or null for nothing. */
+  answer?: unknown;
+  /** Answer to scry and surveil: for each card, whether it leaves the top. */
+  away?: unknown;
   nextMainIds?: unknown;
   emote?: unknown;
 }
@@ -717,6 +747,24 @@ function play(room: PvpRoom, slot: Slot, body: PvpAction): ArenaDuelState | stri
 const readBlockers = (raw: unknown): Array<{ attackerId: string; blockerId: string }> =>
   (Array.isArray(raw) ? raw : []).slice(0, 100).flatMap((b) => (b && typeof b.attackerId === 'string' && typeof b.blockerId === 'string' ? [{ attackerId: b.attackerId, blockerId: b.blockerId }] : []));
 
+/** What the player chose in the middle of an effect; the same state when the choice isn't one of those offered. */
+function answer(state: ArenaDuelState, body: PvpAction): ArenaDuelState {
+  const rev = state.pendingHandReveal;
+  if (rev) {
+    if (body.answer !== null) return Number.isInteger(body.answer) ? arenaResolveHandReveal(state, body.answer as number) : state;
+    const mayRefuse = rev.optional || rev.action === 'REVEAL_ONLY' || (!rev.action.startsWith('OWN_') && !hasPick(state, rev));
+    return mayRefuse ? arenaResolveHandReveal(state, null) : state;
+  }
+  if (!state.pendingScry || !Array.isArray(body.away)) return state;
+  const gone = state.pendingScry.kind === 'SURVEIL' ? 'GRAVEYARD' : 'BOTTOM';
+  return arenaResolveScry(state, Object.fromEntries(body.away.slice(0, 50).map((away, i) => [i, away === true ? gone : 'TOP'])));
+}
+const hasPick = (state: ArenaDuelState, rev: PendingHandReveal): boolean =>
+  state.seats[rev.targetSeatId].hand.some((id) => {
+    const card = CARDS_BY_ID.get(extractCardId(id));
+    return card && isCardEligibleForHandReveal(card, rev.action);
+  });
+
 export function act(room: PvpRoom, slot: Slot, body: PvpAction): PvpResult {
   const me = room.players[slot]!;
   const them = room.players[other(slot)];
@@ -780,7 +828,14 @@ export function act(room: PvpRoom, slot: Slot, body: PvpAction): PvpResult {
   }
 
   const { waiting } = room;
-  if (body.action === 'pass') {
+  if (waiting?.kind === 'CHOICE') {
+    let next: ArenaDuelState;
+    if (waiting.slot === slot && body.action === 'answer') next = answer(state, body);
+    else if (waiting.slot !== slot && body.action === 'pass' && presenceOf(room, slot).canForce) next = arenaAnswerForAbsent(state);
+    else return fail(waiting.slot === slot ? 'Responda à escolha primeiro.' : 'Espere a escolha do outro jogador.');
+    if (next === state) return fail('Esta escolha não vale. Escolha de novo.');
+    room.state = next;
+  } else if (body.action === 'pass') {
     if (!waiting) return fail('Não há nada para passar.');
     if (waiting.slot !== slot && !presenceOf(room, slot).canForce) return fail('Espere a resposta do outro jogador.');
     if (waiting.kind === 'STACK') room.state = arenaResolveTopOfStack(state);
@@ -816,8 +871,11 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
     const s = room.state;
     // The other hand and both libraries never leave the server.
     const hide = (ids: string[]) => ids.map(() => 'HIDDEN');
+    const choosing = room.waiting?.kind === 'CHOICE' && room.waiting.slot === slot;
+    // An effect that shows this player the other hand.
+    const shown = choosing && s.pendingHandReveal && !s.pendingHandReveal.action.startsWith('OWN_') ? s.pendingHandReveal.targetSeatId : null;
     const seats = Object.fromEntries(
-      Object.entries(s.seats).map(([sid, seat]) => [sid, { ...seat, hand: sid === seatId(slot) ? seat.hand : hide(seat.hand), deck: hide(seat.deck) }])
+      Object.entries(s.seats).map(([sid, seat]) => [sid, { ...seat, hand: sid === seatId(slot) || sid === shown ? seat.hand : hide(seat.hand), deck: hide(seat.deck) }])
     ) as ArenaDuelState['seats'];
     const mine = room.opening?.[slot];
     state = seenBy(
@@ -826,6 +884,12 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
         seats,
         log: s.log.slice(-80),
         eventQueue: [],
+        // What is being chosen is only for who chooses; the rest of the effect stays here.
+        pendingHandReveal: choosing ? s.pendingHandReveal : null,
+        pendingScry: choosing && !s.pendingHandReveal ? s.pendingScry : null,
+        pendingScript: null,
+        pickQueue: undefined,
+        scryQueue: undefined,
         ...(mine
           ? {
               mulligan: {

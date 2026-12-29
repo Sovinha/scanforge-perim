@@ -345,3 +345,8 @@ npm run build        # Gera o build otimizado de produção
 - PvP: lista de salas, Jogar agora, sala privada, mulligan, respostas na pilha, bloqueios, truques antes do dano, volta apos recarregar, vitoria por abandono, revanche e placar entre contas.
 - Mesa online nova com a arte das cartas; cartas importadas liberadas.
 - Testes: test:account e test:pvp.
+
+[PVP] ESCOLHAS NO MEIO DO EFEITO (29/12/2026)
+- Videncia, busca no grimorio, descarte, mao revelada, modos, "voce pode", copia e pagamento sao perguntados ao jogador certo; o rival so ve que ha uma escolha em andamento.
+- Fim do turno com mais de 7 cartas: o jogador escolhe o descarte. "Sem limite de mao" passou a valer (Wizard Class).
+- Quem demora mais de 2 minutos nao trava a mesa. test:pvp com 29 testes.

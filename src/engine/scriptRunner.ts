@@ -42,7 +42,9 @@ import {
   arenaHasKeyword,
   arenaHasProtectionFromCard,
   arenaTokenMultiplier,
+  askNextPick,
   askOwnHandPick,
+  asksSeat,
   cardNames,
   cardWorth,
   cardsInZone,
@@ -91,7 +93,7 @@ import {
 
 /**
  * Carries out what `abilityScript.ts` read. A script may stop to ask the player something: what is
- * left of it waits in `pendingScript` and goes on when the answer comes. Rivals, online tables and
+ * left of it waits in `pendingScript` and goes on when the answer comes. Rivals, absent players and
  * trial runs always answer by themselves, so a script can never leave a match waiting.
  */
 
@@ -754,19 +756,19 @@ export function returnBorrowed(state: ArenaDuelState, endOfTurn: boolean): Arena
 
 // ── Questions ──────────────────────────────────────────────────────────────────────────────────
 
-/** Only the person at this screen is asked, one question at a time. */
+/** Only somebody at the table is asked, one question at a time. */
 export function canAsk(state: ArenaDuelState, seatId: SeatId): boolean {
   return (
-    seatId === 'PLAYER' &&
+    asksSeat(state, seatId) &&
     !state.unattended &&
     !state.probingTrigger &&
     !state.pendingHandReveal &&
-    !state.pendingScry &&
-    !state.seatOrder.some((sid) => sid !== 'PLAYER' && state.seats[sid].isHuman)
+    !state.pendingScry
   );
 }
 
-type Question = { title: string; options: NonNullable<PendingHandReveal['options']> };
+/** `seatId` answers; by default, whoever controls the ability. */
+type Question = { seatId?: SeatId; title: string; options: NonNullable<PendingHandReveal['options']> };
 
 interface Step {
   state: ArenaDuelState;
@@ -875,8 +877,8 @@ export function runOps(state: ArenaDuelState, first: ScriptRun, ops: RunOp[]): A
         nextInstanceSeq: step.state.nextInstanceSeq + 1,
         pendingHandReveal: {
           id: `hr_${step.state.nextInstanceSeq}`,
-          viewerSeatId: 'PLAYER',
-          targetSeatId: 'PLAYER',
+          viewerSeatId: step.ask.seatId ?? run.seatId,
+          targetSeatId: step.ask.seatId ?? run.seatId,
           sourceCardName: cardOf(run.cardId)?.name ?? '',
           action: 'OWN_OPTION',
           title: step.ask.title,
@@ -903,6 +905,7 @@ export function resumeScript(state: ArenaDuelState, answer?: number): ArenaDuelS
   let next = state;
   let reply = answer;
   for (let guard = 0; guard < 50; guard += 1) {
+    next = askNextPick(next);
     const waiting = next.pendingScript;
     if (!waiting || next.pendingHandReveal || next.pendingScry || next.winnerTeam) return next;
     let run = waiting.run;
@@ -1534,6 +1537,8 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     case 'MOVE_CARD': {
       const filter = withX(op.filter, run.x);
       const wanted = op.all ? 99 : amount(op.amount);
+      const hides = op.to.startsWith('LIBRARY') || op.to === 'HAND';
+      const secret = hides && (op.from === 'HAND' || (op.from === 'LIBRARY' && !/\breveal/i.test(getDynamicCardRecord(run.cardId)?.oracleText ?? 'reveal')));
       let count = 0;
       for (const sid of op.who ? players(op.who) : [seatId]) {
         const zone = op.orGraveyard && !cardsInZone(next, sid, op.from).some((id) => matchesCardFilter(id, filter)) ? 'GRAVEYARD' : op.from;
@@ -1565,6 +1570,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
           cards,
           remaining,
           optional: op.optional,
+          secret,
           auto: op.all || alike,
         });
       }
@@ -1673,7 +1679,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       if (run.answer === undefined && pool.length > op.left && canAsk(next, op.seatId)) {
         return {
           state: next,
-          ask: { title: op.to ? 'Escolha o que volta para a mão' : 'Escolha o que você sacrifica', options: pool.map((p) => ({ label: optionName(next, p), cardId: extractCardId(p.cardId) })) },
+          ask: { seatId: op.seatId, title: op.to ? 'Escolha o que volta para a mão' : 'Escolha o que você sacrifica', options: pool.map((p) => ({ label: optionName(next, p), cardId: extractCardId(p.cardId) })) },
         };
       }
       const victim = pool[run.answer ?? 0] ?? pool[0];
@@ -1817,7 +1823,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       if (run.answer === undefined && canAsk(next, op.seatId)) {
         return {
           state: next,
-          ask: { title: `${cardNames([top])}: para onde vai?`, options: [{ label: 'Deixar no topo do grimório', cardId: extractCardId(top) }, { label: 'Pôr no cemitério' }] },
+          ask: { seatId: op.seatId, title: `${cardNames([top])}: para onde vai?`, options: [{ label: 'Deixar no topo do grimório', cardId: extractCardId(top) }, { label: 'Pôr no cemitério' }] },
         };
       }
       const lands = seat.battlefield.filter((p) => getArenaPermanentCardDef(p)?.type === 'LAND').length;
@@ -2167,7 +2173,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       if (run.answer === undefined) {
         say(`revelou ${cardNames([id])}.`);
         if (fits && op.optional && canAsk(next, owner)) {
-          return { state: next, ask: { title: `${cardNames([id])}: ${REVEAL_PT[op.yes]}?`, options: [{ label: 'Sim', cardId: id }, { label: 'Não' }] } };
+          return { state: next, ask: { seatId: owner, title: `${cardNames([id])}: ${REVEAL_PT[op.yes]}?`, options: [{ label: 'Sim', cardId: id }, { label: 'Não' }] } };
         }
       }
       const to = fits && (run.answer ?? 0) === 0 ? op.yes : op.no;
@@ -2222,7 +2228,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         const loss = op.else.length > 0 ? scriptLine(op.else) : '';
         const what = cost ? describeCost(cost) : gain;
         const title = cost && gain ? `${what}? Se fizer: ${gain}` : loss ? `${what || 'Aceitar'}? Se não: ${loss}` : `${what}?`;
-        return { state: next, ask: { title, options: [{ label: 'Sim' }, { label: 'Não' }] } };
+        return { state: next, ask: { seatId: payer, title, options: [{ label: 'Sim' }, { label: 'Não' }] } };
       } else yes = wantsTo(next, run, op, payer);
       if (!yes) return { state: next, more: op.else };
       if (!cost) return { state: next, more: op.then };

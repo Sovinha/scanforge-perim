@@ -72,7 +72,7 @@ Prontos: custos com alternativa (Bitter Triumph), pagar X de vida (Toxic Deluge)
 2. **Terrenos com Hideaway, Spree, Gift e fases de combate extras.**
 3. **Cartas com regra própria:** Necropotence, Urza's Saga, The One Ring, Teferi's Protection.
 4. **Cópias com exceções que faltam:** nome próprio, habilidade entre aspas (Phantasmal Image), limite pela mana gasta (Mockingbird), carta no cemitério (Echoing Deeps).
-5. **PvP online:** falta fazer as perguntas no meio de um efeito (vidência, escolher carta do grimório) ao jogador certo. Hoje o jogo responde sozinho. O resto da mesa já funciona (`npm run test:pvp`).
+5. **PvP online:** falta parar entre o dano de iniciativa e o dano normal quando um efeito pergunta algo ali (hoje o jogo responde), e escolher a ordem das cartas que ficam no topo na vidência.
 
 ## Como funcionam as cópias
 
@@ -81,6 +81,7 @@ Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é 
 ## Como funciona o PvP online
 
 - `pvpRooms.ts` (servidor) guarda as salas, aplica as jogadas e grava tudo em `.data/pvp-rooms.json`: reiniciar o site não acaba com as partidas.
+- Perguntas no meio de um efeito: o motor para em `pendingHandReveal` ou `pendingScry`, a sala espera em `CHOICE` e só quem escolhe recebe o conteúdo (`viewRoom`). Se os dois precisam escolher, a segunda pergunta fica em `pickQueue`. Passados 2 minutos, o outro pode seguir (`arenaAnswerForAbsent`).
 - Depois de cada jogada, `settle` anda a mesa até alguém ter uma decisão. Um jogador só é perguntado quando tem com o que responder.
 - Cada jogador recebe a mesa virada para si: ele é sempre `PLAYER`. A mão do rival e os grimórios nunca saem do servidor.
 - Cartas importadas são lidas de novo no Scryfall pelo servidor.
@@ -94,5 +95,5 @@ Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é 
 
 - O jogo escolhe sozinho: o que sacrificar como custo (o botão mostra qual), a divisão de dano entre alvos e o tipo de criatura escolhido por permanentes.
 - As perguntas da etapa final são respondidas automaticamente.
-- No PvP online, perguntas no meio de um efeito também são respondidas automaticamente, inclusive a vidência. Partidas online foram testadas por simulação, não por duas pessoas.
+- No PvP online, só as perguntas entre o dano de iniciativa e o dano normal são respondidas pelo jogo. Partidas online foram testadas por simulação, não por duas pessoas.
 - Cartas de duas faces salvas antes desta versão precisam ser baixadas de novo para se transformarem.

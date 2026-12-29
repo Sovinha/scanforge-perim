@@ -62,6 +62,7 @@ import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { handCastBlock, type PvpRoomView } from '@/engine/pvpPlay';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef } from '@/engine/types';
+import { PvpChoice } from './PvpChoice';
 import type { usePvpRoom } from './usePvpRoom';
 
 const EMOTES = ['Oi!', 'Boa jogada!', 'Pensando...', 'Opa!', 'Bom jogo!'];
@@ -101,7 +102,8 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const blocking = waiting?.kind === 'BLOCK' && waiting.mine;
   /** My turn with nothing pending: the only moment for lands, sorceries and attacks. */
   const free = live && myTurn && !waiting;
-  const canAct = live && (!waiting || waiting.mine || waiting.kind === 'STACK' || waiting.kind === 'BLOCK');
+  const choice = waiting?.kind === 'CHOICE' && waiting.mine;
+  const canAct = live && !choice && (!waiting || waiting.mine || waiting.kind === 'STACK' || waiting.kind === 'BLOCK');
 
   const [ask, setAsk] = useState<Ask | null>(null);
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -113,6 +115,8 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const [bottom, setBottom] = useState<string[]>([]);
   const [choosingBottom, setChoosingBottom] = useState(false);
   const [emotes, setEmotes] = useState(false);
+  /** Looking at the table before answering. */
+  const [choiceHidden, setChoiceHidden] = useState(false);
 
   // The table owns the screen while a match is open, like the solo one.
   useEffect(() => {
@@ -123,13 +127,14 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   }, []);
 
   // Anything half chosen refers to the table as it was.
-  const moment = `${state.turn}|${state.activeSeatId}|${state.phase}|${state.stack.length}|${waiting?.kind}|${waiting?.mine}|${room.currentGame}`;
+  const moment = `${state.turn}|${state.activeSeatId}|${state.phase}|${state.stack.length}|${waiting?.kind}|${waiting?.mine}|${state.pendingHandReveal?.id ?? state.pendingScry?.id}|${room.currentGame}`;
   useEffect(() => {
     setAsk(null);
     setMenu(null);
     setAttackers(null);
     setBlocker(null);
     setBlocks([]);
+    setChoiceHidden(false);
     setSheet((s) => (s?.kind === 'HAND' ? null : s));
   }, [moment]);
 
@@ -529,6 +534,13 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
         </GameButton>
       </>
     );
+  } else if (choice) {
+    message = 'Faça a sua escolha';
+    buttons = choiceHidden && (
+      <GameButton variant="primary" onClick={() => setChoiceHidden(false)}>
+        Voltar à escolha
+      </GameButton>
+    );
   } else if (waiting?.mine) {
     if (waiting.kind === 'BLOCK') {
       message = blocker ? 'Toque no atacante que ela bloqueia' : `${them.name} ataca. Toque na sua criatura para bloquear`;
@@ -546,7 +558,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       );
     }
   } else if (waiting) {
-    message = waiting.kind === 'BLOCK' ? `${rival} escolhe os bloqueios` : `${rival} pode responder`;
+    message = waiting.kind === 'BLOCK' ? `${rival} escolhe os bloqueios` : waiting.kind === 'CHOICE' ? `${rival} está escolhendo` : `${rival} pode responder`;
     buttons = presence?.canForce && (
       <GameButton disabled={busy} onClick={() => act({ action: 'pass' })}>
         Seguir sem esperar
@@ -721,6 +733,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       )}
 
       {/* Questions and reading */}
+      {choice && !choiceHidden && <PvpChoice key={state.pendingHandReveal?.id ?? state.pendingScry?.id} state={state} busy={busy} onAnswer={act} onHide={() => setChoiceHidden(true)} onRead={(card) => setSheet({ kind: 'READ', card, owner: 'Escolha' })} />}
       {menu && <AbilityActionMenu cardName={menu.name} actions={menu.actions} permId={menu.permId} onClose={() => setMenu(null)} />}
       {hover && !sheet && !ask && !menu && !room.opening && (
         <ArenaInspectOverlay narrow card={hover.card} seatName={hover.owner} stats={hover.perm && isPermanentCurrentlyCreature(state, hover.perm) ? arenaGetEffectiveStats(state, hover.perm) : undefined} counters={hover.perm?.counters} isToken={hover.perm?.isToken} />

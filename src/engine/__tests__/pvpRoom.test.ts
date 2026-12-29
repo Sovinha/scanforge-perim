@@ -10,7 +10,8 @@ import { registerDynamicCards, type DynamicMtgCardRecord } from '../dynamicCards
 import { compileScryfallCard } from '../scryfallCard';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { canActivateAbilityNow } from '../arenaAutomation';
-import { arenaCanAttack, arenaCanBlock, type ArenaDuelState, type SeatId } from '../arenaDuel';
+import { extractCardId } from '../duelTypes';
+import { arenaCanAttack, arenaCanBlock, isCardEligibleForHandReveal, type ArenaDuelState, type SeatId } from '../arenaDuel';
 import { handCastBlock, type PvpLobbyRoom, type PvpPresence, type PvpRoomView } from '../pvpPlay';
 import type { PvpRoom } from '../pvpRooms';
 import { LOTS, NO_MANA, perm } from './helpers/duelTrace';
@@ -21,7 +22,7 @@ process.env.SESSION_SECRET ??= 'segredo-so-do-teste-com-mais-de-32-letras';
 const route = import('@/app/api/pvp-room/route');
 const auth = import('@/app/api/auth/route');
 
-const names = ['Mutavault', "Thespian's Stage", 'Walking Ballista', 'Mirror Entity', 'Drudge Skeletons', 'Blazing Rootwalla'];
+const names = ['Mutavault', "Thespian's Stage", 'Walking Ballista', 'Mirror Entity', 'Drudge Skeletons', 'Blazing Rootwalla', "Seer's Lantern", 'Izzet Charm', 'Liliana of the Veil', 'Wizard Class', 'Ash Barrens', 'Smothering Tithe', 'Clone', 'Opt', 'Demonic Tutor'];
 const extra = (raws as Array<{ name: string }>).filter((r) => names.includes(r.name));
 const records = extra.map((r) => compileScryfallCard({ ...r, image_uris: { normal: 'x' } } as never)) as DynamicMtgCardRecord[];
 const id = (name: string) => records.find((r) => r.exactName === name)!.card.id;
@@ -108,6 +109,16 @@ async function openRoom({ skipHands = true, seriesFormat = 'BO1' } = {}) {
 const on = (key: string, cardId: string, seat: SeatId = 'PLAYER') => perm(key, cardId, seat);
 const find = (s: ArenaDuelState, key: string) => s.seatOrder.flatMap((sid) => s.seats[sid].battlefield).find((p) => p.instanceId === key);
 
+/** Answers whatever was asked, sometimes with nothing. */
+function pickAnswer(s: ArenaDuelState): Record<string, unknown> {
+  const rev = s.pendingHandReveal;
+  if (!rev) return { action: 'answer', away: s.pendingScry!.cardIds.map((_, i) => i % 2 === 0) };
+  if (rev.options) return { action: 'answer', answer: 0 };
+  const ids = rev.cards ?? s.seats[rev.targetSeatId].hand;
+  const at = ids.findIndex((h) => isCardEligibleForHandReveal(CARDS_BY_ID.get(extractCardId(h))!, rev.action));
+  return { action: 'answer', answer: at < 0 ? null : at };
+}
+
 /** Plays whatever the screen would offer, in a simple order. */
 function pickMove(view: PvpRoomView): Record<string, unknown> | null {
   if (view.status === 'SIDEBOARDING') return view.iAmReady ? null : { action: 'sideboard' };
@@ -116,6 +127,7 @@ function pickMove(view: PvpRoomView): Record<string, unknown> | null {
   if (view.opening) return s.mulligan.status === 'DONE' ? null : { action: 'keep' };
   if (view.waiting && !view.waiting.mine) return null;
   if (!view.waiting && s.activeSeatId !== 'PLAYER') return null;
+  if (view.waiting?.kind === 'CHOICE') return pickAnswer(s);
   if (view.waiting?.kind === 'BLOCK') {
     const blockers = me.battlefield.flatMap((b) => {
       const a = s.seats.AI_1.battlefield.find((p) => s.combat.attackers.includes(p.instanceId) && arenaCanBlock(b, p, s));
@@ -312,6 +324,142 @@ async function main() {
       const { readCloudDb } = await import('../cloudStore');
       const { users } = readCloudDb();
       assert.deepEqual([users.carla.pvp, users.davi.pvp], [{ wins: 1, losses: 0 }, { wins: 0, losses: 1 }]);
+    }],
+    ['Vidência no meio do efeito: só quem usou vê e escolhe', async () => {
+      const o = await openRoom();
+      const lantern = id("Seer's Lantern");
+      for (const [who, send, rival] of [['PLAYER', o.ana, o.bia], ['AI_1', o.bia, o.ana]] as const) {
+        const side = { battlefield: [on('lan', lantern, who)], manaPool: LOTS, deck: ['shivan-dragon#top', 'mountain#b', 'mountain#c'] };
+        o.table(who === 'PLAYER' ? side : {}, who === 'PLAYER' ? {} : side);
+        const asked = await send({ action: 'activate_ability', permId: 'lan', abilityId: ability(lantern) });
+        assert.equal(asked.status, 200, asked.error);
+        assert.deepEqual(asked.room!.waiting, { kind: 'CHOICE', mine: true });
+        assert.deepEqual(asked.room!.state!.pendingScry!.cardIds, ['shivan-dragon#top']);
+        assert.equal(asked.room!.state!.pendingScry!.seatId, 'PLAYER', 'quem olha é sempre PLAYER');
+        const other = await rival({ action: 'emote', emote: 'Oi!' });
+        assert.deepEqual(other.room!.waiting, { kind: 'CHOICE', mine: false });
+        assert.equal(other.room!.state!.pendingScry, null);
+        assert.ok(!JSON.stringify(other.room).includes('shivan-dragon#top'), 'o rival não vê a carta');
+        assert.equal((await rival({ action: 'answer', away: [true] })).status, 409);
+        assert.equal((await rival({ action: 'pass' })).status, 409, 'ainda há tempo para escolher');
+        assert.equal((await send({ action: 'end_turn' })).status, 409, 'primeiro a escolha');
+        const done = await send({ action: 'answer', away: [true] });
+        assert.equal(done.status, 200, done.error);
+        assert.equal(done.room!.waiting, null);
+        assert.deepEqual(o.state().seats[who].deck, ['mountain#b', 'mountain#c', 'shivan-dragon#top']);
+      }
+    }],
+    ['Cada jogador descarta: um depois do outro, cada um escolhe a sua', async () => {
+      const o = await openRoom();
+      const lili = id('Liliana of the Veil');
+      const walker = { ...on('lili', lili), counters: { ...perm('x', lili, 'PLAYER').counters, loyalty: 3 } };
+      o.table({ battlefield: [walker], hand: ['mountain#1', 'shivan-dragon#1'] }, { hand: ['shivan-dragon#2', 'mountain#2', 'mountain#3'] });
+      const { getPlaneswalkerAbilities } = await import('../arenaDuel');
+      const plus = getPlaneswalkerAbilities(CARDS_BY_ID.get(lili)!)[0];
+      const asked = await o.ana({ action: 'activate_loyalty', permId: 'lili', loyaltyMode: (plus as { mode?: string; id?: string }).mode ?? (plus as { id?: string }).id });
+      assert.equal(asked.status, 200, asked.error);
+      assert.equal(asked.room!.waiting?.mine, true, JSON.stringify(asked.room!.waiting));
+      const second = await o.ana({ action: 'answer', answer: 1 });
+      assert.deepEqual(o.state().seats.PLAYER.hand, ['mountain#1']);
+      assert.deepEqual(second.room!.waiting, { kind: 'CHOICE', mine: false });
+      assert.equal((await o.bia({ action: 'answer', answer: 7 })).status, 409, 'posição que não existe');
+      assert.equal((await o.bia({ action: 'answer', answer: null })).status, 409, 'não dá para recusar');
+      const end = await o.bia({ action: 'answer', answer: 0 });
+      assert.equal(end.status, 200, end.error);
+      assert.deepEqual(o.state().seats.AI_1.hand, ['mountain#2', 'mountain#3']);
+      assert.equal(end.room!.waiting, null);
+    }],
+    ['Mão revelada: só quem usou vê, e escolhe entre as que valem', async () => {
+      const o = await openRoom();
+      o.table({}, { hand: ['duress#1'], manaPool: LOTS });
+      o.room.state = { ...o.state(), activeSeatId: 'AI_1', seats: { ...o.state().seats, PLAYER: { ...o.state().seats.PLAYER, hand: ['shivan-dragon#1', 'cranial-plating#1', 'mountain#1'] } } };
+      const r = await o.bia({ action: 'play_card', cardInstanceId: 'duress#1', targetFace: 'OPPONENT' });
+      assert.equal(r.status, 200, r.error);
+      assert.deepEqual(r.room!.waiting, { kind: 'CHOICE', mine: true });
+      const rev = r.room!.state!.pendingHandReveal!;
+      assert.ok(JSON.stringify(rev.options ?? r.room!.state!.seats.AI_1.hand).includes('cranial-plating'));
+      if (!rev.options) {
+        assert.equal((await o.bia({ action: 'answer', answer: 0 })).status, 409, 'criatura não vale');
+        assert.equal((await o.bia({ action: 'answer', answer: null })).status, 409, 'há carta que vale');
+      }
+      const end = await o.bia({ action: 'answer', answer: rev.options ? 0 : 1 });
+      assert.equal(end.status, 200, end.error);
+      assert.deepEqual(o.state().seats.PLAYER.hand, ['shivan-dragon#1', 'mountain#1']);
+      assert.ok(!JSON.stringify(end.room!.state).includes('shivan-dragon#1'), 'depois a mão volta a ser secreta');
+    }],
+    ['Busca sem revelar: o rival não fica sabendo a carta', async () => {
+      const o = await openRoom();
+      const tutor = `${id('Demonic Tutor')}#1`;
+      o.table({ hand: [tutor], manaPool: LOTS, deck: ['mountain#a', 'shivan-dragon#a', 'forest#a'] }, {});
+      const r = await o.ana({ action: 'play_card', cardInstanceId: tutor });
+      assert.equal(r.status, 200, r.error);
+      const { cards } = r.room!.state!.pendingHandReveal!;
+      await o.ana({ action: 'answer', answer: cards!.findIndex((c) => c.startsWith('shivan')) });
+      assert.ok(o.state().seats.PLAYER.hand[0].startsWith('shivan-dragon'));
+      assert.ok(!o.state().log.some((l) => /Shivan/.test(l)), o.state().log.slice(-3).join(' / '));
+    }],
+    ['Busca no grimório e cópia escolhida', async () => {
+      const o = await openRoom();
+      o.table({}, { hand: [`${id('Clone')}#1`], manaPool: LOTS, battlefield: [on('b1', 'typhoid-rats', 'AI_1')], landsPlayedThisTurn: 0 });
+      o.room.state = { ...o.state(), activeSeatId: 'AI_1', seats: { ...o.state().seats, PLAYER: { ...o.state().seats.PLAYER, battlefield: [on('dra', 'shivan-dragon')] } } };
+      const clone = await o.bia({ action: 'play_card', cardInstanceId: `${id('Clone')}#1` });
+      assert.equal(clone.status, 200, clone.error);
+      const { options } = clone.room!.state!.pendingHandReveal!;
+      const at = options!.findIndex((x) => x.cardId === 'typhoid-rats');
+      assert.ok(at >= 0 && options!.some((x) => x.cardId === 'shivan-dragon'));
+      await o.bia({ action: 'answer', answer: at });
+      assert.equal(o.state().seats.AI_1.battlefield.filter((p) => p.cardId.startsWith('typhoid-rats')).length, 2, 'virou a que foi escolhida, não a mais forte');
+
+      o.table({ hand: [`${id('Ash Barrens')}#1`], manaPool: LOTS, deck: ['mountain#a', 'shivan-dragon#a', 'forest#a', 'island#a'] }, {});
+      const { getHandPlays } = await import('../arenaDuel');
+      const plays = getHandPlays(o.state(), 'PLAYER', `${id('Ash Barrens')}#1`);
+      const i = plays.findIndex((p) => p.kind === 'ABILITY');
+      const search = await o.ana({ action: 'play_card', cardInstanceId: `${id('Ash Barrens')}#1`, playIndex: i, playLabel: plays[i].label });
+      assert.equal(search.status, 200, search.error);
+      if (search.room!.waiting) {
+        const cards = search.room!.state!.pendingHandReveal!.cards!;
+        assert.ok(!cards.some((c) => c.startsWith('shivan')), 'só terrenos básicos');
+        await o.ana({ action: 'answer', answer: cards.findIndex((c) => c.startsWith('forest')) });
+        assert.ok(o.state().seats.PLAYER.hand.some((c) => c.startsWith('forest')));
+      } else assert.fail('a busca não perguntou');
+    }],
+    ['"Pode pagar" é perguntado a quem paga, mesmo fora da vez', async () => {
+      const o = await openRoom();
+      o.table({ battlefield: [on('tithe', id('Smothering Tithe'))] }, { battlefield: [on('f1', 'forest', 'AI_1'), on('f2', 'forest', 'AI_1')], deck: ['mountain#x', 'mountain#y'] });
+      const r = await o.ana({ action: 'end_turn' });
+      assert.equal(r.status, 200, r.error);
+      assert.deepEqual(r.room!.waiting, { kind: 'CHOICE', mine: false }, 'a compra da Bia pergunta à Bia');
+      await o.bia({ action: 'answer', answer: 1 });
+      assert.equal(o.state().seats.PLAYER.battlefield.filter((p) => p.isToken).length, 1, 'não pagou: Tesouro');
+      assert.equal(o.room.waiting, null);
+    }],
+    ['Fim do turno com mais de 7 cartas: a pessoa escolhe o descarte', async () => {
+      const o = await openRoom();
+      const hand = Array.from({ length: 9 }, (_, i) => `shivan-dragon#${i}`);
+      o.table({ hand }, {});
+      const r = await o.ana({ action: 'end_turn' });
+      assert.deepEqual(r.room!.waiting, { kind: 'CHOICE', mine: true });
+      assert.equal(o.state().activeSeatId, 'PLAYER');
+      await o.ana({ action: 'answer', answer: 0 });
+      await o.ana({ action: 'answer', answer: 0 });
+      assert.deepEqual(o.state().seats.PLAYER.hand, hand.slice(2));
+      assert.equal(o.state().activeSeatId, 'AI_1', 'e o turno passa');
+      o.table({ hand, battlefield: [on('wiz', id('Wizard Class'))] }, {});
+      await o.ana({ action: 'end_turn' });
+      assert.equal(o.state().seats.PLAYER.hand.length, 9, 'sem limite de mão, ninguém descarta');
+      assert.equal(o.state().activeSeatId, 'AI_1');
+    }],
+    ['Quem some no meio de uma escolha não trava a mesa', async () => {
+      const o = await openRoom();
+      o.table({ hand: Array.from({ length: 9 }, (_, i) => `shivan-dragon#${i}`) }, {});
+      await o.ana({ action: 'end_turn' });
+      assert.equal((await o.bia({ action: 'pass' })).status, 409);
+      o.room.updatedAt -= 121_000;
+      const r = await o.bia({ action: 'pass' });
+      assert.equal(r.status, 200, r.error);
+      assert.equal(o.state().seats.PLAYER.hand.length, 7);
+      assert.equal(o.state().activeSeatId, 'AI_1');
+      assert.equal(o.state().absentSeatId, undefined, 'na próxima ela volta a escolher');
     }],
     ['Rival que some: a vitória só pode ser pedida depois de 2 minutos', async () => {
       const o = await openRoom();

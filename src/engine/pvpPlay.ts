@@ -16,8 +16,8 @@ import type { MtgFormatId } from './formats';
 import type { MatchSeriesFormat } from './matchSeries';
 import { isPureCounterspell } from './oracleEffects';
 
-/** What the table waits for before it goes on by itself. */
-export type PvpWaitKind = 'STACK' | 'BLOCK' | 'TRICK' | 'END';
+/** What the table waits for before it goes on by itself. CHOICE: an effect stopped to ask something. */
+export type PvpWaitKind = 'STACK' | 'BLOCK' | 'TRICK' | 'END' | 'CHOICE';
 
 /** A room as one of its players sees it. The viewer is always the PLAYER seat. */
 export interface PvpRoomView {

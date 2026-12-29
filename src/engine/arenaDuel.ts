@@ -1201,6 +1201,8 @@ export interface PendingHandReveal {
     | 'OWN_OPTION';
   title?: string;
   options?: Array<{ label: string; cardId?: string }>;
+  /** The other player isn't told which card it was. */
+  secret?: boolean;
   /** LOOKED: `cards` were already taken off the library. */
   zone?: ScriptZone | 'LOOKED';
   to?: ScriptDestination;
@@ -1241,6 +1243,12 @@ export interface ArenaDuelState {
   probingTrigger?: boolean;
   /** Nobody is there to answer: questions are settled by what looks best. */
   unattended?: boolean | 'STACK';
+  /** Both seats belong to people, each at their own screen: either can be asked something. */
+  online?: boolean;
+  /** Somebody who took too long: this seat's questions are settled by what looks best. */
+  absentSeatId?: SeatId;
+  /** Online: picks waiting for the open question to be answered. */
+  pickQueue?: Array<Omit<PendingHandReveal, 'id'>>;
   turnFlags: {
     firstInstantCast: boolean;
     creaturesDiedThisTurn: boolean;
@@ -1886,6 +1894,16 @@ function createTreasures(state: ArenaDuelState, seatId: SeatId, amount: number):
   return next;
 }
 
+/** Somebody is at this seat to answer questions: the player at this screen or, online, either one. */
+export function asksSeat(state: ArenaDuelState, seatId: SeatId): boolean {
+  if (state.online) return state.seats[seatId].isHuman && state.absentSeatId !== seatId;
+  return seatId === 'PLAYER' && !state.seatOrder.some((sid) => sid !== 'PLAYER' && state.seats[sid].isHuman);
+}
+
+/** Older card effects, that stop to show a hand or the top of the library. */
+const showsTo = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  state.online ? !state.unattended && !state.probingTrigger && !state.pendingHandReveal && !state.pendingScry && asksSeat(state, seatId) : seatId === 'PLAYER';
+
 /** The player chooses; the computer buries lands it no longer needs and spells it cannot cast yet. */
 export function towerScry(
   state: ArenaDuelState,
@@ -1897,12 +1915,12 @@ export function towerScry(
   const seat = state.seats[seatId];
   const cardIds = seat.deck.slice(0, amount);
   if (cardIds.length === 0 || seat.eliminated) return state;
-  if (seat.isHuman && state.pendingScry) {
+  if (seat.isHuman && (state.pendingScry || (state.online && state.pendingHandReveal && asksSeat(state, seatId)))) {
     return { ...state, scryQueue: [...(state.scryQueue ?? []), { seatId, amount, sourceCardName, kind }] };
   }
   state = noteEvent(state, { on: 'SCRIES', seatId, scry: kind, amount: cardIds.length });
   const log = [...state.log, `🔮 [${sourceCardName}] ${seat.name} ${kind === 'SURVEIL' ? 'vigiou' : 'fez vidência'} ${cardIds.length}.`];
-  if (seat.isHuman && state.unattended !== true) {
+  if (state.online ? !state.unattended && !state.probingTrigger && asksSeat(state, seatId) : seat.isHuman && state.unattended !== true) {
     return {
       ...state,
       nextInstanceSeq: state.nextInstanceSeq + 1,
@@ -8457,7 +8475,7 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
 
   if (card.rulesId === 'DURESS_DISCARD_NONCREATURE') {
     const opp = next.seats[targetSeatId];
-    if (seatId === 'PLAYER' && opp.hand.length > 0) {
+    if (showsTo(state, seatId) && opp.hand.length > 0) {
       return {
         ...next,
         pendingHandReveal: {
@@ -8879,7 +8897,7 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
         ],
       });
     }
-    if (seatId === 'PLAYER') {
+    if (showsTo(state, seatId)) {
       return {
         ...next,
         pendingHandReveal: {
@@ -9013,7 +9031,7 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
   }
 
   // Interactive Scry 1 / Surveil 1 for Opt / Consider when cast by human PLAYER
-  if ((card.id === 'opt' || card.id === 'consider') && seatId === 'PLAYER' && next.seats[seatId].deck.length > 0) {
+  if ((card.id === 'opt' || card.id === 'consider') && showsTo(state, seatId) && next.seats[seatId].deck.length > 0) {
     const isSurveil = card.id === 'consider';
     const topCard = next.seats[seatId].deck[0];
     return {
@@ -10565,11 +10583,26 @@ function applyEndStepTriggers(
   return next;
 }
 
-export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
+const NO_HAND_LIMIT = /\byou have no maximum hand size\b/i;
+
+/** Cards the active player still has to discard down to the hand limit (CR 514.1). */
+export function arenaCleanupExcess(state: ArenaDuelState): number {
+  const seat = state.seats[state.activeSeatId];
+  const kept = seat.hand.filter((h) => !h.includes(IMPULSE_TAG)).length;
+  return hasOwnPermanent(state, state.activeSeatId, NO_HAND_LIMIT) ? 0 : Math.max(0, kept - 7);
+}
+
+/** Online: the end step on its own, so its triggers wait on the stack and can be answered. */
+export function arenaBeginEndStep(state: ArenaDuelState): ArenaDuelState {
+  const begun = applyEndStepTriggers(noteEvent(state, { on: 'END_STEP', seatId: state.activeSeatId }), state.activeSeatId);
+  return begun === state ? state : raiseTriggers(state, checkArenaWinner(begun));
+}
+
+export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): ArenaDuelState {
   // A step only ends with an empty stack (CR 500.2).
   state = arenaResolveWholeStack(state);
   if (state.winnerTeam) return state;
-  const withEndStep = applyEndStepTriggers(noteEvent(state, { on: 'END_STEP', seatId: state.activeSeatId }), state.activeSeatId);
+  const withEndStep = endStepDone ? state : applyEndStepTriggers(noteEvent(state, { on: 'END_STEP', seatId: state.activeSeatId }), state.activeSeatId);
   if (withEndStep !== state) {
     // Lethal end-step life loss is checked before the next seat draws/upkeeps (704.3).
     state = arenaResolveWholeStack(raiseTriggers(state, checkArenaWinner(withEndStep)));
@@ -10597,7 +10630,8 @@ export function arenaPassTurn(state: ArenaDuelState): ArenaDuelState {
     if (
       state.rulesMode === 'OFFICIAL_MTG' &&
       sid === state.activeSeatId &&
-      nextHand.length > 7
+      nextHand.length > 7 &&
+      !hasOwnPermanent(state, sid, NO_HAND_LIMIT)
     ) {
       const excess = nextHand.length - 7;
       const dropped = nextHand.slice(-excess);
@@ -13065,7 +13099,8 @@ function resolveZonePick(state: ArenaDuelState, rev: PendingHandReveal, picked?:
     seats: { ...state.seats, [owner]: { ...from, [key]: from[key].filter((_, i) => i !== at) } },
   };
   const name = CARDS_BY_ID.get(id)?.name ?? id;
-  const say = (what: string) => (next = { ...next, log: [...next.log, `🃏 ${rev.sourceCardName}: ${state.seats[seatId].name} ${what} ${name}.`] });
+  const shown = state.online && rev.secret ? 'uma carta' : name;
+  const say = (what: string) => (next = { ...next, log: [...next.log, `🃏 ${rev.sourceCardName}: ${state.seats[seatId].name} ${what} ${shown}.`] });
   const put = (sid: SeatId, patch: Partial<ArenaSeatState>) => (next = { ...next, seats: { ...next.seats, [sid]: { ...next.seats[sid], ...patch } } });
   if (rev.to === 'HAND') {
     put(owner, { hand: [...next.seats[owner].hand, id] });
@@ -13312,7 +13347,7 @@ export function executeOracleActions(
             };
             break;
           }
-          if (seatId === 'PLAYER') {
+          if (showsTo(next, seatId)) {
             const actionType =
               act.kind === 'EXILE_OPPONENT_HAND_NONLAND'
                 ? 'EXILE_NONLAND'
@@ -14218,7 +14253,8 @@ export function executeOracleActions(
         const qty = Math.min(4, Math.max(1, act.amount ?? 1));
         const curSeat = next.seats[seatId];
         const isSurveil = /surveil|vigiar/i.test(card.name + ' ' + (getDynamicCardRecord(card.id)?.oracleText ?? ''));
-        if (seatId === 'PLAYER' && curSeat.deck.length > 0) {
+        if (next.online) next = towerScry(next, seatId, qty, card.name, isSurveil ? 'SURVEIL' : 'SCRY');
+        else if (seatId === 'PLAYER' && curSeat.deck.length > 0) {
           const topCards = curSeat.deck.slice(0, qty);
           next = {
             ...next,
@@ -14404,7 +14440,7 @@ function resolveScry(state: ArenaDuelState, decisions: Record<number, 'TOP' | 'B
   };
   const [queued, ...rest] = state.scryQueue ?? [];
   const done = drawCards(settleTower(state, afterScry), scry.seatId, scry.drawAfter ?? 0);
-  return queued ? towerScry({ ...done, scryQueue: rest }, queued.seatId, queued.amount, queued.sourceCardName, queued.kind) : resumeScript(done);
+  return resumeScript(queued ? towerScry({ ...done, scryQueue: rest }, queued.seatId, queued.amount, queued.sourceCardName, queued.kind) : done);
 }
 
 /**
@@ -17807,15 +17843,49 @@ function autoOwnPick(seat: ArenaSeatState, pick: Pick<PendingHandReveal, 'action
   return cards.reduce((best, id, i) => (sign * worth(id) < sign * worth(cards[best]) ? i : best), 0);
 }
 
-/** The player picks on screen; rivals and online tables pick by themselves. */
+/** Opens the next question that was waiting for its turn; the same state when there is none. */
+export function askNextPick(state: ArenaDuelState): ArenaDuelState {
+  if (state.pendingHandReveal || state.pendingScry) return state;
+  const [pick, ...picks] = state.pickQueue ?? [];
+  if (pick) {
+    const left = (pick.cards ?? state.seats[pick.targetSeatId].hand).length;
+    return askNextPick(askOwnHandPick({ ...state, pickQueue: picks }, { ...pick, remaining: Math.min(pick.remaining ?? 1, left) }));
+  }
+  const [scry, ...scries] = state.scryQueue ?? [];
+  if (!state.online || !scry) return state;
+  return askNextPick(towerScry({ ...state, scryQueue: scries }, scry.seatId, scry.amount, scry.sourceCardName, scry.kind));
+}
+
+/** Answers the open question for somebody who took too long. */
+export function arenaAnswerForAbsent(state: ArenaDuelState): ArenaDuelState {
+  const rev = state.pendingHandReveal;
+  const seatId = rev?.viewerSeatId ?? state.pendingScry?.seatId;
+  if (!seatId) return state;
+  const away: ArenaDuelState = { ...state, absentSeatId: seatId };
+  let next: ArenaDuelState;
+  if (!rev) next = arenaResolveScry(away, {});
+  // Asked again with nobody there, the effect takes what looks best.
+  else if (rev.action === 'OWN_OPTION') next = raiseTriggers(away, resumeScript({ ...away, pendingHandReveal: null }));
+  else if (rev.action.startsWith('OWN_')) next = arenaResolveHandReveal(away, autoOwnPick(state.seats[seatId], rev));
+  else {
+    const at = state.seats[rev.targetSeatId].hand.findIndex((id) => {
+      const card = CARDS_BY_ID.get(extractCardId(id));
+      return card && isCardEligibleForHandReveal(card, rev.action);
+    });
+    next = arenaResolveHandReveal(away, at >= 0 ? at : null);
+  }
+  return { ...next, absentSeatId: undefined };
+}
+
+/** The player picks on screen; rivals pick by themselves. */
 export function askOwnHandPick(state: ArenaDuelState, pick: Omit<PendingHandReveal, 'id'>): ArenaDuelState {
   const pending: PendingHandReveal = { ...pick, id: `hr_${state.nextInstanceSeq}` };
   const seat = state.seats[pick.targetSeatId];
   if ((pick.remaining ?? 0) <= 0 || (pick.cards ?? seat.hand).length === 0) return finishOwnHandPick(state, pending);
-  const others = state.seatOrder.some((sid) => sid !== 'PLAYER' && state.seats[sid].isHuman);
-  // One question at a time: a second one that comes up meanwhile is answered by itself.
-  if (pick.targetSeatId === 'PLAYER' && !others && !state.probingTrigger && !state.unattended && !pick.auto && !state.pendingHandReveal) {
-    return { ...state, nextInstanceSeq: state.nextInstanceSeq + 1, pendingHandReveal: pending };
+  if (asksSeat(state, pick.targetSeatId) && !state.probingTrigger && !state.unattended && !pick.auto) {
+    // One question at a time. Online the next one waits (each player discards...); solo it is answered by itself.
+    if (state.online && (state.pendingHandReveal || state.pendingScry)) return { ...state, pickQueue: [...(state.pickQueue ?? []), pick] };
+    if (!state.pendingHandReveal) return { ...state, nextInstanceSeq: state.nextInstanceSeq + 1, pendingHandReveal: pending };
   }
   return resolveOwnHandPick(state, pending, autoOwnPick(seat, pending));
 }
