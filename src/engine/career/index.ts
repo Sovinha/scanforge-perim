@@ -20,6 +20,7 @@ export * from './careerMarket';
 export * from './careerAuction';
 export * from './careerLogic';
 export * from './careerAdvice';
+export * from './careerDays';
 export * from './careerShop';
 export * from './careerStorage';
 export * from './careerRemoteBooster';

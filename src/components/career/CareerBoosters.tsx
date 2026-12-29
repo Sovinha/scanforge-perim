@@ -7,6 +7,7 @@ import {
   buyCareerBoosterOffer,
   CAREER_MARKET_REFRESH_COST,
   CAREER_MYTHIC_PITY,
+  getAlbumTotal,
   getCareerAlbum,
   getCareerBoosterOffers,
   getCareerBoosterPayment,
@@ -110,7 +111,7 @@ function EditionDetail({ save, entry, onOpen }: { save: CareerSave; entry: SetIn
           </p>
         )}
         <p className="text-[13px] text-slate-400">
-          Você tem {owned} {owned === 1 ? 'carta' : 'cartas'} desta edição. Cópias acima do limite do formato viram Gold.
+          Você tem {owned} de {Math.max(owned, getAlbumTotal(entry.code, save.formatId))} cartas desta edição. Cópias acima do limite do formato viram Gold.
         </p>
         <GameButton variant={payment ? 'primary' : 'secondary'} size="lg" disabled={!payment || Boolean(save.pendingMatch)} onClick={onOpen} className="w-full !py-3.5">
           {save.pendingMatch

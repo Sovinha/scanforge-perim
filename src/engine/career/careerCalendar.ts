@@ -2,8 +2,26 @@ import type { CareerFestival, CareerHardness, CareerPeriod, CareerSave } from '.
 
 // What changes around the player: time of day, festival of the week and chosen difficulty.
 
-/** Days and weeks turn at midnight in Brasília (UTC-3, no daylight saving), not in London. */
+/** Calendar day of an instant, in Brasília (UTC-3, no daylight saving). */
 export const getCareerDate = (now: Date): string => new Date(now.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+
+/** The moment the career is in: midday of its own date. A save from before the calendar starts on the real one. */
+export const getCareerNow = (save: Pick<CareerSave, 'today'>): Date => (save.today ? new Date(`${save.today}T15:00:00Z`) : new Date());
+
+export const addCareerDays = (key: string, days: number): string => new Date(Date.parse(`${key}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** 0 is Sunday. */
+export const getCareerWeekday = (key: string): number => new Date(`${key}T00:00:00Z`).getUTCDay();
+
+/** Days of the week with something of their own. */
+export const CAREER_WEEKDAYS = { START: 1, FAIR: 3, TRAINING: 5, TOURNAMENT: 6, AUCTION: 0 } as const;
+export const CAREER_TRAINING_XP = 2;
+export const isCareerTrainingDay = (save: Pick<CareerSave, 'today'>): boolean => getCareerWeekday(getCareerDate(getCareerNow(save))) === CAREER_WEEKDAYS.TRAINING;
+
+/** The next time this day of the week comes, counting the date itself. */
+export function getCareerNextWeekday(date: string, weekday: number): { key: string; open: boolean; daysLeft: number } {
+  const daysLeft = (weekday - getCareerWeekday(date) + 7) % 7;
+  return { key: addCareerDays(date, daysLeft), open: daysLeft === 0, daysLeft };
+}
 
 export const CAREER_PERIODS: ReadonlyArray<{ id: CareerPeriod; label: string }> = [
   { id: 'MORNING', label: 'Manhã' },
@@ -11,10 +29,10 @@ export const CAREER_PERIODS: ReadonlyArray<{ id: CareerPeriod; label: string }> 
   { id: 'NIGHT', label: 'Noite' },
 ];
 
-/** Time only moves when a duel is played, so nobody has to wait for the clock. */
-export function getCareerClock(save: Pick<CareerSave, 'played'>): { day: number; period: CareerPeriod; label: string } {
-  const { id, label } = CAREER_PERIODS[save.played % 3];
-  return { day: Math.floor(save.played / 3) + 1, period: id, label };
+/** Each duel moves the day on; after the second it stays night until the player calls it a day. */
+export function getCareerClock(save: Pick<CareerSave, 'played' | 'dayStart'>): { period: CareerPeriod; label: string } {
+  const { id, label } = CAREER_PERIODS[Math.max(0, Math.min(2, save.played - (save.dayStart ?? save.played)))];
+  return { period: id, label };
 }
 
 export const CAREER_FESTIVALS: ReadonlyArray<CareerFestival> = [

@@ -22,6 +22,9 @@ import {
   countCareerWeeklyReady,
   swapCareerWeeklyGoal,
   setCareerHardness,
+  formatCareerDay,
+  getCareerDayEvents,
+  skipCareerTo,
   type CareerHardness,
   clearCareerSave,
   CAREER_ACHIEVEMENTS,
@@ -58,6 +61,7 @@ import { useGameStore } from '@/store/useGameStore';
 import { SeasonRecapDialog } from '@/components/career/CareerSeason';
 import { CareerSetup } from '@/components/career/CareerSetup';
 import { CareerHeader } from '@/components/career/CareerHeader';
+import { CareerCalendar, CareerDayBar } from '@/components/career/CareerCalendar';
 import { CareerCity } from '@/components/career/CareerCity';
 import { CareerHub } from '@/components/career/CareerHub';
 import { HardnessPicker } from '@/components/career/HardnessPicker';
@@ -97,7 +101,7 @@ export default function CareerPage() {
   const [hydrated, setHydrated] = useState(false);
   const [save, setSave] = useState<CareerSave | null>(null);
   const [tab, setTabState] = useState<CareerTab>('city');
-  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | null>(null);
+  const [dialog, setDialog] = useState<'INBOX' | 'SETTINGS' | 'RECAP' | 'CALENDAR' | null>(null);
   const [showIntro, setShowIntro] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [openingMany, setOpeningMany] = useState<string | null>(null);
@@ -181,6 +185,7 @@ export default function CareerPage() {
     if (action.kind === 'RESUME') setShowIntro(true);
     else if (action.kind === 'COLLECT') claim('Tudo coletado!', (s) => collectCareerPrizes(s));
     else if (action.kind === 'SPONSOR') document.getElementById('patrocinio')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else if (action.kind === 'CALENDAR') setDialog('CALENDAR');
     else if (action.kind === 'EVENT') handleStartEvent(action.eventId);
     else {
       setTab(action.tab);
@@ -192,6 +197,21 @@ export default function CareerPage() {
     if (!current) return;
     playSfx('CLICK');
     persist(swapCareerWeeklyGoal(current, index));
+  };
+  const handleSkip = (target: string) => {
+    const current = saveRef.current;
+    if (!current) return;
+    const res = skipCareerTo(current, target);
+    if (!res.ok) {
+      playSfx('SCAN_ALERT');
+      notify(res.error ?? 'Não deu para passar o dia.');
+      return;
+    }
+    playSfx('PORTAL');
+    persist(res.save);
+    setDialog(null);
+    const [event] = getCareerDayEvents(target);
+    notify(event ? `${formatCareerDay(target)}: ${event.title}.` : `Agora é ${formatCareerDay(target)}.`);
   };
   const closeReward = useCallback(() => setReward(null), []);
   const closeDialog = useCallback(() => setDialog(null), []);
@@ -260,7 +280,7 @@ export default function CareerPage() {
     city: countCareerWeeklyReady(save) + countCareerOccasionReady(save),
     market: getStoryBoosterClaims(save, storyDone).length,
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
-    // The auction calls once per weekend, until its first lot opens.
+    // The auction calls once per Sunday, until its first lot opens.
     cards: (getCareerScoutWait(save) === 0 ? 1 : 0) + (save.auction?.lots.every((l) => l.status === 'WAITING') ? 1 : 0),
     album: [...getCareerAlbum(save)].filter(([code, ids]) => getUnclaimedAlbumMilestones(save, code, ids.length).length > 0).length,
   };
@@ -292,6 +312,8 @@ export default function CareerPage() {
           );
         })}
       </nav>
+
+      {(tab === 'city' || tab === 'circuit' || tab === 'cards') && <CareerDayBar save={save} onOpen={() => setDialog('CALENDAR')} />}
 
       <div key={tab} className="page-enter space-y-7">
         {tab === 'city' && (
@@ -376,6 +398,7 @@ export default function CareerPage() {
           }}
         />
       )}
+      {dialog === 'CALENDAR' && <CareerCalendar save={save} onSkip={handleSkip} onClose={closeDialog} />}
       {dialog === 'RECAP' && (
         <SeasonRecapDialog
           recaps={save.recaps ?? []}

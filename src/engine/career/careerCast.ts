@@ -1,7 +1,7 @@
 import { getCardPower } from '../deckRating';
 import type { CardDef } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
-import { getCareerClock, getCareerFestival, getCareerHardness } from './careerCalendar';
+import { getCareerNow, getCareerClock, getCareerFestival, getCareerHardness } from './careerCalendar';
 import { pushCareerEmail } from './careerInbox';
 import { getCareerSellableCopies } from './careerMarket';
 import type { CareerOpponentDef } from './careerOpponents';
@@ -229,7 +229,7 @@ function getFarewellCard(save: CareerSave, member: CareerCastMember): CardDef | 
   return (own.length > 0 ? own : open).sort((a, b) => getCardPower(b) - getCardPower(a) || a.id.localeCompare(b.id))[0];
 }
 
-export function addCareerBond(save: CareerSave, castId: string, amount: number, now: Date = new Date()): CareerSave {
+export function addCareerBond(save: CareerSave, castId: string, amount: number, now: Date = getCareerNow(save)): CareerSave {
   const member = getCareerCastMember(castId);
   if (!member || amount <= 0) return save;
   const before = getCareerHearts(save, castId);
@@ -260,7 +260,7 @@ export function addCareerBond(save: CareerSave, castId: string, amount: number, 
 export const canTalkToCareerCast = (save: CareerSave, castId: string): boolean => save.bonds?.[castId]?.talkedAt !== save.played;
 export const canGiftCareerCast = (save: CareerSave, castId: string): boolean => save.bonds?.[castId]?.giftedAt !== save.played;
 
-export function talkToCareerCast(save: CareerSave, castId: string, now: Date = new Date()): CareerSave {
+export function talkToCareerCast(save: CareerSave, castId: string, now: Date = getCareerNow(save)): CareerSave {
   if (!getCareerCastMember(castId) || !canTalkToCareerCast(save, castId)) return save;
   const closer = addCareerBond(save, castId, 5, now);
   return progressCareerMissions(
@@ -276,7 +276,7 @@ export function getCareerGiftPoints(member: CareerCastMember, card: CardDef): nu
 }
 
 /** Hands over one spare copy. Cards the deck uses are never taken. */
-export function giftCareerCast(save: CareerSave, castId: string, cardId: string, now: Date = new Date()): CareerSave {
+export function giftCareerCast(save: CareerSave, castId: string, cardId: string, now: Date = getCareerNow(save)): CareerSave {
   const member = getCareerCastMember(castId);
   const card = getCareerCardPool(save.formatId).find((c) => c.id === cardId);
   if (!member || !card || !canGiftCareerCast(save, castId) || getCareerSellableCopies(save, cardId) < 1) return save;

@@ -11,7 +11,7 @@ import {
   CAREER_LEAGUES,
   CAREER_SEASON_PRIZES,
   CAREER_SEASON_ROUNDS,
-  getCareerDayKey,
+  getCareerToday,
   getCareerEventLock,
   getCareerEventOpponent,
   getCareerEventTerms,
@@ -350,7 +350,7 @@ function Fans({ save }: { save: CareerSave }) {
 export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
-  const dailyBonus = save.lastDailyBonusDate !== getCareerDayKey();
+  const dailyBonus = save.lastDailyBonusDate !== getCareerToday(save);
   const pending = save.pendingMatch;
 
   return (

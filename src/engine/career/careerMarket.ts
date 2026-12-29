@@ -8,13 +8,15 @@ import { getCareerCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
 import { getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditions';
+import { CAREER_WEEKDAYS, getCareerWeekday } from './careerCalendar';
 import { CAREER_CAST } from './careerCast';
 import type { CareerMarketStock, CareerSave } from './careerTypes';
 
 export const CAREER_MARKET_OFFER_COUNT = 6;
 export const CAREER_MARKET_REFRESH_COST = 40;
 
-/** Share taken off the card of the day. */
+/** Share taken off the card of the day, and on Wednesdays, the day of the fair. */
+export const CAREER_FAIR_DISCOUNT = 0.5;
 export const CAREER_DAILY_DISCOUNT = 0.3;
 export const CAREER_WISH_MAX = 3;
 /** Chance of a wished card taking one of the shelves of a new batch. */
@@ -97,7 +99,7 @@ function drawDaily(save: CareerSave, pool: ReadonlyArray<CardDef>, key: string, 
   if (from.length === 0) return undefined;
   const card = from[Math.floor(careerRandom(seed, 1) * from.length) % from.length];
   const fullPrice = getCareerCardPrice(card);
-  return { key, cardId: card.id, fullPrice, price: Math.round(fullPrice * (1 - CAREER_DAILY_DISCOUNT)), stock: 1 };
+  return { key, cardId: card.id, fullPrice, price: Math.round(fullPrice * (1 - (key && getCareerWeekday(key) === CAREER_WEEKDAYS.FAIR ? CAREER_FAIR_DISCOUNT : CAREER_DAILY_DISCOUNT))), stock: 1 };
 }
 
 /** Other people shop here too: on half of the days one of them takes a copy home. */

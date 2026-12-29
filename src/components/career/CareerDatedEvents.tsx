@@ -7,6 +7,7 @@ import {
   formatCareerDay,
   getCareerEventOpponent,
   getCareerEventTerms,
+  getCareerNow,
   getCareerOccasions,
   getCareerOccasion,
   getCareerWeekend,
@@ -26,7 +27,7 @@ const untilEnd = (days: number) => (days === 0 ? 'Último dia' : days === 1 ? 'T
 
 /** Five wins or two losses, from Friday to Sunday. Outside the weekend it says when it comes back. */
 export function WeekendPoster({ save, onStart }: { save: CareerSave; onStart: (eventId: string) => void }) {
-  const { open, daysLeft, theme } = getCareerWeekend(new Date());
+  const { open, daysLeft, theme } = getCareerWeekend(getCareerNow(save));
   // Between midnight and the next refresh the save may still hold the old run.
   const run = open ? save.weekend : undefined;
   const event = run ? getCareerWeekendEvent(save) : null;
@@ -39,9 +40,9 @@ export function WeekendPoster({ save, onStart }: { save: CareerSave; onStart: (e
     <section data-mana={theme.colors[0]} className="mtg-frame relative isolate overflow-hidden p-4 sm:p-5">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={getScryfallArtCropByExactName(theme.art)} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-30" />
-      <SectionTitle aside={open ? untilEnd(daysLeft) : untilOpen(daysLeft)}>{theme.name}</SectionTitle>
+      <SectionTitle aside={open ? 'Hoje' : untilOpen(daysLeft)}>{theme.name}</SectionTitle>
       <p className="max-w-2xl text-[15px] leading-snug text-slate-100">
-        {theme.description} {open ? '' : 'De sexta a domingo. '}Jogue até {CAREER_WEEKEND_WINS} vitórias ou {CAREER_WEEKEND_LOSSES} derrotas; a taxa é paga uma vez só.
+        {theme.description} {open ? '' : 'Todo sábado. '}Jogue até {CAREER_WEEKEND_WINS} vitórias ou {CAREER_WEEKEND_LOSSES} derrotas; a taxa é paga uma vez só.
       </p>
 
       <ol aria-label="Prêmios por número de vitórias" className="mt-4 grid grid-cols-5 gap-1.5">
@@ -68,8 +69,8 @@ export function WeekendPoster({ save, onStart }: { save: CareerSave; onStart: (e
         <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
           {over ? (
             <p className="text-[15px] text-slate-100">
-              <strong className="font-display text-[#fbeecb]">{wins >= CAREER_WEEKEND_WINS ? 'Você é o campeão deste fim de semana.' : `Campanha encerrada com ${wins} ${wins === 1 ? 'vitória' : 'vitórias'}.`}</strong>{' '}
-              {wins > 0 && 'O prêmio está nas mensagens. '}O próximo torneio abre na sexta.
+              <strong className="font-display text-[#fbeecb]">{wins >= CAREER_WEEKEND_WINS ? 'Você é o campeão deste sábado.' : `Campanha encerrada com ${wins} ${wins === 1 ? 'vitória' : 'vitórias'}.`}</strong>{' '}
+              {wins > 0 && 'O prêmio está nas mensagens. '}O próximo torneio é no outro sábado.
             </p>
           ) : (
             event &&
@@ -108,7 +109,7 @@ export function WeekendPoster({ save, onStart }: { save: CareerSave; onStart: (e
 
 /** The event of the calendar: three goals and a trophy with the year. Between events, what comes next. */
 export function OccasionPanel({ save, onClaim, onPrize }: { save: CareerSave; onClaim: (index: number) => void; onPrize: () => void }) {
-  const { current, next } = getCareerOccasions(new Date());
+  const { current, next } = getCareerOccasions(getCareerNow(save));
   const run = save.occasion;
   const occasion = getCareerOccasion(run);
   const upcoming = (

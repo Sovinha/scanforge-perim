@@ -14,7 +14,9 @@ import {
   getAuctionStep,
   getCareerAlbum,
   getCareerEdition,
-  getCareerWeekend,
+  getCareerAuctionDay,
+  getCareerNow,
+  getAlbumTotal,
   leaveAuctionLot,
   openAuctionLot,
   type CareerAuctionLot,
@@ -48,7 +50,7 @@ function Portrait({ who, className }: { who: string; className: string }) {
 /** The six lots in order, with who took each one. */
 function LotStrip({ lots, current }: { lots: CareerAuctionLot[]; current?: string }) {
   return (
-    <ol aria-label="Lotes do fim de semana" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+    <ol aria-label="Lotes de hoje" className="grid grid-cols-3 gap-2 sm:grid-cols-6">
       {lots.map((lot, i) => {
         const done = lot.status === 'DONE';
         const mine = done && lot.leader === AUCTION_PLAYER;
@@ -152,7 +154,7 @@ function Stage({ save, lot, onSave, onInspect, onOpenBoosters, onNext, notify }:
         <div className="min-w-0 self-center md:mt-3">
           <h3 className="break-words font-display text-lg font-extrabold leading-tight text-[#fbeecb]">{lot.setCode ? `${lot.qty} boosters de ${entry?.name}` : card?.name}</h3>
           <p className="mt-1 text-sm leading-snug text-slate-200">
-            {entry ? `No álbum: ${have} de ${entry.cardCount} cartas.` : `Você tem ${save.collection[lot.cardId ?? ''] ?? 0} no momento.`} Na loja custaria {shop} Gold.
+            {entry ? `No álbum: ${have} de ${Math.max(have, getAlbumTotal(entry.code, save.formatId))} cartas.` : `Você tem ${save.collection[lot.cardId ?? ''] ?? 0} no momento.`} Na loja custaria {shop} Gold.
           </p>
         </div>
       </div>
@@ -307,24 +309,24 @@ function Stage({ save, lot, onSave, onInspect, onOpenBoosters, onNext, notify }:
 /** Weekend auction: cards and piles of boosters, one lot at a time. */
 export function CareerAuction(props: CareerAuctionProps) {
   const { save } = props;
-  const { open, daysLeft } = getCareerWeekend(new Date());
+  const { open, daysLeft } = getCareerAuctionDay(getCareerNow(save));
   const auction = open ? save.auction : undefined;
   const next = getAuctionLot(save);
   // The finished lot stays on the stage until the player moves on.
   const [held, setHeld] = useState<string | null>(null);
   const lot = auction?.lots.find((l) => l.id === held) ?? next;
-  const when = open ? (daysLeft === 0 ? 'Último dia' : daysLeft === 1 ? 'Termina amanhã' : `Faltam ${daysLeft} dias`) : daysLeft === 1 ? 'Abre amanhã' : `Abre em ${daysLeft} dias`;
+  const when = open ? 'Hoje' : daysLeft === 1 ? 'Abre amanhã' : `Abre em ${daysLeft} dias`;
   const won = auction?.lots.filter((l) => l.leader === AUCTION_PLAYER && l.status === 'DONE').length ?? 0;
 
   return (
     <section data-mana="M" className="mtg-frame relative isolate overflow-hidden p-4 sm:p-5">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={getScryfallArtCropByExactName('Smothering Tithe')} alt="" loading="lazy" decoding="async" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-20" />
-      <SectionTitle aside={when}>Leilão de fim de semana</SectionTitle>
+      <SectionTitle aside={when}>Leilão de domingo</SectionTitle>
       <p className="mb-4 max-w-3xl text-[15px] leading-snug text-slate-100">
         {auction
           ? 'Cada rival decide quanto paga antes de o lote abrir e gasta só o que tem no bolso. Quem ganha um lote fica com menos Gold para os próximos.'
-          : 'De sexta a domingo, seis lotes: três cartas e três pacotes fechados, de 10 a 50 boosters da mesma edição. Os lances começam em 40% do preço da loja. Guarde Gold para disputar.'}
+          : 'Todo domingo, seis lotes: três cartas e três pacotes fechados, de 10 a 50 boosters da mesma edição. Os lances começam em 40% do preço da loja. Guarde Gold para disputar.'}
       </p>
       {auction && (
         <>
@@ -346,7 +348,7 @@ export function CareerAuction(props: CareerAuctionProps) {
           ) : (
             <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
               <p className="text-[15px] text-slate-100">
-                {won === 0 ? 'Os seis lotes foram vendidos.' : won === 1 ? 'Você levou um lote.' : `Você levou ${won} lotes.`} O próximo leilão abre na sexta.
+                {won === 0 ? 'Os seis lotes foram vendidos.' : won === 1 ? 'Você levou um lote.' : `Você levou ${won} lotes.`} O próximo leilão é no outro domingo.
               </p>
               {Object.values(save.editionBoosterCredits ?? {}).some((n) => n > 0) && <GameButton onClick={props.onOpenBoosters}>Abrir os boosters</GameButton>}
             </div>

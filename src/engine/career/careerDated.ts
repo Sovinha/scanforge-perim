@@ -1,5 +1,5 @@
 import { pushCareerEmail } from './careerInbox';
-import { getCareerDate, getCareerHardness } from './careerCalendar';
+import { CAREER_WEEKDAYS, getCareerDate, getCareerHardness, getCareerNextWeekday, getCareerNow } from './careerCalendar';
 import { getCareerLeague, grantCareerReward, type CareerReward } from './careerProgress';
 import type { CareerEventDef, CareerOccasionRun, CareerSave, CareerTrophy, CareerWeekendRun, CareerWeeklyGoal } from './careerTypes';
 
@@ -9,10 +9,9 @@ import type { CareerEventDef, CareerOccasionRun, CareerSave, CareerTrophy, Caree
 const DAY = 86_400_000;
 /** Midnight of a calendar day, as a number that only serves to count days. */
 const dayOf = (key: string) => Date.parse(`${key}T00:00:00Z`) / DAY;
-const keyOf = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------------------
-// Weekend tournament: from Friday to Sunday, once per weekend
+// Weekend tournament: Saturdays
 // ---------------------------------------------------------------------------
 
 export const CAREER_WEEKEND_WINS = 5;
@@ -49,27 +48,23 @@ const WEEKEND_THEMES: ReadonlyArray<CareerWeekendTheme> = [
 ];
 
 export interface CareerWeekendWindow {
-  /** Day of the Friday: names the tournament. */
+  /** Day of the Saturday: names the tournament. */
   key: string;
   open: boolean;
-  /** Whole days until it opens, or until it closes (0 is the last day). */
+  /** Whole days until it opens. */
   daysLeft: number;
   theme: CareerWeekendTheme;
 }
 
 const themeOf = (key: string) => {
-  const week = Math.floor((dayOf(key) + 3) / 7);
+  const week = Math.floor((dayOf(key) + 2) / 7);
   return WEEKEND_THEMES[week % WEEKEND_THEMES.length];
 };
 
 /** The tournament on now, or the next one. */
 export function getCareerWeekend(now: Date): CareerWeekendWindow {
-  const today = dayOf(getCareerDate(now));
-  // Day 0 of the count was a Thursday, so this is 0 on Friday and 6 on Thursday.
-  const since = (today + 6) % 7;
-  const open = since < 3;
-  const key = keyOf(open ? today - since : today + 7 - since);
-  return { key, open, daysLeft: open ? 2 - since : 7 - since, theme: themeOf(key) };
+  const day = getCareerNextWeekday(getCareerDate(now), CAREER_WEEKDAYS.TOURNAMENT);
+  return { ...day, theme: themeOf(day.key) };
 }
 
 export const isCareerWeekendOver = (run: CareerWeekendRun): boolean => run.wins >= CAREER_WEEKEND_WINS || run.losses >= CAREER_WEEKEND_LOSSES;
@@ -113,7 +108,7 @@ function payCareerWeekend(save: CareerSave, now: Date): CareerSave {
   return pushCareerEmail(
     next,
     {
-      from: 'Torneio de fim de semana',
+      from: 'Torneio de sábado',
       subject: `${name}: ${run.wins} ${run.wins === 1 ? 'vitória' : 'vitórias'}`,
       body: run.wins >= CAREER_WEEKEND_WINS ? 'Você venceu as cinco rodadas e levou o troféu. Aqui está o prêmio.' : 'Aqui está o prêmio da sua campanha.',
       rewardGold: prize.gold,
@@ -311,7 +306,7 @@ export function claimCareerOccasionGoal(save: CareerSave, index: number): Career
 }
 
 /** The big prize, once every goal was collected. */
-export function claimCareerOccasionPrize(save: CareerSave, now: Date = new Date()): CareerSave {
+export function claimCareerOccasionPrize(save: CareerSave, now: Date = getCareerNow(save)): CareerSave {
   const run = save.occasion;
   const occasion = getCareerOccasion(run);
   if (!run || !occasion || run.prizeClaimed || !run.goals.every((g) => g.claimed)) return save;

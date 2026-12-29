@@ -326,6 +326,10 @@ export interface CareerAuction {
 export interface CareerSave {
   schemaVersion: number;
   createdAt: string;
+  /** Date in the career (YYYY-MM-DD). Only the player moves it, and only forward. */
+  today?: string;
+  /** `played` when this day began: the duels since then set morning, afternoon and night. */
+  dayStart?: number;
   /** 2: the deck was already checked against the official card lists. */
   deckRules?: number;
   formatId: MtgFormatId;

@@ -4,17 +4,17 @@ import { isStandardSet } from '../banlist';
 import type { CardDef } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
 import { CAREER_CAST } from './careerCast';
-import { getCareerWeekend } from './careerDated';
+import { CAREER_WEEKDAYS, getCareerDate, getCareerNextWeekday } from './careerCalendar';
 import { getCareerEdition, getEditionBoosterProfile, isCareerBoosterEdition } from './careerEditions';
 import { getCareerCardPrice, getCareerUpgradeFinder } from './careerMarket';
 import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME } from './careerNemesis';
 import { getCareerCardPool } from './careerPool';
-import { getCareerAlbum } from './careerProgress';
+import { getAlbumTotal, getCareerAlbum } from './careerProgress';
 import { careerRandom } from './careerRng';
 import { bookCareerGold } from './careerSeason';
 import type { CareerAuction, CareerAuctionLot, CareerSave } from './careerTypes';
 
-// Weekend auction: six lots, from Friday to Sunday, against people of the city.
+// Weekend auction: six lots, on Sundays, against people of the city.
 //
 // The contest is fair by construction. A rival settles on a limit when the lot opens, from
 // their own purse and taste; nothing the player owns or does goes into it. They never bid
@@ -89,7 +89,7 @@ function drawEditions(save: CareerSave, seed: number): SetIndexEntry[] {
   const album = getCareerAlbum(save);
   // One lot is always an album page already under way, when there is one.
   const started = LOT_EDITIONS.map((entry) => ({ entry, have: album.get(entry.code)?.length ?? 0 }))
-    .filter(({ entry, have }) => have >= 10 && have < entry.cardCount * 0.95)
+    .filter(({ entry, have }) => have >= 10 && have < getAlbumTotal(entry.code, save.formatId) * 0.95)
     .sort((a, b) => b.have - a.have)
     .slice(0, 3)
     .map((s) => s.entry);
@@ -140,9 +140,12 @@ function createAuction(save: CareerSave, key: string): CareerAuction {
   return { key, purses, lots };
 }
 
-/** Opens the auction on Friday and closes it after Sunday. */
+/** The auction on now, or the next one. */
+export const getCareerAuctionDay = (now: Date) => getCareerNextWeekday(getCareerDate(now), CAREER_WEEKDAYS.AUCTION);
+
+/** Opens the auction on Sunday and closes it when the day ends. */
 export function refreshCareerAuction(save: CareerSave, now: Date): CareerSave {
-  const { open, key } = getCareerWeekend(now);
+  const { open, key } = getCareerAuctionDay(now);
   if (!open) return save.auction ? { ...save, auction: undefined } : save;
   return save.auction?.key === key ? save : { ...save, auction: createAuction(save, key) };
 }

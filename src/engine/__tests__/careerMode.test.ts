@@ -142,6 +142,13 @@ import {
   getCareerSavingsBonus,
   getCareerAdvice,
   collectCareerPrizes,
+  addCareerDays,
+  getAlbumMilestones,
+  getAlbumTotal,
+  getCareerDayEvents,
+  getCareerSkipLosses,
+  getCareerToday,
+  skipCareerTo,
   AUCTION_PLAYER,
   bidAuction,
   getAuctionLot,
@@ -151,7 +158,7 @@ import {
   openAuctionLot,
 } from '../career';
 import { applyDeckSwap, autoBuildDeck, getCardPower, getDeckShape, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
-import type { CatalogCardView } from '../fullCatalog';
+import { SETS_INDEX, type CatalogCardView } from '../fullCatalog';
 import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
 import {
@@ -1504,7 +1511,7 @@ console.log('\n[14] Cidade, rival, trocas e chefes');
     'todo morador está em um lugar só a cada hora do dia',
     [0, 1, 2].every((played) => CAREER_PLACES.reduce((n, p) => n + getCareerPeopleAt({ ...base, played }, p.id).length, 0) === CAREER_CAST.length)
   );
-  check('o tempo anda com os duelos', getCareerClock({ played: 0 }).period === 'MORNING' && getCareerClock({ played: 5 }).period === 'NIGHT' && getCareerClock({ played: 6 }).day === 3);
+  check('o tempo anda com os duelos', getCareerClock({ played: 9, dayStart: 9 }).period === 'MORNING' && getCareerClock({ played: 10, dayStart: 9 }).period === 'AFTERNOON' && getCareerClock({ played: 20, dayStart: 9 }).period === 'NIGHT');
   const mara = CAREER_CAST[0];
   const talked = talkToCareerCast(base, mara.id, now);
   check('conversa aproxima uma vez por período', talked.bonds?.[mara.id]?.points! >= 5 && talkToCareerCast(talked, mara.id, now) === talked && canTalkToCareerCast({ ...talked, played: 1 }, mara.id));
@@ -1737,21 +1744,20 @@ console.log('\n[15] Torre da carreira');
 console.log('\n[16] Torneio de fim de semana, eventos do calendário e quadro da semana');
 {
   const at = (iso: string) => new Date(iso);
-  // 2027-01-08 é sexta. Meia-noite em Brasília = 03:00 UTC.
+  // 2027-01-09 é sábado. Meia-noite em Brasília = 03:00 UTC.
   const weekend = (iso: string) => getCareerWeekend(at(iso));
   check(
-    'torneio abre na sexta e fecha no fim do domingo, no horário de Brasília',
-    !weekend('2027-01-08T02:59:00Z').open && weekend('2027-01-08T03:00:00Z').open && weekend('2027-01-11T02:59:00Z').open && !weekend('2027-01-11T03:00:00Z').open,
+    'torneio é no sábado, no horário de Brasília',
+    !weekend('2027-01-09T02:59:00Z').open && weekend('2027-01-09T03:00:00Z').open && weekend('2027-01-10T02:59:00Z').open && !weekend('2027-01-10T03:00:00Z').open,
   );
   check(
-    'o mesmo torneio nos três dias, com contagem certa',
-    ['2027-01-08', '2027-01-09', '2027-01-10'].every((d, i) => weekend(`${d}T15:00:00Z`).key === '2027-01-08' && weekend(`${d}T15:00:00Z`).daysLeft === 2 - i) &&
-      weekend('2027-01-07T15:00:00Z').daysLeft === 1 && weekend('2027-01-11T15:00:00Z').daysLeft === 4 && weekend('2027-01-11T15:00:00Z').key === '2027-01-15'
+    'a contagem até o próximo sábado está certa',
+    weekend('2027-01-09T15:00:00Z').key === '2027-01-09' && weekend('2027-01-08T15:00:00Z').daysLeft === 1 && weekend('2027-01-10T15:00:00Z').daysLeft === 6 && weekend('2027-01-10T15:00:00Z').key === '2027-01-16'
   );
-  check('oito fins de semana, oito torneios diferentes', new Set(Array.from({ length: 8 }, (_, i) => weekend(new Date(Date.parse('2027-01-08T15:00:00Z') + i * 7 * 86_400_000).toISOString()).theme.name)).size === 8);
+  check('oito fins de semana, oito torneios diferentes', new Set(Array.from({ length: 8 }, (_, i) => weekend(new Date(Date.parse('2027-01-09T15:00:00Z') + i * 7 * 86_400_000).toISOString()).theme.name)).size === 8);
   check('a semana também vira à meia-noite de Brasília', getCareerWeekKey(at('2027-01-11T02:59:00Z')) === '2027-W01' && getCareerWeekKey(at('2027-01-11T03:00:00Z')) === '2027-W02');
 
-  const friday = at('2027-01-08T15:00:00Z');
+  const friday = at('2027-01-09T15:00:00Z');
   const fresh = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'AGGRO', seed: 4711, now: friday });
   const play = (save: CareerSave, won: boolean, now = friday) => {
     const event = getCareerWeekendEvent(save)!;
@@ -1760,7 +1766,7 @@ console.log('\n[16] Torneio de fim de semana, eventos do calendário e quadro da
     return { started: started.save!, ...resolveCareerMatch(started.save!, { won, turns: 9 }, now) };
   };
   const campaign = (results: boolean[]) => results.reduce((run, won) => play(run.save, won), { save: fresh } as { save: CareerSave; weekend?: ReturnType<typeof play>['weekend'] });
-  const mails = (save: CareerSave) => (save.inbox ?? []).filter((m) => m.from === 'Torneio de fim de semana');
+  const mails = (save: CareerSave) => (save.inbox ?? []).filter((m) => m.from === 'Torneio de sábado');
 
   const first = play(fresh, true);
   check('a taxa é cobrada só na primeira rodada', fresh.gold - first.started.gold === 60 && getCareerWeekendEvent(first.save)!.entryCost === 0 && first.save.weekend?.wins === 1);
@@ -1771,7 +1777,7 @@ console.log('\n[16] Torneio de fim de semana, eventos do calendário e quadro da
   const themed = rateCareerOpponent({ ...rurik, colors: ['U', 'B'] }, 'MODERN').shape.colors;
   check('a mesma pessoa com outras cores não mostra o deck antigo', [...themed].sort().join() === 'B,U' && rateCareerOpponent(rurik, 'MODERN').shape.colors.join() === usual);
   const wrong = MTG_FORMATS.flatMap((f) =>
-    Array.from({ length: 8 }, (_, i) => weekend(new Date(Date.parse('2027-01-08T15:00:00Z') + i * 7 * 86_400_000).toISOString()).theme).flatMap((theme) => {
+    Array.from({ length: 8 }, (_, i) => weekend(new Date(Date.parse('2027-01-09T15:00:00Z') + i * 7 * 86_400_000).toISOString()).theme).flatMap((theme) => {
       const found = rateCareerOpponent({ ...getCareerOpponent(12), colors: theme.colors }, f.id).shape.colors;
       // Uma cor só pode levar a parceira quando o formato tem poucas cartas dela.
       return theme.colors.every((c) => found.includes(c)) && found.length <= 2 ? [] : [`${f.id} ${theme.name} ${found}`];
@@ -1795,10 +1801,10 @@ console.log('\n[16] Torneio de fim de semana, eventos do calendário e quadro da
   check('campanha pela metade é paga quando o fim de semana acaba', mails(closed)[0]?.rewardGold === getCareerWeekendPrize(half.save, 2).gold && mails(refreshCareerWeek(closed, monday)).length === 1);
   check('quem não entrou não recebe nada', mails(refreshCareerWeek(fresh, monday)).length === 0);
 
-  const late = startCareerEvent(half.save, getCareerWeekendEvent(half.save)!.id, at('2027-01-11T02:50:00Z')).save!;
+  const late = startCareerEvent(half.save, getCareerWeekendEvent(half.save)!.id, at('2027-01-10T02:50:00Z')).save!;
   const reloaded = refreshCareerWeek(normalizeCareerSave(JSON.parse(JSON.stringify(late)))!, monday);
   const finished = refreshCareerWeek(resolveCareerMatch(reloaded, { won: true, turns: 9 }, monday).save, monday);
-  check('partida começada no domingo conta mesmo terminando na segunda', reloaded.weekend?.wins === 2 && mails(finished)[0]?.rewardGold === getCareerWeekendPrize(half.save, 3).gold);
+  check('partida começada no sábado conta mesmo terminando na segunda', reloaded.weekend?.wins === 2 && mails(finished)[0]?.rewardGold === getCareerWeekendPrize(half.save, 3).gold);
   check('entrar depois do fim avisa que acabou', /já terminou/.test(startCareerEvent(half.save, getCareerWeekendEvent(half.save)!.id, monday).error ?? ''));
   const poor = { ...fresh, gold: 10 };
   check('sem Gold não entra', !startCareerEvent(poor, getCareerWeekendEvent(poor)!.id, friday).ok);
@@ -1840,8 +1846,8 @@ console.log('\n[16] Torneio de fim de semana, eventos do calendário e quadro da
   const old = JSON.parse(JSON.stringify(one));
   delete old.occasion;
   delete old.weekend;
-  const upgraded = refreshCareerWeek(normalizeCareerSave(old)!, at('2027-01-01T15:00:00Z'));
-  check('carreira antiga entra no evento e no torneio', upgraded.occasion?.goals.length === 3 && upgraded.weekend?.key === '2027-01-01' && upgraded.gold === one.gold);
+  const upgraded = refreshCareerWeek(normalizeCareerSave(old)!, at('2027-01-02T15:00:00Z'));
+  check('carreira antiga entra no evento e no torneio', upgraded.occasion?.goals.length === 3 && upgraded.weekend?.key === '2027-01-02' && upgraded.gold === one.gold);
 
   // Quadro da semana
   const board = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'AGGRO', seed: 5, now: at('2027-03-02T15:00:00Z') });
@@ -2016,13 +2022,13 @@ console.log('\n[17] Vitrine, desejos, poupança e conselhos');
 
 console.log('\n[18] Leilão de fim de semana');
 {
-  const friday = new Date('2027-01-08T15:00:00Z');
+  const friday = new Date('2027-01-10T15:00:00Z');
   const formats = ['STANDARD', 'PAUPER', 'COMMANDER', 'MODERN', 'LEGACY'] as const;
   const rich = (seed: number, formatId: (typeof formats)[number] = 'LEGACY', gold = 99_999): CareerSave => ({ ...createCareerSave({ formatId, basicDeckId: 'AGGRO', seed: seed * 7919, now: friday }), gold });
   const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
   const careers = formats.flatMap((f) => [1, 2, 3, 4, 5, 6].map((n) => rich(n, f)));
 
-  check('abre na sexta com seis lotes, três deles de 10 a 50 boosters', careers.every((s) => {
+  check('abre no domingo com seis lotes, três deles de 10 a 50 boosters', careers.every((s) => {
     const packs = s.auction!.lots.filter((l) => l.setCode);
     return s.auction!.lots.length === 6 && packs.length === 3 && packs[0].qty === 10 && packs.every((l) => l.qty >= 10 && l.qty <= 50) && new Set(packs.map((l) => l.setCode)).size === 3;
   }));
@@ -2030,7 +2036,7 @@ console.log('\n[18] Leilão de fim de semana');
   const started = rich(3, 'STANDARD');
   const page = refreshCareerWeek({ ...started, auction: undefined, album: { mh2: Array.from({ length: 60 }, (_, i) => `x${i}`) } }, friday);
   check('um dos lotes completa a página do álbum que está mais adiantada', page.auction!.lots.some((l) => l.setCode === 'mh2'));
-  check('fecha na segunda e some fora do fim de semana', refreshCareerWeek(careers[0], new Date('2027-01-11T15:00:00Z')).auction === undefined && createCareerSave({ formatId: 'LEGACY', basicDeckId: 'AGGRO', seed: 5, now: new Date('2027-01-06T15:00:00Z') }).auction === undefined);
+  check('fecha na segunda e some nos outros dias', refreshCareerWeek(careers[0], new Date('2027-01-11T15:00:00Z')).auction === undefined && createCareerSave({ formatId: 'LEGACY', basicDeckId: 'AGGRO', seed: 5, now: new Date('2027-01-06T15:00:00Z') }).auction === undefined);
 
   // Os rivais não olham para o jogador
   const limits = (s: CareerSave) => JSON.stringify(getAuctionLot(openAuctionLot(s))!.bidders);
@@ -2106,6 +2112,67 @@ console.log('\n[18] Leilão de fim de semana');
   const cardLot = getAuctionLot(live)!;
   check('carta com todas as cópias não aceita lance', Boolean(cardLot.cardId) && !bidAuction({ ...live, collection: { ...live.collection, [cardLot.cardId!]: 4 } }, getAuctionNextBid(cardLot)).ok);
   check('save estragado perde só o leilão', normalizeCareerSave({ ...live, auction: { key: 'x', purses: {}, lots: [{ id: 1 }] } })?.auction === undefined);
+}
+
+console.log('\n[19] Calendário da carreira e total do álbum');
+{
+  const start = createCareerSave({ formatId: 'STANDARD', basicDeckId: 'AGGRO', seed: 31, now: new Date('2027-01-07T15:00:00Z') });
+  const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
+  const go = (s: CareerSave, day: string) => {
+    const res = skipCareerTo(s, day);
+    if (!res.ok) throw new Error(res.error);
+    return res.save;
+  };
+  check('o relógio de verdade não mexe na data da carreira', getCareerToday(refreshCareerWeek(reload(start))) === '2027-01-07');
+  const saturday = go(start, '2027-01-09');
+  check('pular para o sábado abre o torneio, com missões e oferta novas', Boolean(saturday.weekend) && !saturday.auction && saturday.daily!.dayKey === '2027-01-09' && saturday.market!.daily?.key === '2027-01-09');
+  const sunday = go(saturday, '2027-01-10');
+  check('ir ao leilão de domingo fecha o torneio de sábado', !sunday.weekend && sunday.auction?.lots.length === 6 && getCareerSkipLosses(saturday, '2027-01-10').some((l) => /torneio de hoje/.test(l)));
+  check('não dá para voltar nem ficar no mesmo dia', !skipCareerTo(sunday, '2027-01-09').ok && !skipCareerTo(sunday, '2027-01-10').ok && skipCareerTo(sunday, '2027-01-09').save === sunday && getCareerToday(refreshCareerWeek(sunday, new Date('2027-01-05T15:00:00Z'))) === '2027-01-10');
+  check('limite de 31 dias por vez', !skipCareerTo(start, addCareerDays('2027-01-07', 32)).ok && skipCareerTo(start, addCareerDays('2027-01-07', 31)).ok);
+  const seated = startCareerEvent(saturday, saturday.events.find((e) => e.type === 'SHOP_TABLE')!.id).save!;
+  check('com duelo aberto o dia não passa', !skipCareerTo(seated, '2027-01-10').ok);
+  const won = resolveCareerMatch(seated, { won: true, turns: 9 }).save;
+  check('duelo muda o período, e o novo dia começa de manhã', getCareerClock(won).period === 'AFTERNOON' && getCareerClock(go(won, '2027-01-10')).period === 'MORNING');
+  const done: CareerSave = { ...won, daily: { ...won.daily!, missions: won.daily!.missions.map((m) => ({ ...m, progress: m.target, claimed: false })) } };
+  const paid = go(done, '2027-01-10');
+  check('prêmio ganho e não coletado entra antes de virar o dia', paid.gold >= done.gold + done.daily!.missions.reduce((n, m) => n + m.reward, 0) && !getCareerSkipLosses(done, '2027-01-10').some((l) => /miss/.test(l)));
+  const half: CareerSave = { ...saturday, weekend: { ...saturday.weekend!, entered: true, wins: 3 } };
+  check('torneio pela metade paga pelas vitórias ao pular', go(half, '2027-01-10').inbox!.some((m) => m.from === 'Torneio de sábado' && (m.rewardGold ?? 0) > 0));
+  const far = getCareerSkipLosses(start, '2027-01-19');
+  check('a lista do que se perde conta torneios e leilões no caminho', far.includes('O torneio de sábado') === false && far.includes('2 torneios de sábado') && far.includes('2 leilões de domingo') && far.some((l) => /da semana/.test(l)), far.join('; '));
+  check('pular dias sem jogar não rende Gold nem booster', (() => {
+    let s = go(start, '2027-01-08');
+    for (let i = 0; i < 60; i += 1) s = go(s, addCareerDays(getCareerToday(s), 1));
+    const prizes = (s.inbox ?? []).filter((m) => m.rewardGold || m.rewardBoosters);
+    return s.gold === start.gold && (s.freeBoosterCredits ?? 0) === (start.freeBoosterCredits ?? 0) && prizes.length === 0;
+  })());
+  check('conversar não se repete só por pular o dia', (() => {
+    const talked = talkToCareerCast(start, CAREER_CAST[0].id);
+    const later = go(talked, '2027-01-08');
+    return talkToCareerCast(later, CAREER_CAST[0].id) === later;
+  })());
+  const friday = go(start, '2027-01-08');
+  const xpOf = (s: CareerSave) => resolveCareerMatch(startCareerEvent(s, s.events.find((e) => e.type === 'SHOP_TABLE')!.id).save!, { won: true, turns: 9 }).xpGained!;
+  check('sexta de treino dá o dobro de XP', xpOf(friday) === 2 * xpOf(start));
+  const fair = getCareerDailyDeal(go(start, '2027-01-13'))!;
+  check('quarta de feira: oferta do dia pela metade', fair.price === Math.round(fair.fullPrice! * 0.5) && fair.price > getRecycleGoldForCard(fair.cardId));
+  check('todo sábado e domingo têm evento, e a semana começa na segunda', ['2027-01-09', '2027-01-10', '2027-01-11'].map((d) => getCareerDayEvents(d)[0].kind).join() === 'TOURNAMENT,AUCTION,WEEK');
+  const old = JSON.parse(JSON.stringify(start));
+  delete old.today;
+  check('carreira antiga começa na data de hoje', getCareerToday(refreshCareerWeek(normalizeCareerSave(old)!)) === getCareerDayKey(new Date()) && normalizeCareerSave({ ...old, today: '2027-02-31' })!.today === undefined);
+
+  // Álbum
+  const editions = SETS_INDEX.filter((e) => isCareerBoosterEdition(e));
+  const strange = editions.filter((e) => MTG_FORMATS.some((f) => !(getAlbumTotal(e.code, f.id) >= 15 && getAlbumTotal(e.code, f.id) <= e.cardCount)));
+  check('toda edição tem total no álbum, nunca maior que a impressa', strange.length === 0, strange.map((e) => e.code).join());
+  const total = getAlbumTotal('woe', 'STANDARD');
+  check('Eldraine conta só o que sai no booster', total > 150 && total < 276, String(total));
+  const complete: CareerSave = { ...start, album: { woe: Array.from({ length: total }, (_, i) => `c${i}`) } };
+  const prize = getAlbumMilestones('woe', 'STANDARD').at(-1)!;
+  const once = claimCareerAlbum(complete, 'woe');
+  check('completar a edição paga o prêmio grande uma vez', prize.full === true && prize.cards === total && once.gold - complete.gold >= total && claimCareerAlbum(reload(once), 'woe').gold === once.gold);
+  check('os degraus do álbum cabem em cada edição', editions.every((e) => MTG_FORMATS.every((f) => getAlbumMilestones(e.code, f.id).every((m, i, all) => m.cards <= getAlbumTotal(e.code, f.id) && (i === 0 || m.cards > all[i - 1].cards)))));
 }
 
 if (failures > 0) {

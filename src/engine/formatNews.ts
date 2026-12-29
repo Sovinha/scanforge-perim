@@ -120,10 +120,11 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
-  { date: '2026-12-29', title: 'Leilão de fim de semana', text: 'De sexta a domingo, dispute cartas e lotes de 10 a 50 boosters com Kaelen e os moradores da cidade. Boosters guardados podem ser abertos de dez em dez.', href: '/career?tab=cards', linkLabel: 'Ver o leilão' },
+  { date: '2026-12-29', title: 'O calendário é seu', text: 'Na carreira, o dia só passa quando você quer. Quer o leilão de domingo hoje? Pule para lá. O que ficou para trás não volta.', href: '/career?tab=circuit', linkLabel: 'Abrir a carreira' },
+  { date: '2026-12-29', title: 'Leilão de domingo', text: 'Todo domingo do calendário da carreira, dispute cartas e lotes de 10 a 50 boosters com Kaelen e os moradores da cidade. Boosters guardados podem ser abertos de dez em dez.', href: '/career?tab=cards', linkLabel: 'Ver o leilão' },
   { date: '2026-12-29', title: 'Mercado que conhece o seu deck', text: 'As ofertas da carreira trazem cartas que melhoram o seu deck, com oferta do dia, lista de desejos e venda das repetidas de uma vez.', href: '/career?tab=cards', linkLabel: 'Ver o mercado' },
   { date: '2026-12-29', title: 'O que fazer agora', text: 'A Temporada mostra as três melhores ações do momento e coleta todos os prêmios com um botão. Quem guarda Gold ganha um bônus no fim.', href: '/career?tab=circuit', linkLabel: 'Ver a temporada' },
-  { date: '2026-12-29', title: 'Torneio de fim de semana e eventos', text: 'De sexta a domingo há torneio na carreira. Durante o ano, 12 eventos com data dão troféus.', href: '/career?tab=circuit', linkLabel: 'Ver os eventos' },
+  { date: '2026-12-29', title: 'Torneio de sábado e eventos', text: 'Todo sábado do calendário da carreira há torneio. Durante o ano, 12 eventos com data dão troféus.', href: '/career?tab=circuit', linkLabel: 'Ver os eventos' },
   { date: '2026-12-29', title: 'Primeira partida ensinada', text: 'Quem nunca jogou Magic aprende na mesa de verdade, com dicas a cada passo.', href: '/duel?learn=1', linkLabel: 'Aprender a jogar' },
   { date: '2026-12-29', title: 'PvP entre jogadores', text: 'Chame um amigo por link ou entre em uma sala aberta. Quem não tem deck pega um emprestado.', href: '/pvp', linkLabel: 'Jogar PvP' },
   { date: '2026-12-29', title: 'Conta com progresso salvo', text: 'Crie uma conta e continue de onde parou em outro aparelho.', href: '/profile', linkLabel: 'Abrir o perfil' },

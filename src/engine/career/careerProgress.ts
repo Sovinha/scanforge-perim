@@ -1,6 +1,9 @@
+import albumTotals from '@/data/albumTotals.json';
 import { getCanonicalSetCode } from '../cardCanonical';
 import { getDynamicCardRecord } from '../dynamicCards';
 import type { DuelDifficulty } from '../arenaDuel';
+import type { MtgFormatId } from '../formats';
+import { SETS_INDEX } from '../fullCatalog';
 import { isBasicLandId } from '../collection';
 import { getCareerFestival, getCareerHardness } from './careerCalendar';
 import { careerRandom } from './careerRng';
@@ -277,6 +280,26 @@ export const ALBUM_MILESTONES: ReadonlyArray<{ cards: number; reward: CareerRewa
   { cards: 220, reward: { gold: 100, boosters: 2 } },
 ];
 
+/** Prize for the last card an edition can give in the player's format. */
+const getAlbumFullReward = (total: number): CareerReward => ({ gold: total, boosters: 3 });
+
+/** Different cards of an edition the player can really pull: played by the engine and legal in the format. */
+export function getAlbumTotal(code: string, formatId: MtgFormatId): number {
+  const count = (albumTotals as Record<string, Partial<Record<MtgFormatId | 'ANY', number>>>)[code.toLowerCase()];
+  const legal = count?.[formatId] ?? 0;
+  // An edition with too few legal cards opens with everything it has, like one from outside Standard.
+  return legal >= 15 ? legal : (count?.ANY ?? SETS_INDEX.find((s) => s.code === code.toLowerCase())?.cardCount ?? 0);
+}
+
+/** Steps of an edition's page: the fixed ones that fit in it and the last card. */
+export function getAlbumMilestones(code: string, formatId: MtgFormatId): Array<{ id: string; cards: number; reward: CareerReward; full?: boolean }> {
+  const total = getAlbumTotal(code, formatId);
+  return [
+    ...ALBUM_MILESTONES.filter((m) => m.cards < total).map((m) => ({ ...m, id: `${code}:${m.cards}` })),
+    ...(total > 0 ? [{ id: `${code}:full`, cards: total, reward: getAlbumFullReward(total), full: true }] : []),
+  ];
+}
+
 /** Distinct cards per edition: what boosters of that set gave, plus the starter cards. */
 export function getCareerAlbum(save: CareerSave): Map<string, string[]> {
   const album = new Map<string, Set<string>>();
@@ -302,24 +325,19 @@ export function getUnclaimedAlbumMilestones(
   save: CareerSave,
   code: string,
   owned: number
-): number[] {
+): ReturnType<typeof getAlbumMilestones> {
   const claimed = new Set(save.claimedAlbum ?? []);
-  return ALBUM_MILESTONES.filter(
-    (m) => owned >= m.cards && !claimed.has(`${code}:${m.cards}`)
-  ).map((m) => m.cards);
+  return getAlbumMilestones(code, save.formatId).filter((m) => owned >= m.cards && !claimed.has(m.id));
 }
 
 export function claimCareerAlbum(save: CareerSave, code: string): CareerSave {
   const owned = getCareerAlbum(save).get(code)?.length ?? 0;
   const ready = getUnclaimedAlbumMilestones(save, code, owned);
   if (ready.length === 0) return save;
-  const paid = ALBUM_MILESTONES.filter((m) => ready.includes(m.cards)).reduce(
-    (acc, m) => grantCareerReward(acc, m.reward),
-    save
-  );
+  const paid = ready.reduce((acc, m) => grantCareerReward(acc, m.reward), save);
   return {
     ...paid,
-    claimedAlbum: [...(save.claimedAlbum ?? []), ...ready.map((cards) => `${code}:${cards}`)],
+    claimedAlbum: [...(save.claimedAlbum ?? []), ...ready.map((m) => m.id)],
   };
 }
 

@@ -394,3 +394,10 @@ npm run build        # Gera o build otimizado de produção
 - Moradores compram no mercado: em metade dos dias, uma copia some da vitrine, com o nome de quem levou.
 - Motor em careerAuction.ts; testes na secao 18 de test:career.
 - Consulta de cartas ao Scryfall: nomes duplos vao pelo primeiro nome e pedidos recusados sao repetidos; antes essas cartas sumiam dos boosters em silencio.
+
+[CARREIRA] CALENDARIO PROPRIO E TOTAL DO ALBUM (29/12/2026)
+- A data da carreira fica no save (today) e nao segue mais o relogio de verdade. O jogador passa o dia quando quiser, ate 31 dias por vez, e nunca volta. Carreiras antigas comecam na data do dia em que forem abertas.
+- Semana: segunda abre a semana, quarta a oferta do dia sai pela metade, sexta da o dobro de XP, sabado tem torneio, domingo tem leilao. Quem pula perde o que nao jogou; o que ja foi ganho e coletado sozinho.
+- Motor em careerDays.ts; tela em CareerCalendar.tsx; testes na secao 19 de test:career. Pular dias nao pode render Gold nem booster (ha teste para isso).
+- O total do album conta so as cartas que saem nos boosters e valem no formato (src/data/albumTotals.json). Completar a edicao paga Gold igual ao total e 3 boosters.
+- Refazer a contagem quando entrar edicao nova, mudar a banlist ou o motor aprender cartas: npx tsx scripts/sync-album-totals.ts (pode parar e repetir).

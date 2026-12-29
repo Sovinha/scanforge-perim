@@ -1,7 +1,7 @@
 import { getCardPower } from '../deckRating';
 import type { CardDef, CardTierCap } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
-import { getCareerFestival } from './careerCalendar';
+import { getCareerFestival, getCareerNow } from './careerCalendar';
 import { addCareerBond, CAREER_CAST, CAREER_PARTNER_HEARTS, getCareerHearts, type CareerCastMember } from './careerCast';
 import { getCareerSellableCopies } from './careerMarket';
 import { getCareerCardPool } from './careerPool';
@@ -87,7 +87,7 @@ export function getCareerTradePayment(save: CareerSave, trade: CareerTrade): Arr
 export type CareerTradeResult = { ok: true; save: CareerSave } | { ok: false; error: string };
 
 /** `paid` lists one id per copy handed over. */
-export function makeCareerTrade(save: CareerSave, tradeId: string, paid: ReadonlyArray<string>, now: Date = new Date()): CareerTradeResult {
+export function makeCareerTrade(save: CareerSave, tradeId: string, paid: ReadonlyArray<string>, now: Date = getCareerNow(save)): CareerTradeResult {
   const trade = getCareerTrades(save).find((t) => t.id === tradeId);
   if (!trade) return { ok: false, error: 'Esta troca já saiu da feira.' };
   if (trade.done) return { ok: false, error: 'Esta troca já foi feita.' };

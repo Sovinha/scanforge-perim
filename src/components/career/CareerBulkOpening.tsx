@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getCareerAlbum, getCareerEdition, warmEditionCards, type CareerBoosterOutcome, type CareerBoosterPull, type CareerSave } from '@/engine/career';
+import { getAlbumTotal, getCareerAlbum, getCareerEdition, warmEditionCards, type CareerBoosterOutcome, type CareerBoosterPull, type CareerSave } from '@/engine/career';
 import { dynamicPersistFailed } from '@/engine/dynamicCards';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
@@ -108,7 +108,7 @@ export function CareerBulkOpening({ save, setCode, onOpenPack, onClose }: Career
           </>
         ) : (
           <p className="text-[15px] text-slate-100">
-            {packs.length === 1 ? '1 booster aberto' : `${packs.length} boosters abertos`}: {fresh.length === 1 ? '1 carta nova' : `${fresh.length} cartas novas`}. O álbum tem {have} de {entry.cardCount}.
+            {packs.length === 1 ? '1 booster aberto' : `${packs.length} boosters abertos`}: {fresh.length === 1 ? '1 carta nova' : `${fresh.length} cartas novas`}. O álbum tem {have} de {Math.max(have, getAlbumTotal(entry.code, save.formatId))}.
             {gold > 0 && (
               <>
                 {' '}

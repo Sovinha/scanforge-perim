@@ -108,7 +108,7 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
         ))}
         {result.weekend && (
           <li className={result.won ? 'text-[#f2cf84]' : 'text-rose-300'}>
-            Torneio de fim de semana: {result.weekend.wins} {result.weekend.wins === 1 ? 'vitória' : 'vitórias'}, {result.weekend.losses} {result.weekend.losses === 1 ? 'derrota' : 'derrotas'}.
+            Torneio de sábado: {result.weekend.wins} {result.weekend.wins === 1 ? 'vitória' : 'vitórias'}, {result.weekend.losses} {result.weekend.losses === 1 ? 'derrota' : 'derrotas'}.
             {result.weekend.prize && (result.weekend.prize.gold > 0 ? ' Campanha encerrada, o prêmio está nas mensagens.' : ' Campanha encerrada.')}
           </li>
         )}

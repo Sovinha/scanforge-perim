@@ -86,7 +86,8 @@ export async function warmEditionCards(setCode: string): Promise<void> {
   await askCards(cards.filter((c) => !(c.localCardId && CARDS_BY_ID.has(c.localCardId)) && !resolveDynamicAliasCard(c.name)).map((c) => c.name));
 }
 
-function isPlayable(cardId: string, formatId: MtgFormatId | null): boolean {
+/** Whether a booster may hold this card. Null: any format. */
+export function isCareerCardPlayable(cardId: string, formatId: MtgFormatId | null): boolean {
   const card = CARDS_BY_ID.get(cardId);
   if (!card || (formatId && !isCardLegalInFormat(cardId, formatId))) return false;
   // Downloaded cards have no local manifest entry to audit, so only rules coverage counts.
@@ -150,7 +151,7 @@ async function rollEditionPack(
         ? card.localCardId
         : resolveDynamicAliasCard(card.name)?.id;
     if (localId === undefined) return undefined;
-    const usable = isPlayable(localId, legalIn) ? localId : null;
+    const usable = isCareerCardPlayable(localId, legalIn) ? localId : null;
     known.set(key, usable);
     return usable;
   };
@@ -162,7 +163,7 @@ async function rollEditionPack(
     names.forEach((name, i) => {
       const rec = records[i];
       if (rec) downloaded.set(rec.card.id, rec);
-      known.set(keyOf(name), rec && isPlayable(rec.card.id, legalIn) ? rec.card.id : null);
+      known.set(keyOf(name), rec && isCareerCardPlayable(rec.card.id, legalIn) ? rec.card.id : null);
     });
     return true;
   };

@@ -21,7 +21,7 @@ import { addCareerBond, getCareerCastMember, getCareerCastOpponent, getCareerHea
 import { pushCareerEmail } from './careerInbox';
 import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME, getCareerNemesis, recordCareerNemesis } from './careerNemesis';
 import { createCareerWeekly, refreshCareerWeekly } from './careerWeekly';
-import { getCareerDate } from './careerCalendar';
+import { CAREER_TRAINING_XP, getCareerDate, getCareerNow, isCareerTrainingDay } from './careerCalendar';
 import {
   getCareerWeekendColors,
   getCareerWeekendEvent,
@@ -249,7 +249,7 @@ const CAREER_DECK_RULES = 2;
  * Careers from before the official card lists: a deck with cards the format does not accept
  * is exchanged once for a new starter. The old cards stay in the collection.
  */
-export function updateCareerDeckRules(save: CareerSave, now: Date = new Date()): CareerSave {
+export function updateCareerDeckRules(save: CareerSave, now: Date = getCareerNow(save)): CareerSave {
   if ((save.deckRules ?? 0) >= CAREER_DECK_RULES || save.pendingMatch) return save;
   const next = { ...save, deckRules: CAREER_DECK_RULES };
   if (save.deck.entries.every((e) => isCardLegalInFormat(e.cardId, save.formatId))) return next;
@@ -310,6 +310,8 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
   return refreshCareerAuction(stockCareerMarket(refreshCareerDated(withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,
     createdAt: now.toISOString(),
+    today: getCareerDate(now),
+    dayStart: 0,
     deckRules: CAREER_DECK_RULES,
     formatId: params.formatId,
     arenaFormat: '1V1',
@@ -361,9 +363,13 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
  * rolled over. Returns the same object when still inside the same week.
  */
 export function refreshCareerWeek(
-  save: CareerSave,
-  now: Date = new Date()
+  old: CareerSave,
+  moment: Date = getCareerNow(old)
 ): CareerSave {
+  // The date never goes back.
+  const now = old.today && getCareerDate(moment) < old.today ? getCareerNow(old) : moment;
+  const date = getCareerDate(now);
+  const save = old.today === date ? old : { ...old, today: date, dayStart: old.played };
   const currentWeek = getCareerWeekKey(now);
   const today = refreshCareerDated(withCareerClub(refreshCareerDaily(save, getCareerDayKey(now))), now);
   if (save.weekKey === currentWeek && save.events.length >= BASE_CAREER_EVENTS.length) {
@@ -472,12 +478,12 @@ export function getCareerDeckIssue(save: CareerSave): string | null {
 export function startCareerEvent(
   save: CareerSave,
   eventId: string,
-  now: Date = new Date()
+  now: Date = getCareerNow(save)
 ): CareerEventStartResult {
   const refreshed = refreshCareerWeek(save, now);
   const event = getCareerEventById(refreshed, eventId);
   if (!event) {
-    return { ok: false, error: isCareerWeekendEventId(eventId) ? 'O torneio deste fim de semana já terminou.' : 'Evento não encontrado no circuito.' };
+    return { ok: false, error: isCareerWeekendEventId(eventId) ? 'O torneio de sábado já terminou.' : 'Evento não encontrado no circuito.' };
   }
   if (refreshed.pendingMatch) {
     return {
@@ -629,7 +635,7 @@ export const CAREER_SEASON_PRIZES: ReadonlyArray<{ gold: number; boosters: numbe
 export function resolvePreMatchStake(
   save: CareerSave,
   accept: boolean,
-  now: Date = new Date()
+  now: Date = getCareerNow(save)
 ): CareerSave {
   const pending = save.pendingMatch;
   if (!pending || pending.stakeSettled) return save;
@@ -656,7 +662,7 @@ export function resolvePreMatchStake(
 export function resolveCareerMatch(
   input: CareerSave,
   result: CareerMatchResult,
-  now: Date = new Date()
+  now: Date = getCareerNow(input)
 ): CareerMatchResolveResult {
   const pending = input.pendingMatch;
   if (!pending) {
@@ -754,7 +760,7 @@ export function resolveCareerMatch(
   }
 
   const xpBefore = save.xp ?? 0;
-  const xpGained = Math.round(getCareerMatchXp(won, pending.difficulty, nextStreak, result.turns) * (1 + boonAmount('XP') / 100));
+  const xpGained = Math.round(getCareerMatchXp(won, pending.difficulty, nextStreak, result.turns) * (1 + boonAmount('XP') / 100) * (isCareerTrainingDay(input) ? CAREER_TRAINING_XP : 1));
 
   let next: CareerSave = {
     ...save,

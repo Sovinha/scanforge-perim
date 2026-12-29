@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { getDynamicCardRecord } from '@/engine/dynamicCards';
-import { ALBUM_MILESTONES, getCareerAlbum, getCareerEdition, getUnclaimedAlbumMilestones, type CareerSave } from '@/engine/career';
+import { getAlbumMilestones, getAlbumTotal, getCareerAlbum, getCareerEdition, getUnclaimedAlbumMilestones, type CareerSave } from '@/engine/career';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
@@ -36,7 +36,7 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
         art="Library of Alexandria"
         title="Álbum"
         artPosition="50% 60%"
-        description={`${total} cartas diferentes em ${pages.length} ${pages.length === 1 ? 'edição' : 'edições'}. Cada edição paga prêmios em 10, 25, 50, 100 e 200 cartas.`}
+        description={`${total} cartas diferentes em ${pages.length} ${pages.length === 1 ? 'edição' : 'edições'}. Cada edição paga prêmios pelo caminho e um maior quando você completa.`}
       />
       <section>
         <SectionTitle>Suas edições</SectionTitle>
@@ -48,7 +48,8 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
         ) : (
           <div className="stagger grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {pages.map(({ code, ids, entry, ready }) => {
-              const next = ALBUM_MILESTONES.find((m) => m.cards > ids.length);
+              const next = getAlbumMilestones(code, save.formatId).find((m) => m.cards > ids.length);
+              const total = Math.max(ids.length, getAlbumTotal(code, save.formatId));
               return (
                 <article key={code} className="art-tile is-live flex min-h-[210px] flex-col justify-end p-4">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -56,7 +57,7 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
                   <button type="button" onClick={() => setOpenCode(code)} className="text-left after:absolute after:inset-0">
                     <span className="block font-display text-base font-bold leading-tight text-[#fbeecb]">{entry!.name}</span>
                     <span className="text-[13px] text-slate-300">
-                      {ids.length} de {entry!.cardCount} cartas
+                      {ids.length === total ? `Completa, com ${total} cartas` : `${ids.length} de ${total} cartas`}
                     </span>
                   </button>
                   <div className="mt-2.5">
@@ -68,7 +69,7 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
                       <>
                         <ProgressBar value={ids.length} max={next.cards} label={`Até ${next.cards} cartas`} className="h-1.5" />
                         <p className="mt-2 flex justify-between text-[13px] text-slate-300">
-                          Com {next.cards} cartas
+                          {next.full ? 'Edição completa' : `Com ${next.cards} cartas`}
                           <RewardChips reward={next.reward} />
                         </p>
                       </>
@@ -85,6 +86,7 @@ export function CareerAlbum({ save, onClaim, onBrowseBoosters }: CareerAlbumProp
 
       {page && (
         <CareerDialog title={page.entry!.name} onClose={() => setOpenCode(null)} wide>
+          <p className="mb-4 text-sm text-slate-300">O total conta só as cartas que saem nos seus boosters: as que o jogo aceita e o seu formato permite.</p>
           <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5 lg:grid-cols-6">
             {page.ids.map((id) => {
               const name = CARDS_BY_ID.get(id)?.name ?? getDynamicCardRecord(id)?.exactName ?? id;

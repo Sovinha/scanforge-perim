@@ -113,7 +113,7 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
     const canPay = star && !star.done && getCareerTradePayment(save, star).reduce((n, r) => n + r.spare, 0) >= star.count;
     const visitor = getCareerVisitingBoss(save);
     return {
-      ARENA: getCareerWeekendEvent(save) ? 'Torneio de fim de semana' : cup ? cup.label.replace('Copa de Perim: ', 'Copa: ') : rivalOpen ? (isCareerSeasonFinale(save) ? 'Decisão da temporada' : 'Kaelen aceita duelo') : undefined,
+      ARENA: getCareerWeekendEvent(save) ? 'Torneio de sábado' : cup ? cup.label.replace('Copa de Perim: ', 'Copa: ') : rivalOpen ? (isCareerSeasonFinale(save) ? 'Decisão da temporada' : 'Kaelen aceita duelo') : undefined,
       PLAZA: weekly > 0 ? `${weekly} ${weekly === 1 ? 'prêmio' : 'prêmios'} para coletar` : getCareerOccasion(save.occasion)?.name,
       SHOP: boosters > 0 ? `${boosters} ${boosters === 1 ? 'booster grátis' : 'boosters grátis'}` : undefined,
       MARKET: canPay ? 'Você pode trocar pelo destaque' : undefined,
@@ -145,9 +145,7 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
           <PeriodIcon className={`h-8 w-8 ${clock.period === 'NIGHT' ? 'text-sky-200' : 'text-[#f2cf84]'}`} aria-hidden="true" />
           <div>
             <h1 className="font-display text-xl font-extrabold leading-tight text-[#fbeecb]">Cidade de Perim</h1>
-            <p className="text-sm text-slate-300">
-              Dia {clock.day}, {clock.label.toLowerCase()}
-            </p>
+            <p className="text-sm text-slate-300">{clock.label}</p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-sm text-slate-200">
@@ -228,7 +226,7 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
             </p>
             <p className="inline-flex items-center gap-1.5 text-slate-400">
               <Heart className="h-4 w-4 text-rose-300" aria-hidden="true" />
-              Os moradores mudam de lugar a cada duelo
+              Os moradores mudam de lugar a cada duelo do dia
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               manhã, tarde e noite
             </p>

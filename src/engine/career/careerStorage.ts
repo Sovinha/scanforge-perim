@@ -26,6 +26,8 @@ function sanitizeCollection(raw: unknown): Record<string, number> {
   return out;
 }
 
+const isDay = (raw: unknown): raw is string => typeof raw === 'string' && /^20\d\d-\d\d-\d\d$/.test(raw) && new Date(`${raw}T00:00:00Z`).toJSON()?.slice(0, 10) === raw;
+
 function stringList(raw: unknown): string[] {
   return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [];
 }
@@ -178,6 +180,8 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
       typeof input.createdAt === 'string'
         ? input.createdAt
         : new Date().toISOString(),
+    today: isDay(input.today) ? input.today : undefined,
+    dayStart: Math.min(numberOr(input.dayStart, 0), numberOr(input.played, 0)),
     deckRules: numberOr(input.deckRules, 0) || undefined,
     formatId,
     arenaFormat,

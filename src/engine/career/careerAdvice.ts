@@ -5,6 +5,7 @@ import { claimCareerOccasionGoal, claimCareerOccasionPrize, getCareerWeekendEven
 import { getCareerEdition } from './careerEditions';
 import { claimCareerEmailReward, isCareerEmailClaimable } from './careerInbox';
 import { getCareerDeckIssue, getCareerEventLock, getCareerEventOpponent } from './careerLogic';
+import { getCareerNow } from './careerCalendar';
 import { getCareerDailyDeal, getCareerMarketOffers, getCareerUpgradeFinder } from './careerMarket';
 import {
   CAREER_ACHIEVEMENTS,
@@ -29,6 +30,7 @@ export type CareerAdviceAction =
   | { kind: 'COLLECT' }
   | { kind: 'SPONSOR' }
   | { kind: 'TAB'; tab: 'market' | 'cards' | 'deck' }
+  | { kind: 'CALENDAR' }
   | { kind: 'EVENT'; eventId: string };
 
 export interface CareerAdvice {
@@ -42,7 +44,7 @@ export interface CareerAdvice {
 export const CAREER_ADVICE_COUNT = 3;
 
 /** Collects every prize already earned: missions, boards, events, mail, levels, achievements and album. */
-export function collectCareerPrizes(save: CareerSave, now: Date = new Date()): CareerSave {
+export function collectCareerPrizes(save: CareerSave, now: Date = getCareerNow(save)): CareerSave {
   let next = save;
   (save.daily?.missions ?? []).forEach((_, i) => (next = claimCareerMission(next, i)));
   next = claimCareerDailyBonus(next);
@@ -104,12 +106,12 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
       { kind: 'TAB', tab: 'deck' }
     );
   }
-  duel('weekend', getCareerWeekendEvent(save), 'Torneio de fim de semana');
+  duel('weekend', getCareerWeekendEvent(save), 'Torneio de sábado');
   const lot = getAuctionLot(save);
   if (lot && lot.start <= save.gold) {
     const left = save.auction!.lots.filter((l) => l.status !== 'DONE').length;
     const what = lot.setCode ? `${lot.qty} boosters de ${getCareerEdition(lot.setCode)?.name}` : CARDS_BY_ID.get(lot.cardId!)?.name;
-    add('auction', 'Leilão de fim de semana', `Próximo lote: ${what}, a partir de ${lot.start} Gold. Na loja custa ${getAuctionShopPrice(lot)}. ${plural(left, 'lote', 'lotes')} até domingo.`, 'Ir ao leilão', { kind: 'TAB', tab: 'cards' });
+    add('auction', 'Leilão de domingo', `Próximo lote: ${what}, a partir de ${lot.start} Gold. Na loja custa ${getAuctionShopPrice(lot)}. ${left === 1 ? 'É o último lote de hoje.' : `Hoje há ${left} lotes.`}`, 'Ir ao leilão', { kind: 'TAB', tab: 'cards' });
   }
   duel('rival', save.events.find((e) => e.type === 'RIVAL_BOSS'), 'Desafie o seu rival');
 
@@ -125,6 +127,9 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
   }
   if (getCareerScoutWait(save) === null && save.gold >= CAREER_SCOUT_COST * 2) {
     add('scout', 'Mande o olheiro viajar', `Por ${CAREER_SCOUT_COST} Gold, ele volta em ${CAREER_SCOUT_DUELS} duelos com cartas das suas cores.`, 'Ver o olheiro', { kind: 'TAB', tab: 'cards' });
+  }
+  if (!pending && save.daily?.bonusClaimed && !getAuctionLot(save) && !getCareerWeekendEvent(save)) {
+    add('day', 'Passe para o próximo dia', 'As missões de hoje acabaram. Amanhã tem missões, oferta e trocas novas.', 'Abrir o calendário', { kind: 'CALENDAR' });
   }
   // The duel that pays the most for what it costs.
   const open = save.events.filter((e) => e.type !== 'RIVAL_BOSS' && getCareerEventTerms(save, e).entryCost <= save.gold);
