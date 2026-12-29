@@ -141,7 +141,7 @@ export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
         <Gold value={save.gold} className="text-3xl" />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {deal && dealCard && (
           <section className={PANEL}>
             <SectionTitle aside="Troca à meia-noite">Oferta do dia</SectionTitle>
@@ -150,7 +150,7 @@ export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
                 <RealMtgCard card={dealCard} size="normal" />
               </button>
               <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-                <h3 className="font-display text-xl font-extrabold leading-tight text-[#fbeecb]">{dealCard.name}</h3>
+                <h3 className="break-words font-display text-xl font-extrabold leading-tight text-[#fbeecb]">{dealCard.name}</h3>
                 <p className="text-sm text-slate-300">
                   <span style={{ color: RARITY_COLOR[dealCard.tierCap] }}>{RARITY_LABEL[dealCard.tierCap]}</span>, força {getCardPower(dealCard)}
                 </p>
@@ -270,7 +270,7 @@ export function CareerMarket({ save, onSave, notify }: CareerMarketProps) {
         {spares.length === 0 ? (
           <p className="rounded-xl bg-panel px-6 py-10 text-center text-[15px] text-slate-300">Nada sobrando. Toda a sua coleção está no deck.</p>
         ) : (
-          <ul className="grid gap-2 md:grid-cols-2 2xl:grid-cols-3">
+          <ul className="grid grid-cols-1 gap-2 md:grid-cols-2 2xl:grid-cols-3">
             {spares.slice(0, limit).map(({ card, spare, price }) => {
               const kept = save.keep?.includes(card.id) ?? false;
               return (
