@@ -92,7 +92,7 @@ export const RealMtgCard = memo(function RealMtgCard({
     return (
       <div
         data-hover-card-id={hoverAttr}
-        className={`group relative aspect-[5/7] w-full select-none touch-manipulation ${className}`}
+        className={`group relative aspect-[5/7] w-full select-none touch-manipulation ${disableHoverZoom ? '' : 'card-lit'} ${className}`}
       >
         {/* Deep contact shadow + subtle outer rim */}
         <div
@@ -162,7 +162,7 @@ export const RealMtgCard = memo(function RealMtgCard({
   return (
     <div
       data-hover-card-id={hoverAttr}
-      className={`group relative aspect-[5/7] w-full select-none touch-manipulation ${className}`}
+      className={`group relative aspect-[5/7] w-full select-none touch-manipulation ${disableHoverZoom ? '' : 'card-lit'} ${className}`}
     >
       {/* Deep contact shadow */}
       <div

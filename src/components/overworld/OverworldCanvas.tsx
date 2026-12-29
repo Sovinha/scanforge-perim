@@ -168,8 +168,6 @@ interface ScanModalState {
   capturedScan?: ScanInstance;
   capturedCard?: CardDef;
   droppedGear?: GearDef;
-  bonusGold?: number;
-  bonusBoosterToken?: boolean;
   ambushStars?: number;
 }
 
@@ -260,11 +258,7 @@ export function OverworldCanvas() {
   const setPlayerAvatarId = useGameStore((state) => state.setPlayerAvatarId);
 
   const setCurrentRegion = useGameStore((state) => state.setCurrentRegion);
-  const addGold = useGameStore((state) => state.addGold);
-  const spendGold = useGameStore((state) => state.spendGold);
   const addScan = useGameStore((state) => state.addScan);
-  const addScanShards = useGameStore((state) => state.addScanShards);
-  const addBoosterTokens = useGameStore((state) => state.addBoosterTokens);
   const grantGear = useGameStore((state) => state.grantGear);
 
   const region = useMemo(
@@ -521,18 +515,6 @@ export function OverworldCanvas() {
           const newScan = rollScan(picked, zone.biome);
           addScan(newScan);
 
-          const bonusGold =
-            Math.random() < 0.45
-              ? 12 + Math.floor(Math.random() * 28)
-              : undefined;
-          if (bonusGold) addGold(bonusGold);
-
-          // High-impact Scan reward: HIGH (45%) and EXTREME (100%) grant a free Booster Ticket!
-          const bonusBoosterToken =
-            zone.riskLevel === 'EXTREME' ||
-            (zone.riskLevel === 'HIGH' && Math.random() < 0.45);
-          if (bonusBoosterToken) addBoosterTokens(1);
-
           let droppedGear: GearDef | undefined;
           if (zone.canDropGear && Math.random() < 0.35) {
             const unowned = ALL_GEARS.filter(
@@ -556,8 +538,6 @@ export function OverworldCanvas() {
             capturedScan: newScan,
             capturedCard: picked,
             droppedGear,
-            bonusGold,
-            bonusBoosterToken,
           });
           return;
         }
@@ -573,10 +553,6 @@ export function OverworldCanvas() {
           playSfx('MANA');
         }
 
-        if (riskResult.shardsGained > 0) {
-          addScanShards(riskResult.shardsGained);
-        }
-
         setScanModal({
           zone,
           scanning: false,
@@ -585,7 +561,7 @@ export function OverworldCanvas() {
         });
       }, 420);
     },
-    [addBoosterTokens, addGold, addScan, addScanShards, grantGear, ownedGearIds, region]
+    [addScan, grantGear, ownedGearIds, region]
   );
 
   const interactAt = useCallback(
@@ -1882,8 +1858,7 @@ export function OverworldCanvas() {
                                 {arch?.name ?? npc.archetypeId}
                               </p>
                               <p className="font-mono text-[9px] text-[#f2cf84]">
-                                {'★'.repeat(stars)} ·{' '}
-                                {resolvedNpc?.rewardGold ?? npc.rewardGold}G
+                                {'★'.repeat(stars)}
                                 {defeated && (
                                   <span className="ml-1 text-emerald-400">
                                     ✓
@@ -2158,18 +2133,6 @@ export function OverworldCanvas() {
                   </div>
                 )}
 
-                {scanModal.bonusGold && (
-                  <div className="rounded-[5px] border border-[#c99a45]/50 bg-[#c99a45]/15 px-3 py-2 font-mono text-xs font-bold text-[#f2cf84]">
-                    +{scanModal.bonusGold} Gold encontrado na anomalia
-                  </div>
-                )}
-
-                {scanModal.bonusBoosterToken && (
-                  <div className="rounded-[5px] border border-sky-400/55 bg-sky-950/60 px-3 py-2 font-mono text-xs font-bold text-sky-200">
-                    🎟️ +1 Ticket de Booster Virtual! Resgate grátis em Mercado → Boosters.
-                  </div>
-                )}
-
                 {scanModal.droppedGear && (
                   <div className="flex items-center gap-2 rounded-[5px] border border-[#c99a45]/50 bg-[#c99a45]/15 px-3 py-2 text-xs text-[#f2cf84]">
                     <Shield className="h-4 w-4 shrink-0" />
@@ -2253,15 +2216,13 @@ export function OverworldCanvas() {
               </p>
             </div>
             <p className="rounded-[6px] border border-sky-400/35 bg-sky-950/40 px-3 py-2 text-[11px] text-sky-200">
-              Vença para ganhar <strong>+{ambushNpc.rewardGold}G</strong> e{' '}
-              <strong>+1 Ticket de Booster Virtual</strong>!
+              Lute ou fuja: ele só volta a te procurar daqui a alguns segundos.
             </p>
             <div className="grid grid-cols-2 gap-2.5">
               <GameButton
                 variant="ghost"
                 size="md"
                 onClick={() => {
-                  spendGold(15);
                   const rt = npcRuntimeRef.current.get(ambushNpc.id);
                   if (rt) {
                     rt.alert = false;
@@ -2269,11 +2230,11 @@ export function OverworldCanvas() {
                     rt.x = rt.homeX;
                     rt.y = rt.homeY;
                   }
-                  setNotice('Você escapou da emboscada (-15G).');
+                  setNotice('Você escapou da emboscada.');
                   setAmbushNpc(null);
                 }}
               >
-                Fugir (-15G)
+                Fugir
               </GameButton>
               <GameButton
                 variant="danger"

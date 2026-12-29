@@ -1,29 +1,33 @@
 'use client';
 
-const MASTERY_STORAGE_KEY = 'scanforge-mastery-claimed-v1';
-
-export interface MasteryTierDef {
-  level: number;
-  requiredXp: number;
-  label: string;
-  rewardGold: number;
-  rewardShards: number;
-  rewardBoosterTokens: number;
-  unlockTitle?: string;
+/** A title of the player, earned with duel wins. */
+export interface WinTitleDef {
+  title: string;
+  wins: number;
+  /** Older saves earned these with XP: what they had is kept. */
+  legacyXp: number;
 }
 
-export const MASTERY_TRACK: ReadonlyArray<MasteryTierDef> = [
-  { level: 1, requiredXp: 50, label: 'Centelha Desperta', rewardGold: 80, rewardShards: 20, rewardBoosterTokens: 1 },
-  { level: 2, requiredXp: 150, label: 'Viajante de Perim', rewardGold: 120, rewardShards: 30, rewardBoosterTokens: 1 },
-  { level: 3, requiredXp: 300, label: 'Duelista da Pilha', rewardGold: 150, rewardShards: 40, rewardBoosterTokens: 1 },
-  { level: 4, requiredXp: 500, label: 'Mestre do Draft', rewardGold: 180, rewardShards: 50, rewardBoosterTokens: 2 },
-  { level: 5, requiredXp: 800, label: 'Estrategista Planar', rewardGold: 240, rewardShards: 65, rewardBoosterTokens: 2, unlockTitle: 'Estrategista de Perim' },
-  { level: 6, requiredXp: 1150, label: 'Escalador da Torre', rewardGold: 280, rewardShards: 80, rewardBoosterTokens: 2 },
-  { level: 7, requiredXp: 1550, label: 'Guardião das Eras', rewardGold: 320, rewardShards: 95, rewardBoosterTokens: 3 },
-  { level: 8, requiredXp: 2000, label: 'Senhor dos Boosters', rewardGold: 380, rewardShards: 110, rewardBoosterTokens: 3 },
-  { level: 9, requiredXp: 2500, label: 'Campeão Mítico', rewardGold: 450, rewardShards: 140, rewardBoosterTokens: 4 },
-  { level: 10, requiredXp: 3000, label: 'Lenda das Eternidades', rewardGold: 600, rewardShards: 200, rewardBoosterTokens: 5, unlockTitle: 'Lenda das Eternidades' },
+export const FIRST_TITLE = 'Iniciado de Perim';
+
+export const WIN_TITLES: ReadonlyArray<WinTitleDef> = [
+  { title: 'Centelha Desperta', wins: 1, legacyXp: 50 },
+  { title: 'Viajante de Perim', wins: 3, legacyXp: 150 },
+  { title: 'Duelista da Pilha', wins: 6, legacyXp: 300 },
+  { title: 'Mestre do Combate', wins: 10, legacyXp: 500 },
+  { title: 'Estrategista de Perim', wins: 15, legacyXp: 800 },
+  { title: 'Desafiante das Guildas', wins: 22, legacyXp: 1150 },
+  { title: 'Guardião das Eras', wins: 30, legacyXp: 1550 },
+  { title: 'Senhor das Fendas', wins: 40, legacyXp: 2000 },
+  { title: 'Campeão Mítico', wins: 55, legacyXp: 2500 },
+  { title: 'Lenda das Eternidades', wins: 75, legacyXp: 3000 },
 ];
+
+export const hasWinTitle = (tier: WinTitleDef, wins: number, xp: number): boolean => wins >= tier.wins || xp >= tier.legacyXp;
+
+/** Highest title earned so far, shown while the player has not picked one. */
+export const getBestTitle = (wins: number, xp: number): string =>
+  WIN_TITLES.filter((t) => hasWinTitle(t, wins, xp)).at(-1)?.title ?? FIRST_TITLE;
 
 export interface AchievementDef {
   id: string;
@@ -32,32 +36,6 @@ export interface AchievementDef {
   description: string;
   target: number;
   current: number;
-}
-
-export function loadClaimedMasteryLevels(): number[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = window.localStorage.getItem(MASTERY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'number') : [];
-  } catch {
-    return [];
-  }
-}
-
-export function markMasteryLevelClaimed(level: number): number[] {
-  const cur = loadClaimedMasteryLevels();
-  if (cur.includes(level)) return cur;
-  const next = [...cur, level];
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(MASTERY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  }
-  return next;
 }
 
 export function buildAchievements(input: {

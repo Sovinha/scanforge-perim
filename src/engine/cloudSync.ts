@@ -1,5 +1,4 @@
 import type { SaveSummary } from './cloudStore';
-import { getPlaneswalkerLevel } from './quests';
 
 /** Everything a player would miss on another device. */
 export const SYNC_KEYS = [
@@ -90,7 +89,7 @@ export function summarizeSyncData(data: SyncData): SaveSummary {
   const main = parse(data['scanforge-perim-save-v2'])?.state ?? {};
   const career = parse(data['scanforge-career-v1']);
   return {
-    level: getPlaneswalkerLevel(main.xp ?? 0).level,
+    level: Math.floor((main.xp ?? 0) / 120) + 1,
     wins: main.totalDuelWins ?? 0,
     gold: main.gold ?? 0,
     decks: Array.isArray(main.decks) ? main.decks.filter(isOwnDeck).length : 0,

@@ -5,6 +5,11 @@ import { BookOpen, Crown, Flag, Hand, Heart, Layers, MessageCircle, ScrollText, 
 import { AbilityActionMenu, type AbilityPromptAction } from '@/components/duel/AbilityActionMenu';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ChoiceDialog } from '@/components/duel/ChoiceDialog';
+import { CombatStageFx } from '@/components/duel/CombatStageFx';
+import { TurnBanner } from '@/components/duel/DuelHud';
+import { DuelResult } from '@/components/duel/DuelResult';
+import { getCardMana, getFxCard } from '@/components/duel/manaFx';
+import { useBattlefieldMotion } from '@/components/duel/useBattlefieldMotion';
 import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
 import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
 import { MulliganOverlay } from '@/components/duel/MulliganOverlay';
@@ -12,6 +17,8 @@ import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { SideboardModal } from '@/components/duel/SideboardModal';
 import { XValuePicker } from '@/components/duel/XValuePicker';
 import { GameButton } from '@/components/ui/GameControls';
+import { ManaAmbient } from '@/components/ui/ManaAmbient';
+import { getColorsMana, getLandArtUrl } from '@/components/ui/manaTheme';
 import { getAbilityDisplay } from '@/engine/abilityText';
 import { getZoneAbilities, permanentAbilities, type ParsedActivatedAbility } from '@/engine/activatedAbilities';
 import {
@@ -85,6 +92,25 @@ type Sheet =
 const cardOf = (id: string): CardDef | undefined => CARDS_BY_ID.get(extractCardId(id));
 const aim = (t?: ArenaTarget): Payload => (t?.permanentId ? { targetPermId: t.permanentId } : t ? { targetFace: t.seatId === 'PLAYER' ? 'ME' : 'OPPONENT' } : {});
 
+/** Each half of the table is the land its player has been putting down. */
+function SeatGround({ battlefield, mine }: { battlefield: ArenaPermanent[]; mine: boolean }) {
+  const count = new Map<string, number>();
+  for (const p of battlefield) {
+    const card = getFxCard(p.cardId);
+    const mana = card?.type === 'LAND' ? getCardMana(card) : 'C';
+    if (mana !== 'C') count.set(mana, (count.get(mana) ?? 0) + 1);
+  }
+  const mana = [...count].sort((a, b) => b[1] - a[1])[0]?.[0] as ReturnType<typeof getCardMana> | undefined;
+  if (!mana) return null;
+  return (
+    <div aria-hidden="true" className={`pvp-ground ${mine ? 'is-mine' : ''}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img key={mana} src={getLandArtUrl(mana)} alt="" decoding="async" />
+      <ManaAmbient mana={mana} count={3} />
+    </div>
+  );
+}
+
 function useTouch(): boolean {
   const [touch, setTouch] = useState(false);
   useEffect(() => setTouch(window.matchMedia('(hover: none)').matches), []);
@@ -118,6 +144,16 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const [emotes, setEmotes] = useState(false);
   /** Looking at the table before answering. */
   const [choiceHidden, setChoiceHidden] = useState(false);
+
+  const stageRef = useRef<HTMLDivElement>(null);
+  const layerRef = useRef<HTMLDivElement>(null);
+  useBattlefieldMotion({
+    stageRef,
+    layerRef,
+    arena: room.opening ? null : state,
+    speed: '1x',
+    layoutKey: `${attackers?.join()}|${blocker}|${blocks.map((b) => b.blockerId).join()}`,
+  });
 
   // The table owns the screen while a match is open, like the solo one.
   useEffect(() => {
@@ -451,20 +487,21 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
         <button
           type="button"
           disabled={!face}
+          data-life-orb={key}
           onClick={() => face && picking?.use(face)}
           aria-label={`${seat.name}, ${seat.life} de vida${face ? ', escolher como alvo' : ''}`}
           className={`flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1 ${
-            face ? 'animate-pulse border-emerald-300 bg-emerald-900/50 ring-2 ring-emerald-300' : active ? 'border-[#d6a954] bg-[#d6a954]/15' : 'border-white/15 bg-black/50'
+            face ? 'target-ring relative border-emerald-300 bg-emerald-900/50 ring-2 ring-emerald-300' : active ? 'border-[#d6a954] bg-[#d6a954]/15' : 'border-white/15 bg-black/50'
           }`}
         >
           <Heart className="h-4 w-4 shrink-0 fill-rose-500 text-rose-500" />
           <span className="text-xl font-black tabular-nums text-white">{seat.life}</span>
           <span className="truncate font-display text-base font-bold text-[#fbeecb]">{seat.name}</span>
         </button>
-        <span className={count} title="Cartas na mão" aria-label={`${seat.hand.length} cartas na mão`}>
+        <span data-opp-hand={mine ? undefined : key} className={count} title="Cartas na mão" aria-label={`${seat.hand.length} cartas na mão`}>
           <Hand className="h-4 w-4 text-slate-300" /> {seat.hand.length}
         </span>
-        <span className={count} title="Grimório" aria-label={`${seat.deck.length} cartas no grimório`}>
+        <span data-deck-pile={key} className={count} title="Grimório" aria-label={`${seat.deck.length} cartas no grimório`}>
           <BookOpen className="h-4 w-4 text-slate-300" /> {seat.deck.length}
         </span>
         <button type="button" className={`${count} hover:text-[#f2cf84]`} title="Cemitério" aria-label={`Cemitério de ${seat.name}, ${seat.graveyard.length} cartas`} onClick={() => setSheet({ kind: 'ZONE', seat: key, zone: 'graveyard' })}>
@@ -592,7 +629,12 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const iconButton = 'flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-slate-200 hover:border-[#c99a45] hover:text-[#f2cf84]';
 
   return (
-    <div className="pvp-table">
+    <div ref={stageRef} className="pvp-table">
+      <SeatGround battlefield={them.battlefield} mine={false} />
+      <SeatGround battlefield={me.battlefield} mine />
+      {!room.opening && <CombatStageFx key={room.currentGame} containerRef={stageRef} eventQueue={state.eventQueue} speed="1x" skipFirst />}
+      <div ref={layerRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[35] overflow-hidden" />
+      {live && <TurnBanner key={`${room.currentGame}-${state.turn}-${state.activeSeatId}`} turn={state.turn} name={them.name} isPlayer={myTurn} isAlly={myTurn} />}
       {/* Rival */}
       <div className="pt-2">{seatStrip(false)}</div>
       {renderSide(false)}
@@ -629,6 +671,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
               type="button"
               aria-label={card.name}
               data-hand-card={card.id}
+              data-hand-id={handId}
               data-playable={playable || undefined}
               onMouseEnter={() => !isTouch && setHover({ card, owner: 'Sua mão' })}
               onMouseLeave={() => setHover(null)}
@@ -864,7 +907,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
           </GameButton>
         </div>
       )}
-      {room.status === 'FINISHED' && sheet?.kind !== 'LOG' && <Result room={room} won={won} log={state.log} turns={state.turn} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
+      {room.status === 'FINISHED' && sheet?.kind !== 'LOG' && <Result room={room} won={won} state={state} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
     </div>
   );
 }
@@ -952,31 +995,40 @@ function Zone({
   );
 }
 
-function Result({ room, won, log, turns, away, busy, onRematch, onLog, onLeave }: { room: PvpRoomView; won: boolean; log: string[]; turns: number; away: boolean; busy: boolean; onRematch: () => void; onLog: () => void; onLeave: () => void }) {
+function Result({ room, won, state, away, busy, onRematch, onLog, onLeave }: { room: PvpRoomView; won: boolean; state: ArenaDuelState; away: boolean; busy: boolean; onRematch: () => void; onLog: () => void; onLeave: () => void }) {
   useEffect(() => playSfx(won ? 'VICTORY' : 'DEFEAT'), [won]);
-  const left = log.findLast((l) => /saiu da partida|desistiu/.test(l));
+  const { PLAYER: me, AI_1: them } = state.seats;
+  const left = state.log.findLast((l) => /saiu da partida|desistiu/.test(l));
   return (
-    <div className="pregame-stage !z-[80]">
-      <div role="dialog" aria-label="Resultado" className="max-h-[calc(100dvh-1.5rem)] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-[#c99a45]/70 bg-panel p-6 text-center shadow-2xl">
-        <h2 className={`font-display text-4xl font-extrabold ${won ? 'text-[#f5d58d]' : 'text-slate-200'}`}>{won ? 'Você venceu' : 'Você perdeu'}</h2>
-        <p className="text-lg tabular-nums text-white">
-          {room.myName} {room.myWins} a {room.theirWins} {room.theirName}
-        </p>
-        {left && <p className="text-[15px] text-slate-300">{left}</p>}
-        {room.career && <CareerPvpPrize key={room.career.matchId} match={{ ...room.career, won, turns, rivalName: room.theirName ?? 'Visitante' }} />}
-        {(room.counted || !room.career) && <p className="text-[15px] text-slate-300">{room.counted ? 'O resultado entrou no placar dos dois.' : 'Só partidas entre duas contas contam no placar.'}</p>}
-        <GameButton variant="primary" size="lg" className="w-full justify-center" disabled={busy || room.iAmReady || away} onClick={onRematch}>
+    <DuelResult
+      won={won}
+      title={won ? 'Você venceu' : 'Você perdeu'}
+      subtitle={left ?? (room.counted ? 'O resultado entrou no placar dos dois.' : room.career ? '' : 'Só partidas entre duas contas contam no placar.')}
+      mana={getColorsMana([...new Set(me.battlefield.flatMap((p) => getFxCard(p.cardId)?.colors ?? []))])}
+      me={{ name: room.myName, portrait: me.portraitUrl }}
+      rival={{ name: room.theirName ?? 'Visitante', portrait: them.portraitUrl }}
+      facts={[
+        { label: 'jogos', value: `${room.myWins} a ${room.theirWins}` },
+        { label: state.turn === 1 ? 'turno' : 'turnos', value: state.turn },
+        { label: 'sua vida', value: Math.max(0, me.life) },
+      ]}
+      actions={
+        <GameButton variant="primary" size="lg" disabled={busy || room.iAmReady || away} onClick={onRematch}>
           {away ? `${room.theirName} saiu` : room.iAmReady ? `Esperando ${room.theirName}` : room.theyAreReady ? 'Aceitar revanche' : 'Pedir revanche'}
         </GameButton>
-        <div className="flex gap-2">
-          <GameButton className="flex-1 justify-center" onClick={onLog}>
+      }
+      tools={
+        <>
+          <GameButton variant="ghost" onClick={onLog}>
             <Layers className="h-4 w-4" /> Histórico
           </GameButton>
-          <GameButton variant="ghost" className="flex-1 justify-center" onClick={onLeave}>
+          <GameButton variant="ghost" onClick={onLeave}>
             Sair
           </GameButton>
-        </div>
-      </div>
-    </div>
+        </>
+      }
+    >
+      {room.career && <CareerPvpPrize key={room.career.matchId} match={{ ...room.career, won, turns: state.turn, rivalName: room.theirName ?? 'Visitante' }} />}
+    </DuelResult>
   );
 }

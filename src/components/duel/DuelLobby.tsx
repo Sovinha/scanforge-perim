@@ -325,7 +325,7 @@ export function DuelLobby(p: DuelLobbyProps) {
 
             <Group
               title="Dificuldade"
-              note={`${'O rival joga melhor a cada nível, sem cartas ou terrenos extras.'} O prêmio é multiplicado por ${DIFFICULTY_CONFIGS[p.difficulty].rewardMultiplier.toLocaleString('pt-BR')}.`}
+              note="O rival joga melhor a cada nível, sem cartas ou terrenos extras."
             >
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
                 {LEVELS.map((n) => {

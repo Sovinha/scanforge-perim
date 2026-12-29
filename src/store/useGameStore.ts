@@ -15,7 +15,6 @@ import {
   getMarketFee,
   getSellPrice,
 } from '@/engine/economy';
-import { QUESTS_BY_ID, type QuestMetrics } from '@/engine/quests';
 import { isBasicLandId } from '@/engine/collection';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { rollScan } from '@/engine/scanner';
@@ -221,7 +220,6 @@ export interface BoosterResult {
 }
 
 export interface DuelVictoryResult {
-  goldAwarded: number;
   newBountyGearId?: string;
   firstTimeClear: boolean;
   newlyUnlockedRegionIds: string[];
@@ -314,17 +312,7 @@ export interface GameState {
   recordStoryVictory: (chapterId: string) => {
     ok: boolean;
     firstTime: boolean;
-    goldAwarded: number;
-    shardsAwarded: number;
-    xpAwarded: number;
     rewardScan?: ScanInstance;
-  };
-  claimQuest: (questId: string) => {
-    ok: boolean;
-    gold?: number;
-    shards?: number;
-    xp?: number;
-    error?: string;
   };
   upgradeScanQuality: (scanId: string) => {
     ok: boolean;
@@ -342,9 +330,6 @@ export interface GameState {
   };
   claimTournamentReward: () => {
     ok: boolean;
-    gold?: number;
-    shards?: number;
-    xp?: number;
     prizeScan?: ScanInstance;
     error?: string;
   };
@@ -384,7 +369,6 @@ export interface GameState {
   toggleScanLock: (scanId: string) => void;
   recordDuelVictory: (
     npcId: string,
-    rewardGold: number,
     bountyGearId?: string,
     isRival?: boolean
   ) => DuelVictoryResult;
@@ -662,41 +646,6 @@ export const useGameStore = create<GameState>()(
         set({ preferredPlaymatTheme: theme });
       },
 
-      claimQuest: (questId) => {
-        const quest = QUESTS_BY_ID.get(questId);
-        if (!quest) return { ok: false, error: 'Missão não encontrada.' };
-        const state = get();
-        if (state.claimedQuestIds.includes(questId)) {
-          return { ok: false, error: 'Recompensa já resgatada.' };
-        }
-        const metrics: QuestMetrics = {
-          totalScans: state.scans.length,
-          prismaticScans: state.scans.filter((s) => s.quality === 'PRISMATIC').length,
-          totalDuelWins: state.totalDuelWins,
-          rivalWins: state.rivalWins,
-          unlockedRegionsCount: state.unlockedRegionIds.length,
-          decksCount: state.decks.length,
-          ownedGearCount: state.ownedGearIds.length,
-        };
-        if (quest.getProgress(metrics) < quest.target) {
-          return { ok: false, error: 'Missão ainda não concluída.' };
-        }
-
-        set((prev) => ({
-          gold: prev.gold + quest.rewardGold,
-          scanShards: prev.scanShards + quest.rewardShards,
-          xp: prev.xp + quest.rewardXp,
-          claimedQuestIds: [...prev.claimedQuestIds, questId],
-        }));
-
-        return {
-          ok: true,
-          gold: quest.rewardGold,
-          shards: quest.rewardShards,
-          xp: quest.rewardXp,
-        };
-      },
-
       upgradeScanQuality: (scanId) => {
         const state = get();
         const target = state.scans.find((s) => s.scanId === scanId);
@@ -856,9 +805,6 @@ export const useGameStore = create<GameState>()(
         prizeScan.scanCode = prizeScan.scanCode.replace(/-(STD|ENH|PRM)$/, '-PRM');
 
         set((prev) => ({
-          gold: prev.gold + cup.rewardGold,
-          scanShards: prev.scanShards + cup.rewardShards,
-          xp: prev.xp + cup.rewardXp,
           scans: [prizeScan, ...prev.scans],
           tournamentsWon: {
             ...prev.tournamentsWon,
@@ -872,9 +818,6 @@ export const useGameStore = create<GameState>()(
 
         return {
           ok: true,
-          gold: cup.rewardGold,
-          shards: cup.rewardShards,
-          xp: cup.rewardXp,
           prizeScan,
         };
       },
@@ -900,9 +843,6 @@ export const useGameStore = create<GameState>()(
         set((prev) => ({
           secret6StarUnlocked: true,
           secret6StarCleared: true,
-          gold: prev.gold + 500,
-          scanShards: prev.scanShards + 150,
-          xp: prev.xp + 400,
           scans: [prizeScan, ...prev.scans],
         }));
 
@@ -1354,9 +1294,8 @@ export const useGameStore = create<GameState>()(
         }));
       },
 
-      recordDuelVictory: (npcId, rewardGold, bountyGearId, isRival = false) => {
+      recordDuelVictory: (npcId, bountyGearId, isRival = false) => {
         const current = get();
-        const goldAwarded = Math.max(0, Math.round(rewardGold));
         const firstTimeClear = !current.defeatedNpcIds.includes(npcId);
         const alreadyClaimedGear = bountyGearId
           ? current.claimedBountyGearIds.includes(bountyGearId)
@@ -1381,8 +1320,6 @@ export const useGameStore = create<GameState>()(
         }
 
         set((state) => ({
-          gold: state.gold + goldAwarded,
-          xp: state.xp + (isRival ? 90 : 65),
           totalDuelWins: nextTotalWins,
           rivalWins: nextRivalWins,
           unlockedRegionIds: nextUnlocked,
@@ -1410,7 +1347,6 @@ export const useGameStore = create<GameState>()(
         }));
 
         return {
-          goldAwarded,
           newBountyGearId,
           firstTimeClear,
           newlyUnlockedRegionIds,
@@ -1466,25 +1402,10 @@ export const useGameStore = create<GameState>()(
       recordStoryVictory: (chapterId) => {
         const chapter = STORY_CHAPTERS_BY_ID.get(chapterId);
         if (!chapter) {
-          return {
-            ok: false,
-            firstTime: false,
-            goldAwarded: 0,
-            shardsAwarded: 0,
-            xpAwarded: 0,
-          };
+          return { ok: false, firstTime: false };
         }
         const current = get();
         const firstTime = !current.completedStoryChapterIds.includes(chapterId);
-        const goldAwarded = firstTime
-          ? chapter.rewardGold
-          : Math.round(chapter.rewardGold * 0.45);
-        const shardsAwarded = firstTime
-          ? chapter.rewardShards
-          : Math.round(chapter.rewardShards * 0.4);
-        const xpAwarded = firstTime
-          ? chapter.rewardXp
-          : Math.round(chapter.rewardXp * 0.5);
 
         let rewardScan: ScanInstance | undefined;
         if (firstTime) {
@@ -1505,31 +1426,8 @@ export const useGameStore = create<GameState>()(
           ? [...current.completedStoryChapterIds, chapterId]
           : current.completedStoryChapterIds;
 
-        // Check if this first-time clear completes the ENTIRE expansion -> grant Expansion Mastery Bonus!
-        let masteryGold = 0;
-        let masteryShards = 0;
-        if (firstTime) {
-          const parentExp = STORY_EXPANSIONS.find(
-            (e) => e.id === chapter.expansionId
-          );
-          if (
-            parentExp?.expansionMasteryReward &&
-            parentExp.chapters.length > 0 &&
-            parentExp.chapters.every((ch) => nextCompletedIds.includes(ch.id))
-          ) {
-            masteryGold = parentExp.expansionMasteryReward.rewardGold;
-            masteryShards = parentExp.expansionMasteryReward.rewardShards;
-          }
-        }
-
-        const totalGoldAwarded = goldAwarded + masteryGold;
-        const totalShardsAwarded = shardsAwarded + masteryShards;
-
         const nextTotalWins = current.totalDuelWins + 1;
         set((state) => ({
-          gold: state.gold + totalGoldAwarded,
-          scanShards: state.scanShards + totalShardsAwarded,
-          xp: state.xp + xpAwarded,
           totalDuelWins: nextTotalWins,
           completedStoryChapterIds: nextCompletedIds,
           scans: rewardScan ? [rewardScan, ...state.scans] : state.scans,
@@ -1542,9 +1440,6 @@ export const useGameStore = create<GameState>()(
         return {
           ok: true,
           firstTime,
-          goldAwarded: totalGoldAwarded,
-          shardsAwarded: totalShardsAwarded,
-          xpAwarded,
           rewardScan,
         };
       },

@@ -11,9 +11,10 @@ import {
 } from '@/engine/catalog';
 import {
   PERIM_QUESTS,
-  getPlaneswalkerLevel,
+  isQuestDone,
   type QuestMetrics,
 } from '@/engine/quests';
+import { getBestTitle } from '@/engine/mastery';
 import { playSfx } from '@/engine/sfx';
 import { CUPS_BY_ID, PERIM_CUPS } from '@/engine/tournament';
 import { hasSpells } from '@/engine/loanDecks';
@@ -69,7 +70,6 @@ export default function DashboardPage() {
   const tournamentsWon = useGameStore((state) => state.tournamentsWon);
 
   const setCurrentRegion = useGameStore((state) => state.setCurrentRegion);
-  const claimQuest = useGameStore((state) => state.claimQuest);
   const startTournament = useGameStore((state) => state.startTournament);
   const claimTournamentReward = useGameStore(
     (state) => state.claimTournamentReward
@@ -139,7 +139,7 @@ export default function DashboardPage() {
 
   const activeDeck = decks.find((deck) => deck.id === activeDeckId) ?? decks[0];
   const prismaticCount = scans.filter((s) => s.quality === 'PRISMATIC').length;
-  const levelInfo = getPlaneswalkerLevel(xp);
+  const equippedTitle = useGameStore((state) => state.equippedTitle);
 
   const questMetrics: QuestMetrics = {
     totalScans: scans.length,
@@ -167,7 +167,7 @@ export default function DashboardPage() {
         title="Bem-vindo a Perim"
         artPosition="50% 45%"
         className="!min-h-[270px]"
-        description={`${levelInfo.rankTitle}, nível ${levelInfo.level}. Seu deck ativo é ${activeDeck?.name ?? 'o inicial'}.`}
+        description={`${equippedTitle ?? getBestTitle(totalDuelWins, xp)}, ${totalDuelWins} ${totalDuelWins === 1 ? 'vitória' : 'vitórias'}. Seu deck ativo é ${activeDeck?.name ?? 'o inicial'}.`}
       >
         <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
           <Link href={isNew ? '/duel?learn=1' : '/duel'} onClick={() => playSfx('PORTAL')} className={CTA_CLASS}>
@@ -176,15 +176,6 @@ export default function DashboardPage() {
           <Link href={isNew ? '/duel' : '/duel?learn=1'} onClick={() => playSfx('CLICK')} className="inline-flex min-h-11 items-center font-semibold text-slate-100 underline-offset-4 hover:underline">
             {isNew ? 'Já sei jogar' : 'Partida guiada'}
           </Link>
-          <div className="w-56">
-            <p className="mb-1.5 flex justify-between text-sm text-slate-200">
-              <span>Próximo nível</span>
-              <span className="tabular-nums">
-                {levelInfo.currentLevelXp} / {levelInfo.nextLevelXp} XP
-              </span>
-            </p>
-            <ProgressBar value={levelInfo.pct} max={100} label="Experiência" />
-          </div>
         </div>
       </PageHero>
 
@@ -232,7 +223,7 @@ export default function DashboardPage() {
       {/* Split Lower Deck: Regions + Tournaments */}
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
         {/* Fast-Travel Regions */}
-        <section className={`${PANEL} xl:col-span-7`}>
+        <section className={`${PANEL} reveal xl:col-span-7`}>
           <NamePlate className="mb-3.5" aside={`${unlockedRegionIds.length} de ${ALL_REGIONS.length} abertos`}>
             Portais
           </NamePlate>
@@ -265,7 +256,7 @@ export default function DashboardPage() {
         </section>
 
         {/* Perim Cups */}
-        <section className={`${PANEL} xl:col-span-5`}>
+        <section className={`${PANEL} reveal xl:col-span-5`}>
           <NamePlate
             className="mb-3.5"
             aside={`Troféus: ${(tournamentsWon.CUP_COLORS ?? 0) + (tournamentsWon.CUP_GUILDS ?? 0) + (tournamentsWon.CUP_RIFTS ?? 0)}`}
@@ -349,14 +340,14 @@ export default function DashboardPage() {
                         ? CARDS_BY_ID.get(res.prizeScan.cardId)?.name ?? 'Carta'
                         : '';
                       setToast(
-                        `Copa vencida: +${res.gold}G, +${res.shards}SH + PRISMATIC ${cardName}`
+                        `Copa vencida. ${cardName} prismática entrou na sua coleção.`
                       );
                     }
                   }}
                   className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 py-2 font-display text-sm font-bold text-white hover:bg-emerald-500"
                 >
                   <Trophy className="h-3.5 w-3.5" />
-                  Resgatar Troféu + PRISMATIC
+                  Receber troféu e carta prismática
                 </button>
               ) : null}
             </div>
@@ -382,7 +373,7 @@ export default function DashboardPage() {
                         )}
                       </div>
                       <p className="mt-0.5 text-xs text-slate-400">
-                        +{cup.rewardGold}G · +{cup.rewardShards}SH · PRISMATIC
+                        Prêmio: troféu e uma carta {cup.guaranteedRelicOrMythic ? 'mítica' : 'rara'} prismática
                       </p>
                     </div>
                     <button
@@ -408,77 +399,26 @@ export default function DashboardPage() {
       </div>
 
       {/* Compact Quests Grid */}
-      <section className={PANEL}>
-        <NamePlate className="mb-3.5" aside={`${claimedQuestIds.length} de ${PERIM_QUESTS.length} concluídas`}>
-          Missões de Perim
+      <section className={`${PANEL} reveal`}>
+        <NamePlate className="mb-3.5" aside={`${PERIM_QUESTS.filter((q) => isQuestDone(q, questMetrics, claimedQuestIds)).length} de ${PERIM_QUESTS.length} feitos`}>
+          Feitos em Perim
         </NamePlate>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {PERIM_QUESTS.map((quest) => {
-            const raw = quest.getProgress(questMetrics);
-            const clamped = Math.min(quest.target, raw);
-            const pct = Math.round((clamped / quest.target) * 100);
-            const claimed = claimedQuestIds.includes(quest.id);
-            const ready = !claimed && raw >= quest.target;
-
+            const done = isQuestDone(quest, questMetrics, claimedQuestIds);
+            const now = done ? quest.target : Math.min(quest.target, quest.getProgress(questMetrics));
             return (
-              <div
-                key={quest.id}
-                className={`flex flex-col justify-between gap-2.5 rounded-lg border p-3 ${
-                  claimed
-                    ? 'border-white/[0.04] bg-well opacity-65'
-                    : ready
-                      ? 'border-[#d6a954]/50 bg-[#d6a954]/10'
-                      : 'border-white/[0.06] bg-well'
-                }`}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-bold text-white">
-                      {quest.title}
-                    </h3>
-                    {claimed && (
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    )}
-                  </div>
-                  <p className="text-[13px] text-slate-300">
-                    {quest.description}
-                  </p>
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-400">
-                      {clamped}/{quest.target}
-                    </span>
-                    <span className="text-[#d6a954]">
-                      +{quest.rewardGold}G · +{quest.rewardShards}SH
-                    </span>
-                  </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                    <div
-                      className={`h-full rounded-full ${
-                        claimed || ready ? 'bg-emerald-400' : 'bg-[#5ec2e6]'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
+              <div key={quest.id} className={`flex flex-col gap-1.5 rounded-lg border p-3 ${done ? 'border-[#d6a954]/50 bg-[#d6a954]/10' : 'border-white/[0.06] bg-well'}`}>
+                <h3 className="flex items-center justify-between gap-2 font-display text-base font-bold leading-tight text-white">
+                  {quest.title}
+                  {done && <CheckCircle2 className="h-4 w-4 shrink-0 text-[#f2cf84]" aria-label="Feito" />}
+                </h3>
+                <p className="mb-1 text-[13px] leading-snug text-slate-300">{quest.description}</p>
+                <div className="mt-auto flex items-center gap-2.5 text-[13px] tabular-nums text-slate-300">
+                  <ProgressBar value={now} max={quest.target} label={quest.title} className="h-1.5 flex-1" />
+                  {now}/{quest.target}
                 </div>
-
-                {ready && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const res = claimQuest(quest.id);
-                      if (res.ok) {
-                        playSfx('QUEST_CLAIM');
-                        setToast(
-                          `Missão resgatada: +${res.gold}G, +${res.shards}SH, +${res.xp} XP.`
-                        );
-                      }
-                    }}
-                    className="w-full rounded-md bg-[#d6a954] py-1.5 font-display text-[11px] font-bold text-[#0a0d13] hover:bg-[#e3ba68]"
-                  >
-                    Resgatar
-                  </button>
-                )}
               </div>
             );
           })}

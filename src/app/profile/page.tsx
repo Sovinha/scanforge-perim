@@ -7,27 +7,24 @@ import {
   Award,
   BookOpen,
   CheckCircle2,
-  Coins,
   Flame,
   Gem,
   Lock,
   Moon,
   PackageOpen,
   Shield,
-  Sparkles,
   Swords,
   Trophy,
   type LucideIcon,
 } from 'lucide-react';
-import { getPlaneswalkerLevel } from '@/engine/quests';
 import { getRankedStatus } from '@/engine/ranked';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { ALL_STORY_CHAPTERS, STORY_EXPANSIONS } from '@/engine/storyCampaign';
 import {
-  MASTERY_TRACK,
+  WIN_TITLES,
   buildAchievements,
-  loadClaimedMasteryLevels,
-  markMasteryLevelClaimed,
+  getBestTitle,
+  hasWinTitle,
 } from '@/engine/mastery';
 import { loadTowerRecord } from '@/engine/career/careerStorage';
 import { loadDraftState } from '@/engine/boosterDraft';
@@ -51,15 +48,9 @@ const ACHIEVEMENT_ICON: Record<string, LucideIcon> = {
 };
 
 export default function ProfilePage() {
-  const gold = useGameStore((s) => s.gold);
-  const scanShards = useGameStore((s) => s.scanShards);
-  const boosterTokens = useGameStore((s) => s.boosterTokens);
   const xp = useGameStore((s) => s.xp);
   const scans = useGameStore((s) => s.scans);
   const secret6StarCleared = useGameStore((s) => s.secret6StarCleared);
-  const addScanShards = useGameStore((s) => s.addScanShards);
-  const addBoosterTokens = useGameStore((s) => s.addBoosterTokens);
-  const recordDuelVictory = useGameStore((s) => s.recordDuelVictory);
   const totalDuelWins = useGameStore((s) => s.totalDuelWins);
   const duelHistory = useGameStore((s) => s.duelHistory);
   const rankedPips = useGameStore((s) => s.rankedPips);
@@ -72,13 +63,11 @@ export default function ProfilePage() {
     (s) => s.completedStoryChapterIds
   );
 
-  const [claimedMastery, setClaimedMastery] = useState<number[]>([]);
   const [towerRecord, setTowerRecord] = useState({ best: 0, old: 0 });
   const [draftWins, setDraftWins] = useState(0);
   const [draftTrophies, setDraftTrophies] = useState(0);
 
   useEffect(() => {
-    setClaimedMastery(loadClaimedMasteryLevels());
     setTowerRecord(loadTowerRecord());
     const dMeta = loadDraftState().meta;
     setDraftWins(dMeta.totalMatchWins);
@@ -97,7 +86,7 @@ export default function ProfilePage() {
     secret6StarCleared,
   });
 
-  const levelInfo = getPlaneswalkerLevel(xp);
+  const bestTitle = getBestTitle(totalDuelWins, xp);
   const rank = getRankedStatus(rankedPips);
   const avatarScryfall = PLAYER_AVATAR_CARDS[playerAvatarId] ?? PLAYER_AVATAR_CARDS.jace;
   const completedErasCount = STORY_EXPANSIONS.filter(
@@ -123,7 +112,7 @@ export default function ProfilePage() {
   return (
     <div className="space-y-5 pb-8">
       {/* HERO PROFILE HEADER */}
-      <PageHero art="Omniscience" title={equippedTitle ?? levelInfo.rankTitle} description={`Nível ${levelInfo.level}, ${totalDuelWins} vitórias em duelos.`}>
+      <PageHero art="Omniscience" title={equippedTitle ?? bestTitle} description={`${totalDuelWins} ${totalDuelWins === 1 ? 'vitória' : 'vitórias'} em duelos, ${scans.length} cartas na coleção.`}>
         <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
           <div className="flex items-center gap-4">
             <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-[#f2cf84] shadow-[0_0_24px_rgba(242,207,132,0.4)]">
@@ -135,22 +124,6 @@ export default function ProfilePage() {
                 decoding="async"
                 className="h-full w-full object-cover"
               />
-            </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-3 text-sm font-semibold text-slate-300">
-                <span className="inline-flex items-center gap-1 text-[#f2cf84]">
-                  <Coins className="h-3.5 w-3.5" />
-                  {gold} Gold
-                </span>
-                <span className="inline-flex items-center gap-1 text-sky-300">
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {scanShards} fragmentos
-                </span>
-                <span className="inline-flex items-center gap-1 text-emerald-300">
-                  <PackageOpen className="h-3.5 w-3.5" />
-                  {boosterTokens} {boosterTokens === 1 ? 'booster' : 'boosters'}
-                </span>
-              </div>
             </div>
           </div>
 
@@ -171,7 +144,7 @@ export default function ProfilePage() {
         </div>
       </PageHero>
 
-      <section className="mtg-frame p-4 sm:p-5">
+      <section className="mtg-frame reveal p-4 sm:p-5">
         <NamePlate className="mb-4" aside={rank.tierId === 'MYTHIC' ? 'Topo da escada' : `${rank.pipsInDivision} de ${rank.pipsPerDivision} pontos`}>
           Temporada ranqueada
         </NamePlate>
@@ -205,7 +178,7 @@ export default function ProfilePage() {
         <p className="mt-2.5 text-sm text-slate-400">Bronze, Prata, Ouro, Platina, Diamante e Mítico: cada degrau traz rivais uma estrela mais fortes.</p>
       </section>
 
-      <section className="mtg-frame p-4 sm:p-5">
+      <section className="mtg-frame reveal p-4 sm:p-5">
         <NamePlate className="mb-3" aside={`${completedErasCount} de ${STORY_EXPANSIONS.length} eras`}>
           Medalhas da história
         </NamePlate>
@@ -253,62 +226,46 @@ export default function ProfilePage() {
         </div>
       </section>
 
-      <section className="mtg-frame p-4 sm:p-5">
-        <NamePlate className="mb-3.5" aside={`${xp} XP`}>
-          Passe de maestria
+      <section className="mtg-frame reveal p-4 sm:p-5">
+        <NamePlate className="mb-3" aside={`${WIN_TITLES.filter((t) => hasWinTitle(t, totalDuelWins, xp)).length} de ${WIN_TITLES.length}`}>
+          Títulos de duelista
         </NamePlate>
+        <p className="mb-4 text-sm text-slate-300">Cada vitória em duelo conta. Toque em um título ganho para usar no seu nome.</p>
         <ol className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
-          {MASTERY_TRACK.map((tier) => {
-            const unlocked = xp >= tier.requiredXp;
-            const claimed = claimedMastery.includes(tier.level);
+          {WIN_TITLES.map((tier) => {
+            const earned = hasWinTitle(tier, totalDuelWins, xp);
+            const inUse = (equippedTitle ?? bestTitle) === tier.title;
             return (
-              <li
-                key={tier.level}
-                className={`flex flex-col rounded-lg p-3.5 ${unlocked && !claimed ? 'claim-glow bg-[#3b2c12]' : 'bg-black/35'} ${unlocked ? '' : 'text-slate-400'}`}
-              >
-                <p className="flex items-baseline justify-between text-sm">
-                  <span className="font-display text-base font-bold text-[#f2cf84]">Nível {tier.level}</span>
-                  <span className="tabular-nums">{tier.requiredXp} XP</span>
-                </p>
-                <p className={`mt-0.5 font-display text-base font-bold ${unlocked ? 'text-white' : 'text-slate-300'}`}>{tier.label}</p>
-                <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
-                  <span className="inline-flex items-center gap-1" title="Gold"><Coins className="h-4 w-4 text-[#f2cf84]" />{tier.rewardGold}</span>
-                  <span className="inline-flex items-center gap-1" title="Fragmentos"><Sparkles className="h-4 w-4 text-sky-300" />{tier.rewardShards}</span>
-                  <span className="inline-flex items-center gap-1" title="Boosters"><PackageOpen className="h-4 w-4 text-emerald-300" />{tier.rewardBoosterTokens}</span>
-                </p>
-                {tier.unlockTitle && <p className="mt-1.5 text-sm text-[#f2cf84]">Título: {tier.unlockTitle}</p>}
-                <div className="mt-auto pt-3">
-                  {claimed ? (
-                    <p className="flex items-center gap-1.5 text-sm font-semibold text-emerald-300">
-                      <CheckCircle2 className="h-4 w-4" /> Recebido
-                    </p>
-                  ) : unlocked ? (
-                    <GameButton
-                      variant="primary"
-                      size="sm"
-                      className="w-full"
-                      onClick={() => {
-                        playSfx('VICTORY');
-                        recordDuelVictory(`mastery-lv-${tier.level}`, tier.rewardGold, undefined, false);
-                        addScanShards(tier.rewardShards);
-                        addBoosterTokens(tier.rewardBoosterTokens);
-                        if (tier.unlockTitle) setEquippedTitle(tier.unlockTitle);
-                        setClaimedMastery(markMasteryLevelClaimed(tier.level));
-                      }}
-                    >
-                      Receber
-                    </GameButton>
-                  ) : (
-                    <ProgressBar value={xp} max={tier.requiredXp} label={`Nível ${tier.level}`} className="h-1.5" />
-                  )}
-                </div>
+              <li key={tier.title}>
+                <button
+                  type="button"
+                  disabled={!earned}
+                  aria-pressed={inUse}
+                  onClick={() => {
+                    playSfx('QUEST_CLAIM');
+                    setEquippedTitle(tier.title);
+                  }}
+                  className={`flex h-full w-full flex-col rounded-lg p-3.5 text-left ${inUse ? 'bg-[#3b2c12] outline-2 outline-[#f2cf84]' : earned ? 'bg-black/35 transition-colors hover:bg-[#3b2c12]' : 'bg-black/35'}`}
+                >
+                  <span className={`font-display text-base font-bold leading-tight ${earned ? 'text-[#fbeecb]' : 'text-slate-400'}`}>{tier.title}</span>
+                  <span className="mt-1 text-sm text-slate-300">{tier.wins === 1 ? 'Primeira vitória' : `${tier.wins} vitórias`}</span>
+                  <span className="mt-auto flex w-full pt-3">
+                    {earned ? (
+                      <span className="flex items-center gap-1.5 text-sm font-semibold text-[#f2cf84]">
+                        <CheckCircle2 className="h-4 w-4" /> {inUse ? 'Em uso' : 'Conquistado'}
+                      </span>
+                    ) : (
+                      <ProgressBar value={totalDuelWins} max={tier.wins} label={tier.title} className="h-1.5 flex-1" />
+                    )}
+                  </span>
+                </button>
               </li>
             );
           })}
         </ol>
       </section>
 
-      <section className="mtg-frame p-4 sm:p-5">
+      <section className="mtg-frame reveal p-4 sm:p-5">
         <NamePlate className="mb-3" aside={`${achievements.filter((a) => a.current >= a.target).length} de ${achievements.length}`}>
           Conquistas
         </NamePlate>

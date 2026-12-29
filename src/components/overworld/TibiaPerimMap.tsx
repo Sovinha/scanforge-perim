@@ -2,9 +2,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Coins, Package, RotateCcw, Swords, Layers, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Sparkles } from 'lucide-react';
+import { Package, RotateCcw, Swords, Layers, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Trophy } from 'lucide-react';
 import { ALL_CARDS, SEED_NPCS } from '@/engine/catalog';
 import { isCardLegalInFormat, isLegalCommanderCard, type MtgFormatId } from '@/engine/formats';
+import { rollScan } from '@/engine/scanner';
+import { isOfficialMtgCard } from '@/engine/scryfallArt';
 import { useGameStore } from '@/store/useGameStore';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { NamePlate } from '@/components/ui/ManaPentagon';
@@ -145,10 +147,9 @@ function rollMapNpcs() {
 
 export function TibiaPerimMap() {
   const router = useRouter();
-  const gold = useGameStore(s => s.gold);
-  const xp = useGameStore(s => s.xp);
+  const wins = useGameStore(s => s.totalDuelWins);
   const scans = useGameStore(s => s.scans);
-  const addGold = useGameStore(s => s.addGold);
+  const addScan = useGameStore(s => s.addScan);
   const resetHardZero = useGameStore(s => s.resetHardZero);
   const saveDeck = useGameStore(s => s.saveDeck);
   const [npcs] = useState(() => rollMapNpcs());
@@ -184,8 +185,6 @@ export function TibiaPerimMap() {
     setToast(`Deck salvo (${starter.totalCards}c) · ${fmt} · ${starter.name}`);
     setTimeout(() => setToast(null), 2500);
   };
-  const heroLevel = Math.max(1, Math.floor((xp ?? 0) / 100) + 1);
-  const heroXpPct = Math.min(100, ((xp ?? 0) % 100));
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const player = useRef({ x: 13, y: 10, px: 13, py: 10, dir: 0, bob: 0, target: null as { x: number; y: number } | null });
@@ -311,13 +310,15 @@ export function TibiaPerimMap() {
       SHRINE_POS.forEach((s, i) => {
         if (!collected.includes(i) && Math.hypot(s.x - p.px, s.y - p.py) < 0.7) {
           const nc = [...collected, i]; setCollected(nc); try { localStorage.setItem('scanforge-tibia-shrines-v1', JSON.stringify(nc)); } catch {}
-          addGold(25); setToast('+25 de ouro do santuário de mana'); setTimeout(() => setToast(null), 2500);
+          const rares = ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && (c.tierCap === 'RARE' || c.tierCap === 'MYTHIC'));
+          const found = rares[Math.floor(Math.random() * rares.length)];
+          addScan(rollScan(found, 'SKY_CITADEL')); setToast(`Santuário de mana: ${found.name} entrou na sua coleção`); setTimeout(() => setToast(null), 2500);
         }
       });
       raf = requestAnimationFrame(draw);
     };
     raf = requestAnimationFrame(draw); return () => cancelAnimationFrame(raf);
-  }, [collected, nearNpc, addGold, NPCS, mapFormat]);
+  }, [collected, nearNpc, addScan, NPCS, mapFormat]);
 
   const clickCanvas = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const cv = canvasRef.current; if (!cv) return;
@@ -330,7 +331,7 @@ export function TibiaPerimMap() {
     const p = player.current; const nx = p.x + dx, ny = p.y + dy;
     if (nx >= 0 && nx < COLS && ny >= 0 && ny < ROWS && isWalkable(MAP[ny][nx])) { p.x = nx; p.y = ny; p.px = nx; p.py = ny; }
   };
-  const handleReset = () => { if (window.confirm('Resetar TUDO (0 XP, 0G, coleção vazia — apenas terrenos básicos)?')) { resetHardZero(); setCollected([]); try { localStorage.removeItem('scanforge-tibia-shrines-v1'); } catch {} setToast('Resetado: 0 XP · 0G · Só terrenos básicos'); setTimeout(() => setToast(null), 2500); } };
+  const handleReset = () => { if (window.confirm('Apagar tudo e recomeçar só com terrenos básicos?')) { resetHardZero(); setCollected([]); try { localStorage.removeItem('scanforge-tibia-shrines-v1'); } catch {} setToast('Tudo apagado. Você tem só os terrenos básicos.'); setTimeout(() => setToast(null), 2500); } };
 
   return (
     <div className="relative w-full text-white">
@@ -386,19 +387,11 @@ export function TibiaPerimMap() {
       <>
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-t-xl border-2 border-b-0 border-frame bg-panel px-4 py-2">
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-950/60 px-2.5 py-0.5 text-xs font-black text-emerald-300"><Sparkles size={12} />Nv. {heroLevel}</span>
-          <div className="hidden items-center gap-1.5 sm:flex" title={`XP: ${xp % 100}/100`}>
-            <div className="h-2 w-24 overflow-hidden rounded-full border border-white/10 bg-slate-800">
-              <div className="h-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-all duration-300" style={{ width: `${heroXpPct}%` }} />
-            </div>
-            <span className="font-mono text-[10px] text-slate-400">{heroXpPct}/100</span>
-          </div>
-          <span className="flex items-center gap-1 font-bold text-amber-400"><Coins size={16} />{gold}G</span>
+          <span className="flex items-center gap-1 font-bold text-[#f2cf84]"><Trophy size={16} />{wins} {wins === 1 ? 'vitória' : 'vitórias'}</span>
           <span className="flex items-center gap-1 text-sky-300"><Package size={16} />{scans.length} Cartas</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-[13px]">
           <button onClick={() => setMapFormat(null)} className="min-h-9 rounded-lg bg-black/35 px-3 font-semibold text-[#f2cf84] hover:bg-white/10">{mapFormat}</button>
-          <Link href="/shop" className="inline-flex min-h-9 items-center rounded-lg bg-[#f2cf84] px-3 font-semibold text-[#1a1206] hover:brightness-110">Boosters</Link>
           <Link href="/deckbuilder" className="inline-flex min-h-9 items-center rounded-lg bg-black/35 px-3 font-semibold hover:bg-white/10">Meu Deck</Link>
           <button onClick={handleReset} className="flex min-h-9 items-center gap-1.5 rounded-lg px-3 font-semibold text-slate-300 hover:bg-red-900/60 hover:text-white"><RotateCcw size={12} />Resetar</button>
         </div>
@@ -410,7 +403,6 @@ export function TibiaPerimMap() {
           <div className="mtg-frame absolute bottom-4 left-1/2 w-80 max-w-[calc(100%-2rem)] -translate-x-1/2 p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="truncate font-display text-lg font-bold text-[#f6e4ba]">{nearNpc.name}</span>
-              <span className="shrink-0 text-xs font-black text-amber-400">+{nearNpc.rewardGold}G</span>
             </div>
             <div className="mb-2 flex items-center justify-between text-[13px]">
               <span className="text-slate-300">{nearNpc.deckLabel} · <strong className="text-sky-300">{nearNpc.defaultFormat === 'FFA4' ? '1v1v1v1' : nearNpc.defaultFormat}</strong></span>

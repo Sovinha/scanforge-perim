@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { Alegreya, Inter } from 'next/font/google';
 import { AccountCenter } from '@/components/account/AccountCenter';
 import { TopNav } from '@/components/TopNav';
+import { PointerLight } from '@/components/ui/PointerLight';
 import { ArtFallback } from '@/components/ui/ArtFallback';
 import { GlobalCardHoverZoom } from '@/components/ui/GlobalCardHoverZoom';
 import './globals.css';
@@ -58,6 +59,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-dvh text-[#f1ece2] antialiased selection:bg-[#d6a954]/30 selection:text-amber-50">
         <ArtFallback />
+        <PointerLight />
         <TopNav />
         <main className="mx-auto w-full max-w-[1680px] px-2.5 py-3 sm:px-4 sm:py-4">
           {children}

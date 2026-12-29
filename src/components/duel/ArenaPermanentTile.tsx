@@ -252,9 +252,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
 
   // Visual ring / aura priority (exact MTG Arena visual cues)
   const auraClass = isValidSpellTarget
-    ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] animate-pulse'
+    ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] target-ring'
     : isBlockableEnemyAttacker
-      ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] animate-pulse'
+      ? 'ring-2 ring-emerald-300 shadow-[0_0_22px_rgba(52,211,153,0.9)] target-ring'
       : isSelectedBlocker
         ? 'ring-2 ring-amber-300 shadow-[0_0_26px_rgba(251,191,36,0.95)] -translate-y-2'
         : isAssignedBlocker
@@ -278,6 +278,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   return (
     <div
       data-perm-id={perm.instanceId}
+      data-card-id={perm.cardId}
       data-member-ids={memberIds}
       onClick={onClick}
       data-target-ok={isValidSpellTarget || undefined}

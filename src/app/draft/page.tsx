@@ -8,7 +8,6 @@ import {
   autoPickRemainingDraft,
   getDraftDeckEntries,
   getDraftKeepers,
-  getDraftReward,
   loadDraftState,
   lockDraftDeckAndEnterTournament,
   makeDraftPick,
@@ -42,10 +41,8 @@ const CONFIRM = {
 } as const;
 
 export default function BoosterDraftPage() {
-  const addBoosterTokens = useGameStore((s) => s.addBoosterTokens);
   const addScan = useGameStore((s) => s.addScan);
   const saveDeck = useGameStore((s) => s.saveDeck);
-  const recordDuelVictory = useGameStore((s) => s.recordDuelVictory);
   const [state, setState] = useState<DraftPersistedPayload | null>(null);
   const [asking, setAsking] = useState<keyof typeof CONFIRM | null>(null);
 
@@ -78,11 +75,8 @@ export default function BoosterDraftPage() {
     // Read the save again: two quick clicks must not pay twice.
     const current = loadDraftState().draft;
     if (!current || current.rewardClaimed || current.phase !== 'FINISHED') return;
-    const reward = getDraftReward(current);
     setState(markDraftRewardClaimed());
     playSfx('VICTORY');
-    recordDuelVictory('limited-event-reward', reward.gold, undefined, false);
-    addBoosterTokens(reward.boosters);
     getDraftKeepers(current.playerPool).forEach((cardId, index) =>
       addScan({
         scanId: `draft_keep_${current.draftId}_${index}`,

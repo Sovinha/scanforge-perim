@@ -5,7 +5,6 @@ import Link from 'next/link';
 import {
   BookOpen,
   CheckCircle2,
-  Coins,
   Download,
   ExternalLink,
   Heart,
@@ -611,10 +610,6 @@ export function CollectionBrowser() {
                     >
                       {card.rarity}
                     </span>
-                    <span className="inline-flex items-center gap-0.5 font-mono font-bold text-[#f2cf84]">
-                      <Coins className="h-2.5 w-2.5" />
-                      {card.goldPrice}G
-                    </span>
                   </div>
                 </div>
               </button>
@@ -682,10 +677,6 @@ export function CollectionBrowser() {
                     {selectedCard.playableInEngine
                       ? 'Jogável no Motor'
                       : 'Referência Visual'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded border border-[#c99a45]/60 bg-[#2b200c]/85 px-2 py-0.5 font-mono text-[11px] font-bold text-[#f2cf84]">
-                    <Coins className="h-3 w-3" />
-                    {selectedCard.goldPrice} Gold
                   </span>
                   {selectedCard.power && selectedCard.toughness && (
                     <span className="rounded border border-white/15 bg-black/50 px-2 py-0.5 font-mono text-[11px] font-bold text-white">

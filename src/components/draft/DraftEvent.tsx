@@ -2,12 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Check, Coins, Layers, LogOut, Package, Save, Swords, Trophy, X } from 'lucide-react';
+import { Check, Layers, LogOut, Package, Save, Swords, Trophy, X } from 'lucide-react';
 import {
   getCurrentDraftRound,
   getDraftDeckEntries,
   getDraftKeepers,
-  getDraftReward,
   type BoosterDraftState,
   type LimitedModeDef,
 } from '@/engine/boosterDraft';
@@ -57,7 +56,6 @@ export function DraftEvent({
   const next = getCurrentDraftRound(draft);
   const finished = draft.phase === 'FINISHED';
   const trophy = finished && draft.wins >= mode.maxWins;
-  const reward = getDraftReward(draft);
   const keepers = getDraftKeepers(draft.playerPool);
   const mine = rateDeck(getDraftDeckEntries(draft), 40).overall;
   const played = draft.rounds.filter((r) => r.result);
@@ -136,16 +134,12 @@ export function DraftEvent({
 
           {finished && (
             <section className={PANEL}>
-              <SectionTitle>{draft.rewardClaimed ? 'Prêmio recebido' : 'Seu prêmio'}</SectionTitle>
-              <div className="flex flex-wrap items-center gap-x-8 gap-y-3 font-display text-xl font-bold text-white">
-                {trophy && <Trophy className="h-9 w-9 text-[#f2cf84]" aria-label="Troféu" />}
-                <span className="inline-flex items-center gap-2">
-                  <Coins className="h-5 w-5 text-[#f2cf84]" /> {reward.gold} Gold
-                </span>
-                <span className="inline-flex items-center gap-2">
-                  <Package className="h-5 w-5 text-sky-300" /> {reward.boosters} {reward.boosters === 1 ? 'booster' : 'boosters'}
-                </span>
-              </div>
+              <SectionTitle>{draft.rewardClaimed ? 'Cartas guardadas' : 'O que você leva'}</SectionTitle>
+              {trophy && (
+                <p className="flex items-center gap-3 font-display text-xl font-bold text-[#f5d58d]">
+                  <Trophy className="h-9 w-9" aria-hidden="true" /> Troféu do draft
+                </p>
+              )}
               {keepers.length > 0 && (
                 <>
                   <p className="mb-3 mt-5 text-sm text-slate-300">
@@ -170,7 +164,7 @@ export function DraftEvent({
                   </GameButton>
                 ) : (
                   <GameButton variant="primary" size="lg" onClick={onClaim}>
-                    <Coins className="h-4 w-4" /> Receber prêmio
+                    <Check className="h-4 w-4" /> {keepers.length > 0 ? 'Guardar as cartas' : 'Encerrar evento'}
                   </GameButton>
                 )}
               </div>
@@ -202,11 +196,11 @@ export function DraftEvent({
             )}
           </section>
           <section className={PANEL}>
-            <SectionTitle>{finished ? 'Seu deck' : 'Prêmio até aqui'}</SectionTitle>
+            <SectionTitle>{finished ? 'Seu deck' : 'O que está em jogo'}</SectionTitle>
             <p className="text-sm leading-relaxed text-slate-300">
               {finished
                 ? 'O evento acabou. Guarde o deck se quiser usá-lo em duelos livres.'
-                : `O prêmio atual é ${reward.gold} Gold e ${reward.boosters} ${reward.boosters === 1 ? 'booster' : 'boosters'}, mas só sai quando o evento termina. Cada vitória aumenta o valor.`}
+                : `As melhores raras que você pegou vão para a sua coleção no fim do evento. Com ${mode.maxWins} vitórias, você ganha o troféu.`}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               <GameButton

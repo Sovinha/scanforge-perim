@@ -420,6 +420,21 @@ async function main() {
       assert.deepEqual(o.state().seats.PLAYER.hand, ['shivan-dragon#1', 'mountain#1']);
       assert.ok(!JSON.stringify(end.room!.state).includes('shivan-dragon#1'), 'depois a mão volta a ser secreta');
     }],
+    ['Efeitos da mesa: chegam sem nome de carta e só os tipos mostrados', async () => {
+      const o = await openRoom();
+      o.table({ hand: ['mountain#1'], manaPool: LOTS }, {});
+      const secret = { label: 'Comprou Shivan Dragon', cardId: 'shivan-dragon', popupText: 'Shivan Dragon', seatId: 'PLAYER' };
+      const queue = [
+        { id: 'fx-9001', type: 'STRIKE_DAMAGE', value: -3, ...secret },
+        { id: 'fx-9002', type: 'SEGREDO', ...secret },
+      ];
+      o.room.state = { ...o.state(), eventQueue: queue as never };
+      const r = await o.ana({ action: 'play_card', cardInstanceId: 'mountain#1' });
+      assert.equal(r.status, 200, r.error);
+      const events = r.room!.state!.eventQueue;
+      assert.ok(events.some((e) => e.id === 'fx-9001') && events.every((e) => e.label === '' && !('cardId' in e) && (e.type as string) !== 'SEGREDO'));
+      assert.ok(!/shivan/i.test(JSON.stringify(events)), JSON.stringify(events));
+    }],
     ['Busca sem revelar: o rival não fica sabendo a carta', async () => {
       const o = await openRoom();
       const tutor = `${id('Demonic Tutor')}#1`;

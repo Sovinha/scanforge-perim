@@ -1,5 +1,10 @@
+'use client';
+
 import type { ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
+import { ManaAmbient } from './ManaAmbient';
+import { getRouteMana } from './manaTheme';
 
 interface PageHeroProps {
   /** Exact English card name whose painting fills the banner. */
@@ -21,6 +26,7 @@ export function PageHero({
   className = '',
   children,
 }: PageHeroProps) {
+  const mana = getRouteMana(usePathname());
   return (
     <section className={`page-hero ${className}`}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -32,6 +38,7 @@ export function PageHero({
         className="page-hero-art"
         style={{ objectPosition: artPosition }}
       />
+      <ManaAmbient mana={mana} className="page-hero-air" />
       <div className="relative flex min-h-[inherit] flex-col justify-end gap-4 p-5 sm:p-7">
         <div className="max-w-2xl">
           <h1 className="font-display text-2xl font-extrabold leading-tight text-[#fbeecb] [text-shadow:0_2px_14px_rgba(0,0,0,0.9)] sm:text-4xl">

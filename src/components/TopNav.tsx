@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { CircleAlert, Cloud, CloudUpload, Coins, Menu, Music, Newspaper, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { CircleAlert, Cloud, CloudUpload, Menu, Music, Newspaper, Volume2, VolumeX, X } from 'lucide-react';
 import { NEWS_SEEN_KEY, NEWS_VERSION } from '@/engine/formatNews';
-import { getPlaneswalkerLevel } from '@/engine/quests';
+import { getBestTitle } from '@/engine/mastery';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
@@ -52,10 +52,7 @@ const NewDot = () => (
 
 export function TopNav() {
   const pathname = usePathname();
-  const gold = useGameStore((state) => state.gold);
-  const scanShards = useGameStore((state) => state.scanShards);
-  const xp = useGameStore((state) => state.xp);
-  const equippedTitle = useGameStore((state) => state.equippedTitle);
+  const title = useGameStore((state) => state.equippedTitle ?? getBestTitle(state.totalDuelWins, state.xp));
   const avatarId = useGameStore((state) => state.playerAvatarId);
   const soundEnabled = useGameStore((state) => state.soundEnabled);
   const toggleSound = useGameStore((state) => state.toggleSound);
@@ -66,7 +63,6 @@ export function TopNav() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [unread, setUnread] = useState(false);
 
-  const level = getPlaneswalkerLevel(xp);
   const mana = getRouteMana(pathname);
 
   useEffect(() => {
@@ -134,6 +130,7 @@ export function TopNav() {
     </div>
     {/* The colour of the page is read from here by the stylesheet. */}
     <header data-mana={mana} className="site-nav sticky top-0 z-40 h-14">
+      <span key={pathname} aria-hidden="true" className="site-nav-sweep" />
       <div className="mx-auto flex h-full max-w-[1680px] items-stretch gap-4 px-3 sm:px-4 2xl:gap-8">
         <Link href="/" onClick={() => playSfx('CLICK')} aria-label="ScanForge, início" className="flex shrink-0 items-center gap-2.5">
           <ManaPentagon className="h-10 w-10" />
@@ -163,17 +160,6 @@ export function TopNav() {
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-          <span title="Gold" className="flex items-center gap-1.5 px-1 font-display text-[15px] font-bold tabular-nums text-[#f2cf84]">
-            <Coins className="h-[18px] w-[18px]" aria-hidden="true" />
-            {gold.toLocaleString('pt-BR')}
-            <span className="sr-only">de Gold</span>
-          </span>
-          <span title="Fragmentos" className="hidden items-center gap-1.5 px-1 font-display text-[15px] font-bold tabular-nums text-sky-200 sm:flex">
-            <Sparkles className="h-[18px] w-[18px] text-[#5ec2e6]" aria-hidden="true" />
-            {scanShards.toLocaleString('pt-BR')}
-            <span className="sr-only">fragmentos</span>
-          </span>
-
           <span className="hidden items-center lg:flex">
             <Link
               href="/news"
@@ -221,17 +207,12 @@ export function TopNav() {
             href="/profile"
             onClick={() => playSfx('CLICK')}
             aria-current={pathname === '/profile' ? 'page' : undefined}
-            title={`${equippedTitle ?? level.rankTitle}: ${level.currentLevelXp} de ${level.nextLevelXp} XP`}
+            title={`Perfil: ${title}`}
             className={`flex items-center gap-2.5 rounded-lg p-1 transition-colors hover:bg-white/10 2xl:pr-3 ${pathname === '/profile' ? 'bg-white/10' : ''}`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={getPlayerPortraitUrl(avatarId)} alt="" className="h-9 w-9 rounded-md object-cover object-top ring-1 ring-[#f2cf84]/70" />
-            <span className="hidden w-20 2xl:block">
-              <span className="block font-display text-[13px] font-bold leading-tight text-white">Nível {level.level}</span>
-              <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-white/15">
-                <span className="block h-full rounded-full bg-[#f2cf84]" style={{ width: `${level.pct}%` }} />
-              </span>
-            </span>
+            <span className="hidden max-w-40 truncate font-display text-[15px] font-bold text-white 2xl:block">{title}</span>
             <span className="sr-only">Perfil</span>
           </Link>
 
@@ -280,9 +261,7 @@ export function TopNav() {
             ))}
           </nav>
           <div className="mt-3 flex items-center gap-1 text-sm text-slate-300">
-            <span className="mr-auto px-1">
-              Nível {level.level}, {level.currentLevelXp} de {level.nextLevelXp} XP
-            </span>
+            <span className="mr-auto px-1">{title}</span>
             {musicButton}
             {soundButton}
           </div>

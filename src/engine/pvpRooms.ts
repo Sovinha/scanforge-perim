@@ -17,6 +17,8 @@ import {
   playerHasCastableInstant,
   playerHasInstantResponse,
   playerNeedsCombatResponse,
+  type CombatEvent,
+  type CombatEventType,
 } from './arenaAutomation';
 import {
   arenaActivateLoyalty,
@@ -897,6 +899,26 @@ export function act(room: PvpRoom, slot: Slot, body: PvpAction): PvpResult {
 
 // ===== What each player sees =====
 
+/** What both players see happen on the table, without the texts: only enough to animate it. */
+const SHOWN_EVENTS = new Set<CombatEventType>(['STRIKE_DAMAGE', 'CAST_SPELL', 'SUMMON_COMMANDER', 'LIFE_CHANGE', 'SHIELD_ABSORB', 'CMD_DAMAGE', 'ABILITY_ACTIVATED', 'COUNTER_CHANGED']);
+const publicEvents = (queue: CombatEvent[]): CombatEvent[] =>
+  queue
+    .filter((e) => SHOWN_EVENTS.has(e.type))
+    .slice(-16)
+    .map(({ id, type, seatId, targetSeatId, sourcePermId, targetPermId, value, heavy }) => ({
+      id,
+      type,
+      label: '',
+      seatId,
+      targetSeatId,
+      sourcePermId,
+      targetPermId,
+      value,
+      heavy,
+      // Life and damage are public numbers; the rest is told by the cards themselves.
+      popupText: value ? `${value > 0 ? '+' : ''}${value}` : undefined,
+    }));
+
 export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
   const me = room.players[slot]!;
   const them = room.players[other(slot)];
@@ -917,7 +939,7 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
         ...s,
         seats,
         log: s.log.slice(-80),
-        eventQueue: [],
+        eventQueue: publicEvents(s.eventQueue),
         // What is being chosen is only for who chooses; the rest of the effect stays here.
         pendingHandReveal: choosing ? s.pendingHandReveal : null,
         pendingScry: choosing && !s.pendingHandReveal ? s.pendingScry : null,

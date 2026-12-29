@@ -114,7 +114,7 @@ export function StoryMapView() {
                 <br />
                 {mastered
                   ? 'Conquistado'
-                  : `Vença a era inteira: ${mastery.rewardGold} Gold e ${mastery.rewardShards} fragmentos`}
+                  : 'Vença a era inteira para usar'}
               </p>
               {mastered && (
                 <GameButton
@@ -194,7 +194,7 @@ export function StoryMapView() {
       </div>
 
       {view === 'journey' && (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(360px,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1.55fr)_minmax(360px,1fr)]">
           <div className="space-y-5">
             <StoryMap era={era} chapter={chapter} done={done} onSelect={pickChapter} />
             <StoryChapterList era={era} chapter={chapter} done={done} onSelect={pickChapter} />

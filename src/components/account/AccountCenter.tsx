@@ -176,9 +176,7 @@ function RecoveryCode() {
 
 function SummaryCard({ title, when, sum, action, onPick }: { title: string; when?: number; sum: SaveSummary; action: string; onPick: () => void }) {
   const rows: Array<[string, string]> = [
-    ['Nível', String(sum.level)],
     ['Vitórias', String(sum.wins)],
-    ['Gold', sum.gold.toLocaleString('pt-BR')],
     ['Decks criados', String(sum.decks)],
     ['Carreira', sum.careerSeason > 0 ? `Temporada ${sum.careerSeason}, ${sum.careerWins} ${sum.careerWins === 1 ? 'vitória' : 'vitórias'}` : 'Não começou'],
   ];

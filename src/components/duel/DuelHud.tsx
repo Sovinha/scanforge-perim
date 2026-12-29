@@ -69,9 +69,11 @@ export const TurnBanner = memo(function TurnBanner({
   name,
   isPlayer,
   isAlly,
+  portrait,
 }: {
   turn: number;
   name: string;
+  portrait?: string;
   isPlayer: boolean;
   isAlly: boolean;
 }) {
@@ -80,12 +82,18 @@ export const TurnBanner = memo(function TurnBanner({
       aria-hidden="true"
       className={`duel-turn-banner ${isAlly ? 'is-ally' : 'is-enemy'}`}
     >
-      <p className="duel-turn-banner-title font-display">
-        {isPlayer ? 'Seu turno' : `Turno de ${name}`}
-      </p>
-      <p className="font-mono text-[11px] font-bold uppercase tracking-[0.3em] text-white/75">
-        Turno {turn}
-      </p>
+      <span className="duel-turn-banner-line" />
+      <div className="duel-turn-banner-body">
+        {portrait && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={portrait} alt="" className="duel-turn-banner-face" />
+        )}
+        <div>
+          <p className="duel-turn-banner-title font-display">{isPlayer ? 'Seu turno' : `Vez de ${name}`}</p>
+          <p className="duel-turn-banner-count">Turno {turn}</p>
+        </div>
+      </div>
+      <span className="duel-turn-banner-line" />
     </div>
   );
 });

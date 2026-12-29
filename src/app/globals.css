@@ -143,17 +143,6 @@
   }
 }
 
-@keyframes card-enter {
-  from {
-    opacity: 0;
-    transform: scale(0.88) translateY(8px) rotate(-2deg);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1) translateY(0) rotate(0);
-  }
-}
-
 /* MTG Arena hit feedback: quick shake + red flash when a permanent takes an
    effect/damage (driven by the existing isFxHighlight pipeline). */
 @keyframes perm-hit {
@@ -190,33 +179,13 @@
 }
 
 /* Gentle attention pulse for actionable prompts (never disruptive). */
-@keyframes pill-attention {
-  0%, 100% {
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7);
-  }
-  50% {
-    box-shadow: 0 4px 18px rgba(251, 191, 36, 0.65);
-  }
-}
-
-@keyframes stack-pulse {
-  0%, 100% {
-    box-shadow: 0 0 24px rgba(56, 189, 248, 0.45);
-  }
-  50% {
-    box-shadow: 0 0 42px rgba(125, 211, 252, 0.9);
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-\[card-enter_260ms_ease-out\],
-  .animate-\[stack-pulse_1\.6s_ease-in-out_infinite\],
   .animate-\[pill-in_220ms_ease-out\] {
     animation: none !important;
   }
 }
 
-.font-pixel,
 .font-display {
   font-family: var(--font-display), Georgia, serif;
   font-variant-numeric: lining-nums;
@@ -362,15 +331,6 @@ html[data-duel-live] .land-backdrop { display: none; }
   );
 }
 
-.game-medallion {
-  background: linear-gradient(180deg, #212734 0%, #10141c 100%);
-  border: 1px solid rgba(201, 154, 69, 0.52);
-  box-shadow:
-    inset 0 1px 0 rgba(242, 207, 132, 0.28),
-    inset 0 -2px 0 rgba(0, 0, 0, 0.72),
-    0 3px 8px rgba(0, 0, 0, 0.55);
-}
-
 /* Tactile 3D beveled button base */
 .game-btn-bevel {
   position: relative;
@@ -394,50 +354,11 @@ html[data-duel-live] .land-backdrop { display: none; }
 }
 
 /* Legacy helpers upgraded to match the RPG bevel aesthetic */
-.pixel-chamfer {
-  border-radius: 6px;
-}
-
-.pixel-chamfer-sm {
-  border-radius: 4px;
-}
 
 .pixel-shadow {
   box-shadow:
     inset 0 1px 0 rgba(242, 207, 132, 0.14),
     0 10px 26px -6px rgba(0, 0, 0, 0.78);
-}
-
-.pixel-shadow-sm {
-  box-shadow:
-    inset 0 1px 0 rgba(242, 207, 132, 0.1),
-    0 4px 12px -2px rgba(0, 0, 0, 0.6);
-}
-
-.pixel-btn {
-  border-width: 1px;
-  border-style: solid;
-  border-bottom-width: 3px;
-  border-radius: 6px;
-  transition:
-    transform 90ms ease,
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease,
-    filter 140ms ease;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 3px 8px rgba(0, 0, 0, 0.45);
-}
-
-.pixel-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  filter: brightness(1.08);
-}
-
-.pixel-btn:active:not(:disabled) {
-  transform: translateY(2px);
-  border-bottom-width: 1px;
 }
 
 @keyframes prismaticSheen {
@@ -487,86 +408,6 @@ html[data-duel-live] .land-backdrop { display: none; }
   animation: arenaMicroShake 280ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
 }
 
-@keyframes fxFloatUp {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, 6px) scale(0.85);
-  }
-  18% {
-    opacity: 1;
-    transform: translate(-50%, -6px) scale(1.06);
-  }
-  80% {
-    opacity: 1;
-    transform: translate(-50%, -22px) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -32px) scale(0.95);
-  }
-}
-
-.fx-float-up {
-  animation: fxFloatUp 620ms ease-out forwards;
-}
-
-@keyframes fxBeamDash {
-  0% {
-    stroke-dashoffset: 36;
-    opacity: 0.4;
-  }
-  40% {
-    opacity: 1;
-  }
-  100% {
-    stroke-dashoffset: 0;
-    opacity: 0;
-  }
-}
-
-.fx-beam-line {
-  stroke-dasharray: 10 6;
-  animation: fxBeamDash 520ms ease-out forwards;
-}
-
-@keyframes abilityBurstRing {
-  0% {
-    opacity: 0.95;
-    transform: translate(-50%, -50%) scale(0.35);
-  }
-  65% {
-    opacity: 0.7;
-    transform: translate(-50%, -50%) scale(1.2);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1.65);
-  }
-}
-
-.fx-ability-burst {
-  animation: abilityBurstRing 800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes abilityRunePop {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.55) rotate(-25deg);
-  }
-  35% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1.15) rotate(0deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -86%) scale(1) rotate(12deg);
-  }
-}
-
-.fx-ability-rune {
-  animation: abilityRunePop 820ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
 @keyframes warpFlash {
   0% {
     opacity: 0;
@@ -586,25 +427,6 @@ html[data-duel-live] .land-backdrop { display: none; }
   animation: warpFlash 420ms ease-out forwards;
 }
 
-@keyframes slowSpin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes gentleFloat {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-
 @keyframes ctaShimmer {
   0% {
     transform: translateX(-120%) skewX(-20deg);
@@ -612,14 +434,6 @@ html[data-duel-live] .land-backdrop { display: none; }
   100% {
     transform: translateX(240%) skewX(-20deg);
   }
-}
-
-.arena-rune-spin {
-  animation: slowSpin 26s linear infinite;
-}
-
-.arena-float {
-  animation: gentleFloat 4.2s ease-in-out infinite;
 }
 
 .arena-cta-shimmer {
@@ -632,38 +446,18 @@ html[data-duel-live] .land-backdrop { display: none; }
   position: absolute;
   inset: 0;
   width: 45%;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    rgba(255, 250, 224, 0.35),
-    transparent
-  );
-  animation: ctaShimmer 3.2s ease-in-out infinite;
+  background: linear-gradient(90deg, transparent, rgba(255, 250, 224, 0.45), transparent);
+  transform: translateX(-120%) skewX(-20deg);
+  /* Once when the page opens and again on hover: nothing keeps running. */
+  animation: ctaShimmer 1100ms 700ms ease-in-out;
   pointer-events: none;
 }
-
-@keyframes emberRise {
-  0% {
-    transform: translateY(20px) scale(0.8);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.75;
-  }
-  80% {
-    opacity: 0.45;
-  }
-  100% {
-    transform: translateY(-180px) scale(0.4);
-    opacity: 0;
-  }
+@keyframes ctaShimmerAgain {
+  from { transform: translateX(-120%) skewX(-20deg); }
+  to { transform: translateX(240%) skewX(-20deg); }
 }
-
-.arena-ember {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  animation: emberRise linear infinite;
+@media (hover: hover) {
+  .arena-cta-shimmer:hover::after { animation: ctaShimmerAgain 700ms ease-in-out; }
 }
 
 /* ============================================================================
@@ -785,56 +579,17 @@ html[data-duel-live] .land-backdrop { display: none; }
   animation: modalPopIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.card-hover-lift {
-  position: relative;
-  overflow: hidden;
-  transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms ease,
-    border-color 200ms ease;
-}
-
-.card-hover-lift::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    115deg,
-    transparent 20%,
-    rgba(240, 203, 127, 0.08) 48%,
-    rgba(255, 255, 255, 0.04) 52%,
-    transparent 78%
-  );
-  transform: translateX(-110%);
-  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
-  pointer-events: none;
-}
-
-.card-hover-lift:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48), 0 0 16px rgba(214, 169, 84, 0.14);
-}
-
-.card-hover-lift:hover::after {
-  transform: translateX(110%);
-}
-
 @media (prefers-reduced-motion: reduce) {
   .page-enter,
   .modal-pop,
-  .arena-rune-spin,
-  .arena-float,
-  .arena-ember,
   .booster-pack-shake,
   .booster-card-deal,
   .booster-mythic-burst,
-  .fx-ability-burst,
-  .fx-ability-rune {
+  .duel-turn-banner-line,
+  .duel-turn-banner-face,
+  .duel-turn-banner-title,
+  .target-ring::after {
     animation: none !important;
-  }
-  .card-hover-lift,
-  .card-hover-lift::after {
-    transition: none !important;
   }
 }
 
@@ -844,146 +599,12 @@ html[data-duel-live] .land-backdrop { display: none; }
  * ============================================================================ */
 
 /* 1. Ambient mana dust / ember motes --------------------------------------- */
-@keyframes arena-mote-drift {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scale(0.7);
-  }
-  15% {
-    opacity: 0.85;
-  }
-  50% {
-    opacity: 0.55;
-    transform: translate3d(14px, -46px, 0) scale(1);
-  }
-  85% {
-    opacity: 0.35;
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(-10px, -110px, 0) scale(0.55);
-  }
-}
-
-.arena-mote {
-  position: absolute;
-  width: 4px;
-  height: 4px;
-  border-radius: 9999px;
-  pointer-events: none;
-  will-change: transform, opacity;
-  background: radial-gradient(
-    circle,
-    rgba(242, 207, 132, 0.95) 0%,
-    rgba(214, 169, 84, 0.55) 45%,
-    rgba(214, 169, 84, 0) 72%
-  );
-  box-shadow: 0 0 8px rgba(242, 207, 132, 0.55);
-  animation: arena-mote-drift 9s ease-in-out infinite;
-}
-
-.arena-mote--ice {
-  background: radial-gradient(
-    circle,
-    rgba(94, 194, 230, 0.95) 0%,
-    rgba(47, 158, 201, 0.5) 45%,
-    rgba(47, 158, 201, 0) 72%
-  );
-  box-shadow: 0 0 8px rgba(94, 194, 230, 0.55);
-}
 
 /* 2. Ultra-slow playmat rune ring rotation --------------------------------- */
-@keyframes arena-rune-spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.arena-rune-spin {
-  animation: arena-rune-spin 120s linear infinite;
-  transform-origin: 50% 50%;
-  will-change: transform;
-}
 
 /* 3. Card lift for hand & battlefield -------------------------------------- */
-.arena-card-lift {
-  position: relative;
-  transform: translate3d(0, 0, 0);
-  transition:
-    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms ease,
-    filter 200ms ease;
-  will-change: transform;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .arena-card-lift:hover {
-    transform: translate3d(0, -8px, 0) scale(1.02);
-    box-shadow:
-      0 18px 34px -10px rgba(0, 0, 0, 0.72),
-      0 0 22px rgba(214, 169, 84, 0.28),
-      0 0 34px rgba(94, 194, 230, 0.14);
-    filter: brightness(1.05);
-    z-index: 5;
-  }
-}
-
-.arena-card-lift:active {
-  transform: translate3d(0, -3px, 0) scale(1.01);
-  box-shadow:
-    0 10px 22px -8px rgba(0, 0, 0, 0.7),
-    0 0 16px rgba(214, 169, 84, 0.22);
-}
 
 /* 4. Foil sheen sweep for rare / mythic / commander / ultimate-ready ------- */
-@keyframes arena-foil-sweep {
-  0% {
-    transform: translate3d(-130%, 0, 0) skewX(-18deg);
-    opacity: 0;
-  }
-  12% {
-    opacity: 0.9;
-  }
-  55% {
-    opacity: 0.75;
-  }
-  100% {
-    transform: translate3d(230%, 0, 0) skewX(-18deg);
-    opacity: 0;
-  }
-}
-
-.arena-foil-sweep {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-.arena-foil-sweep::after {
-  content: "";
-  position: absolute;
-  top: -20%;
-  bottom: -20%;
-  left: 0;
-  width: 42%;
-  pointer-events: none;
-  background: linear-gradient(
-    100deg,
-    transparent 0%,
-    rgba(255, 250, 224, 0.06) 22%,
-    rgba(242, 207, 132, 0.42) 46%,
-    rgba(255, 255, 255, 0.55) 52%,
-    rgba(94, 194, 230, 0.34) 62%,
-    transparent 100%
-  );
-  mix-blend-mode: screen;
-  transform: translate3d(-130%, 0, 0) skewX(-18deg);
-  animation: arena-foil-sweep 4.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  will-change: transform, opacity;
-}
 
 /* 5. Turn / combat phase advance light sweep ------------------------------- */
 @keyframes arena-turn-flash {
@@ -1072,90 +693,14 @@ html[data-duel-live] .land-backdrop { display: none; }
 .duel-menu-stagger > *:nth-child(8) { animation-delay: 380ms; }
 .duel-menu-stagger > *:nth-child(9) { animation-delay: 430ms; }
 
-@keyframes duelVsPulse {
-  0%,
-  100% {
-    transform: scale(1);
-    text-shadow: 0 0 14px rgba(242, 207, 132, 0.45);
-  }
-  50% {
-    transform: scale(1.05);
-    text-shadow: 0 0 26px rgba(242, 207, 132, 0.85);
-  }
-}
-.duel-vs-pulse {
-  animation: duelVsPulse 2.4s ease-in-out infinite;
-}
-
-@keyframes duelPanelExpand {
-  from {
-    opacity: 0;
-    transform: translate3d(0, -8px, 0) scaleY(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-.duel-panel-expand {
-  animation: duelPanelExpand 260ms ease-out both;
-  transform-origin: top center;
-}
-
-@keyframes duelSelectedGlow {
-  0%,
-  100% {
-    box-shadow: 0 0 14px rgba(242, 207, 132, 0.3);
-  }
-  50% {
-    box-shadow: 0 0 24px rgba(242, 207, 132, 0.55);
-  }
-}
-.duel-selected-glow {
-  animation: duelSelectedGlow 2.2s ease-in-out infinite;
-}
-
-.duel-deck-strip {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(214, 169, 84, 0.55) transparent;
-  scroll-snap-type: x proximity;
-}
-.duel-deck-strip::-webkit-scrollbar {
-  height: 6px;
-}
-.duel-deck-strip::-webkit-scrollbar-track {
-  background: transparent;
-}
-.duel-deck-strip::-webkit-scrollbar-thumb {
-  background: rgba(214, 169, 84, 0.45);
-  border-radius: 9999px;
-}
-.duel-card-pop {
-  scroll-snap-align: start;
-}
-
 /* 7. Reduced-motion respect for all new animations ------------------------- */
 @media (prefers-reduced-motion: reduce) {
-  .arena-mote,
-  .arena-rune-spin,
-  .arena-foil-sweep::after,
   .arena-turn-flash::before,
   .duel-low-life-pulse,
-  .duel-menu-stagger > *,
-  .duel-vs-pulse,
-  .duel-panel-expand,
-  .duel-selected-glow {
+  .duel-menu-stagger > * {
     animation: none !important;
   }
 
-  .arena-card-lift,
-  .arena-card-lift:hover,
-  .arena-card-lift:active {
-    transition: none !important;
-    transform: none !important;
-  }
-
-  .arena-foil-sweep::after,
   .arena-turn-flash::before {
     opacity: 0 !important;
   }
@@ -1335,29 +880,100 @@ html[data-duel-live] .page-enter {
   pointer-events: none;
 }
 
-.duel-land-ring {
+/* ---------- Mana effects: one palette and one shape of mote per colour ---------- */
+[data-fx='W'] { --fx: #ffe9a8; --fx-hi: #fffdf0; --fx-rgb: 255, 226, 150; }
+[data-fx='U'] { --fx: #6cc4ff; --fx-hi: #e4f6ff; --fx-rgb: 72, 170, 250; }
+[data-fx='B'] { --fx: #a07cc4; --fx-hi: #e6d3f7; --fx-rgb: 122, 78, 160; }
+[data-fx='R'] { --fx: #ff8a45; --fx-hi: #ffe9b8; --fx-rgb: 255, 96, 40; }
+[data-fx='G'] { --fx: #7edb7a; --fx-hi: #ecffd8; --fx-rgb: 80, 190, 90; }
+[data-fx='C'] { --fx: #cfd6de; --fx-hi: #ffffff; --fx-rgb: 176, 190, 206; }
+[data-fx='M'] { --fx: #f2cf84; --fx-hi: #fff6d8; --fx-rgb: 226, 176, 84; }
+
+.fx-mote { background: radial-gradient(circle, var(--fx-hi) 0 18%, var(--fx) 34%, transparent 70%); }
+.fx-mote[data-fx='W'],
+.fx-mote[data-fx='M'] {
+  background: linear-gradient(var(--fx-hi), var(--fx));
+  clip-path: polygon(50% 0, 58% 42%, 100% 50%, 58% 58%, 50% 100%, 42% 58%, 0 50%, 42% 42%);
+}
+.fx-mote[data-fx='U'] {
+  border-radius: 0 50% 50% 50%;
+  background: linear-gradient(135deg, var(--fx-hi), var(--fx) 55%, rgba(var(--fx-rgb), 0.5));
+}
+.fx-mote[data-fx='B'] { background: radial-gradient(circle, rgba(var(--fx-rgb), 0.85), rgba(40, 20, 56, 0.55) 45%, transparent 70%); }
+.fx-mote[data-fx='G'] { border-radius: 0 100%; background: linear-gradient(135deg, var(--fx-hi), var(--fx) 40%, #2f7d3c); }
+.fx-mote[data-fx='C'] {
+  background: linear-gradient(135deg, var(--fx-hi), var(--fx) 50%, #6f7a86);
+  clip-path: polygon(30% 0, 100% 38%, 62% 100%, 0 60%);
+}
+
+.fx-ring {
   border-radius: 12px;
-  border: 2px solid rgba(255, 236, 190, 0.95);
-  box-shadow:
-    0 0 22px rgba(242, 207, 132, 0.8),
-    inset 0 0 18px rgba(242, 207, 132, 0.5);
+  border: 2px solid var(--fx-hi);
+  box-shadow: 0 0 22px rgba(var(--fx-rgb), 0.85);
+}
+.fx-impact {
+  border-radius: 50%;
+  background:
+    conic-gradient(from 10deg, transparent 0 6%, var(--fx-hi) 7%, transparent 9% 24%, var(--fx) 26%, transparent 28% 47%, var(--fx-hi) 49%, transparent 51% 70%, var(--fx) 72%, transparent 74%),
+    radial-gradient(circle, #fff 0%, var(--fx) 26%, rgba(var(--fx-rgb), 0.4) 48%, transparent 70%);
+  -webkit-mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+  mask-image: radial-gradient(circle, #000 30%, transparent 70%);
+}
+.fx-pillar {
+  transform-origin: 50% 100%;
+  background: linear-gradient(90deg, transparent, rgba(var(--fx-rgb), 0.55) 32%, var(--fx-hi) 50%, rgba(var(--fx-rgb), 0.55) 68%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 60%, transparent);
+  mask-image: linear-gradient(transparent, #000 60%, transparent);
+}
+.fx-bolt {
+  transform-origin: 100% 50%;
+  border-radius: 40% 50% 50% 40%;
+  background: radial-gradient(ellipse 100% 50% at 100% 50%, #fff 0 9%, var(--fx-hi) 16%, var(--fx) 38%, rgba(var(--fx-rgb), 0.35) 66%, transparent 100%);
+}
+.fx-rune {
+  border-radius: 50%;
+  background: repeating-conic-gradient(var(--fx) 0 7deg, transparent 7deg 30deg);
+  -webkit-mask-image: radial-gradient(circle, transparent 54%, #000 56% 62%, transparent 64%);
+  mask-image: radial-gradient(circle, transparent 54%, #000 56% 62%, transparent 64%);
 }
 
-.duel-impact {
-  border-radius: 9999px;
-  background: radial-gradient(
-    circle,
-    rgba(255, 255, 255, 0.95) 0%,
-    rgba(255, 190, 110, 0.75) 28%,
-    rgba(244, 63, 94, 0.35) 52%,
-    transparent 72%
-  );
+@keyframes fx-pop {
+  0% { opacity: 0; transform: translate(-50%, -20%) scale(0.4); }
+  16% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+  30%, 74% { opacity: 1; transform: translate(-50%, -62%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -125%) scale(0.92); }
+}
+.fx-pop { animation: fx-pop 940ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.fx-pop-number {
+  font-family: var(--font-display), Georgia, serif;
+  font-size: clamp(30px, 5.4dvh, 52px);
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 3px #000, 0 2px 0 #000, 0 3px 12px rgba(0, 0, 0, 0.9);
+}
+.fx-pop-label {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 6px;
+  padding: 3px 10px;
+  background: rgba(8, 9, 12, 0.9);
+  font-size: 13px;
+  font-weight: 700;
 }
 
-.duel-ember {
-  border-radius: 9999px;
-  background: #ffd9a0;
-  box-shadow: 0 0 10px 2px rgba(251, 146, 60, 0.8);
+/* Something waits for a choice: the ring breathes, the card stays readable. */
+@keyframes ring-breathe { 50% { opacity: 0; } }
+.target-ring::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px #a7f3d0, inset 0 0 22px rgba(52, 211, 153, 0.75);
+  animation: ring-breathe 1.4s ease-in-out infinite;
 }
 
 @keyframes duel-stack-in {
@@ -1380,63 +996,50 @@ html[data-duel-live] .page-enter {
   inset: 44% 0 auto;
   z-index: 45;
   translate: 0 -50%;
-  padding: 18px 0 16px;
-  text-align: center;
   pointer-events: none;
-  background: linear-gradient(90deg, transparent, var(--tone) 28%, var(--tone) 72%, transparent);
-  animation: duel-turn-banner 1500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: duel-turn-banner 1500ms linear both;
 }
+.duel-turn-banner.is-ally { --tone: 9, 38, 66; --glow: #f2cf84; }
+.duel-turn-banner.is-enemy { --tone: 66, 12, 22; --glow: #ff8f86; }
 
-.duel-turn-banner.is-ally {
-  --tone: rgba(8, 47, 84, 0.92);
-  --glow: rgba(94, 194, 230, 0.85);
-}
-
-.duel-turn-banner.is-enemy {
-  --tone: rgba(76, 12, 28, 0.92);
-  --glow: rgba(244, 63, 94, 0.8);
-}
-
-.duel-turn-banner::before,
-.duel-turn-banner::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
+.duel-turn-banner-line {
+  display: block;
   height: 2px;
-  background: linear-gradient(90deg, transparent 8%, var(--glow) 50%, transparent 92%);
+  background: linear-gradient(90deg, transparent 6%, var(--glow) 40% 60%, transparent 94%);
+  animation: duel-turn-line 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
-
-.duel-turn-banner::before {
-  top: 0;
+.duel-turn-banner-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 12px 16px;
+  background: linear-gradient(90deg, transparent, rgba(var(--tone), 0.94) 26% 74%, transparent);
 }
-
-.duel-turn-banner::after {
-  bottom: 0;
+.duel-turn-banner-face {
+  width: clamp(54px, 9dvh, 88px);
+  aspect-ratio: 1;
+  border: 3px solid var(--glow);
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 20%;
+  animation: vs-slam 380ms 90ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
-
 .duel-turn-banner-title {
-  font-size: clamp(24px, 4.6dvh, 44px);
+  font-size: clamp(26px, 5dvh, 48px);
   font-weight: 800;
-  line-height: 1.1;
-  letter-spacing: 0.02em;
+  line-height: 1.05;
   color: #fff;
-  text-shadow: 0 0 26px var(--glow);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+  animation: duel-turn-text 480ms 120ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
+.duel-turn-banner-count { font-size: 15px; font-weight: 600; color: var(--glow); }
+@keyframes duel-turn-line { from { transform: scaleX(0); } }
+@keyframes duel-turn-text { from { opacity: 0; transform: translateX(-36px); } }
 
 @keyframes duel-turn-banner {
-  0% {
-    opacity: 0;
-    transform: scaleX(0.6);
-  }
-  18%,
-  72% {
-    opacity: 1;
-    transform: none;
-  }
-  100% {
-    opacity: 0;
-    transform: scaleX(1.08);
-  }
+  0%, 100% { opacity: 0; }
+  10%, 80% { opacity: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1444,24 +1047,9 @@ html[data-duel-live] .page-enter {
     animation: none;
   }
 
-  .duel-turn-banner {
-    animation: duel-turn-banner-fade 1500ms linear both;
-  }
-
   .duel-tile,
   .duel-hand-card {
     transition: none;
-  }
-}
-
-@keyframes duel-turn-banner-fade {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  10%,
-  85% {
-    opacity: 1;
   }
 }
 
@@ -2105,3 +1693,184 @@ html[data-duel-live] .page-enter {
 @media (max-height: 480px) {
   .pvp-table { --tile-front: 13dvh; --tile-back: 9dvh; --hand-w: 17dvh; --hand-tilt: 1.8deg; }
 }
+
+/* ---------- Air of the place: motes of the page's mana, moved only by the compositor ---------- */
+.mana-ambient {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.mana-ambient > .fx-mote {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: mana-drift 18s linear infinite;
+}
+.mana-ambient > .fx-mote[data-fx='B'] { width: 64px; height: 64px; }
+.mana-ambient > .fx-mote[data-fx='R'] { width: 8px; height: 8px; }
+.mana-ambient > .fx-mote[data-fx='U'] { animation-direction: reverse; }
+@keyframes mana-drift {
+  0% { opacity: 0; transform: translate3d(0, 20px, 0) rotate(0deg); }
+  14% { opacity: 0.75; }
+  50% { opacity: 0.55; transform: translate3d(var(--drift), -70px, 0) rotate(140deg); }
+  84% { opacity: 0.6; }
+  100% { opacity: 0; transform: translate3d(0, -170px, 0) rotate(300deg); }
+}
+@media (max-width: 640px) {
+  .mana-ambient > .fx-mote:nth-child(n + 4) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mana-ambient { display: none; }
+  .fx-pop { animation: duel-turn-banner 940ms linear both; translate: -50% -60%; }
+}
+
+/* ---------- End of a duel ---------- */
+.duel-result {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  overflow-y: auto;
+  background: radial-gradient(ellipse 90% 60% at 50% 26%, rgba(var(--fx-rgb), 0.3), transparent 70%), rgba(6, 6, 9, 0.92);
+  animation: land-in 320ms ease-out backwards;
+}
+.duel-result > .mana-ambient { position: fixed; }
+.duel-result-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 16px;
+  max-width: 640px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 24px 16px;
+}
+.duel-result-faces { position: relative; display: flex; align-items: flex-end; justify-content: center; }
+.duel-result-faces figure { position: relative; width: clamp(110px, 24dvh, 210px); }
+.duel-result-faces img {
+  width: 100%;
+  aspect-ratio: 0.86;
+  border: 3px solid #4b4640;
+  border-radius: 14px;
+  object-fit: cover;
+  object-position: 50% 15%;
+}
+.duel-result-faces .is-winner { z-index: 1; }
+.duel-result-faces .is-winner img { border-color: var(--fx); box-shadow: 0 0 34px rgba(var(--fx-rgb), 0.55); }
+.duel-result.is-lost .is-winner img { border-color: #8b3a3a; box-shadow: none; }
+.duel-result-faces .is-loser { width: clamp(80px, 17dvh, 150px); margin: 0 -14px; }
+.duel-result-faces .is-loser img { filter: grayscale(1) brightness(0.55); }
+.duel-result-faces figcaption {
+  position: absolute;
+  inset: auto 4px 6px;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-display), Georgia, serif;
+  font-weight: 700;
+  color: #fff;
+  text-shadow: 0 1px 4px #000, 0 0 10px #000;
+}
+.duel-result-rays {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 620px;
+  height: 620px;
+  margin: -310px 0 0 -310px;
+  background: repeating-conic-gradient(rgba(var(--fx-rgb), 0.3) 0 7deg, transparent 7deg 20deg);
+  -webkit-mask-image: radial-gradient(circle, #000 12%, transparent 66%);
+  mask-image: radial-gradient(circle, #000 12%, transparent 66%);
+  animation: rays-spin 40s linear infinite;
+  pointer-events: none;
+}
+.duel-result-title {
+  font-size: clamp(40px, 9dvh, 76px);
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  color: var(--fx-hi);
+  text-shadow: 0 3px 0 rgba(0, 0, 0, 0.7), 0 0 30px rgba(var(--fx-rgb), 0.7);
+  animation: result-title 620ms 260ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.duel-result.is-lost .duel-result-title { color: #e2b9b3; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.7); }
+@keyframes result-title {
+  0% { opacity: 0; transform: scale(1.9); }
+  55% { opacity: 1; transform: scale(0.95); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duel-result, .duel-result-rays, .duel-result-title { animation: none; }
+}
+
+/* ---------- Site motion ---------- */
+.page-hero-air { z-index: -1; -webkit-mask-image: linear-gradient(90deg, transparent 20%, #000 55%); mask-image: linear-gradient(90deg, transparent 20%, #000 55%); }
+
+/* Mana runs under the menu when the place changes. */
+.site-nav-sweep {
+  position: absolute;
+  inset: auto 0 -2px;
+  height: 2px;
+  /* Without this the moving light widens the page on phones. */
+  overflow: hidden;
+  pointer-events: none;
+}
+.site-nav-sweep::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--frame-hi) 45%, #fff 50%, var(--frame-hi) 55%, transparent);
+  animation: nav-sweep 900ms cubic-bezier(0.3, 0.6, 0.3, 1) both;
+}
+@keyframes nav-sweep {
+  0% { opacity: 1; transform: translateX(-70%); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(80%); }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .site-nav-link svg, .site-nav-link img { transition: rotate 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .site-nav-link:hover svg, .site-nav-link:hover img { rotate: 72deg; }
+
+  /* The piece leans towards the pointer and catches the light there. */
+  .art-tile[data-lit], .card-lit[data-lit] {
+    transform: perspective(900px) translateY(-3px) rotateX(calc((0.5 - var(--py)) * 5deg)) rotateY(calc((var(--px) - 0.5) * 6deg));
+    transition-duration: 120ms, 220ms;
+  }
+  .art-tile::after, .card-lit::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at calc(var(--px, 0.5) * 100%) calc(var(--py, 0.5) * 100%), rgba(255, 250, 230, 0.34), transparent 46%);
+    transition: opacity 260ms ease;
+  }
+  .card-lit::after { z-index: 2; border-radius: 4.8%; background: radial-gradient(circle at calc(var(--px, 0.5) * 100%) calc(var(--py, 0.5) * 100%), rgba(255, 255, 255, 0.3), rgba(140, 210, 255, 0.12) 30%, rgba(255, 160, 220, 0.1) 48%, transparent 66%); }
+  .art-tile[data-lit]::after, .card-lit[data-lit]::after { opacity: 1; }
+
+  /* Sections settle in as they are reached, where the browser can tie that to the scroll. */
+  @supports (animation-timeline: view()) {
+    .reveal {
+      animation: reveal-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 34%;
+    }
+    @keyframes reveal-in { from { opacity: 0.15; translate: 0 34px; } }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-nav-sweep::before, .arena-cta-shimmer::after { animation: none; opacity: 0; }
+}
+
+.pvp-table .duel-result { z-index: 80; }
+.pvp-ground { position: absolute; inset: 0 0 50%; z-index: -1; overflow: hidden; }
+.pvp-ground.is-mine { inset: 50% 0 0; }
+.pvp-ground > img { width: 100%; height: 100%; object-fit: cover; opacity: 0.4; animation: land-in 900ms ease-out backwards; }
+.pvp-ground::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgba(8, 7, 8, 0.95), rgba(8, 7, 8, 0.25) 45%, rgba(8, 7, 8, 0.7)); }
+.pvp-ground.is-mine::after { transform: scaleY(-1); }

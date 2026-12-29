@@ -4,14 +4,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { AnimationSpeed } from '@/engine/arenaAutomation';
 import type { ArenaDuelState, SeatId } from '@/engine/arenaDuel';
 import { extractCardId as cardIdOf } from '@/engine/duelTypes';
-
-/** Layout box relative to the stage; ignores transforms, so running animations never skew it. */
-interface Box {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
+import { getCardMana, getFxCard, impact as flash, land, motes, reducedMotion, spawn, takeNewEvents, type Box } from './manaFx';
 
 interface Tracked {
   el: HTMLElement;
@@ -40,6 +33,7 @@ const MOTION_ID = 'duel-motion';
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 
+/** Ignores transforms, so running animations never skew it. */
 function boxOf(el: HTMLElement, stage: HTMLElement): Box {
   let x = 0;
   let y = 0;
@@ -92,28 +86,6 @@ function play(el: HTMLElement, frames: Keyframe[], options: KeyframeAnimationOpt
   return el.animate(frames, { ...options, id: MOTION_ID });
 }
 
-/** Adds a temporary element to the effects layer and removes it when its animation ends. */
-function spawn(
-  layer: HTMLElement,
-  el: HTMLElement,
-  box: Box,
-  frames: Keyframe[],
-  options: KeyframeAnimationOptions
-) {
-  Object.assign(el.style, {
-    position: 'absolute',
-    left: `${box.x}px`,
-    top: `${box.y}px`,
-    width: `${box.w}px`,
-    height: `${box.h}px`,
-    margin: '0',
-    pointerEvents: 'none',
-  });
-  layer.appendChild(el);
-  const drop = () => el.remove();
-  el.animate(frames, { fill: 'both', ...options }).finished.then(drop, drop);
-}
-
 function ghostOf(source: HTMLElement): HTMLElement {
   const ghost = source.cloneNode(true) as HTMLElement;
   for (const el of [ghost, ...ghost.querySelectorAll<HTMLElement>('[data-perm-id],[data-hand-id]')]) {
@@ -126,31 +98,6 @@ function ghostOf(source: HTMLElement): HTMLElement {
   ghost.classList.remove('cursor-pointer', 'duel-hand-card');
   ghost.setAttribute('aria-hidden', 'true');
   return ghost;
-}
-
-function embers(layer: HTMLElement, box: Box, delay: number, k: number) {
-  const c = center(box);
-  for (let i = 0; i < 9; i++) {
-    const el = document.createElement('span');
-    el.className = 'duel-ember';
-    const angle = (i / 9) * Math.PI * 2;
-    const reach = box.w * (0.45 + (i % 3) * 0.16);
-    const size = 4 + (i % 3) * 2;
-    spawn(
-      layer,
-      el,
-      { x: c.x - size / 2, y: c.y - size / 2, w: size, h: size },
-      [
-        { transform: 'translate(0, 0) scale(1)', opacity: 0 },
-        { opacity: 1, offset: 0.15 },
-        {
-          transform: `translate(${Math.cos(angle) * reach}px, ${Math.sin(angle) * reach * 0.7 - box.h * 0.45}px) scale(0.2)`,
-          opacity: 0,
-        },
-      ],
-      { duration: 700 * k, delay, easing: 'ease-out' }
-    );
-  }
 }
 
 /**
@@ -174,7 +121,7 @@ export function useBattlefieldMotion({
   layoutKey: string;
 }) {
   const prevRef = useRef<Snapshot | null>(null);
-  const seenEventsRef = useRef<Set<string>>(new Set());
+  const lastEventRef = useRef(0);
 
   // After a resize the stored positions are stale: measure again instead of animating from them.
   useEffect(() => {
@@ -215,17 +162,14 @@ export function useBattlefieldMotion({
     }
     prevRef.current = next;
 
-    const strikes = arena.eventQueue.filter(
-      (e) => e.type === 'STRIKE_DAMAGE' && !seenEventsRef.current.has(e.id)
-    );
-    for (const e of arena.eventQueue) seenEventsRef.current.add(e.id);
+    const strikes = takeNewEvents(arena.eventQueue, lastEventRef).filter((e) => e.type === 'STRIKE_DAMAGE');
 
     const layer = layerRef.current;
     if (
       !prev ||
       !layer ||
       prev.matchKey !== next.matchKey ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      reducedMotion()
     ) {
       return;
     }
@@ -287,20 +231,7 @@ export function useBattlefieldMotion({
       const targetId = ev.targetPermId ?? `seat:${ev.targetSeatId}`;
       if (!struck.has(targetId)) {
         struck.add(targetId);
-        const spark = document.createElement('span');
-        spark.className = 'duel-impact';
-        const size = Math.max(70, from.box.w);
-        spawn(
-          layer,
-          spark,
-          { x: b.x - size / 2, y: b.y - size / 2, w: size, h: size },
-          [
-            { transform: 'scale(0.3)', opacity: 0 },
-            { transform: 'scale(1)', opacity: 1, offset: 0.25 },
-            { transform: 'scale(1.7)', opacity: 0 },
-          ],
-          { duration: 380 * k, delay: impact, easing: 'ease-out' }
-        );
+        flash(layer, b, Math.max(80, from.box.w), getCardMana(getFxCard(prev.perms.get(src)?.cardId)), { delay: impact, k, heavy: ev.heavy });
         const targetEl = ev.targetPermId
           ? next.tiles.get(ev.targetPermId)?.el
           : stage.querySelector<HTMLElement>(`[data-life-orb="${ev.targetSeatId}"]`);
@@ -332,6 +263,7 @@ export function useBattlefieldMotion({
       const { seatId, cardId } = prev.perms.get(id)!;
       const seat = arena.seats[seatId];
       const returned = seat.hand.some((h) => cardIdOf(h) === cardId) && !seat.graveyard.some((g) => cardIdOf(g) === cardId);
+      const exiled = !returned && seat.exile.some((g) => cardIdOf(g) === cardId) && !seat.graveyard.some((g) => cardIdOf(g) === cardId);
       const lunge = ghost.dataset.lunge
         ? (JSON.parse(ghost.dataset.lunge) as { dx: number; dy: number })
         : null;
@@ -356,17 +288,18 @@ export function useBattlefieldMotion({
         {
           transform: 'translate(0, 0) scale(1.05)',
           opacity: 1,
-          filter: returned ? 'brightness(1.5)' : 'brightness(1.9) saturate(0.4)',
+          filter: returned ? 'brightness(1.5)' : exiled ? 'brightness(2.2) saturate(0.2)' : 'brightness(1.9) saturate(0.4)',
           offset: at(hold + fade * 0.25),
         },
         {
-          transform: returned ? 'translate(0, -60px) scale(0.6)' : 'translate(0, 14px) scale(0.86)',
+          // To the hand it lifts off, to exile it folds into light, to the graveyard it crumbles.
+          transform: returned ? 'translate(0, -60px) scale(0.6)' : exiled ? 'translate(0, -10px) scale(0.05, 1.25)' : 'translate(0, 14px) scale(0.86)',
           opacity: 0,
-          filter: returned ? 'brightness(2)' : 'brightness(0.4) saturate(0) blur(5px)',
+          filter: returned ? 'brightness(2)' : exiled ? 'brightness(3) saturate(0)' : 'brightness(0.4) saturate(0)',
         }
       );
       spawn(layer, ghost, tracked.box, frames, { duration: total });
-      if (!returned) embers(layer, tracked.box, hold + fade * 0.2, k);
+      if (!returned) motes(layer, center(tracked.box), tracked.box.w, exiled ? 'W' : getCardMana(getFxCard(cardId)), { delay: hold + fade * 0.2, k });
     }
 
     // --- Cards that left the player's hand -----------------------------------------------
@@ -401,7 +334,10 @@ export function useBattlefieldMotion({
           : anchorBox(stage, `[data-opp-hand="${info.seatId}"]`));
       const isToken = id.includes('token') || info.cardId.startsWith('token');
       const delay = combatMs + landing * 70 * k;
-      const duration = (isToken ? 380 : 520) * k;
+      const card = getFxCard(info.cardId);
+      // The entrances everybody at the table should notice.
+      const grand = !isToken && card?.type !== 'LAND' && (card?.tierCap === 'MYTHIC' || card?.tierCap === 'RELIC' || arena.seats[info.seatId].commanderCardId === info.cardId);
+      const duration = (isToken ? 380 : grand ? 640 : 520) * k;
       landing++;
       const frames: Keyframe[] =
         isToken || !from
@@ -412,25 +348,13 @@ export function useBattlefieldMotion({
             ]
           : [
               { transform: offsetTransform(from, tile.box), opacity: own ? 1 : 0, zIndex: 40, easing: EASE_OUT },
-              { transform: 'translate(0, -16px) scale(1.2)', opacity: 1, zIndex: 40, offset: 0.7, easing: 'ease-in' },
+              { transform: grand ? 'translate(0, -30px) scale(1.42)' : 'translate(0, -16px) scale(1.2)', opacity: 1, zIndex: 40, offset: 0.7, easing: 'ease-in' },
               { transform: 'translate(0, 0) scale(1)', opacity: 1, zIndex: 40 },
             ];
       // A copy joining a pile flies in on its own; the pile itself stays put.
       if (pile) spawn(layer, ghostOf(tile.el), tile.box, frames, { duration, delay });
       else play(tile.el, frames, { duration, delay, fill: 'backwards' });
-      const ring = document.createElement('span');
-      ring.className = 'duel-land-ring';
-      spawn(
-        layer,
-        ring,
-        tile.box,
-        [
-          { transform: 'scale(0.9)', opacity: 0 },
-          { opacity: 0.95, offset: 0.2 },
-          { transform: 'scale(1.5)', opacity: 0 },
-        ],
-        { duration: 460 * k, delay: delay + duration * 0.9, easing: 'ease-out' }
-      );
+      land(layer, tile.box, getCardMana(card), { delay: delay + duration * 0.9, k, grand, quiet: landing > 4 });
     }
 
     // Spells fly to the stack; anything else that left the hand fades upwards.

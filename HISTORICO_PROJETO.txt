@@ -408,3 +408,11 @@ npm run build        # Gera o build otimizado de produção
 - Cada partida paga uma vez (settled no save). O premio entra quando a tela de resultado abre em /pvp.
 - O servidor confere se o deck vale no formato e mede a forca, mas nao sabe quais cartas a pessoa tem: a carreira fica no navegador. Levar isso em conta antes de criar um ranking.
 - Motor em careerPvp.ts; telas CareerPvpLobby, CareerPvpPrize e PvpPoster; testes na secao 20 de test:career e em test:pvp.
+
+[VISUAL] ANIMACOES DA MESA E DO SITE, GOLD E XP SO NA CARREIRA (29/12/2026)
+- Efeitos da mesa em src/components/duel/manaFx.ts e CombatStageFx.tsx: cor da carta, so CSS e Web Animations, no maximo 90 pecas vivas. Nada de biblioteca nova, desfoque de tela ou animacao infinita com blur.
+- Duelo e PvP usam os mesmos efeitos, a mesma faixa de turno e a mesma tela de fim (DuelResult.tsx). O PvP manda so tipos permitidos de evento, sem nome de carta (publicEvents; teste em test:pvp).
+- A vitoria contra a IA e registrada sozinha quando a tela de fim abre.
+- Parado, o duelo gasta 3 ms por segundo da linha principal (antes 38), medido com processador 4x mais lento.
+- Luz que atravessa a tela precisa de overflow: hidden no pai; sem isso o celular alarga a pagina (aconteceu com .site-nav-sweep).
+- Fora da carreira nao ha mais Gold, XP, nivel nem shards. Os campos continuam no save por compatibilidade. Titulos vem das vitorias (WIN_TITLES); o XP antigo ainda vale para quem ja tinha o titulo.

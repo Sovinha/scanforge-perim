@@ -119,7 +119,7 @@ export interface MmoChallenge {
   name: string;
   kind: 'scout' | 'elite' | 'boss';
   level: number;
-  gold: number;
+  /** How far a win takes the hero towards the next level. */
   xp: number;
   boosters: number;
   deckColor: MmoStarterColor;
@@ -145,9 +145,8 @@ function mmoMakeChallenges(regionId: string, color: MmoStarterColor, baseLevel: 
       name: `Batedor de ${bossName}`,
       kind: 'scout',
       level: Math.max(1, baseLevel),
-      gold: 25 + baseLevel * 5,
       xp: 40 + baseLevel * 10,
-      boosters: 0,
+      boosters: 1,
       deckColor: color,
     },
     {
@@ -155,9 +154,8 @@ function mmoMakeChallenges(regionId: string, color: MmoStarterColor, baseLevel: 
       name: `Elite de ${bossName}`,
       kind: 'elite',
       level: Math.max(2, baseLevel + 1),
-      gold: 45 + baseLevel * 8,
       xp: 80 + baseLevel * 15,
-      boosters: 0,
+      boosters: 1,
       deckColor: color,
     },
     {
@@ -165,9 +163,8 @@ function mmoMakeChallenges(regionId: string, color: MmoStarterColor, baseLevel: 
       name: bossName,
       kind: 'boss',
       level: Math.max(3, baseLevel + 2),
-      gold: 90 + baseLevel * 12,
       xp: 160 + baseLevel * 25,
-      boosters: 1,
+      boosters: 2,
       deckColor: color,
     },
   ];
@@ -278,7 +275,6 @@ export interface MmoSaveState {
   starterColor: MmoStarterColor;
   level: number;
   xp: number;
-  gold: number;
   boosters: number;
   unlockedCards: Record<string, number>;
   deck: Record<string, number>;
@@ -308,8 +304,8 @@ export function loadMmoSave(): MmoSaveState | null {
       starterColor: parsed.starterColor,
       level: Number(parsed.level) || 1,
       xp: Number(parsed.xp) || 0,
-      gold: Number(parsed.gold) || 0,
-      boosters: Number(parsed.boosters) || 0,
+      // Older saves held gold for boosters: it becomes the boosters it could buy.
+      boosters: (Number(parsed.boosters) || 0) + Math.floor((Number(parsed.gold) || 0) / 60),
       unlockedCards: parsed.unlockedCards && typeof parsed.unlockedCards === 'object' ? parsed.unlockedCards : {},
       deck: parsed.deck && typeof parsed.deck === 'object' ? parsed.deck : {},
       defeatedChallengeIds: Array.isArray(parsed.defeatedChallengeIds) ? parsed.defeatedChallengeIds : [],
@@ -357,8 +353,7 @@ export function createMmoSave(heroName: string, starterColor: MmoStarterColor): 
     starterColor,
     level: 1,
     xp: 0,
-    gold: 100,
-    boosters: 1,
+    boosters: 2,
     unlockedCards,
     deck,
     defeatedChallengeIds: [],
@@ -389,7 +384,6 @@ export function isRegionUnlocked(save: MmoSaveState, regionId: string): boolean 
 export function awardMmoVictory(save: MmoSaveState, challenge: MmoChallenge): MmoSaveState {
   const next: MmoSaveState = {
     ...save,
-    gold: save.gold + challenge.gold,
     boosters: save.boosters + challenge.boosters,
     xp: save.xp + challenge.xp,
     wins: save.wins + 1,
@@ -406,15 +400,6 @@ export function awardMmoVictory(save: MmoSaveState, challenge: MmoChallenge): Mm
   next.level = level;
   next.xp = xp;
   return next;
-}
-
-export function buyMmoBooster(save: MmoSaveState, cost: number = 60): MmoSaveState {
-  if (save.gold < cost) return save;
-  return {
-    ...save,
-    gold: save.gold - cost,
-    boosters: save.boosters + 1,
-  };
 }
 
 function mmoPickRandom<T>(arr: T[]): T | null {

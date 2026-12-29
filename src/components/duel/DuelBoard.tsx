@@ -5,8 +5,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   BookOpen,
-  CheckCircle2,
-  Coins,
   Copy,
   Crosshair,
   Crown,
@@ -89,6 +87,9 @@ import { buildCareerOpponentDeck, getCareerAiProfile, getCareerTableMates } from
 import { getStoryChapterEditionName } from '@/engine/career/careerStory';
 import { getCareerPartner } from '@/engine/career/careerCast';
 import { CareerResultPanel } from '@/components/career/CareerResultPanel';
+import { DuelResult } from '@/components/duel/DuelResult';
+import { getColorsMana } from '@/components/ui/manaTheme';
+import { getBestTitle } from '@/engine/mastery';
 import {
   DIFFICULTY_CONFIGS,
   arenaActivateAbility,
@@ -457,7 +458,6 @@ export function DuelBoard() {
   const recordDuelVictory = useGameStore((state) => state.recordDuelVictory);
   const recordRankedResult = useGameStore((state) => state.recordRankedResult);
   const rankedPips = useGameStore((state) => state.rankedPips);
-  const addBoosterTokens = useGameStore((state) => state.addBoosterTokens);
   const recordDuelDefeat = useGameStore((state) => state.recordDuelDefeat);
   const duelHistory = useGameStore((state) => state.duelHistory);
   const addDuelHistory = useGameStore((state) => state.addDuelHistory);
@@ -674,7 +674,9 @@ export function DuelBoard() {
     provider?: 'deepseek' | 'gemini' | 'openai' | 'openrouter' | 'local';
     text: string;
   } | null>(null);
-  const [claimMsg, setClaimMsg] = useState<string | null>(null);
+  /** What the last win brought, outside the career. */
+  const [spoils, setSpoils] = useState<string[]>([]);
+  const [playedCup, setPlayedCup] = useState(false);
   const [secretToast, setSecretToast] = useState<string | null>(null);
   const [zoneViewer, setZoneViewer] = useState<{
     seatId: SeatId;
@@ -1228,13 +1230,11 @@ export function DuelBoard() {
 
     if (arena.winnerTeam === 'A') {
       playSfx('VICTORY');
-      const bonusTokens =
-        arena.format === 'FFA4' || arena.difficulty >= 5 ? 2 : 1;
       if (isFirstTimeLogging) {
         if (isCareerMode) {
           resolveCareerOutcome(true, arena.turn, arena.seats.PLAYER.life);
         } else {
-          addBoosterTokens(bonusTokens);
+          collectVictory();
           if (isDraftMode) {
             recordDraftMatchResult(true);
           } else if (isRankedMode && !storyChapter) {
@@ -1259,7 +1259,6 @@ export function DuelBoard() {
     }
   }, [
     playedDeckName,
-    addBoosterTokens,
     addDuelHistory,
     arena,
     isCareerMode,
@@ -1452,7 +1451,8 @@ export function DuelBoard() {
     setPendingTarget(null);
     setShowModal(false);
     setShowConfigDrawer(false);
-    setClaimMsg(null);
+    setSpoils([]);
+    setPlayedCup(Boolean(activeCupRound));
     setTargetSeatId('AI_1');
     setMobileFocusSeatId('AI_1');
     setArena(fresh);
@@ -2150,78 +2150,45 @@ export function DuelBoard() {
 
   const castFlashback = (graveyardIndex: number, card: CardDef) => beginSpell({ handId: card.id, card, graveyardIndex });
 
-  const handleClaimVictory = () => {
-    if (!arena || arena.winnerTeam !== 'A' || arena.bountyClaimed) return;
-    playSfx('QUEST_CLAIM');
-
-    if (isCareerMode) {
-      setArena({ ...arena, bountyClaimed: true });
-      setClaimMsg(
-        careerResult
-          ? `+${careerResult.goldGained} Gold salvo na carreira!${
-              careerResult.postMatchEvent
-                ? ` · ${careerResult.postMatchEvent.label}`
-                : ''
-            }${careerResult.trophy ? ' · 🏆 Troféu conquistado!' : ''}`
-          : 'Resultado registrado na carreira.'
-      );
-      return;
-    }
+  /** Registers a win outside the career and lists what it brought. Called once, when the duel ends. */
+  const collectVictory = () => {
+    if (!arena) return;
+    const before = useGameStore.getState();
+    const titleBefore = getBestTitle(before.totalDuelWins, before.xp);
+    const got: string[] = [];
 
     if (arena.mode === 'STORY' && arena.storyChapterId) {
-      const sRes = recordStoryVictory(arena.storyChapterId);
-      const cardName = sRes.rewardScan
-        ? CARDS_BY_ID.get(sRes.rewardScan.cardId)?.name ?? 'Carta'
-        : null;
-      setArena({ ...arena, bountyClaimed: true });
-      setClaimMsg(
-        `+${sRes.goldAwarded}G · +${sRes.shardsAwarded}SH · +${sRes.xpAwarded}XP${
-          cardName ? ` · Carta desbloqueada: ${cardName}!` : ''
-        }${sRes.firstTime ? ` · Troque na carreira por 1 booster de ${getStoryChapterEditionName(arena.storyChapterId)}` : ''}`
+      const res = recordStoryVictory(arena.storyChapterId);
+      const card = res.rewardScan && CARDS_BY_ID.get(res.rewardScan.cardId)?.name;
+      if (card) got.push(`${card} entrou na sua coleção`);
+      if (res.firstTime) got.push(`Vale 1 booster de ${getStoryChapterEditionName(arena.storyChapterId)} na carreira`);
+    } else {
+      const res = recordDuelVictory(
+        arena.primaryOpponent.id,
+        arena.primaryOpponent.bountyGearId,
+        Boolean(findRegionNpcById(arena.primaryOpponent.id)?.isRival)
       );
-      return;
-    }
-
-    const diffCfg = DIFFICULTY_CONFIGS[arena.difficulty];
-    const formatBonus =
-      arena.format === 'FFA4' ? 1.5 : arena.format === '2V2' ? 1.25 : 1;
-    const scaledGold = Math.round(
-      arena.primaryOpponent.rewardGold * diffCfg.rewardMultiplier * formatBonus
-    );
-    const regionNpc = findRegionNpcById(arena.primaryOpponent.id);
-    const res = recordDuelVictory(
-      arena.primaryOpponent.id,
-      scaledGold,
-      arena.primaryOpponent.bountyGearId,
-      Boolean(regionNpc?.isRival)
-    );
-
-    let extraNotes = '';
-    if (arena.difficulty === 5 && !secret6StarUnlocked) {
-      unlockSecret6Star();
-      extraNotes += ' · 🌑 Nível Secreto 6★ desbloqueado!';
-    }
-    if (arena.difficulty === 6) {
-      const omega = markSecret6StarCleared();
-      const relicName = omega.prizeScan
-        ? CARDS_BY_ID.get(omega.prizeScan.cardId)?.name ?? 'Relíquia'
-        : 'Relíquia';
-      extraNotes += ` · 👑 6★ vencido! +500G, +150SH + PRISMATIC: ${relicName}!`;
-    }
-    if (activeCupRound && activeCupDef) {
-      const adv = advanceTournamentRound();
-      if (adv.ok) {
-        extraNotes += adv.cupCompleted
-          ? ` · 🏆 ${activeCupDef.name} concluída!`
-          : ` · 🏆 Copa avançou para Rodada ${(activeTournament?.currentRound ?? 0) + 2}/3!`;
+      const gates = res.newlyUnlockedRegionIds;
+      if (gates.length > 1) got.push(`${gates.length} portais abertos no mapa`);
+      else if (gates.length) got.push(`Portal aberto: ${REGIONS_BY_ID.get(gates[0])?.name}`);
+      if (arena.difficulty === 5 && !secret6StarUnlocked) {
+        unlockSecret6Star();
+        got.push('Nível secreto de 6 estrelas liberado');
+      }
+      if (arena.difficulty === 6) {
+        const relic = markSecret6StarCleared().prizeScan;
+        got.push(`${(relic && CARDS_BY_ID.get(relic.cardId)?.name) ?? 'Uma relíquia'} prismática entrou na sua coleção`);
+      }
+      if (activeCupRound && activeCupDef) {
+        const adv = advanceTournamentRound();
+        if (adv.ok) got.push(adv.cupCompleted ? `${activeCupDef.name} vencida: o troféu espera por você no início` : `Você avançou na ${activeCupDef.name}`);
       }
     }
-
-    setArena({ ...arena, bountyClaimed: true });
-    setClaimMsg(`+${res.goldAwarded} Gold salvo!${extraNotes}`);
+    const after = useGameStore.getState();
+    const title = getBestTitle(after.totalDuelWins, after.xp);
+    if (title !== titleBefore) got.push(`Novo título: ${title}`);
+    setSpoils(got);
   };
-
-  const diffCfg = DIFFICULTY_CONFIGS[difficulty];
 
   const orderedQuadrantSeats: SeatId[] = useMemo(() => {
     if (!arena) return [];
@@ -3544,14 +3511,12 @@ export function DuelBoard() {
             {/* Automatic Floating Delta (+X / -X) */}
             {lifeFlash[seatId] && (
               <span
-                className={`absolute -right-5 top-0 rounded-full border px-1.5 py-0.5 font-mono text-[10px] font-black shadow-lg ${
-                  (lifeFlash[seatId]?.delta ?? 0) > 0
-                    ? 'border-emerald-300 bg-emerald-600 text-white'
-                    : 'border-rose-300 bg-rose-600 text-white'
-                }`}
+                key={lifeFlash[seatId]?.ts}
+                className={`fx-pop fx-pop-number absolute left-1/2 top-1/3 z-10 ${(lifeFlash[seatId]?.delta ?? 0) > 0 ? 'text-[#9ff0b8]' : 'text-[#ff9a8a]'}`}
+                style={{ animationDelay: '220ms' }}
               >
-                {(lifeFlash[seatId]?.delta ?? 0) > 0 ? '+' : ''}
-                {lifeFlash[seatId]?.delta}
+                {(lifeFlash[seatId]?.delta ?? 0) > 0 ? '+' : '\u2212'}
+                {Math.abs(lifeFlash[seatId]?.delta ?? 0)}
               </span>
             )}
           </div>
@@ -4499,33 +4464,6 @@ export function DuelBoard() {
           <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-b from-black/55 via-black/35 to-black/82" />
           <div className="game-vignette absolute inset-0 z-[1]" />
 
-          {/* Floating Mana / Ember Atmosphere */}
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-[2] overflow-hidden">
-            {[
-              { left: '12%', bottom: '8%', size: 4, dur: '6.5s', delay: '0s', col: '#f2cf84' },
-              { left: '26%', bottom: '12%', size: 3, dur: '7.8s', delay: '1.2s', col: '#5ec2e6' },
-              { left: '42%', bottom: '6%', size: 5, dur: '6.2s', delay: '2.1s', col: '#f2cf84' },
-              { left: '61%', bottom: '10%', size: 3, dur: '8.1s', delay: '0.6s', col: '#fb923c' },
-              { left: '78%', bottom: '7%', size: 4, dur: '7.0s', delay: '1.8s', col: '#5ec2e6' },
-              { left: '88%', bottom: '14%', size: 3, dur: '6.8s', delay: '2.9s', col: '#f2cf84' },
-            ].map((em, i) => (
-              <span
-                key={i}
-                className="arena-ember"
-                style={{
-                  left: em.left,
-                  bottom: em.bottom,
-                  width: em.size,
-                  height: em.size,
-                  backgroundColor: em.col,
-                  boxShadow: `0 0 10px ${em.col}`,
-                  animationDuration: em.dur,
-                  animationDelay: em.delay,
-                }}
-              />
-            ))}
-          </div>
-
           <div className="duel-menu-stagger relative z-10 mx-auto w-full max-w-3xl space-y-6">
             <>
                 <div className="flex flex-wrap items-center justify-center gap-2">
@@ -5038,6 +4976,7 @@ export function DuelBoard() {
                 stepStack()
               }
               skipNonce={skipNonce}
+              lifeShown
             />
 
             <div
@@ -5084,6 +5023,7 @@ export function DuelBoard() {
                 key={`${arena.turn}-${arena.activeSeatId}`}
                 turn={arena.turn}
                 name={liveActiveSeat?.name ?? 'Rival'}
+                portrait={liveActiveSeat?.portraitUrl}
                 isPlayer={arena.activeSeatId === 'PLAYER'}
                 isAlly={liveActiveIsPlayer}
               />
@@ -5591,361 +5531,208 @@ export function DuelBoard() {
 
       {isLesson && arena?.winnerTeam && <LessonEnd won={arena.winnerTeam === 'A'} learned={learned} onAgain={startLesson} />}
 
-      {/* Victory / Defeat Modal */}
-      {arena?.winnerTeam && showModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/82 p-4 backdrop-blur-sm"
-        >
-          <div className="game-surface-gold w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-[10px] p-5 text-center shadow-2xl space-y-4">
-            <div
-              className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full border-2 shadow-xl ${
-                arena.winnerTeam === 'A'
-                  ? 'border-[#e8be6c] bg-gradient-to-b from-[#3d2d12] to-[#1a1308]'
-                  : 'border-rose-400 bg-gradient-to-b from-rose-950 to-[#14070b]'
-              }`}
-            >
-              {arena.winnerTeam === 'A' ? (
-                <Trophy className="h-8 w-8 text-[#f2cf84]" />
-              ) : (
-                <Shield className="h-8 w-8 text-rose-400" />
-              )}
-            </div>
-
-            <div>
-              <p
-                className={`font-mono text-[10px] font-bold uppercase tracking-[0.22em] ${
-                  arena.winnerTeam === 'A'
-                    ? 'text-[#f2cf84]'
-                    : 'text-rose-400'
-                }`}
-              >
-                {arena.winnerTeam === 'A' ? 'Duelo Encerrado' : 'Fim da Partida'}
-              </p>
-              <h2
-                className={`mt-0.5 font-display text-2xl font-extrabold ${
-                  arena.winnerTeam === 'A' ? 'text-[#f6e4ba]' : 'text-rose-200'
-                }`}
-              >
-                {arena.winnerTeam === 'A'
-                  ? storyChapter
-                    ? `Vitória — Cap. ${storyChapter.chapterNumber}`
-                    : 'VITÓRIA!'
-                  : 'DERROTA'}
-              </h2>
-              <p className="mt-1 font-readable text-xs text-slate-300">
-                Turnos: {arena.turn} · Formato: {arena.format} ·{' '}
-                {DIFFICULTY_CONFIGS[arena.difficulty].label} · Sua Vida:{' '}
-                {arena.seats.PLAYER.life} HP
-                {seriesState && seriesState.format !== 'BO1' && (
-                  <>
-                    {' '}
-                    · <strong className="text-cyan-300">{getSeriesLabel(seriesState.format)}</strong>{' '}
-                    (Jogo {seriesState.currentGame} · Placar:{' '}
-                    {seriesState.playerWins + (arena.winnerTeam === 'A' ? 1 : 0)} ×{' '}
-                    {seriesState.opponentWins + (arena.winnerTeam === 'A' ? 0 : 1)})
-                  </>
-                )}
-              </p>
-
-              {/* MD3 / MD5 Next Game + Sideboard Trigger */}
-              {seriesState &&
-                seriesState.format !== 'BO1' &&
-                seriesState.playerWins + (arena.winnerTeam === 'A' ? 1 : 0) <
-                  seriesState.winsNeeded &&
-                seriesState.opponentWins + (arena.winnerTeam === 'A' ? 0 : 1) <
-                  seriesState.winsNeeded && (
-                  <div className="mt-3 flex justify-center">
-                    <GameButton
-                      variant="primary"
-                      size="md"
-                      onClick={() => {
-                        const playerWonGame = arena.winnerTeam === 'A';
-                        const nextPWins =
-                          seriesState.playerWins + (playerWonGame ? 1 : 0);
-                        const nextOWins =
-                          seriesState.opponentWins + (playerWonGame ? 0 : 1);
-                        const aiSwap = computeAiSideboardSwap(
-                          seriesState.opponentMainIds,
-                          seriesState.opponentSideboardIds,
-                          seriesState.playerMainIds,
-                          !playerWonGame
-                        );
-                        setSeriesState({
-                          ...seriesState,
-                          playerWins: nextPWins,
-                          opponentWins: nextOWins,
-                          currentGame: seriesState.currentGame + 1,
-                          opponentMainIds: aiSwap.nextMainIds,
-                          opponentSideboardIds: aiSwap.nextSideboardIds,
-                          aiSideboardNote: aiSwap.summaryPt,
-                        });
-                        setShowSideboardModal(true);
-                      }}
-                    >
-                      Ir para Sideboard & Jogo {seriesState.currentGame + 1} (
-                      {seriesState.playerWins + (arena.winnerTeam === 'A' ? 1 : 0)}×
-                      {seriesState.opponentWins + (arena.winnerTeam === 'A' ? 0 : 1)})
-                    </GameButton>
-                  </div>
-                )}
-            </div>
-
-            {/* Post-Duel Compact Highlights Summary */}
-            <div className="grid grid-cols-3 gap-2 rounded-[7px] border border-[#6f5322]/45 bg-black/45 p-2.5 text-center">
-              <div>
-                <p className="font-mono text-[10px] text-slate-400">Vida tirada dos rivais</p>
-                <p className="font-display text-sm font-bold text-[#f2cf84]">
-                  {arena.highlights.damageDealtByPlayer}
-                </p>
-              </div>
-              <div>
-                <p className="font-mono text-[10px] text-slate-400">Gatilhos</p>
-                <p className="font-display text-sm font-bold text-[#5ec2e6]">
-                  {arena.highlights.triggersFired}
-                </p>
-              </div>
-              <div>
-                <p className="font-mono text-[10px] text-slate-400">Rivais eliminados</p>
-                <p className="font-display text-sm font-bold text-rose-400">
-                  {arena.highlights.eliminations}
-                </p>
-              </div>
-            </div>
-
-            {/* Expandable Last Plays ("Ver Últimos Lances") */}
-            {showLastPlays && (
-              <div className="game-parchment-dark max-h-48 overflow-y-auto rounded-[6px] p-3 text-left font-mono text-[11px] leading-relaxed text-slate-200">
-                <p className="mb-1.5 font-display text-[10px] font-bold uppercase tracking-wider text-[#f2cf84]">
-                  Últimos lances ({Math.min(18, arena.log.length)} de{' '}
-                  {arena.log.length})
-                </p>
-                {arena.log.slice(-18).map((line, i) => (
-                  <div
-                    key={i}
-                    className="border-b border-white/[0.04] py-0.5 last:border-b-0"
+      {arena?.winnerTeam && showModal && (() => {
+        const won = arena.winnerTeam === 'A';
+        const series = seriesState && seriesState.format !== 'BO1' ? seriesState : null;
+        const myWins = (series?.playerWins ?? 0) + (won ? 1 : 0);
+        const theirWins = (series?.opponentWins ?? 0) + (won ? 0 : 1);
+        const seriesGoesOn = Boolean(series && myWins < series.winsNeeded && theirWins < series.winsNeeded);
+        const linkClass =
+          'game-btn-bevel inline-flex min-h-11 items-center gap-2 rounded-lg bg-gradient-to-b from-[#f2cf84] to-[#b8862f] px-5 font-display text-base font-bold text-[#140e04]';
+        const seat = arena.seats.PLAYER;
+        const colors = new Set(
+          [...seat.battlefield.map((p) => getArenaPermanentCardDef(p)), ...[...seat.graveyard, ...seat.hand].map((id) => CARDS_BY_ID.get(extractCardId(id)))].flatMap((c) =>
+            c && c.type !== 'LAND' ? c.colors : []
+          )
+        );
+        return (
+          <DuelResult
+            won={won}
+            title={storyChapter && won ? `Capítulo ${storyChapter.chapterNumber} vencido` : won ? 'Vitória' : 'Derrota'}
+            subtitle={
+              series
+                ? `${getSeriesLabel(series.format)}, jogo ${series.currentGame}. Placar: ${myWins} a ${theirWins}`
+                : isCareerMode || storyChapter
+                  ? playedDeckName
+                  : `${playedDeckName}, ${DIFFICULTY_CONFIGS[arena.difficulty].label}`
+            }
+            mana={getColorsMana([...colors])}
+            me={{ name: seat.name, portrait: seat.portraitUrl }}
+            rival={{ name: arena.primaryOpponent.name, portrait: arena.seats.AI_1.portraitUrl }}
+            facts={[
+              { label: arena.turn === 1 ? 'turno' : 'turnos', value: arena.turn },
+              { label: 'sua vida', value: Math.max(0, seat.life) },
+              { label: 'de dano nos rivais', value: arena.highlights.damageDealtByPlayer },
+              { label: 'gatilhos', value: arena.highlights.triggersFired },
+            ]}
+            spoils={won && !isCareerMode ? spoils : []}
+            onClose={() => setShowModal(false)}
+            actions={
+              <>
+                {series && seriesGoesOn && (
+                  <GameButton
+                    variant="primary"
+                    size="lg"
+                    onClick={() => {
+                      const aiSwap = computeAiSideboardSwap(series.opponentMainIds, series.opponentSideboardIds, series.playerMainIds, !won);
+                      setSeriesState({
+                        ...series,
+                        playerWins: myWins,
+                        opponentWins: theirWins,
+                        currentGame: series.currentGame + 1,
+                        opponentMainIds: aiSwap.nextMainIds,
+                        opponentSideboardIds: aiSwap.nextSideboardIds,
+                        aiSideboardNote: aiSwap.summaryPt,
+                      });
+                      setShowSideboardModal(true);
+                    }}
                   >
-                    <ManaText text={line} />
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {arena.winnerTeam === 'A' && storyChapter && (
-              <div className="space-y-2 rounded-[7px] border border-[#c99a45]/35 bg-black/45 p-3 text-left">
-                {storyChapter.postDuelDialogue &&
-                  storyChapter.postDuelDialogue.length > 0 && (
-                    <div className="space-y-1.5 border-b border-white/[0.08] pb-2">
-                      {storyChapter.postDuelDialogue.map((dl, idx) => (
-                        <p
-                          key={idx}
-                          className="font-readable text-xs leading-snug text-slate-200"
-                        >
-                          <span className="font-display font-bold text-[#f0cb7f]">
-                            {dl.speakerName}:{' '}
-                          </span>
-                          &ldquo;{dl.line}&rdquo;
-                        </p>
-                      ))}
-                    </div>
-                  )}
-                <p className="font-readable text-xs leading-relaxed text-emerald-300">
-                  {storyChapter.victoryEpilogue}
-                </p>
-              </div>
-            )}
-
-            {isCareerMode && careerResult && <CareerResultPanel result={careerResult} />}
-
-            {!isCareerMode && arena.winnerTeam === 'A' && (
-              <div className="space-y-2 rounded-[7px] border border-[#c99a45]/40 bg-black/45 p-3 text-xs">
-                <p className="inline-flex items-center gap-1.5 font-mono text-sm font-bold text-[#f2cf84]">
-                  <Coins className="h-4 w-4" />+
-                  {storyChapter
-                    ? storyChapter.rewardGold
-                    : Math.round(
-                        arena.primaryOpponent.rewardGold *
-                          DIFFICULTY_CONFIGS[arena.difficulty].rewardMultiplier *
-                          (arena.format === 'FFA4'
-                            ? 1.5
-                            : arena.format === '2V2'
-                              ? 1.25
-                              : 1)
-                      )}{' '}
-                  Gold
-                </p>
-                <p className="font-mono text-xs font-bold text-sky-300">
-                  +{arena.format === 'FFA4' || arena.difficulty >= 5 ? 2 : 1}{' '}
-                  Ticket(s) de Booster Virtual (resgate em Mercado → Boosters!)
-                </p>
-                {claimMsg && (
-                  <p className="inline-flex items-center gap-1 font-semibold text-emerald-400">
-                    <CheckCircle2 className="h-4 w-4" />
-                    {claimMsg}
-                  </p>
+                    Trocar cartas e ir ao jogo {series.currentGame + 1}
+                  </GameButton>
                 )}
-              </div>
-            )}
-
-            <div className="flex flex-wrap justify-center gap-2">
-              {storyChapter && (
+                {storyChapter && (
+                  <GameButton
+                    variant={won ? 'primary' : 'secondary'}
+                    size="lg"
+                    onClick={() => {
+                      playSfx('PORTAL');
+                      const next = won ? getNextStoryChapterId(storyChapter.id) : storyChapter.id;
+                      router.push(next ? `/story?chapter=${next}` : '/story');
+                    }}
+                  >
+                    <BookOpen className="h-4 w-4" />
+                    {won ? 'Continuar a história' : 'Voltar ao capítulo'}
+                  </GameButton>
+                )}
+                {isDraftMode && (
+                  <Link href="/draft" onClick={() => playSfx('PORTAL')} className={linkClass}>
+                    Voltar ao torneio
+                  </Link>
+                )}
+                {isCareerMode && (
+                  <Link href={careerResult?.eventType === 'RIFT' ? '/career?tab=tower' : '/career'} onClick={() => playSfx('PORTAL')} className={linkClass}>
+                    {careerResult?.eventType === 'RIFT' ? 'Voltar à torre' : 'Voltar à carreira'}
+                  </Link>
+                )}
+                {playedCup && won && activeTournament?.completed && (
+                  <Link href="/" onClick={() => playSfx('PORTAL')} className={linkClass}>
+                    Buscar o troféu
+                  </Link>
+                )}
+                {!isCareerMode && !isDraftMode && !(playedCup && won && activeTournament?.completed) && (
+                  <GameButton variant={seriesGoesOn || storyChapter ? 'secondary' : 'primary'} size="lg" onClick={startArenaMatch}>
+                    <RefreshCw className="h-4 w-4" />
+                    {playedCup && won ? 'Próxima rodada' : 'Revanche'}
+                  </GameButton>
+                )}
+              </>
+            }
+            tools={
+              <>
+                <GameButton variant="ghost" size="sm" onClick={() => setShowLastPlays((v) => !v)}>
+                  <ScrollText className="h-3.5 w-3.5" />
+                  {showLastPlays ? 'Esconder lances' : 'Últimos lances'}
+                </GameButton>
                 <GameButton
-                  variant={arena.winnerTeam === 'A' ? 'primary' : 'secondary'}
-                  onClick={() => {
-                    playSfx('PORTAL');
-                    const next =
-                      arena.winnerTeam === 'A'
-                        ? getNextStoryChapterId(storyChapter.id)
-                        : storyChapter.id;
-                    router.push(next ? `/story?chapter=${next}` : '/story');
+                  variant="ghost"
+                  size="sm"
+                  disabled={coachLoading}
+                  onClick={async () => {
+                    playSfx('CLICK');
+                    setCoachLoading(true);
+                    try {
+                      const res = await fetch('/api/ai-coach', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          won,
+                          opponentName: arena.primaryOpponent.name,
+                          difficulty: arena.difficulty,
+                          format: arena.format,
+                          turns: arena.turn,
+                          playerFinalLife: seat.life,
+                          damageDealt: arena.highlights.damageDealtByPlayer,
+                          damageTaken: arena.highlights.damageTakenByPlayer,
+                          playerDeckName: playedDeckName,
+                          logLines: arena.log,
+                        }),
+                      });
+                      if (res.ok) setCoachReport(await res.json());
+                    } finally {
+                      setCoachLoading(false);
+                    }
                   }}
                 >
-                  <BookOpen className="h-4 w-4" />
-                  {arena.winnerTeam === 'A' ? 'Continuar a história' : 'Voltar ao capítulo'}
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {coachLoading ? 'Analisando' : 'Dicas do treinador'}
                 </GameButton>
-              )}
-              {isDraftMode && (
-                <Link
-                  href="/draft"
-                  onClick={() => playSfx('PORTAL')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
-                >
-                  Voltar ao torneio
-                </Link>
-              )}
-              {isCareerMode && (
-                <Link
-                  href={careerResult?.eventType === 'RIFT' ? '/career?tab=tower' : '/career'}
-                  onClick={() => playSfx('PORTAL')}
-                  className="inline-flex items-center gap-1.5 rounded-lg border-b-[3px] border-[#7a5a1e] bg-gradient-to-b from-[#f3d48c] via-[#d6a954] to-[#b98b38] px-4 py-2 font-display text-xs font-extrabold uppercase tracking-wider text-[#140e04] shadow-lg hover:brightness-110"
-                >
-                  {careerResult?.eventType === 'RIFT' ? 'Voltar à torre' : 'Voltar à carreira'}
-                </Link>
-              )}
-              {!isCareerMode && arena.winnerTeam === 'A' && !arena.bountyClaimed && (
                 <GameButton
-                  variant="primary"
+                  variant="ghost"
                   size="sm"
-                  onClick={handleClaimVictory}
-                >
-                  <Coins className="h-3.5 w-3.5" />
-                  Resgatar
-                </GameButton>
-              )}
-              <GameButton
-                variant="secondary"
-                size="sm"
-                onClick={() => setShowLastPlays((v) => !v)}
-              >
-                <ScrollText className="h-3.5 w-3.5" />
-                {showLastPlays ? 'Ocultar Lances' : 'Ver Últimos Lances'}
-              </GameButton>
-              <GameButton
-                variant="primary"
-                size="sm"
-                disabled={coachLoading}
-                onClick={async () => {
-                  playSfx('CLICK');
-                  setCoachLoading(true);
-                  try {
-                    const res = await fetch('/api/ai-coach', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({
-                        won: arena.winnerTeam === 'A',
-                        opponentName: arena.primaryOpponent.name,
-                        difficulty: arena.difficulty,
-                        format: arena.format,
-                        turns: arena.turn,
-                        playerFinalLife: arena.seats.PLAYER.life,
-                        damageDealt: arena.highlights.damageDealtByPlayer,
-                        damageTaken: arena.highlights.damageTakenByPlayer,
-                        playerDeckName: playedDeckName,
-                        logLines: arena.log,
-                      }),
+                  onClick={async () => {
+                    const text = formatDuelLogForAi({
+                      id: 'live',
+                      finishedAt: new Date().toISOString(),
+                      won,
+                      format: arena.format,
+                      difficulty: arena.difficulty,
+                      turns: arena.turn,
+                      opponentName: arena.primaryOpponent.name,
+                      playerDeckName: playedDeckName,
+                      playerFinalLife: seat.life,
+                      damageDealt: arena.highlights.damageDealtByPlayer,
+                      damageTaken: arena.highlights.damageTakenByPlayer,
+                      triggersFired: arena.highlights.triggersFired,
+                      eliminations: arena.highlights.eliminations,
+                      logLines: arena.log,
                     });
-                    if (res.ok) {
-                      const data = await res.json();
-                      setCoachReport(data);
+                    try {
+                      await navigator.clipboard.writeText(text);
+                      setEndLogCopied(true);
+                      window.setTimeout(() => setEndLogCopied(false), 2000);
+                    } catch {
+                      // ignore clipboard errors
                     }
-                  } finally {
-                    setCoachLoading(false);
-                  }
-                }}
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                {coachLoading ? 'Analisando...' : 'Coach IA'}
-              </GameButton>
-              <GameButton
-                variant="arcane"
-                size="sm"
-                onClick={async () => {
-                  const text = formatDuelLogForAi({
-                    id: 'live',
-                    finishedAt: new Date().toISOString(),
-                    won: arena.winnerTeam === 'A',
-                    format: arena.format,
-                    difficulty: arena.difficulty,
-                    turns: arena.turn,
-                    opponentName: arena.primaryOpponent.name,
-                    playerDeckName: playedDeckName,
-                    playerFinalLife: arena.seats.PLAYER.life,
-                    damageDealt: arena.highlights.damageDealtByPlayer,
-                    damageTaken: arena.highlights.damageTakenByPlayer,
-                    triggersFired: arena.highlights.triggersFired,
-                    eliminations: arena.highlights.eliminations,
-                    logLines: arena.log,
-                  });
-                  try {
-                    await navigator.clipboard.writeText(text);
-                    setEndLogCopied(true);
-                    window.setTimeout(() => setEndLogCopied(false), 2000);
-                  } catch {
-                    // ignore clipboard errors
-                  }
-                }}
-              >
-                <Copy className="h-3.5 w-3.5" />
-                {endLogCopied ? 'Log Copiado!' : 'Copiar Log p/ IA'}
-              </GameButton>
-              <GameButton
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowHistoryModal(true)}
-              >
-                <History className="h-3.5 w-3.5" />
-                Histórico
-              </GameButton>
-              {!isCareerMode && !isDraftMode && (
-                <GameButton
-                  variant="secondary"
-                  size="sm"
-                  onClick={startArenaMatch}
+                  }}
                 >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  Revanche
+                  <Copy className="h-3.5 w-3.5" />
+                  {endLogCopied ? 'Copiado' : 'Copiar registro'}
                 </GameButton>
-              )}
-              <GameButton
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowModal(false)}
-              >
-                Fechar
-              </GameButton>
-            </div>
-
+                <GameButton variant="ghost" size="sm" onClick={() => setShowHistoryModal(true)}>
+                  <History className="h-3.5 w-3.5" />
+                  Duelos anteriores
+                </GameButton>
+              </>
+            }
+          >
+            {won && storyChapter && (
+              <div className="space-y-2 rounded-xl bg-black/45 p-4 text-[15px] leading-relaxed text-slate-200">
+                {storyChapter.postDuelDialogue?.map((dl, idx) => (
+                  <p key={idx}>
+                    <strong className="font-display text-[#f0cb7f]">{dl.speakerName}:</strong> “{dl.line}”
+                  </p>
+                ))}
+                <p className="flavor text-[#e8dcc0]">{storyChapter.victoryEpilogue}</p>
+              </div>
+            )}
+            {isCareerMode && careerResult && <CareerResultPanel result={careerResult} />}
+            {showLastPlays && (
+              <ol className="max-h-52 space-y-1 overflow-y-auto rounded-xl bg-black/45 p-4 text-sm leading-snug text-slate-200">
+                {arena.log.slice(-18).map((line, i) => (
+                  <li key={i}>
+                    <ManaText text={line} />
+                  </li>
+                ))}
+              </ol>
+            )}
             {coachReport && (
-              <div className="space-y-2.5 rounded-lg border border-sky-400/40 bg-[#081320]/90 p-3 text-left text-xs">
+              <div className="space-y-3 rounded-xl bg-black/45 p-4 text-left text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="font-display font-bold uppercase tracking-wider text-sky-300">
-                    🧠 Análise Tática — Coach {coachReport.provider.toUpperCase()}
-                  </span>
+                  <span className="font-display text-base font-bold text-[#fbeecb]">Dicas do treinador</span>
                   <button
                     type="button"
                     onClick={() => setCoachReport(null)}
-                    className="text-[10px] text-slate-400 hover:text-white"
+                    className="px-2 py-1 text-sm text-slate-300 hover:text-white"
                   >
                     Fechar
                   </button>
@@ -5955,30 +5742,30 @@ export function DuelBoard() {
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div className="rounded border border-emerald-500/30 bg-emerald-950/30 p-2">
-                    <p className="font-mono text-[10px] font-bold uppercase text-emerald-300">
+                    <p className="font-semibold text-emerald-300">
                       Pontos Fortes
                     </p>
-                    <ul className="mt-1 space-y-1 text-[11px] text-slate-200">
+                    <ul className="mt-1 space-y-1 text-[13px] text-slate-200">
                       {coachReport.strengths.map((s, i) => (
                         <li key={i}>• {s}</li>
                       ))}
                     </ul>
                   </div>
                   <div className="rounded border border-amber-500/30 bg-amber-950/30 p-2">
-                    <p className="font-mono text-[10px] font-bold uppercase text-amber-300">
+                    <p className="font-semibold text-amber-300">
                       Onde Melhorar
                     </p>
-                    <ul className="mt-1 space-y-1 text-[11px] text-slate-200">
+                    <ul className="mt-1 space-y-1 text-[13px] text-slate-200">
                       {coachReport.mistakes.map((m, i) => (
                         <li key={i}>• {m}</li>
                       ))}
                     </ul>
                   </div>
                   <div className="rounded border border-sky-500/30 bg-sky-950/30 p-2">
-                    <p className="font-mono text-[10px] font-bold uppercase text-sky-300">
+                    <p className="font-semibold text-sky-300">
                       Dicas de Deck
                     </p>
-                    <ul className="mt-1 space-y-1 text-[11px] text-slate-200">
+                    <ul className="mt-1 space-y-1 text-[13px] text-slate-200">
                       {coachReport.deckTips.map((t, i) => (
                         <li key={i}>• {t}</li>
                       ))}
@@ -5987,9 +5774,9 @@ export function DuelBoard() {
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </DuelResult>
+        );
+      })()}
 
       {showHistoryModal && (
         <DuelHistoryModal
@@ -6172,7 +5959,7 @@ export function DuelBoard() {
             setSelectedAttackers([]);
             setSelectedBlockerId(null);
             setPlayerBlockPairs([]);
-            setClaimMsg(null);
+            setSpoils([]);
             setArena(nextGame);
           }}
         />

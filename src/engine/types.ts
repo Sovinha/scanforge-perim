@@ -203,7 +203,6 @@ export type ScanRiskOutcome = 'SUCCESS' | 'PARTIAL_FAILURE' | 'ALERT';
 export interface ScanRiskResult {
   outcome: ScanRiskOutcome;
   riskLevel: RiskLevel;
-  shardsGained: number;
   alertTriggered: boolean;
   message: string;
 }

@@ -67,7 +67,8 @@ import {
   tapAllManaSources,
   tapLandForMana,
 } from '../rules';
-import { PERIM_QUESTS, getPlaneswalkerLevel } from '../quests';
+import { PERIM_QUESTS, isQuestDone } from '../quests';
+import { FIRST_TITLE, getBestTitle } from '../mastery';
 import { calculateScanRisk, rollScan } from '../scanner';
 import { PERIM_CUPS, validateCupsIntegrity } from '../tournament';
 
@@ -194,11 +195,17 @@ function runSmokeTests() {
   }
   void tapLandForMana;
 
-  // Test Quests & XP progression
+  // Feats and titles
   assert.equal(PERIM_QUESTS.length, 8, 'Devem existir 8 missões de Perim');
-  const lvl = getPlaneswalkerLevel(300);
-  assert.equal(lvl.level, 3, '300 XP deve resultar no nível 3');
-  console.log(`✔ Missões & XP OK (${PERIM_QUESTS.length} missões, 300 XP -> Nv.${lvl.level} ${lvl.rankTitle})`);
+  const none = { totalScans: 0, prismaticScans: 0, totalDuelWins: 0, rivalWins: 0, unlockedRegionsCount: 0, decksCount: 0, ownedGearCount: 0 };
+  const firstWin = PERIM_QUESTS.find((q) => q.id === 'quest-first-win')!;
+  assert.equal(isQuestDone(firstWin, none, []), false);
+  assert.equal(isQuestDone(firstWin, { ...none, totalDuelWins: 1 }, []), true, 'O feito conta sozinho ao vencer');
+  assert.equal(isQuestDone(firstWin, none, ['quest-first-win']), true, 'O que já foi resgatado continua feito');
+  assert.equal(getBestTitle(0, 0), FIRST_TITLE);
+  assert.equal(getBestTitle(10, 0), 'Mestre do Combate');
+  assert.equal(getBestTitle(0, 2500), 'Campeão Mítico', 'Título ganho com XP em saves antigos é mantido');
+  console.log(`✔ Feitos e títulos OK (${PERIM_QUESTS.length} feitos)`);
 
   // Test Mugic PING on AI face
   duel = spendMugic(duel, 'PLAYER', 'PING');

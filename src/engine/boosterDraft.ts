@@ -1179,14 +1179,6 @@ export function getDraftKeepers(pool: ReadonlyArray<string>): string[] {
     .slice(0, DRAFT_KEEP_LIMIT);
 }
 
-export function getDraftReward(draft: BoosterDraftState): { gold: number; boosters: number } {
-  const mode = LIMITED_MODES_BY_ID.get(draft.modeId) ?? LIMITED_MODES[0];
-  return {
-    gold: Math.round((120 + draft.wins * 95) * mode.rewardMultiplier),
-    boosters: draft.wins >= mode.maxWins ? 3 : draft.wins >= 2 ? 2 : 1,
-  };
-}
-
 export function getPlayerDraftDeckCardIds(draft: BoosterDraftState): string[] {
   const ids: string[] = [];
   for (const e of draft.playerMainNonLands) {

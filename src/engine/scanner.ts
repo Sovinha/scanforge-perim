@@ -233,31 +233,24 @@ export function calculateScanRisk(
     return {
       outcome: 'SUCCESS',
       riskLevel,
-      shardsGained: 0,
       alertTriggered: false,
       message: 'Scan concluído com sinal limpo! Instância registrada no Scanner.',
     };
   }
 
   if (roll < config.partialCutoff) {
-    const [minShards, maxShards] = config.partialShardsRange;
-    const shardsGained =
-      minShards + Math.floor(rng() * (maxShards - minShards + 1));
-
     return {
       outcome: 'PARTIAL_FAILURE',
       riskLevel,
-      shardsGained,
       alertTriggered: false,
-      message: `Interferência de éter! O scan fragmentou em ${shardsGained} Scan Shards.`,
+      message: `Interferência de éter! a carta se desfez. Tente de novo.`,
     };
   }
 
   return {
     outcome: 'ALERT',
     riskLevel,
-    shardsGained: config.alertShards,
     alertTriggered: true,
-    message: `Alerta de Perim! Guardião detectou o pulso do Scanner (+${config.alertShards} Shards residuais).`,
+    message: `Alerta de Perim! Guardião detectou o pulso do Scanner.`,
   };
 }

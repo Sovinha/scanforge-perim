@@ -1,13 +1,13 @@
 'use client';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Lock, Map as MapIcon, Package, Layers, RotateCcw, Swords, Coins, Trophy, Sparkles, Plus, Minus, ChevronRight } from 'lucide-react';
+import { Lock, Map as MapIcon, Package, Layers, RotateCcw, Swords, Trophy, Sparkles, Plus, Minus, ChevronRight } from 'lucide-react';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import {
   MMO_STARTERS, MMO_REGIONS, MmoStarterColor, MmoRegionId, MmoSaveState, MmoChallenge,
   loadMmoSave, saveMmoSave, resetMmoSave, createMmoSave, isRegionUnlocked,
-  awardMmoVictory, buyMmoBooster, openMmoBooster, adjustMmoDeckCard,
+  awardMmoVictory, openMmoBooster, adjustMmoDeckCard,
   getMmoDeckCount, xpForNextMmoLevel,
 } from '@/engine/mmoWorld';
 
@@ -93,7 +93,6 @@ export default function MmoPerimWorld() {
     else setSave({ ...save, losses: save.losses + 1 });
   };
 
-  const doBuy = () => { if (save) setSave(buyMmoBooster(save, 60)); };
   const doOpen = () => {
     if (!save) return;
     const res = openMmoBooster(save, filter === 'ALL' ? 'ALL' : filter);
@@ -150,12 +149,11 @@ export default function MmoPerimWorld() {
               </div>
             </div>
             <div className="flex-1 min-w-[160px]">
-              <div className="text-xs text-slate-400 mb-1">XP {save.xp}/{xpNeed}</div>
+              <div className="text-xs text-slate-400 mb-1">Próximo nível</div>
               <div className="h-2 rounded-full bg-black/35 overflow-hidden">
                 <div className="h-full bg-gradient-to-r from-[#c99a45] to-[#f2cf84]" style={{ width: `${Math.min(100, (save.xp / xpNeed) * 100)}%` }} />
               </div>
             </div>
-            <div className="flex items-center gap-1 text-amber-300"><Coins size={16} />{save.gold}G</div>
             <div className="flex items-center gap-1 text-[#f2cf84]"><Package size={16} />{save.boosters}</div>
             <div className="flex items-center gap-1 text-emerald-300"><Trophy size={16} />{save.wins}V / {save.losses}D</div>
             <button onClick={doReset} className="ml-auto flex items-center gap-1 text-xs px-3 py-1.5 rounded-lg bg-black/35 hover:bg-red-900 text-slate-300">
@@ -221,7 +219,7 @@ export default function MmoPerimWorld() {
                       <div className="flex items-center justify-between">
                         <div>
                           <div className="text-sm font-semibold">{ch.name}</div>
-                          <div className="text-[13px] text-slate-400">Nv {ch.level} · {ch.gold}G · {ch.xp}XP{ch.boosters ? ` · ${ch.boosters} booster` : ''}</div>
+                          <div className="text-[13px] text-slate-400">Nível {ch.level}, vale {ch.boosters} {ch.boosters === 1 ? 'booster' : 'boosters'}</div>
                         </div>
                         <button disabled={locked} onClick={() => challenge(ch)}
                           className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold ${done ? 'bg-emerald-700' : 'bg-[#f2cf84] text-[#1a1206] hover:opacity-90'} disabled:opacity-40`}>
@@ -246,10 +244,6 @@ export default function MmoPerimWorld() {
                 </button>
               ))}
               <div className="ml-auto flex gap-2">
-                <button onClick={doBuy} disabled={save.gold < 60}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#f2cf84] text-[#1a1206] text-xs font-bold disabled:opacity-40">
-                  <Coins size={13} />Comprar Booster (60G)
-                </button>
                 <button onClick={doOpen} disabled={save.boosters <= 0}
                   className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#f2cf84] text-[#1a1206] text-xs font-bold disabled:opacity-40">
                   <Sparkles size={13} />Abrir Booster ({save.boosters})

@@ -9,15 +9,14 @@ import {
   Flame,
   Lock,
   MapPin,
-  PackageOpen,
   Play,
   Shield,
-  Sparkles,
   Swords,
   Trophy,
 } from 'lucide-react';
 import { ALL_REGIONS, REGIONS_BY_ID } from '@/engine/catalog';
-import { PERIM_QUESTS, type QuestMetrics } from '@/engine/quests';
+import { getBestTitle } from '@/engine/mastery';
+import { PERIM_QUESTS, isQuestDone, type QuestMetrics } from '@/engine/quests';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { NamePlate } from '@/components/ui/ManaPentagon';
 import { REGION_MANA } from '@/components/ui/manaTheme';
@@ -48,9 +47,6 @@ function clampPct(value: number, max: number): number {
 }
 
 export function AtlasOfPerim() {
-  const gold = useGameStore((s) => s.gold);
-  const scanShards = useGameStore((s) => s.scanShards);
-  const boosterTokens = useGameStore((s) => s.boosterTokens);
   const scans = useGameStore((s) => s.scans);
   const decks = useGameStore((s) => s.decks);
   const ownedGearIds = useGameStore((s) => s.ownedGearIds);
@@ -59,24 +55,16 @@ export function AtlasOfPerim() {
   const defeatedNpcIds = useGameStore((s) => s.defeatedNpcIds);
   const totalDuelWins = useGameStore((s) => s.totalDuelWins);
   const rivalWins = useGameStore((s) => s.rivalWins);
-  const xp = useGameStore((s) => s.xp);
+  const title = useGameStore((s) => s.equippedTitle ?? getBestTitle(s.totalDuelWins, s.xp));
   const claimedQuestIds = useGameStore((s) => s.claimedQuestIds);
-  const claimQuest = useGameStore((s) => s.claimQuest);
-  const openBoosterPack = useGameStore((s) => s.openBoosterPack);
 
   const [selectedRegionId, setSelectedRegionId] = useState<string>(
     currentRegionId || ALL_REGIONS[0]?.id || '',
   );
   const [filter, setFilter] = useState<RegionFilter>('ALL');
-  const [toast, setToast] = useState<string | null>(null);
 
   const defeatedSet = useMemo(() => new Set(defeatedNpcIds), [defeatedNpcIds]);
   const unlockedSet = useMemo(() => new Set(unlockedRegionIds), [unlockedRegionIds]);
-  const claimedSet = useMemo(() => new Set(claimedQuestIds), [claimedQuestIds]);
-
-  const level = Math.floor(xp / 100) + 1;
-  const xpInLevel = xp % 100;
-  const xpPct = clampPct(xpInLevel, 100);
 
   const activeRegion = useMemo(() => {
     return REGIONS_BY_ID.get(selectedRegionId) ?? ALL_REGIONS[0];
@@ -138,38 +126,6 @@ export function AtlasOfPerim() {
     };
   }, [scans, totalDuelWins, rivalWins, unlockedRegionIds.length, decks, ownedGearIds]);
 
-  const boosterProgress = totalDuelWins % 3;
-  const boosterPct = clampPct(boosterProgress, 3);
-
-  const showToast = (message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast(null), 2600);
-  };
-
-  const handleClaimQuest = (questId: string) => {
-    try {
-      claimQuest(questId);
-      playSfx('QUEST_CLAIM');
-      showToast('Recompensa resgatada com sucesso!');
-    } catch {
-      showToast('Não foi possível resgatar esta missão.');
-    }
-  };
-
-  const handleOpenBooster = () => {
-    try {
-      const result = openBoosterPack('CLASSIC');
-      if (result?.ok) {
-        playSfx('QUEST_CLAIM');
-        showToast('Booster aberto! Novas cartas adicionadas.');
-      } else {
-        showToast(result?.error ?? 'Gold insuficiente para abrir um booster.');
-      }
-    } catch {
-      showToast('Não foi possível abrir o booster agora.');
-    }
-  };
-
   const unlockedCount = ALL_REGIONS.filter((r) => unlockedSet.has(r.id)).length;
 
   return (
@@ -189,27 +145,12 @@ export function AtlasOfPerim() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
                 <p className="text-[13px] text-slate-400">Vitórias</p>
                 <p className="flex items-center gap-1 text-sm font-bold text-white">
                   <Trophy className="h-3.5 w-3.5 text-[#d6a954]" />
                   {totalDuelWins}
-                </p>
-              </div>
-              <div className="rounded-xl border border-[#d6a954]/25 bg-[#d6a954]/[0.06] px-3 py-2">
-                <p className="text-[13px] text-slate-400">Gold</p>
-                <p className="text-sm font-bold text-[#f3d28a]">{gold} G</p>
-              </div>
-              <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/[0.06] px-3 py-2">
-                <p className="text-[13px] text-slate-400">Shards</p>
-                <p className="text-sm font-bold text-cyan-300">{scanShards} SH</p>
-              </div>
-              <div className="rounded-xl border border-emerald-400/20 bg-emerald-400/[0.06] px-3 py-2">
-                <p className="text-[13px] text-slate-400">Boosters</p>
-                <p className="flex items-center gap-1 text-sm font-bold text-emerald-300">
-                  <PackageOpen className="h-3.5 w-3.5" />
-                  {boosterTokens}
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2">
@@ -218,18 +159,9 @@ export function AtlasOfPerim() {
                   {unlockedCount}/{ALL_REGIONS.length}
                 </p>
               </div>
-              <div className="col-span-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 sm:col-span-1">
-                <div className="flex items-center justify-between">
-                  <p className="text-[13px] text-slate-400">Nível</p>
-                  <p className="text-xs font-bold text-[#d6a954]">{level}</p>
-                </div>
-                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#d6a954] to-amber-200 transition-all duration-500"
-                    style={{ width: `${xpPct}%` }}
-                  />
-                </div>
-                <p className="mt-1 text-[13px] text-slate-400">{xpInLevel}/100 XP</p>
+              <div className="col-span-2 rounded-xl border border-[#d6a954]/25 bg-[#d6a954]/[0.06] px-3 py-2">
+                <p className="text-[13px] text-slate-400">Título</p>
+                <p className="truncate text-sm font-bold text-[#f3d28a]">{title}</p>
               </div>
             </div>
           </div>
@@ -316,86 +248,25 @@ export function AtlasOfPerim() {
                   </div>
                 )}
                 <Link
-                  href="/shop"
+                  href="/deckbuilder"
                   onClick={() => playSfx('CLICK')}
                   className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#d6a954]/50 hover:text-[#f3d28a]"
                 >
-                  <PackageOpen className="h-4 w-4" />
-                  Loja de Boosters
+                  <Flame className="h-4 w-4" />
+                  Montar deck
+                </Link>
+                <Link
+                  href="/career?tab=tower"
+                  onClick={() => playSfx('CLICK')}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#d6a954]/50 hover:text-[#f3d28a]"
+                >
+                  <Crown className="h-4 w-4" />
+                  Torre
                 </Link>
               </div>
             </div>
           </section>
         )}
-
-        {/* BANNER DE PROGRESSO DE BOOSTER */}
-        <section className="mtg-frame mb-6 p-4 sm:p-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-emerald-400/40 bg-emerald-400/10">
-                <Sparkles className="h-5 w-5 text-emerald-300" />
-              </div>
-              <div>
-                <p className="text-sm font-bold text-emerald-300">
-                  Baú da Região
-                </p>
-                <p className="text-xs text-slate-300">
-                  Vença duelos para encher o baú e conquistar um Booster. Faltam{' '}
-                  <span className="font-bold text-white">{3 - boosterProgress}</span> vitória(s).
-                </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <div className="h-2 w-40 overflow-hidden rounded-full bg-black/50 sm:w-56">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-all duration-700"
-                      style={{ width: `${boosterPct}%` }}
-                    />
-                  </div>
-                  <span className="text-[13px] font-bold text-emerald-300">
-                    {boosterProgress}/3
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              {gold >= 100 ? (
-                <button
-                  type="button"
-                  onClick={handleOpenBooster}
-                  className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/50 bg-emerald-500/15 px-4 py-2.5 text-xs font-bold text-emerald-200 transition hover:bg-emerald-500/25"
-                >
-                  <PackageOpen className="h-4 w-4" />
-                  Abrir Booster (100 G)
-                </button>
-              ) : (
-                <Link
-                  href="/shop"
-                  onClick={() => playSfx('CLICK')}
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#d6a954]/40 bg-[#d6a954]/10 px-4 py-2.5 text-xs font-bold text-[#f3d28a] transition hover:bg-[#d6a954]/20"
-                >
-                  <PackageOpen className="h-4 w-4" />
-                  Ir para a Loja
-                </Link>
-              )}
-              <Link
-                href="/deckbuilder"
-                onClick={() => playSfx('CLICK')}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#d6a954]/50"
-              >
-                <Flame className="h-4 w-4" />
-                Montar Deck
-              </Link>
-              <Link
-                href="/career?tab=tower"
-                onClick={() => playSfx('CLICK')}
-                className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-bold text-slate-200 transition hover:border-[#d6a954]/50"
-              >
-                <Crown className="h-4 w-4" />
-                Torre
-              </Link>
-            </div>
-          </div>
-        </section>
 
         {/* SELETOR DE REGIÕES */}
         <section className="mb-6">
@@ -585,15 +456,6 @@ export function AtlasOfPerim() {
                       </div>
 
                       <div className="flex items-center justify-between gap-3 sm:justify-end">
-                        <div className="text-right">
-                          <p className="text-[13px] text-slate-400">
-                            Recompensa
-                          </p>
-                          <p className="text-sm font-bold text-[#f3d28a]">
-                            {npc.rewardGold} G
-                          </p>
-                        </div>
-
                         {defeated ? (
                           <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-400/10 px-3 py-2 text-[13px] font-bold text-emerald-300">
                             <CheckCircle2 className="h-4 w-4" />
@@ -629,72 +491,24 @@ export function AtlasOfPerim() {
 
         {/* MISSÕES */}
         <section className="mtg-frame p-4 sm:p-5">
-          <NamePlate className="mb-4" aside={<>{claimedSet.size}/{PERIM_QUESTS.length} resgatadas</>}>Missões do Perim</NamePlate>
+          <NamePlate className="mb-4" aside={`${PERIM_QUESTS.filter((q) => isQuestDone(q, metrics, claimedQuestIds)).length} de ${PERIM_QUESTS.length}`}>Feitos em Perim</NamePlate>
 
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
             {PERIM_QUESTS.map((q) => {
-              const progress = Math.min(q.target, q.getProgress(metrics));
-              const pct = q.target > 0 ? Math.round((progress / q.target) * 100) : 0;
-              const isClaimed = claimedSet.has(q.id);
-              const isComplete = progress >= q.target && !isClaimed;
+              const done = isQuestDone(q, metrics, claimedQuestIds);
+              const progress = done ? q.target : Math.min(q.target, q.getProgress(metrics));
               return (
-                <div
-                  key={q.id}
-                  className={`flex flex-col justify-between gap-3 rounded-xl border p-3.5 transition ${
-                    isComplete
-                      ? 'border-amber-400/70 bg-amber-950/25 shadow-[0_0_20px_rgba(251,191,36,0.16)]'
-                      : isClaimed
-                        ? 'border-emerald-500/35 bg-emerald-950/15 opacity-80'
-                        : 'border-white/10 bg-black/30'
-                  }`}
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <h4 className="font-display text-sm font-extrabold text-white">
-                        {q.title}
-                      </h4>
-                      <span className="shrink-0 font-mono text-[13px] font-bold text-[#f3d28a]">
-                        +{q.rewardGold}G · +{q.rewardShards}SH
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs leading-snug text-slate-300">
-                      {q.description}
-                    </p>
-                    <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
-                      <div
-                        className={`h-full rounded-full transition-all duration-500 ${
-                          isClaimed
-                            ? 'bg-emerald-400'
-                            : isComplete
-                              ? 'bg-gradient-to-r from-amber-400 to-yellow-300'
-                              : 'bg-sky-400'
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[13px] font-bold text-slate-400">
-                      {progress}/{q.target} ({pct}%)
+                <div key={q.id} className={`rounded-xl border p-3.5 ${done ? 'border-[#d6a954]/50 bg-[#d6a954]/10' : 'border-white/10 bg-black/30'}`}>
+                  <h4 className="flex items-start justify-between gap-2 font-display text-base font-bold text-white">
+                    {q.title}
+                    {done && <CheckCircle2 className="h-4 w-4 shrink-0 text-[#f2cf84]" aria-label="Feito" />}
+                  </h4>
+                  <p className="mt-1 text-[13px] leading-snug text-slate-300">{q.description}</p>
+                  <div className="mt-2.5 flex items-center gap-2.5 text-[13px] tabular-nums text-slate-300">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                      <span className="block h-full rounded-full bg-[#f2cf84]" style={{ width: `${(progress / q.target) * 100}%` }} />
                     </span>
-                    {isClaimed ? (
-                      <span className="inline-flex items-center gap-1 font-mono text-[13px] font-bold text-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Resgatada
-                      </span>
-                    ) : isComplete ? (
-                      <button
-                        type="button"
-                        onClick={() => handleClaimQuest(q.id)}
-                        className="rounded-lg bg-gradient-to-r from-[#d6a954] to-[#f3d28a] px-3 py-1 font-display text-[13px] font-bold text-[#140e04] transition hover:scale-[1.03]"
-                      >
-                        Resgatar
-                      </button>
-                    ) : (
-                      <span className="font-mono text-[13px] text-slate-500">
-                        Em andamento
-                      </span>
-                    )}
+                    {progress}/{q.target}
                   </div>
                 </div>
               );

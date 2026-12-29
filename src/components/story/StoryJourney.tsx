@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, Check, Coins, Lock, MessageSquareText, Sparkles, Swords } from 'lucide-react';
+import { BookOpen, Check, Lock, MessageSquareText, Swords } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import Link from 'next/link';
@@ -224,17 +224,6 @@ export function StoryBriefing({
             {reward?.name}
             {chapter.rewardPrismatic && ', versão prismática'}
           </p>
-          <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-200">
-            <span className="inline-flex items-center gap-1.5">
-              <Coins className="h-4 w-4 text-[#f2cf84]" />
-              {chapter.rewardGold} Gold
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-sky-300" />
-              {chapter.rewardShards} fragmentos
-            </span>
-            <span>{chapter.rewardXp} XP</span>
-          </p>
           {booster && (
             <p className="mt-1.5 text-sm text-slate-200">
               Vale 1 booster de {booster} na{' '}
@@ -243,7 +232,6 @@ export function StoryBriefing({
               </Link>
             </p>
           )}
-          {complete && <p className="mt-1.5 text-[13px] text-slate-400">Revanches pagam menos da metade do Gold.</p>}
         </div>
       </section>
     </div>

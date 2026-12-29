@@ -15,18 +15,7 @@ import type { ManaColor } from '@/engine/types';
 import { ManaText } from './ManaText';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
-
-interface Point {
-  x: number;
-  y: number;
-}
-
-interface ActiveBeam {
-  id: string;
-  from: Point;
-  to: Point;
-  color: string;
-}
+import { bolt, getCardMana, getFxCard, motes, reducedMotion, spawn, takeNewEvents, type FxMana, type Point } from './manaFx';
 
 interface ActivePopup {
   id: string;
@@ -35,13 +24,10 @@ interface ActivePopup {
   tone: 'damage' | 'buff' | 'shield' | 'trigger' | 'ko' | 'mana';
   manaColor?: ManaColor;
   manaAmount?: number;
+  /** Waits for the attacker to arrive. */
+  delay?: number;
 }
 
-interface ActiveBurst {
-  id: string;
-  at: Point;
-  text: string;
-}
 
 export interface CombatStageFxProps {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -57,6 +43,10 @@ export interface CombatStageFxProps {
   onTickerUpdate?: (info: { current: string | null; history: string[] }) => void;
   onResolveStackTop?: () => void;
   skipNonce?: number;
+  /** The table was opened in the middle of a match: what already happened is not shown again. */
+  skipFirst?: boolean;
+  /** The table already shows life changes on the portraits. */
+  lifeShown?: boolean;
 }
 
 function findAnchorCenter(
@@ -102,24 +92,11 @@ function findAnchorCenter(
   };
 }
 
-function getEventColor(ev: CombatEvent): string {
-  switch (ev.type) {
-    case 'STRIKE_DAMAGE':
-    case 'DECLARE_ATTACKERS':
-      return ev.phaseStep === 'FIRST_STRIKE' ? '#f59e0b' : '#fb7185';
-    case 'SHIELD_ABSORB':
-    case 'SUMMON_COMMANDER':
-    case 'CMD_DAMAGE':
-    case 'ABILITY_ACTIVATED':
-      return '#d6a954';
-    case 'ELIMINATION':
-      return '#e11d48';
-    case 'TRIGGER_FIRED':
-    case 'CAST_SPELL':
-    case 'TAP_LAND':
-    default:
-      return '#5ec2e6';
-  }
+/** Colour of what caused the event: the card named in it, or the permanent it came from. */
+function getEventMana(ev: CombatEvent, container: HTMLDivElement | null): FxMana {
+  if (ev.manaColor) return ev.manaColor;
+  const source = ev.sourcePermId ? container?.querySelector<HTMLElement>(`[data-perm-id="${ev.sourcePermId}"]`)?.dataset.cardId : undefined;
+  return getCardMana(getFxCard(ev.cardId ?? source));
 }
 
 function getPopupTone(ev: CombatEvent): ActivePopup['tone'] {
@@ -142,18 +119,17 @@ function getPopupTone(ev: CombatEvent): ActivePopup['tone'] {
   return 'trigger';
 }
 
-const POPUP_STYLES: Record<ActivePopup['tone'], string> = {
-  damage:
-    'border-rose-300/90 bg-gradient-to-b from-rose-600/95 to-rose-900/95 text-rose-50 shadow-[0_0_18px_rgba(244,63,94,0.65),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-rose-200/40',
-  buff:
-    'border-emerald-300/90 bg-gradient-to-b from-emerald-500/95 to-emerald-900/95 text-emerald-50 shadow-[0_0_18px_rgba(16,185,129,0.6),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-emerald-200/40',
-  shield:
-    'border-[#f0cb7f] bg-gradient-to-b from-[#3a2a0d]/95 to-[#1a1206]/95 text-[#fbe7b0] shadow-[0_0_18px_rgba(214,169,84,0.65),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-[#f0cb7f]/40',
-  trigger:
-    'border-[#7dd3fc]/90 bg-gradient-to-b from-[#0f2a3f]/95 to-[#07131f]/95 text-[#cdeeff] shadow-[0_0_18px_rgba(94,194,230,0.55),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-[#7dd3fc]/40',
-  ko: 'border-rose-200 bg-gradient-to-b from-rose-500 to-rose-800 text-white scale-110 shadow-[0_0_26px_rgba(244,63,94,0.85),0_6px_14px_rgba(0,0,0,0.6)] ring-2 ring-rose-100/60',
-  mana: 'border-white/30 bg-gradient-to-b from-[#141a24]/95 to-[#070a10]/95 text-white shadow-[0_0_16px_rgba(255,255,255,0.25),0_4px_10px_rgba(0,0,0,0.55)] ring-1 ring-white/20',
+const POPUP_TONE: Record<ActivePopup['tone'], string> = {
+  damage: 'text-[#ff9a8a]',
+  buff: 'text-[#9ff0b8]',
+  shield: 'text-[#fbe7b0]',
+  trigger: 'text-[#d6efff]',
+  ko: 'text-[#ff8a8a]',
+  mana: 'text-white',
 };
+
+/** "-3 HP" and "+2" are numbers to read from across the table; anything else is a small label. */
+const asNumber = (text: string): string | null => /^([+-]\d+)(?: HP)?$/.exec(text.trim())?.[1].replace('-', '\u2212') ?? null;
 
 /**
  * Non-overlapping SVG Attack Beams, Floating Damage/Counter Popups & Side NPC Action Spotlight.
@@ -172,33 +148,19 @@ export const CombatStageFx = memo(function CombatStageFx({
   onTickerUpdate,
   onResolveStackTop,
   skipNonce = 0,
+  skipFirst = false,
+  lifeShown = false,
 }: CombatStageFxProps) {
-  const seenIdsRef = useRef<Set<string>>(new Set());
+  const lastEventRef = useRef(0);
+  const skipRef = useRef(skipFirst);
+  const fxRef = useRef<HTMLDivElement>(null);
+  /** Where each permanent was last seen: a spell still flies to what it has just removed. */
+  const placesRef = useRef(new Map<string, Point>());
   const pendingRef = useRef<CombatEvent[]>([]);
   const historyRef = useRef<string[]>([]);
   const timerRef = useRef<number | null>(null);
 
-  const [beams, setBeams] = useState<ActiveBeam[]>([]);
   const [popups, setPopups] = useState<ActivePopup[]>([]);
-  const [bursts, setBursts] = useState<ActiveBurst[]>([]);
-  const [stageSize, setStageSize] = useState<{ w: number; h: number }>({
-    w: 1200,
-    h: 700,
-  });
-
-  useEffect(() => {
-    const updateSize = () => {
-      const el = containerRef.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        setStageSize({ w: r.width, h: r.height });
-      }
-    };
-    updateSize();
-    window.addEventListener('resize', updateSize);
-    return () => window.removeEventListener('resize', updateSize);
-  }, [containerRef]);
 
   const pumpQueueRef = useRef<() => void>(() => {});
 
@@ -206,7 +168,6 @@ export const CombatStageFx = memo(function CombatStageFx({
     if (timerRef.current !== null) return;
     const nextEv = pendingRef.current.shift();
     if (!nextEv) {
-      setBeams([]);
       onHighlightChange?.(null);
       onTickerUpdate?.({ current: null, history: historyRef.current });
       return;
@@ -235,31 +196,49 @@ export const CombatStageFx = memo(function CombatStageFx({
 
     const container = containerRef.current;
     const fromPt = findAnchorCenter(container, nextEv.sourcePermId, nextEv.seatId);
-    const toPt = findAnchorCenter(
-      container,
-      nextEv.targetPermId,
-      nextEv.targetSeatId
-    );
+    const toPt =
+      (nextEv.targetPermId ? findAnchorCenter(container, nextEv.targetPermId) ?? placesRef.current.get(nextEv.targetPermId) : null) ??
+      findAnchorCenter(container, undefined, nextEv.targetSeatId);
 
     // Combat damage is shown by the attacker itself lunging (useBattlefieldMotion).
-    if (
-      nextEv.type !== 'STRIKE_DAMAGE' &&
-      fromPt && toPt && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) > 24
-    ) {
-      setBeams([
-        {
-          id: nextEv.id,
-          from: fromPt,
-          to: toPt,
-          color: getEventColor(nextEv),
-        },
-      ]);
-    } else {
-      setBeams([]);
+    const fx = fxRef.current;
+    const k = speed === 'TURBO' ? 0.4 : speed === '1.5x' ? 0.65 : speed === '0.75x' ? 1.35 : 1;
+    if (fx && !reducedMotion()) {
+      const mana = getEventMana(nextEv, container);
+      const lunge = nextEv.type === 'STRIKE_DAMAGE' && Boolean(nextEv.sourcePermId);
+      const attack = nextEv.type === 'DECLARE_ATTACKERS' || nextEv.type === 'DECLARE_BLOCKERS';
+      // A permanent being cast goes to the stack, not at somebody.
+      const cast = nextEv.type === 'CAST_SPELL' || nextEv.type === 'SUMMON_COMMANDER';
+      const castCard = getFxCard(nextEv.cardId);
+      // Burn flies when it resolves and deals its damage; other targeted spells fly when cast.
+      const burn = cast && Boolean(castCard) && /damage|dano/i.test(getCardRulesText(castCard!));
+      if (!lunge && !attack && (!cast || (nextEv.targetPermId && !burn)) && fromPt && toPt && Math.hypot(toPt.x - fromPt.x, toPt.y - fromPt.y) > 24) {
+        bolt(fx, fromPt, toPt, mana, { k, heavy: nextEv.heavy });
+      } else if (nextEv.type === 'TAP_LAND' && fromPt) {
+        motes(fx, fromPt, 46, mana, { k, amount: 0.5 });
+      } else if (nextEv.type === 'ABILITY_ACTIVATED' && fromPt) {
+        const rune = document.createElement('span');
+        rune.className = 'fx-rune';
+        rune.dataset.fx = mana;
+        spawn(
+          fx,
+          rune,
+          { x: fromPt.x - 62, y: fromPt.y - 62, w: 124, h: 124 },
+          [
+            { transform: 'rotate(-60deg) scale(0.4)', opacity: 0 },
+            { transform: 'rotate(10deg) scale(1)', opacity: 1, offset: 0.35 },
+            { transform: 'rotate(70deg) scale(1.25)', opacity: 0 },
+          ],
+          { duration: 820 * k, easing: 'ease-out' }
+        );
+        motes(fx, fromPt, 70, mana, { k, delay: 120 * k, amount: 0.7 });
+      }
     }
 
     const popupAnchor = toPt ?? fromPt;
-    if (popupAnchor && (nextEv.popupText || nextEv.manaColor)) {
+    // The name of the spell is already on the stack card.
+    const repeated = nextEv.type === 'CAST_SPELL' || nextEv.type === 'PHASE_CHANGE' || (lifeShown && !nextEv.targetPermId && asNumber(nextEv.popupText ?? '') !== null);
+    if (popupAnchor && !repeated && (nextEv.popupText || nextEv.manaColor)) {
       const pop: ActivePopup = {
         id: nextEv.id,
         at: popupAnchor,
@@ -267,27 +246,17 @@ export const CombatStageFx = memo(function CombatStageFx({
         tone: getPopupTone(nextEv),
         manaColor: nextEv.manaColor,
         manaAmount: nextEv.manaAmount,
+        delay: nextEv.type === 'STRIKE_DAMAGE' ? 300 * k : 0,
       };
       setPopups((prev) => [...prev.slice(-5), pop]);
       window.setTimeout(() => {
         setPopups((prev) => prev.filter((p) => p.id !== pop.id));
-      }, 960);
+      }, 960 + (pop.delay ?? 0));
     }
 
-    // Golden rune-burst ring on the source permanent whenever an ability is activated
-    if (nextEv.type === 'ABILITY_ACTIVATED' && fromPt) {
-      const burst: ActiveBurst = {
-        id: `burst_${nextEv.id}`,
-        at: fromPt,
-        text: nextEv.popupText ?? '⚡',
-      };
-      setBursts((prev) => [...prev.slice(-4), burst]);
-      window.setTimeout(() => {
-        setBursts((prev) => prev.filter((b) => b.id !== burst.id));
-      }, 860);
-    }
-
-    const duration = getEventDurationMs(nextEv, speed);
+    // Combat damage happens at once, so its numbers do not queue up.
+    const together = nextEv.type === 'STRIKE_DAMAGE' && pendingRef.current[0]?.type === 'STRIKE_DAMAGE';
+    const duration = together ? 90 * k : getEventDurationMs(nextEv, speed);
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
       pumpQueueRef.current();
@@ -296,8 +265,11 @@ export const CombatStageFx = memo(function CombatStageFx({
 
   useEffect(() => {
     let added = false;
-    const fresh = eventQueue.filter((e) => !seenIdsRef.current.has(e.id));
-    for (const e of fresh) seenIdsRef.current.add(e.id);
+    const fresh = takeNewEvents(eventQueue, lastEventRef);
+    if (skipRef.current) {
+      skipRef.current = false;
+      return;
+    }
 
     const trimmed = fresh.slice(-8);
     for (const ev of trimmed) {
@@ -309,7 +281,11 @@ export const CombatStageFx = memo(function CombatStageFx({
     if (added && timerRef.current === null) {
       pumpQueueRef.current();
     }
-  }, [eventQueue, speed]);
+    containerRef.current?.querySelectorAll<HTMLElement>('[data-perm-id]').forEach((el) => {
+      const at = findAnchorCenter(containerRef.current, el.dataset.permId);
+      if (at) placesRef.current.set(el.dataset.permId!, at);
+    });
+  }, [eventQueue, speed, containerRef]);
 
   // Skip trigger from parent bar
   useEffect(() => {
@@ -323,9 +299,7 @@ export const CombatStageFx = memo(function CombatStageFx({
     if (last) {
       historyRef.current = [last.label, ...historyRef.current].slice(0, 4);
     }
-    setBeams([]);
     setPopups([]);
-    setBursts([]);
     onHighlightChange?.(null);
     onTickerUpdate?.({ current: null, history: historyRef.current });
   }, [skipNonce, onHighlightChange, onTickerUpdate]);
@@ -346,142 +320,22 @@ export const CombatStageFx = memo(function CombatStageFx({
 
   return (
     <>
-      {/* Full-Tabletop SVG Energy Beams & Attack Arcs */}
-      <svg
-        viewBox={`0 0 ${stageSize.w} ${stageSize.h}`}
-        className="pointer-events-none absolute inset-0 z-30 h-full w-full overflow-visible"
-        aria-hidden="true"
-      >
-        <defs>
-          <filter id="fx-glow" x="-50%" y="-50%" width="200%" height="200%">
-            <feGaussianBlur stdDeviation="4" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-          <marker
-            id="fx-arrow-gold"
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#d6a954" />
-          </marker>
-          <marker
-            id="fx-arrow-red"
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#fb7185" />
-          </marker>
-          <marker
-            id="fx-arrow-ice"
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#5ec2e6" />
-          </marker>
-          <marker
-            id="fx-arrow-emerald"
-            viewBox="0 0 10 10"
-            refX="8"
-            refY="5"
-            markerWidth="7"
-            markerHeight="7"
-            orient="auto-start-reverse"
-          >
-            <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
-          </marker>
-        </defs>
+      {/* Bolts, runes and motes, added and removed by manaFx */}
+      <div ref={fxRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[36] overflow-hidden" />
 
-        {beams.map((b) => {
-          const mx = (b.from.x + b.to.x) / 2;
-          const my = (b.from.y + b.to.y) / 2 - 42;
-          const marker =
-            b.color === '#34d399'
-              ? 'url(#fx-arrow-emerald)'
-              : b.color === '#5ec2e6'
-                ? 'url(#fx-arrow-ice)'
-                : b.color === '#d6a954'
-                  ? 'url(#fx-arrow-gold)'
-                  : 'url(#fx-arrow-red)';
+      <div className="pointer-events-none absolute inset-0 z-[37] overflow-hidden">
+        {popups.map((p) => {
+          const number = asNumber(p.text);
           return (
-            <g key={b.id}>
-              <path
-                d={`M ${b.from.x} ${b.from.y} Q ${mx} ${my} ${b.to.x} ${b.to.y}`}
-                fill="none"
-                stroke={b.color}
-                strokeWidth={6}
-                strokeOpacity={0.22}
-                strokeLinecap="round"
-                filter="url(#fx-glow)"
-              />
-              <path
-                d={`M ${b.from.x} ${b.from.y} Q ${mx} ${my} ${b.to.x} ${b.to.y}`}
-                fill="none"
-                stroke={b.color}
-                strokeWidth={3}
-                strokeLinecap="round"
-                markerEnd={marker}
-                className="fx-beam-line"
-              />
-            </g>
+            <div key={p.id} style={{ left: p.at.x, top: p.at.y, animationDelay: `${p.delay ?? 0}ms` }} className={`fx-pop absolute whitespace-nowrap ${POPUP_TONE[p.tone]} ${number || p.manaColor ? 'fx-pop-number' : 'fx-pop-label'}`}>
+              {p.manaColor ? (
+                Array.from({ length: Math.min(3, p.manaAmount ?? 1) }, (_, i) => <MtgManaIcon key={i} color={p.manaColor!} size="lg" />)
+              ) : (
+                number ?? <ManaText text={p.text} />
+              )}
+            </div>
           );
         })}
-      </svg>
-
-      {/* Floating Popups over Exact Cards & Seats (with authentic MTG Mana Symbols!) */}
-      <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
-        {bursts.map((b) => (
-          <div
-            key={b.id}
-            style={{ left: b.at.x, top: b.at.y }}
-            className="pointer-events-none absolute z-20"
-          >
-            <span className="fx-ability-burst absolute left-0 top-0 h-24 w-24 rounded-full border-2 border-[#f0cb7f]/85 shadow-[0_0_24px_rgba(214,169,84,0.75),inset_0_0_18px_rgba(240,203,127,0.4)]" />
-            <span className="fx-ability-rune absolute left-0 top-0 whitespace-nowrap rounded-full border border-[#f0cb7f]/80 bg-[#1a1206]/92 px-2 py-0.5 font-mono text-[10px] font-black uppercase tracking-wide text-[#fbe7b0] shadow-lg">
-              <ManaText text={b.text} />
-            </span>
-          </div>
-        ))}
-        {popups.map((p) => (
-          <div
-            key={p.id}
-            style={{ left: p.at.x, top: p.at.y }}
-            className={`fx-float-up absolute inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-mono text-[11px] sm:text-xs font-black tracking-tight shadow-xl whitespace-nowrap backdrop-blur-sm ${POPUP_STYLES[p.tone]}`}
-          >
-            {p.manaColor ? (
-              <>
-                <span className="text-emerald-300 drop-shadow">+</span>
-                {Array.from({ length: Math.min(3, p.manaAmount ?? 1) }).map(
-                  (_, i) => (
-                    <MtgManaIcon
-                      key={i}
-                      color={p.manaColor!}
-                      size="sm"
-                    />
-                  )
-                )}
-              </>
-            ) : (
-              <span className="drop-shadow-[0_1px_1px_rgba(0,0,0,0.6)]">
-                <ManaText text={p.text} />
-              </span>
-            )}
-          </div>
-        ))}
       </div>
 
       {/* MTG ARENA RIGHT-EDGE GLOWING STACK CARD ("A PILHA" — Screenshot 4!) */}
@@ -496,11 +350,12 @@ export const CombatStageFx = memo(function CombatStageFx({
 
             <div
               key={topItem.id}
-              className={`duel-stack-in pointer-events-auto overflow-hidden rounded-xl sm:rounded-2xl border-2 bg-gradient-to-b from-[#0f1828]/96 to-[#0a111d]/96 backdrop-blur-md transition-shadow ${
+              data-fx={getCardMana(topCard)}
+              className={`duel-stack-in pointer-events-auto overflow-hidden rounded-xl sm:rounded-2xl border-2 bg-gradient-to-b from-[#0f1828]/96 to-[#0a111d]/96 ${
                 topItem.countered
                   ? 'border-rose-500/80 opacity-85 shadow-[0_0_20px_rgba(244,63,94,0.45)]'
                   : playerCanRespondToStack
-                    ? 'border-[#7dd3fc] shadow-[0_0_28px_rgba(125,211,252,0.75),0_0_60px_rgba(56,189,248,0.35)] animate-[stack-pulse_1.6s_ease-in-out_infinite]'
+                    ? 'border-[#7dd3fc] shadow-[0_0_28px_rgba(125,211,252,0.75),0_0_60px_rgba(56,189,248,0.35)]'
                     : 'border-[#38bdf8] shadow-[0_0_24px_rgba(56,189,248,0.55),0_0_48px_rgba(56,189,248,0.22)]'
               }`}
             >
@@ -616,7 +471,7 @@ export const CombatStageFx = memo(function CombatStageFx({
 
       {/* NPC Action Spotlight Card (Right side, shown only when Stack is empty!) */}
       {stack.length === 0 && aiSpotlight && spotlightCard && (
-        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-well/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] backdrop-blur-md sm:flex short:hidden">
+        <div className="pointer-events-none duel-stack-in absolute right-3 top-[38%] z-40 hidden w-[160px] -translate-y-1/2 flex-col gap-1.5 rounded-xl border border-[#d6a954]/65 bg-gradient-to-b from-well/95 to-[#05070b]/95 p-2 shadow-[0_0_24px_rgba(214,169,84,0.35),0_8px_20px_rgba(0,0,0,0.6)] sm:flex short:hidden">
           <span className="truncate font-mono text-[9px] font-bold uppercase text-[#f0cb7f]">
             {aiSpotlight.actorName}
           </span>
