@@ -24,7 +24,7 @@ const COLOR_NAME: Record<ColorKey, string> = {
   G: 'verde',
 };
 
-const TIER_BASE: Record<CardTierCap, number> = {
+export const TIER_BASE: Record<CardTierCap, number> = {
   COMMON: 48,
   UNCOMMON: 58,
   RARE: 70,
@@ -373,6 +373,25 @@ export function suggestDeckSwaps(
     swaps.push({ outId: outgoing.id, inId: incoming.id, gain });
   }
   return swaps;
+}
+
+/** Tells, for any card, which card of the deck it would replace for the better. */
+export function createUpgradeFinder(entries: ReadonlyArray<DeckEntry>, commanderCardId?: string): (card: CardDef) => DeckSwap | null {
+  const colors = new Set<ManaColor>(getDeckShape(entries).colors);
+  const commander = commanderCardId ? CARDS_BY_ID.get(commanderCardId) : undefined;
+  const identity = commander ? getCardColorIdentity(commander) : null;
+  const weakest = entries
+    .map((e) => CARDS_BY_ID.get(e.cardId))
+    .filter((c): c is CardDef => Boolean(c && c.type !== 'LAND' && c.id !== commanderCardId))
+    .map((card) => ({ card, power: getCardPower(card) }))
+    .sort((a, b) => a.power - b.power);
+  return (card) => {
+    if (card.type === 'LAND' || !card.colors.every((c) => c === 'C' || colors.has(c))) return null;
+    if (identity && ![...getCardColorIdentity(card)].every((c) => c === 'C' || identity.has(c))) return null;
+    const power = getCardPower(card);
+    const out = weakest.find((w) => w.card.id !== card.id && Math.abs(w.card.cmc - card.cmc) <= 2);
+    return out && power - out.power >= 4 ? { outId: out.card.id, inId: card.id, gain: power - out.power } : null;
+  };
 }
 
 export function applyDeckSwap(entries: ReadonlyArray<DeckEntry>, swap: DeckSwap): DeckEntry[] {

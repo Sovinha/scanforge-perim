@@ -290,6 +290,13 @@ export interface CareerDeckState {
   commanderCardId?: string;
 }
 
+export interface CareerMarketStock {
+  cardId: string;
+  price: number;
+  /** Copies left. */
+  stock: number;
+}
+
 export interface CareerSave {
   schemaVersion: number;
   createdAt: string;
@@ -316,6 +323,16 @@ export interface CareerSave {
   pendingMatch: CareerPendingMatch | null;
   /** Rotation index for the career market offers (refreshed with Gold). */
   marketRotation?: number;
+  /** What the market put on sale. Kept in the save so the shelves do not change when the deck does. */
+  market?: {
+    key: string;
+    offers: CareerMarketStock[];
+    daily?: CareerMarketStock & { key: string; fullPrice: number };
+  };
+  /** Cards the player is after, at most CAREER_WISH_MAX. */
+  wishlist?: string[];
+  /** Cards that are never sold nor handed over in a trade. */
+  keep?: string[];
   /** UTC day key (YYYY-MM-DD) of the last claimed first-win bonus. */
   lastDailyBonusDate?: string;
   /** Free booster openings granted by post-match events. */
@@ -377,7 +394,7 @@ export interface CareerSave {
   /** Last season whose report was already shown. */
   recapSeen?: number;
   /** Scout on the road: back when `played` reaches `returnsAt`. */
-  scout?: { returnsAt: number; seed: number };
+  scout?: { returnsAt: number; seed: number; wish?: string[] };
   /** Sponsor / league inbox. */
   inbox?: Array<{
     id: string;

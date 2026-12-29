@@ -10,7 +10,8 @@ import { CAREER_WEEKEND_LOSSES, CAREER_WEEKEND_WINS } from './careerDated';
 import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
-import type { CareerClub, CareerSave } from './careerTypes';
+import { CAREER_WISH_MAX } from './careerMarket';
+import type { CareerClub, CareerMarketStock, CareerSave } from './careerTypes';
 
 const VALID_ARENA_FORMATS: ReadonlyArray<ArenaFormat> = ['1V1', '2V2', 'FFA4'];
 
@@ -73,6 +74,22 @@ function sanitizeDated({ weekend, occasion }: Partial<CareerSave>): Pick<CareerS
         ? { key: weekend.key, wins: count(weekend.wins, CAREER_WEEKEND_WINS), losses: count(weekend.losses, CAREER_WEEKEND_LOSSES), entered: weekend.entered === true, paid: weekend.paid === true }
         : undefined,
     occasion: typeof occasion?.key === 'string' && Array.isArray(occasion.goals) ? { key: occasion.key, goals: occasion.goals, prizeClaimed: occasion.prizeClaimed === true } : undefined,
+  };
+}
+
+function sanitizeMarket({ market, scout }: Partial<CareerSave>): Pick<CareerSave, 'market' | 'scout'> {
+  const isItem = (item: CareerMarketStock | undefined) =>
+    typeof item?.cardId === 'string' && Number.isFinite(item.price) && item.price > 0 && Number.isInteger(item.stock) && item.stock >= 0;
+  const daily = market?.daily;
+  return {
+    market:
+      typeof market?.key === 'string' && Array.isArray(market.offers)
+        ? { key: market.key, offers: market.offers.filter(isItem), daily: daily && isItem(daily) && typeof daily.key === 'string' && Number.isFinite(daily.fullPrice) ? daily : undefined }
+        : undefined,
+    scout:
+      typeof scout?.returnsAt === 'number' && typeof scout.seed === 'number'
+        ? { returnsAt: scout.returnsAt, seed: scout.seed, wish: stringList(scout.wish) }
+        : undefined,
   };
 }
 
@@ -212,10 +229,9 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     club: sanitizeClub(input.club),
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),
-    scout:
-      typeof input.scout?.returnsAt === 'number' && typeof input.scout.seed === 'number'
-        ? input.scout
-        : undefined,
+    ...sanitizeMarket(input),
+    wishlist: stringList(input.wishlist).slice(0, CAREER_WISH_MAX),
+    keep: [...new Set(stringList(input.keep))],
     storyClaimed: stringList(input.storyClaimed),
     inbox: Array.isArray(input.inbox) ? input.inbox : [],
     editionBoosterCredits:

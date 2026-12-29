@@ -14,7 +14,7 @@ import {
 } from '@/engine/deckRating';
 import { MTG_FORMATS_BY_ID, validateDeckForFormat } from '@/engine/formats';
 import {
-  getCareerSpareCopies,
+  getCareerSellableCopies,
   getRecycleGoldForCard,
   sellCareerCard,
   type CareerSave,
@@ -163,7 +163,7 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
         </>
       }
       inspectorExtra={(card) => {
-        const spare = getCareerSpareCopies(save, card.id);
+        const spare = getCareerSellableCopies(save, card.id);
         if (isBasicLandId(card.id) || spare === 0) return null;
         return (
           <GameButton

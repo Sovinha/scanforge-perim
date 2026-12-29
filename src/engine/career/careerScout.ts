@@ -29,7 +29,7 @@ export function sendCareerScout(save: CareerSave): CareerScoutResult {
       {
         ...save,
         gold: save.gold - CAREER_SCOUT_COST,
-        scout: { returnsAt: save.played + CAREER_SCOUT_DUELS, seed: save.rngSeed ^ Math.imul(save.played + 1, 0x2545f491) },
+        scout: { returnsAt: save.played + CAREER_SCOUT_DUELS, seed: save.rngSeed ^ Math.imul(save.played + 1, 0x2545f491), wish: save.wishlist },
       },
       'MARKET',
       -CAREER_SCOUT_COST
@@ -37,10 +37,13 @@ export function sendCareerScout(save: CareerSave): CareerScoutResult {
   };
 }
 
+/** Chance of the scout finding one of the cards wished for when the trip began. */
+const WISH_CHANCE = 0.4;
+
 /** Three cards for the player's colours: two rares or better and one uncommon. */
 export function getCareerScoutPicks(save: CareerSave): CardDef[] {
   if (!save.scout || getCareerScoutWait(save) !== 0) return [];
-  const { seed } = save.scout;
+  const { seed, wish = [] } = save.scout;
   const colors = new Set<string>(getDeckShape(save.deck.entries).colors);
   const open = getCareerBoosterPool(save.formatId).filter(
     (c) => c.type !== 'LAND' && (save.collection[c.id] ?? 0) < getMaxCopiesForCard(c.id, save.formatId)
@@ -49,7 +52,11 @@ export function getCareerScoutPicks(save: CareerSave): CardDef[] {
   const pool = (matching.length >= 3 ? matching : open).sort((a, b) => a.id.localeCompare(b.id));
   const mythicOdds = 0.12 + getCareerLeague(save).index * 0.04;
   const picks: CardDef[] = [];
-  for (let slot = 0; slot < 3; slot += 1) {
+  const wished = open.filter((c) => wish.includes(c.id)).sort((a, b) => a.id.localeCompare(b.id));
+  if (wished.length > 0 && careerRandom(seed, 30) < WISH_CHANCE) {
+    picks.push(wished[Math.floor(careerRandom(seed, 31) * wished.length) % wished.length]);
+  }
+  for (let slot = picks.length; slot < 3; slot += 1) {
     const wanted = slot === 2 ? 'UNCOMMON' : careerRandom(seed, slot) < mythicOdds ? 'MYTHIC' : 'RARE';
     const left = pool.filter((c) => !picks.includes(c));
     const tier = left.filter((c) => c.tierCap === wanted);

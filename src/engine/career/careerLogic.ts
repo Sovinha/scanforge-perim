@@ -45,6 +45,7 @@ import {
   progressCareerMissions,
   refreshCareerDaily,
 } from './careerProgress';
+import { stockCareerMarket } from './careerMarket';
 import { getCareerCardPool } from './careerPool';
 import { CAREER_MYTHIC_PITY } from './careerShop';
 import {
@@ -63,6 +64,7 @@ import {
   ensureCareerClub,
   getCareerChallenge,
   getCareerCupEvent,
+  getCareerSavingsBonus,
   isCareerChallengeMet,
   isCareerGoalMet,
 } from './careerSeason';
@@ -304,7 +306,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     params.basicDeckId
   );
 
-  return refreshCareerDated(withCareerClub({
+  return stockCareerMarket(refreshCareerDated(withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,
     createdAt: now.toISOString(),
     deckRules: CAREER_DECK_RULES,
@@ -350,7 +352,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     claimedAlbum: [],
     mythicPity: 0,
     recaps: [],
-  }), now);
+  }), now));
 }
 
 /**
@@ -364,7 +366,7 @@ export function refreshCareerWeek(
   const currentWeek = getCareerWeekKey(now);
   const today = refreshCareerDated(withCareerClub(refreshCareerDaily(save, getCareerDayKey(now))), now);
   if (save.weekKey === currentWeek && save.events.length >= BASE_CAREER_EVENTS.length) {
-    return refreshCareerWeekly(today, now);
+    return stockCareerMarket(refreshCareerWeekly(today, now));
   }
   const { events, rngCursor } = generateCareerEvents(
     currentWeek,
@@ -372,7 +374,7 @@ export function refreshCareerWeek(
     save.rngCursor
   );
   const next: CareerSave = { ...today, weekKey: currentWeek, events, rngCursor };
-  return refreshCareerWeekly(next, now);
+  return stockCareerMarket(refreshCareerWeekly(next, now));
 }
 
 export function getCareerEventById(
@@ -452,6 +454,16 @@ export function getCareerEventOpponent(
   return { id, name, title, style, difficulty: base.difficulty, seed, colors: event.type === 'WEEKEND' ? getCareerWeekendColors(save) : undefined };
 }
 
+/** Why the deck cannot sit at a table, or null when it is ready. */
+export function getCareerDeckIssue(save: CareerSave): string | null {
+  const { main } = expandCareerDeck(save.deck);
+  if (main.length === 0) return 'Seu deck de carreira está vazio.';
+  const minimum = getDeckTargetSize(save.formatId);
+  if (main.length < minimum) return `Seu deck tem ${main.length} cartas e precisa de ${minimum}. Complete na aba Deck.`;
+  const issue = getDeckFormatIssue(save.deck.entries, save.formatId, save.deck.commanderCardId);
+  return issue ? `${issue} Ajuste na aba Deck.` : null;
+}
+
 /**
  * Pays the event entry fee and stores the pending match contract to be consumed
  * by `/duel` (`careerMode=1`). Nothing is awarded until the real match finishes.
@@ -483,20 +495,9 @@ export function startCareerEvent(
   const locked = getCareerEventLock(refreshed, event);
   if (locked) return { ok: false, error: locked };
 
+  const issue = getCareerDeckIssue(refreshed);
+  if (issue) return { ok: false, error: issue };
   const { main, sideboard } = expandCareerDeck(refreshed.deck);
-  if (main.length === 0) {
-    return { ok: false, error: 'Seu deck de carreira está vazio.' };
-  }
-  const minimum = getDeckTargetSize(refreshed.formatId);
-  if (main.length < minimum) {
-    return {
-      ok: false,
-      error: `Seu deck tem ${main.length} cartas e precisa de ${minimum}. Complete na aba Deck.`,
-    };
-  }
-
-  const issue = getDeckFormatIssue(refreshed.deck.entries, refreshed.formatId, refreshed.deck.commanderCardId);
-  if (issue) return { ok: false, error: `${issue} Ajuste na aba Deck.` };
 
   const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
@@ -924,6 +925,19 @@ export function resolveCareerMatch(
           subject: 'Aposta paga',
           body: `Você terminou em ${place}º, como combinamos. Aqui está a sua parte.`,
           rewardGold: club.sponsor.podium,
+        },
+        now
+      );
+    }
+    const savings = getCareerSavingsBonus(next.gold);
+    if (savings > 0) {
+      next = pushCareerEmail(
+        next,
+        {
+          from: 'Banco de Perim',
+          subject: 'Rendimento da temporada',
+          body: `Você fechou a temporada com ${next.gold} Gold guardados. Quem economiza recebe um extra.`,
+          rewardGold: savings,
         },
         now
       );

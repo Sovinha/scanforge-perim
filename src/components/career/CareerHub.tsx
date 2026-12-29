@@ -6,6 +6,7 @@ import {
   CAREER_FANS_BONUS,
   getCareerChallenge,
   rateCareerOpponent,
+  type CareerAdviceAction,
   type CareerSponsorId,
   CAREER_LEAGUES,
   CAREER_SEASON_PRIZES,
@@ -31,6 +32,7 @@ import { GameButton } from '@/components/ui/GameControls';
 import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
+import { AdviceBoard } from './AdviceBoard';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { WeeklyBoard } from './WeeklyBoard';
 import { NextWinBonus, TowerPoster } from './TowerPoster';
@@ -39,6 +41,7 @@ import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } fro
 
 interface CareerHubProps {
   save: CareerSave;
+  onAdvice: (action: CareerAdviceAction) => void;
   onStartEvent: (eventId: string) => void;
   onResumeMatch: () => void;
   onClaimMission: (index: number) => void;
@@ -344,7 +347,7 @@ function Fans({ save }: { save: CareerSave }) {
   );
 }
 
-export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
+export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerDayKey();
@@ -353,7 +356,12 @@ export function CareerHub({ save, onStartEvent, onResumeMatch, onClaimMission, o
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="min-w-0 space-y-7">
-        {!pending && <SponsorPicker save={save} onSign={onSignSponsor} />}
+        <AdviceBoard save={save} onAct={onAdvice} />
+        {!pending && (
+          <div id="patrocinio" className="scroll-mt-20 empty:hidden">
+            <SponsorPicker save={save} onSign={onSignSponsor} />
+          </div>
+        )}
         <section>
           <SectionTitle
             aside={

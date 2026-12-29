@@ -3,7 +3,7 @@ import type { CardDef } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
 import { getCareerClock, getCareerFestival, getCareerHardness } from './careerCalendar';
 import { pushCareerEmail } from './careerInbox';
-import { getCareerSpareCopies } from './careerMarket';
+import { getCareerSellableCopies } from './careerMarket';
 import type { CareerOpponentDef } from './careerOpponents';
 import { getCareerCardPool } from './careerPool';
 import { getCareerLeague, progressCareerMissions } from './careerProgress';
@@ -279,7 +279,7 @@ export function getCareerGiftPoints(member: CareerCastMember, card: CardDef): nu
 export function giftCareerCast(save: CareerSave, castId: string, cardId: string, now: Date = new Date()): CareerSave {
   const member = getCareerCastMember(castId);
   const card = getCareerCardPool(save.formatId).find((c) => c.id === cardId);
-  if (!member || !card || !canGiftCareerCast(save, castId) || getCareerSpareCopies(save, cardId) < 1) return save;
+  if (!member || !card || !canGiftCareerCast(save, castId) || getCareerSellableCopies(save, cardId) < 1) return save;
   const collection = { ...save.collection, [cardId]: save.collection[cardId] - 1 };
   if (collection[cardId] <= 0) delete collection[cardId];
   const closer = addCareerBond({ ...save, collection }, castId, getCareerGiftPoints(member, card), now);
@@ -289,7 +289,7 @@ export function giftCareerCast(save: CareerSave, castId: string, cardId: string,
 /** Spare cards this person would take, best received first. */
 export function getCareerGiftOptions(save: CareerSave, member: CareerCastMember): CardDef[] {
   return getCareerCardPool(save.formatId)
-    .filter((c) => getCareerSpareCopies(save, c.id) > 0)
+    .filter((c) => getCareerSellableCopies(save, c.id) > 0)
     .sort((a, b) => getCareerGiftPoints(member, b) - getCareerGiftPoints(member, a) || a.name.localeCompare(b.name));
 }
 

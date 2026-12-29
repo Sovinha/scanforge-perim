@@ -39,6 +39,8 @@ import {
   updateCareerDeckRules,
   purchaseCareerBooster,
   refreshCareerWeek,
+  collectCareerPrizes,
+  type CareerAdviceAction,
   resolveCareerMatch,
   resolvePreMatchStake,
   restartCareerTower,
@@ -172,6 +174,16 @@ export default function CareerPage() {
   const claimWeeklyBonus = () => claim('Quadro completo!', claimCareerWeeklyBonus);
   const claimOccasion = (index: number) => claim('Objetivo cumprido!', (s) => claimCareerOccasionGoal(s, index));
   const claimOccasionPrize = () => claim('Evento completo!', (s) => claimCareerOccasionPrize(s));
+  const handleAdvice = (action: CareerAdviceAction) => {
+    if (action.kind === 'RESUME') setShowIntro(true);
+    else if (action.kind === 'COLLECT') claim('Tudo coletado!', (s) => collectCareerPrizes(s));
+    else if (action.kind === 'SPONSOR') document.getElementById('patrocinio')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else if (action.kind === 'EVENT') handleStartEvent(action.eventId);
+    else {
+      setTab(action.tab);
+      window.scrollTo({ top: 0 });
+    }
+  };
   const swapWeekly = (index: number) => {
     const current = saveRef.current;
     if (!current) return;
@@ -306,6 +318,7 @@ export default function CareerPage() {
             />
             <CareerHub
               save={save}
+              onAdvice={handleAdvice}
               onStartEvent={handleStartEvent}
               onResumeMatch={() => setShowIntro(true)}
               onClaimMission={(i) => claim('Missão cumprida!', (s) => claimCareerMission(s, i))}

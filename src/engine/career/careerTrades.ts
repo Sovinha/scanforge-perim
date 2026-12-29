@@ -3,7 +3,7 @@ import type { CardDef, CardTierCap } from '../types';
 import { getMaxCopiesForCard } from './careerBoosters';
 import { getCareerFestival } from './careerCalendar';
 import { addCareerBond, CAREER_CAST, CAREER_PARTNER_HEARTS, getCareerHearts, type CareerCastMember } from './careerCast';
-import { getCareerSpareCopies } from './careerMarket';
+import { getCareerSellableCopies } from './careerMarket';
 import { getCareerCardPool } from './careerPool';
 import { progressCareerMissions } from './careerProgress';
 import { careerRandom } from './careerRng';
@@ -79,7 +79,7 @@ export function getCareerTrades(save: CareerSave): CareerTrade[] {
 export function getCareerTradePayment(save: CareerSave, trade: CareerTrade): Array<{ card: CardDef; spare: number }> {
   return getCareerCardPool(save.formatId)
     .filter((c) => c.id !== trade.card.id && c.type !== 'LAND' && tierOf(c) >= TIER_ORDER.indexOf(trade.tier))
-    .map((card) => ({ card, spare: getCareerSpareCopies(save, card.id) }))
+    .map((card) => ({ card, spare: getCareerSellableCopies(save, card.id) }))
     .filter((row) => row.spare > 0)
     .sort((a, b) => tierOf(a.card) - tierOf(b.card) || getCardPower(a.card) - getCardPower(b.card) || a.card.name.localeCompare(b.card.name));
 }

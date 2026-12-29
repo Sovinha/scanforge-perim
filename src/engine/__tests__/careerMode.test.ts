@@ -127,7 +127,22 @@ import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from '../catalog';
 import { extractCardId } from '../duelTypes';
 import { STORY_ERAS } from '../story/storyProgress';
 import { RULES_PT_IDS, translateKeywordLine } from '../rulesTextPt';
-import { applyDeckSwap, autoBuildDeck, getDeckShape, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
+import {
+  getCareerUpgradeFinder,
+  getCareerCardPool,
+  getCareerCardPrice,
+  CAREER_DAILY_DISCOUNT,
+  getCareerDailyDeal,
+  toggleCareerWish,
+  getCareerWishes,
+  sellCareerDuplicates,
+  getCareerDuplicateSale,
+  toggleCareerKeep,
+  getCareerSavingsBonus,
+  getCareerAdvice,
+  collectCareerPrizes,
+} from '../career';
+import { applyDeckSwap, autoBuildDeck, getCardPower, getDeckShape, rateCardList, rateDeck, suggestDeckSwaps } from '../deckRating';
 import type { CatalogCardView } from '../fullCatalog';
 import { isCardSupportedForCareer } from '../cardAudit';
 import { getCanonicalSetCode } from '../cardCanonical';
@@ -1836,6 +1851,151 @@ console.log('\n[16] Torneio de fim de semana, eventos do calendário e quadro da
     'um objetivo por semana pode ser trocado; os outros ficam',
     swapped.weekly!.goals[3].kind !== board.weekly!.goals[3].kind && swapped.weekly!.goals.slice(0, 3).every((g, i) => g === board.weekly!.goals[i]) &&
       swapCareerWeeklyGoal(swapped, 0) === swapped && swapCareerWeeklyGoal(full(board), 0).weekly!.swapped === undefined
+  );
+}
+
+console.log('\n[17] Vitrine, desejos, poupança e conselhos');
+{
+  const at = (iso: string) => new Date(iso);
+  const cardOf = (id: string) => ALL_CARDS.find((c) => c.id === id)!;
+  const noon = at('2027-03-02T15:00:00Z');
+  const formats = ['STANDARD', 'PAUPER', 'COMMANDER', 'MODERN', 'LEGACY'] as const;
+  const careers = formats.flatMap((formatId) =>
+    (['AGGRO', 'MIDRANGE', 'CONTROL'] as const).flatMap((basicDeckId) => [1, 2, 3, 4].map((seed) => createCareerSave({ formatId, basicDeckId, seed: seed * 991, now: noon })))
+  );
+  const missing = careers.filter((s) => {
+    const upgrade = getCareerUpgradeFinder(s);
+    const exists = getCareerCardPool(s.formatId).some((c) => upgrade(c));
+    return exists && !getCareerMarketOffers(s).some((o) => upgrade(cardOf(o.cardId)));
+  });
+  check('toda semana tem uma carta que melhora o deck, quando existe alguma', missing.length === 0, missing.map((s) => s.formatId).join());
+  check(
+    'preço sobe com a força, na mesma raridade, e nunca fica abaixo da venda',
+    getCareerCardPool('LEGACY').every((c) => getCareerCardPrice(c) * (1 - CAREER_DAILY_DISCOUNT) > getRecycleGoldForCard(c.id)) &&
+      (['COMMON', 'UNCOMMON', 'RARE', 'MYTHIC'] as const).every((tier) => {
+        const same = getCareerCardPool('LEGACY').filter((c) => c.tierCap === tier).sort((a, b) => getCardPower(a) - getCardPower(b));
+        return same.every((c, i) => i === 0 || getCareerCardPrice(c) >= getCareerCardPrice(same[i - 1])) && getCareerCardPrice(same[0]) < getCareerCardPrice(same[same.length - 1]);
+      })
+  );
+
+  const base = { ...careers[0], gold: 5000 };
+  const shelf = getCareerMarketOffers(base);
+  const reload = (s: CareerSave) => normalizeCareerSave(JSON.parse(JSON.stringify(s)))!;
+  const ids = (s: CareerSave) => getCareerMarketOffers(s).map((o) => `${o.offerId}:${o.price}:${o.stock}`).join();
+  check('mudar o deck ou recarregar não troca a vitrine', ids(refreshCareerWeek(reload({ ...base, deck: { ...base.deck, entries: base.deck.entries.slice(0, 5) } }), noon)) === ids(base));
+  const rare = shelf.find((o) => o.stock === 1) ?? shelf[0];
+  let bought = base;
+  for (let i = 0; i < rare.stock; i += 1) bought = buyCareerMarketOffer(bought, rare.offerId).save!;
+  const soldOut = buyCareerMarketOffer(reload(bought), rare.offerId);
+  check('o estoque acaba e continua zerado depois de recarregar', !soldOut.ok && /vendida/.test(soldOut.error ?? '') && bought.collection[rare.cardId] === (base.collection[rare.cardId] ?? 0) + rare.stock);
+
+  const deal = getCareerDailyDeal(base)!;
+  const dealt = buyCareerMarketOffer(base, deal.offerId).save!;
+  check(
+    'oferta do dia: 30% mais barata, uma cópia, fora da vitrine',
+    deal.price === Math.round(deal.fullPrice! * 0.7) && dealt.gold === base.gold - deal.price && !buyCareerMarketOffer(dealt, deal.offerId).ok && !shelf.some((o) => o.cardId === deal.cardId)
+  );
+  const lateNight = refreshCareerWeek(dealt, at('2027-03-03T02:59:00Z'));
+  const nextDay = refreshCareerWeek(dealt, at('2027-03-03T03:01:00Z'));
+  check(
+    'a oferta do dia vira à meia-noite de Brasília, sem mexer na vitrine nem ser trocada por Gold',
+    getCareerDailyDeal(lateNight)?.stock === 0 && getCareerDailyDeal(nextDay)?.offerId !== deal.offerId && getCareerDailyDeal(nextDay)?.stock === 1 && ids(nextDay) === ids(base) &&
+      getCareerDailyDeal(refreshCareerMarket(dealt).save!)?.stock === 0
+  );
+  const old = JSON.parse(JSON.stringify(base));
+  for (const key of ['market', 'wishlist', 'keep']) delete old[key];
+  const upgraded = refreshCareerWeek(normalizeCareerSave(old)!, noon);
+  check('carreira antiga ganha vitrine e oferta do dia', getCareerMarketOffers(upgraded).length === 6 && Boolean(getCareerDailyDeal(upgraded)) && upgraded.gold === base.gold);
+  const broken = refreshCareerWeek(normalizeCareerSave({ ...old, market: { key: 7, offers: 'x' } })!, noon);
+  check('vitrine estragada no save é refeita', getCareerMarketOffers(broken).length === 6);
+
+  // Desejos
+  const targets = getCareerCardPool('STANDARD').filter((c) => c.type !== 'LAND' && !base.collection[c.id]).slice(0, 4).map((c) => c.id);
+  const wishing = targets.reduce(toggleCareerWish, base);
+  const land = ALL_CARDS.find((c) => c.type === 'LAND')!;
+  check(
+    'lista de desejos aceita três cartas, sem terreno, e sobrevive à recarga',
+    wishing.wishlist?.length === 3 && toggleCareerWish(base, land.id) === base && reload(wishing).wishlist?.join() === wishing.wishlist.join() && toggleCareerWish(wishing, targets[0]).wishlist?.length === 2
+  );
+  const rate = (save: CareerSave) => {
+    let hits = 0;
+    let s: CareerSave = { ...save, gold: 1e6 };
+    for (let i = 0; i < 200; i += 1) {
+      s = refreshCareerMarket(s).save!;
+      if (getCareerMarketOffers(s).some((o) => wishing.wishlist!.includes(o.cardId))) hits += 1;
+    }
+    return hits / 200;
+  };
+  const [withWish, without] = [rate(wishing), rate(base)];
+  check('carta desejada aparece bem mais na vitrine', withWish > without + 0.2 && withWish < 0.75, `${withWish} contra ${without}`);
+  const trips = Array.from({ length: 200 }, (_, i) => {
+    const sent = sendCareerScout({ ...wishing, played: i });
+    return sent.ok ? getCareerScoutPicks(reload({ ...sent.save, played: i + 3 })) : [];
+  });
+  const found = trips.filter((p) => p.some((c) => wishing.wishlist!.includes(c.id))).length / 200;
+  check('olheiro procura as desejadas e traz sempre três cartas diferentes', found > 0.3 && found < 0.75 && trips.every((p) => new Set(p).size === 3), `${found}`);
+  const sale = { ...base, wishlist: [shelf[2].cardId] };
+  check('a lista avisa quando a carta está à venda', getCareerWishes(sale)[0].offer?.offerId === shelf[2].offerId);
+
+  // Venda em lote e proteção
+  const spare = getCareerCardPool('STANDARD').filter((c) => c.tierCap === 'COMMON' && c.type !== 'LAND' && !base.collection[c.id]);
+  const rareSpare = getCareerCardPool('STANDARD').find((c) => c.tierCap === 'RARE' && c.type !== 'LAND' && !base.collection[c.id])!;
+  const played = base.deck.entries.find((e) => cardOf(e.cardId).tierCap === 'COMMON' && cardOf(e.cardId).type !== 'LAND')!;
+  const rich: CareerSave = {
+    ...base,
+    keep: [spare[1].id],
+    wishlist: [spare[2].id],
+    collection: { ...base.collection, [spare[0].id]: 4, [spare[1].id]: 4, [spare[2].id]: 4, [rareSpare.id]: 3, [played.cardId]: played.qty },
+  };
+  const cleared = sellCareerDuplicates(rich);
+  const plan = getCareerDuplicateSale(rich);
+  check(
+    'vender repetidas deixa uma de cada e poupa raras, protegidas, desejadas e o deck',
+    cleared.collection[spare[0].id] === 1 && cleared.collection[spare[1].id] === 4 && cleared.collection[spare[2].id] === 4 && cleared.collection[rareSpare.id] === 3 &&
+      cleared.collection[played.cardId] === played.qty && cleared.gold === rich.gold + plan.gold && plan.gold > 0 && getCareerDuplicateSale(cleared).cards === 0
+  );
+  const guarded = reload(rich);
+  check(
+    'carta protegida não é vendida, trocada nem dada de presente',
+    sellCareerCard(guarded, spare[1].id) === guarded && getCareerTrades(guarded).every((t) => !getCareerTradePayment(guarded, t).some((r) => r.card.id === spare[1].id)) &&
+      sellCareerCard(toggleCareerKeep(guarded, spare[1].id), spare[1].id).gold > guarded.gold
+  );
+
+  // Poupança
+  const finish = (gold: number) => {
+    const last: CareerSave = { ...base, gold, season: { ...base.season!, round: 11 } };
+    const start = startCareerEvent(last, last.events.find((e) => e.type === 'SHOP_TABLE')!.id, noon).save!;
+    return resolveCareerMatch(start, { won: false, turns: 9 }, noon).save;
+  };
+  const bank = (s: CareerSave) => (s.inbox ?? []).filter((m) => m.from === 'Banco de Perim');
+  const [saver, spender, whale] = [finish(1000), finish(0), finish(9000)];
+  check(
+    'poupança paga 20% no fim da temporada, com teto, e o piso de 1000 continua',
+    bank(saver).length === 1 && bank(saver)[0].rewardGold === getCareerSavingsBonus(saver.gold) && bank(spender).length === 0 && spender.gold === 1000 && bank(whale)[0].rewardGold === 300,
+    `${bank(saver)[0]?.rewardGold}`
+  );
+
+  // Conselhos
+  const fresh = getCareerAdvice(careers[0]);
+  check('carreira nova recebe três conselhos e um deles é jogar', fresh.length === 3 && new Set(fresh.map((a) => a.id)).size === 3 && fresh.some((a) => a.action.kind === 'EVENT'), fresh.map((a) => a.id).join());
+  check('todo duelo sugerido abre de verdade', careers.every((s) => getCareerAdvice(s).every((a) => a.action.kind !== 'EVENT' || startCareerEvent(s, a.action.eventId, noon).ok)));
+  const seated = startCareerEvent(base, base.events[0].id, noon).save!;
+  check('partida aberta vem primeiro e não sugere outra', getCareerAdvice(seated)[0].action.kind === 'RESUME' && getCareerAdvice(seated).every((a) => a.action.kind !== 'EVENT'));
+  const thin = getCareerAdvice({ ...base, deck: { ...base.deck, entries: base.deck.entries.slice(0, 3) } });
+  check('deck incompleto vem antes de qualquer duelo', thin[0].id === 'deck' && thin.every((a) => a.action.kind !== 'EVENT'));
+  const poor = getCareerAdvice({ ...base, gold: 0 });
+  check('sem Gold, o quadro só sugere o que dá para pagar', poor.some((a) => a.action.kind === 'EVENT') && poor.every((a) => a.id !== 'buy' && a.id !== 'scout'));
+  const due: CareerSave = {
+    ...base,
+    daily: { ...base.daily!, missions: base.daily!.missions.map((m) => ({ ...m, progress: m.target })) },
+    weekly: { ...base.weekly!, goals: base.weekly!.goals.map((g) => ({ ...g, progress: g.target })) },
+  };
+  const all = collectCareerPrizes(due, noon);
+  const owed = [...due.daily!.missions, ...due.weekly!.goals].reduce((n, g) => n + g.reward, 0);
+  check(
+    'coletar tudo paga tudo uma vez, com os bônus de quadro cheio',
+    getCareerAdvice(due)[0].id === 'collect' && all.gold >= due.gold + owed && (all.freeBoosterCredits ?? 0) >= 3 && all.daily!.bonusClaimed === true && all.weekly!.bonusClaimed === true && collectCareerPrizes(all, noon) === all &&
+      getCareerAdvice(all).every((a) => a.id !== 'collect')
   );
 }
 

@@ -260,6 +260,10 @@ export function bookCareerGold(
   };
 }
 
+/** Interest paid when a season closes: a fifth of the Gold in hand, up to a ceiling. */
+export const CAREER_SAVINGS_MAX = 300;
+export const getCareerSavingsBonus = (gold: number): number => Math.min(CAREER_SAVINGS_MAX, Math.floor(gold * 0.2));
+
 export const sumCareerLedger = (book: Partial<Record<CareerLedgerCategory, number>>): number =>
   Object.values(book).reduce((sum, value) => sum + (value ?? 0), 0);
 

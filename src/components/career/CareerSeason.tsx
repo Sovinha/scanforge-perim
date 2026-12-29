@@ -6,6 +6,7 @@ import {
   CAREER_CUP_STAGES,
   CAREER_LEAGUES,
   CAREER_LEDGER_LABEL,
+  CAREER_SAVINGS_MAX,
   CAREER_SPONSOR_WINDOW,
   canSignCareerSponsor,
   ensureCareerClub,
@@ -14,6 +15,7 @@ import {
   getCareerEventOpponent,
   getCareerEventTerms,
   getCareerGoalProgress,
+  getCareerSavingsBonus,
   getCareerSeasonView,
   getCareerSponsorOffers,
   rateCareerOpponent,
@@ -201,6 +203,9 @@ export function Finances({ save }: { save: CareerSave }) {
         <LedgerSide title="Entrou" book={ledger.income} tone="text-emerald-300" />
         <LedgerSide title="Saiu" book={ledger.spend} tone="text-rose-300" />
       </div>
+      <p className="mt-4 border-t border-white/[0.07] pt-3 text-sm leading-snug text-slate-300">
+        Quem guarda Gold ganha 20% dele no fim da temporada, até {CAREER_SAVINGS_MAX}. Se ela acabasse agora: <strong className="text-emerald-300">+{getCareerSavingsBonus(save.gold)}</strong>
+      </p>
     </section>
   );
 }
