@@ -373,3 +373,9 @@ npm run build        # Gera o build otimizado de produção
 - Fim da temporada: 20% do Gold guardado volta como bonus, ate 300. O piso de 1000 Gold continua.
 - Quadro "O que fazer agora" no topo da Temporada, com 3 sugestoes e botao Coletar tudo (careerAdvice.ts).
 - A vitrine fica gravada no save (campo market). Testes na secao 17 de test:career.
+
+[NOVIDADES] PAGINA /news COM BANIDAS, LIBERADAS E GUIA DOS FORMATOS (29/12/2026)
+- Mudancas oficiais desde junho de 2025 com data, motivo e link do anuncio; busca "Posso usar esta carta?" em ingles ou portugues; decks do jogador conferidos nos cinco formatos; regras, colecoes do Padrao, rotacao de 2027 e listas completas de banidas; novidades do site.
+- Botao no topo (PC) e item no menu (celular), com ponto vermelho quando ha algo novo.
+- Quando sair anuncio novo: rodar npx tsx scripts/sync-legalities.ts e acrescentar o anuncio em src/engine/formatNews.ts. test:news acusa se os dois nao baterem.
+- Topo do site cabe em 1024, 1280 e 1366 px (antes passava da tela).

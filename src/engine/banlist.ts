@@ -96,3 +96,9 @@ export function validateDeckLegality(entries: DeckEntry[], format: LegalityForma
     }));
   return { format, legal: violations.length === 0, violations };
 }
+
+/** Names on the official banlist of the format, in alphabetical order. */
+export const getBannedNames = (format: LegalityFormat): string[] => [...(DATA.banned[FORMAT_LETTER[format]] ?? [])].sort((a, b) => a.localeCompare(b));
+
+/** Set codes in Standard, newest first. */
+export const getStandardSetCodes = (): ReadonlyArray<string> => DATA.standardSets;

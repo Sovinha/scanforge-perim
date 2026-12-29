@@ -15,6 +15,7 @@ const ROUTE_MANA: Record<string, SiteMana> = {
   '/play': 'G',
   '/deckbuilder': 'C',
   '/collection': 'C',
+  '/news': 'U',
 };
 
 export const getRouteMana = (pathname: string | null): SiteMana => ROUTE_MANA[pathname ?? '/'] ?? 'M';
