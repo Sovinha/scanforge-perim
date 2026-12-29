@@ -725,6 +725,15 @@ const tests: Array<[string, () => void]> = [
     assert.equal(get(s, copy.instanceId)?.cardId, id('Cursed Mirror'));
     assert.ok(!duel.arenaHasKeyword(get(s, copy.instanceId)!, 'haste'));
   }],
+  ['Quem vira para a habilidade não paga a própria habilidade', () => {
+    const lands = ['i1', 'i2'].map((key) => perm(key, 'island', 'PLAYER'));
+    const [ab] = parseCardActivatedAbilities(card("Seer's Lantern"));
+    const poor = table({ manaPool: NO_MANA, battlefield: [on('lan', "Seer's Lantern"), lands[0]] }, {});
+    assert.equal(auto.canActivateAbilityNow(poor, 'PLAYER', 'lan', ab), false, 'a mesa não oferece');
+    const rich = table({ manaPool: NO_MANA, battlefield: [on('lan', "Seer's Lantern"), ...lands] }, {});
+    const used = auto.arenaActivateCardAbilitySmart(rich, 'PLAYER', 'lan', ab);
+    assert.equal(used.stack.length, 1, 'com dois terrenos, funciona');
+  }],
   ["Thespian's Stage vira o terreno e pode virar outro depois", () => {
     let s = table({ battlefield: [on('stage', "Thespian's Stage"), perm('isl', 'island', 'PLAYER')] }, { battlefield: [on('ash', 'Ash Barrens', 'AI_1')] });
     const [ab] = parseCardActivatedAbilities(card("Thespian's Stage"));

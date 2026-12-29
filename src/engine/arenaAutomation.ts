@@ -2547,6 +2547,14 @@ export function arenaCastCommanderSmart(
 /**
  * Checks whether a seat can pay an activated ability's mana cost using floating mana + Smart Auto-Tap.
  */
+/** What pays for an ability: a card that taps or sacrifices itself for it can't also make the mana. */
+function planAbilityMana(state: ArenaDuelState, seatId: SeatId, permId: string, ability: ParsedActivatedAbility, cost: CardDef): SmartAutoTapPlan {
+  if (!ability.requiresTap && !ability.requiresSacrificeSelf) return planSmartAutoTap(state, seatId, cost);
+  const seat = state.seats[seatId];
+  const battlefield = seat.battlefield.map((p) => (p.instanceId === permId ? { ...p, tapped: true } : p));
+  return planSmartAutoTap({ ...state, seats: { ...state.seats, [seatId]: { ...seat, battlefield } } }, seatId, cost);
+}
+
 export function arenaCanAffordActivatedAbility(
   state: ArenaDuelState,
   seatId: SeatId,
@@ -2574,8 +2582,7 @@ export function arenaCanAffordActivatedAbility(
     return false;
   }
   if (!ability.manaCost && arenaAbilityTax(state, seatId) === 0) return true;
-  const plan = planSmartAutoTap(state, seatId, makeAbilityCostCard(ability));
-  return plan.canAfford;
+  return planAbilityMana(state, seatId, perm.instanceId, ability, makeAbilityCostCard(ability)).canAfford;
 }
 
 /**
@@ -2620,15 +2627,9 @@ export function arenaActivateCardAbilitySmart(
   if (x !== undefined && x <= 0 && xValue === undefined) return state;
   const costCard = makeAbilityCostCard(ability, x);
   if (ability.manaCost || arenaAbilityTax(state, seatId) > 0) {
-    const plan = planSmartAutoTap(state, seatId, costCard);
+    const plan = planAbilityMana(state, seatId, permId, ability, costCard);
     if (!plan.canAfford) return state;
     for (const step of plan.tapChoices) {
-      if (
-        (ability.requiresTap || ability.requiresSacrificeSelf) &&
-        step.permId === permId
-      ) {
-        continue;
-      }
       next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
     }
   }

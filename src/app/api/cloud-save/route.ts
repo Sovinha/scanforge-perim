@@ -1,75 +1,53 @@
 import { NextResponse } from 'next/server';
-import {
-  getCookieValue,
-  readCloudDb,
-  SESSION_COOKIE_NAME,
-  verifySessionToken,
-  writeCloudDb,
-  getCloudUser,
-  sanitizeCloudStats,
-} from '@/engine/cloudStore';
-import { checkApiRateLimit } from '@/engine/rateLimit';
+import { getSessionUser, readCloudSave, sanitizeCloudStats, sanitizeSummary, writeCloudDb, writeCloudSave } from '@/engine/cloudStore';
+import { checkApiRateLimit, hitRateLimit } from '@/engine/rateLimit';
 import { readJsonBody } from '@/engine/requestGuard';
 
-/** nginx stops anything above 1 MB. */
-const MAX_SAVE_BYTES = 1_000_000;
+/** nginx stops anything above 1 MB. The browser sends the save already compressed. */
+const MAX_BODY_BYTES = 1_000_000;
 
 export async function GET(req: Request) {
-  const token = getCookieValue(req, SESSION_COOKIE_NAME);
-  const username = verifySessionToken(token);
-  if (!username) {
-    return NextResponse.json({ error: 'Não autenticado.' }, { status: 401 });
+  if (!checkApiRateLimit(req, 'cloud-load', 30, 60_000).allowed) {
+    return NextResponse.json({ error: 'Muitas consultas seguidas. Aguarde.' }, { status: 429 });
   }
-  const db = readCloudDb();
-  const user = getCloudUser(db, username);
-  if (!user) {
-    return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
-  }
-  return NextResponse.json({
-    ok: true,
-    updatedAt: user.updatedAt,
-    stats: user.stats,
-    saveData: user.saveData,
-  });
+  const session = getSessionUser(req);
+  if (!session) return NextResponse.json({ error: 'Entre na conta primeiro.' }, { status: 401 });
+  const { user } = session;
+  const data = user.save ? readCloudSave(user.username) : null;
+  return NextResponse.json({ ok: true, save: data ? user.save : null, data });
 }
 
 export async function POST(req: Request) {
-  const rl = checkApiRateLimit(req, 'cloud-save', 30, 60_000);
-  if (!rl.allowed) {
-    return NextResponse.json({ error: 'Muitos saves seguidos. Aguarde.' }, { status: 429 });
+  if (!checkApiRateLimit(req, 'cloud-save', 40, 60_000).allowed) {
+    return NextResponse.json({ error: 'Muitos salvamentos seguidos. Aguarde.' }, { status: 429 });
+  }
+  const session = getSessionUser(req);
+  if (!session) return NextResponse.json({ error: 'Entre na conta para salvar.' }, { status: 401 });
+  if (!hitRateLimit(`save:${session.user.username}`, 20, 60_000).allowed) {
+    return NextResponse.json({ error: 'Muitos salvamentos seguidos. Aguarde.' }, { status: 429 });
   }
 
-  const token = getCookieValue(req, SESSION_COOKIE_NAME);
-  const username = verifySessionToken(token);
-  if (!username) {
-    return NextResponse.json({ error: 'Faça login para salvar na nuvem.' }, { status: 401 });
-  }
-
-  const read = await readJsonBody<{ saveData?: Record<string, unknown>; stats?: unknown }>(req, MAX_SAVE_BYTES);
+  const read = await readJsonBody<{ username?: unknown; data?: unknown; summary?: unknown; stats?: unknown; baseRev?: unknown; force?: unknown }>(req, MAX_BODY_BYTES);
   if (!read.ok) return read.response;
-  const { saveData, stats } = read.body;
-  if (!saveData || typeof saveData !== 'object' || Array.isArray(saveData)) {
-    return NextResponse.json({ error: 'saveData obrigatório.' }, { status: 400 });
+  const { data, summary, stats, baseRev, force } = read.body;
+  // "g:" is gzip in base64, "j:" plain JSON from browsers that can't compress.
+  if (typeof data !== 'string' || !(/^g:[A-Za-z0-9+/=]+$/.test(data) || data.startsWith('j:{'))) {
+    return NextResponse.json({ error: 'Save inválido.' }, { status: 400 });
   }
 
-  const db = readCloudDb();
-  const user = getCloudUser(db, username);
-  if (!user) {
-    return NextResponse.json({ error: 'Conta não encontrada.' }, { status: 404 });
+  // Read again: the body took time to arrive and another device may have saved meanwhile.
+  const now = getSessionUser(req);
+  // A tab left open from another account must not write over this one.
+  if (!now || read.body.username !== now.user.username) return NextResponse.json({ error: 'Entre na conta para salvar.' }, { status: 401 });
+  const { db, user } = now;
+  const rev = user.save?.rev ?? 0;
+  if (force !== true && baseRev !== rev) {
+    return NextResponse.json({ error: 'Outro aparelho salvou depois deste.', conflict: true, save: user.save ?? null }, { status: 409 });
   }
-
-  const now = Date.now();
-  // A device without a career must not erase the one already stored.
-  const kept = user.saveData ?? {};
-  user.saveData = {
-    mainSave: saveData.mainSave ?? kept.mainSave ?? null,
-    careerSave: saveData.careerSave ?? kept.careerSave ?? null,
-    towerSave: saveData.towerSave ?? kept.towerSave ?? null,
-    savedAt: now,
-  };
-  user.updatedAt = now;
+  writeCloudSave(user.username, data, force === true);
+  user.save = { rev: rev + 1, savedAt: Date.now(), summary: sanitizeSummary(summary) };
+  user.updatedAt = user.save.savedAt;
   if (stats) user.stats = sanitizeCloudStats(stats, user.stats);
-
   writeCloudDb(db);
-  return NextResponse.json({ ok: true, updatedAt: now, stats: user.stats });
+  return NextResponse.json({ ok: true, save: user.save });
 }

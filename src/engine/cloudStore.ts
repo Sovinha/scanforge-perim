@@ -24,14 +24,40 @@ export interface CloudUserRecord {
   createdAt: number;
   updatedAt: number;
   stats: CloudProfileStats;
-  saveData: Record<string, unknown> | null;
+  /** Goes up with a new password, which ends every session opened with the old one. */
+  sessionEpoch?: number;
+  /** Lets the owner choose a new password: there is no e-mail to write to. */
+  recoveryHash?: string;
+  recoverySalt?: string;
+  save?: CloudSaveInfo;
+  /** Counted by the server when an online match ends, never sent by the browser. */
+  pvp?: { wins: number; losses: number };
+}
+
+/** What is known about a stored save without opening it. */
+export interface CloudSaveInfo {
+  rev: number;
+  savedAt: number;
+  summary: SaveSummary;
+}
+
+/** The few numbers that let a person tell two saves apart. */
+export interface SaveSummary {
+  level: number;
+  wins: number;
+  gold: number;
+  decks: number;
+  careerSeason: number;
+  careerWins: number;
+  careerGold: number;
 }
 
 interface CloudDatabase {
   users: Record<string, CloudUserRecord>;
 }
 
-const DATA_DIR = path.join(process.cwd(), '.data');
+export const DATA_DIR = process.env.SCANFORGE_DATA_DIR || path.join(process.cwd(), '.data');
+const SAVES_DIR = path.join(DATA_DIR, 'saves');
 const DB_PATH = path.join(DATA_DIR, 'cloud-db.json');
 const SECRET_PATH = path.join(DATA_DIR, 'session.secret');
 
@@ -115,6 +141,53 @@ export function writeCloudDb(db: CloudDatabase): void {
   fs.renameSync(tmpPath, DB_PATH);
 }
 
+/** Each save has its own file, so storing one never rewrites the accounts. Names were reduced to [a-z0-9_-]. */
+const savePath = (username: string) => path.join(SAVES_DIR, `${normalizeUsername(username)}.save`);
+
+export function readCloudSave(username: string): string | null {
+  const file = savePath(username);
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
+}
+
+export function writeCloudSave(username: string, save: string, keepOld: boolean): void {
+  if (!fs.existsSync(SAVES_DIR)) fs.mkdirSync(SAVES_DIR, { recursive: true, mode: 0o700 });
+  const file = savePath(username);
+  if (keepOld && fs.existsSync(file)) fs.copyFileSync(file, `${file}.old`);
+  fs.writeFileSync(`${file}.tmp`, save, { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(`${file}.tmp`, file);
+}
+
+export function sanitizeSummary(raw: unknown): SaveSummary {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const n = (key: string) => {
+    const value = input[key];
+    return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.min(99_999_999, Math.floor(value))) : 0;
+  };
+  return { level: n('level'), wins: n('wins'), gold: n('gold'), decks: n('decks'), careerSeason: n('careerSeason'), careerWins: n('careerWins'), careerGold: n('careerGold') };
+}
+
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+export const normalizeRecoveryCode = (raw: unknown): string => String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 32);
+
+/** A new code for the account; only its hash is kept. */
+export function issueRecoveryCode(user: CloudUserRecord): string {
+  const code = Array.from({ length: 16 }, () => RECOVERY_ALPHABET[crypto.randomInt(RECOVERY_ALPHABET.length)]).join('');
+  const { hash, salt } = hashPassword(code);
+  user.recoveryHash = hash;
+  user.recoverySalt = salt;
+  return code.match(/.{4}/g)!.join('-');
+}
+
+/** Adds an online result to an account. */
+export function recordPvpResult(username: string, won: boolean): void {
+  const db = readCloudDb();
+  const user = getCloudUser(db, username);
+  if (!user) return;
+  const pvp = user.pvp ?? { wins: 0, losses: 0 };
+  user.pvp = won ? { ...pvp, wins: pvp.wins + 1 } : { ...pvp, losses: pvp.losses + 1 };
+  writeCloudDb(db);
+}
+
 export function normalizeUsername(raw: string): string {
   return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
 }
@@ -142,9 +215,9 @@ export function verifyPassword(
   return crypto.timingSafeEqual(a, b);
 }
 
-export function createSessionToken(username: string): string {
+export function createSessionToken(username: string, epoch = 0): string {
   const exp = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
-  const payload = Buffer.from(JSON.stringify({ u: username, exp })).toString(
+  const payload = Buffer.from(JSON.stringify({ u: username, exp, e: epoch })).toString(
     'base64url'
   );
   const sig = crypto
@@ -154,7 +227,13 @@ export function createSessionToken(username: string): string {
   return `${payload}.${sig}`;
 }
 
-export function verifySessionToken(token: string | undefined | null): string | null {
+interface SessionToken {
+  username: string;
+  exp: number;
+  epoch: number;
+}
+
+function readSessionToken(token: string | undefined | null): SessionToken | null {
   if (!token) return null;
   const parts = token.split('.');
   if (parts.length !== 2) return null;
@@ -169,12 +248,21 @@ export function verifySessionToken(token: string | undefined | null): string | n
   try {
     const parsed = JSON.parse(
       Buffer.from(payload, 'base64url').toString('utf8')
-    ) as { u?: string; exp?: number };
+    ) as { u?: string; exp?: number; e?: number };
     if (!parsed.u || !parsed.exp || parsed.exp < Date.now()) return null;
-    return parsed.u;
+    return { username: parsed.u, exp: parsed.exp, epoch: parsed.e ?? 0 };
   } catch {
     return null;
   }
+}
+
+/** The account behind a request, when its session is still good. */
+export function getSessionUser(req: Request): { db: CloudDatabase; user: CloudUserRecord; exp: number } | null {
+  const session = readSessionToken(getCookieValue(req, SESSION_COOKIE_NAME));
+  if (!session) return null;
+  const db = readCloudDb();
+  const user = getCloudUser(db, session.username);
+  return user && (user.sessionEpoch ?? 0) === session.epoch ? { db, user, exp: session.exp } : null;
 }
 
 export function getCookieValue(req: Request, name: string): string | null {
@@ -208,6 +296,7 @@ export function getLeaderboard(limit = 50): Array<{
   username: string;
   displayName: string;
   stats: CloudProfileStats;
+  pvp: { wins: number; losses: number };
   winrate: number;
   updatedAt: number;
 }> {
@@ -225,6 +314,7 @@ export function getLeaderboard(limit = 50): Array<{
       username: u.username,
       displayName: u.displayName,
       stats: u.stats,
+      pvp: u.pvp ?? { wins: 0, losses: 0 },
       winrate,
       updatedAt: u.updatedAt,
     };

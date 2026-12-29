@@ -3,12 +3,14 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Coins, Menu, Music, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { CircleAlert, Cloud, CloudUpload, Coins, Menu, Music, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { getPlaneswalkerLevel } from '@/engine/quests';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx, setAmbientEnabled, setSfxEnabled } from '@/engine/sfx';
+import { SYNC_TEXT } from '@/components/account/AccountCenter';
+import { useAccount } from '@/store/useAccount';
 import { useGameStore } from '@/store/useGameStore';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { ManaPentagon } from '@/components/ui/ManaPentagon';
@@ -48,6 +50,9 @@ export function TopNav() {
   const avatarId = useGameStore((state) => state.playerAvatarId);
   const soundEnabled = useGameStore((state) => state.soundEnabled);
   const toggleSound = useGameStore((state) => state.toggleSound);
+  const account = useAccount((state) => state.user);
+  const syncStatus = useAccount((state) => state.status);
+  const openAccount = useAccount((state) => state.open);
   const [ambientOn, setAmbientOn] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -121,7 +126,7 @@ export function TopNav() {
       <div className="mx-auto flex h-full max-w-[1680px] items-stretch gap-4 px-3 sm:px-4 xl:gap-8">
         <Link href="/" onClick={() => playSfx('CLICK')} aria-label="ScanForge, início" className="flex shrink-0 items-center gap-2.5">
           <ManaPentagon className="h-10 w-10" />
-          <span className="font-display text-xl font-extrabold text-[#fbeecb] lg:hidden xl:inline">ScanForge</span>
+          <span className={`font-display text-xl font-extrabold text-[#fbeecb] lg:hidden xl:inline ${account ? '' : 'max-[420px]:hidden'}`}>ScanForge</span>
         </Link>
 
         <nav aria-label="Navegação principal" className="hidden items-stretch lg:flex">
@@ -161,6 +166,33 @@ export function TopNav() {
             {soundButton}
           </span>
 
+          {account ? (
+            <button
+              type="button"
+              onClick={() => openAccount()}
+              title={SYNC_TEXT[syncStatus]}
+              aria-label={`Conta de ${account.displayName}: ${SYNC_TEXT[syncStatus]}`}
+              className={`${ICON_BUTTON} ${syncStatus === 'SAVED' || syncStatus === 'SAVING' ? '' : '!text-amber-300'}`}
+            >
+              {syncStatus === 'SAVED' ? (
+                <Cloud className="h-5 w-5" />
+              ) : syncStatus === 'SAVING' ? (
+                <CloudUpload className="h-5 w-5" />
+              ) : (
+                <CircleAlert className="h-5 w-5" />
+              )}
+            </button>
+          ) : (
+            syncStatus !== 'LOADING' && (
+              <button
+                type="button"
+                onClick={() => openAccount('login')}
+                className="h-10 rounded-lg border border-[#c99a45]/70 px-3 font-display text-[15px] font-bold text-[#f2cf84] transition-colors hover:bg-[#c99a45]/20"
+              >
+                Entrar
+              </button>
+            )
+          )}
           <Link
             href="/profile"
             onClick={() => playSfx('CLICK')}

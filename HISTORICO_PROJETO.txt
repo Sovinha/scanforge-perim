@@ -339,3 +339,9 @@ npm run build        # Gera o build otimizado de produção
 - Mesa: clicar num terreno com habilidade (Mutavault, Ghost Quarter) agora pergunta o que fazer; habilidade ativada aceita alvo do proprio lado; terreno animado fica junto das criaturas.
 - PvP online: habilidades ativadas, terrenos com habilidade e Equipar, com escolha de alvo e de X; conjurar vira so os terrenos do custo. Teste novo: test:pvp.
 - O que falta e como continuar: CONTINUAR_MOTOR.md
+
+[CONTA E PVP] PROGRESSO SALVO SOZINHO E PARTIDAS ENTRE JOGADORES (29/12/2026)
+- Conta com nome e senha, codigo de recuperacao, troca de senha e salvamento automatico; quando dois aparelhos tem progressos diferentes, o jogador escolhe.
+- PvP: lista de salas, Jogar agora, sala privada, mulligan, respostas na pilha, bloqueios, truques antes do dano, volta apos recarregar, vitoria por abandono, revanche e placar entre contas.
+- Mesa online nova com a arte das cartas; cartas importadas liberadas.
+- Testes: test:account e test:pvp.

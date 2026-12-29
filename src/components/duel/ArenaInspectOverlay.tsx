@@ -26,6 +26,8 @@ export interface ArenaInspectOverlayProps {
   touch?: boolean;
   /** The card itself is already large on screen: only its text shows, on this side. */
   textSide?: 'left' | 'right';
+  /** Text under the card instead of beside it, for tables with rows across the middle. */
+  narrow?: boolean;
   /** What this card can do from the hand. */
   action?: { label: string; reason?: string; play: () => void };
 }
@@ -47,6 +49,7 @@ export function ArenaInspectOverlay({
   onCloseMobile,
   touch = false,
   textSide,
+  narrow = false,
   action,
 }: ArenaInspectOverlayProps) {
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
@@ -102,12 +105,12 @@ export function ArenaInspectOverlay({
     <>
       {/* Desktop Hover Inspection (Bottom-Left, MTG Arena stacked tooltip cards on right!) */}
       {!touch && (
-      <div className={`pointer-events-none fixed top-[44%] z-50 flex -translate-y-1/2 items-start gap-3 ${textSide === 'right' ? 'right-4' : 'left-4'}`}>
+      <div className={`pointer-events-none fixed top-[44%] z-50 flex -translate-y-1/2 items-start gap-3 ${narrow ? 'flex-col' : ''} ${textSide === 'right' ? 'right-4' : 'left-4'}`}>
         {/* Card Frame */}
         <div className={`relative w-[245px] shrink-0 ${textSide ? 'hidden' : ''}`}>
           <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
           <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_22px_55px_rgba(0,0,0,0.95),0_0_0_1px_rgba(232,195,122,0.25)]">
-            <RealMtgCard card={card} size="normal" showFullRulesInFallback />
+            <RealMtgCard card={card} size="normal" showFullRulesInFallback disableHoverZoom />
           </div>
         </div>
 
@@ -217,7 +220,7 @@ export function ArenaInspectOverlay({
               <div className="relative">
                 <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
                 <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_18px_40px_rgba(0,0,0,0.9)]">
-                  <RealMtgCard card={card} size="normal" showFullRulesInFallback />
+                  <RealMtgCard card={card} size="normal" showFullRulesInFallback disableHoverZoom />
                 </div>
               </div>
             </div>

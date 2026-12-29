@@ -1,16 +1,27 @@
-// Sala online: habilidades ativadas pedidas pelos dois jogadores, passando pela própria rota.
+// Sala online, passando pela própria rota: encontrar partida, mãos iniciais, respostas, quedas e jogos inteiros.
 import assert from 'node:assert/strict';
-import { POST } from '@/app/api/pvp-room/route';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import raws from './helpers/realCards.json';
 import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
 import { MTG_FORMATS, getDeckFormatIssue } from '../formats';
 import { registerDynamicCards, type DynamicMtgCardRecord } from '../dynamicCards';
 import { compileScryfallCard } from '../scryfallCard';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
-import type { ArenaDuelState, SeatId } from '../arenaDuel';
+import { canActivateAbilityNow } from '../arenaAutomation';
+import { arenaCanAttack, arenaCanBlock, type ArenaDuelState, type SeatId } from '../arenaDuel';
+import { handCastBlock, type PvpLobbyRoom, type PvpPresence, type PvpRoomView } from '../pvpPlay';
+import type { PvpRoom } from '../pvpRooms';
 import { LOTS, NO_MANA, perm } from './helpers/duelTrace';
 
-const names = ['Mutavault', "Thespian's Stage", 'Walking Ballista', 'Mirror Entity', 'Drudge Skeletons'];
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scanforge-pvp-'));
+process.env.SCANFORGE_DATA_DIR = dir;
+process.env.SESSION_SECRET ??= 'segredo-so-do-teste-com-mais-de-32-letras';
+const route = import('@/app/api/pvp-room/route');
+const auth = import('@/app/api/auth/route');
+
+const names = ['Mutavault', "Thespian's Stage", 'Walking Ballista', 'Mirror Entity', 'Drudge Skeletons', 'Blazing Rootwalla'];
 const extra = (raws as Array<{ name: string }>).filter((r) => names.includes(r.name));
 const records = extra.map((r) => compileScryfallCard({ ...r, image_uris: { normal: 'x' } } as never)) as DynamicMtgCardRecord[];
 const id = (name: string) => records.find((r) => r.exactName === name)!.card.id;
@@ -20,12 +31,27 @@ interface Reply {
   status: number;
   error?: string;
   token?: string;
-  room?: { code: string; state: ArenaDuelState | null };
+  room?: PvpRoomView;
+  presence?: PvpPresence;
+  rooms?: PvpLobbyRoom[];
+  cards?: DynamicMtgCardRecord[];
 }
-const call = async (body: Record<string, unknown>): Promise<Reply> => {
-  const res = await POST(new Request('http://localhost/api/pvp-room', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+let turn = 0;
+/** Every call comes from another address, so the limits per visitor stay out of the way. */
+const headers = (extra: Record<string, string> = {}) => ({ 'Content-Type': 'application/json', 'x-real-ip': `10.${(turn >> 16) & 255}.${(turn >> 8) & 255}.${turn++ & 255}`, ...extra });
+const call = async (body: Record<string, unknown>, cookie = ''): Promise<Reply> => {
+  const res = await (await route).POST(new Request('http://localhost/api/pvp-room', { method: 'POST', headers: headers({ cookie }), body: JSON.stringify(body) }));
   return { status: res.status, ...(await res.json()) };
 };
+const get = async (query: string, token = ''): Promise<Reply> => {
+  const res = await (await route).GET(new Request(`http://localhost/api/pvp-room?${query}`, { headers: headers({ 'x-seat-token': token }) }));
+  return { status: res.status, ...(await res.json()) };
+};
+const account = async (username: string): Promise<string> => {
+  const res = await (await auth).POST(new Request('http://localhost/api/auth', { method: 'POST', headers: headers(), body: JSON.stringify({ action: 'register', username, password: 'uma-senha-boa' }) }));
+  return res.headers.get('set-cookie')!.split(';')[0];
+};
+const rooms = () => (globalThis as unknown as { __scanforgePvpRoomsV3: Map<string, PvpRoom> }).__scanforgePvpRoomsV3;
 
 /** A legal deck out of the site's own cards. */
 function legalDeck(): { formatId: string; deckCardIds: string[] } {
@@ -46,33 +72,67 @@ function legalDeck(): { formatId: string; deckCardIds: string[] } {
   throw new Error('nenhum deck legal com as cartas do site');
 }
 
-async function openRoom() {
+async function openRoom({ skipHands = true, seriesFormat = 'BO1' } = {}) {
   const deck = legalDeck();
-  const host = await call({ action: 'create', playerName: 'Ana', seriesFormat: 'BO1', ...deck });
+  const host = await call({ action: 'create', playerName: 'Ana', seriesFormat, ...deck });
   assert.equal(host.status, 200, host.error);
   const code = host.room!.code;
   const guest = await call({ action: 'join', code, playerName: 'Bia', ...deck });
   assert.equal(guest.status, 200, guest.error);
-  const rooms = (globalThis as unknown as { __scanforgePvpRoomsV2: Map<string, { state: ArenaDuelState }> }).__scanforgePvpRoomsV2;
-  const table = (mine: Partial<ArenaDuelState['seats']['PLAYER']>, theirs: Partial<ArenaDuelState['seats']['PLAYER']>) => {
-    const room = rooms.get(code)!;
-    const { seats } = room.state;
+  const room = rooms().get(code)!;
+  if (skipHands) room.opening = null;
+  type Seat = ArenaDuelState['seats']['PLAYER'];
+  /** Hands start empty, so nobody is asked for an answer that isn't part of the test. */
+  const table = (mine: Partial<Seat>, theirs: Partial<Seat>) => {
+    const { seats } = room.state!;
+    room.waiting = null;
+    room.ending = false;
     room.state = {
-      ...room.state,
+      ...room.state!,
       stack: [],
       turn: 5,
       phase: 'MAIN_1',
       activeSeatId: 'PLAYER',
-      seats: { ...seats, PLAYER: { ...seats.PLAYER, manaPool: NO_MANA, battlefield: [], ...mine }, AI_1: { ...seats.AI_1, manaPool: NO_MANA, battlefield: [], ...theirs } },
+      startingSeatId: 'PLAYER',
+      combat: { defenderSeatId: null, attackers: [], blockers: [] },
+      seats: {
+        ...seats,
+        PLAYER: { ...seats.PLAYER, manaPool: NO_MANA, battlefield: [], hand: [], ...mine },
+        AI_1: { ...seats.AI_1, manaPool: NO_MANA, battlefield: [], hand: [], ...theirs },
+      },
     };
   };
   const as = (token: string) => (body: Record<string, unknown>) => call({ code, token, ...body });
-  return { table, ana: as(host.token!), bia: as(guest.token!), state: () => rooms.get(code)!.state };
+  return { code, room, table, ana: as(host.token!), bia: as(guest.token!), tokens: [host.token!, guest.token!], state: () => room.state! };
 }
 const on = (key: string, cardId: string, seat: SeatId = 'PLAYER') => perm(key, cardId, seat);
 const find = (s: ArenaDuelState, key: string) => s.seatOrder.flatMap((sid) => s.seats[sid].battlefield).find((p) => p.instanceId === key);
 
+/** Plays whatever the screen would offer, in a simple order. */
+function pickMove(view: PvpRoomView): Record<string, unknown> | null {
+  if (view.status === 'SIDEBOARDING') return view.iAmReady ? null : { action: 'sideboard' };
+  const s = view.state!;
+  const me = s.seats.PLAYER;
+  if (view.opening) return s.mulligan.status === 'DONE' ? null : { action: 'keep' };
+  if (view.waiting && !view.waiting.mine) return null;
+  if (!view.waiting && s.activeSeatId !== 'PLAYER') return null;
+  if (view.waiting?.kind === 'BLOCK') {
+    const blockers = me.battlefield.flatMap((b) => {
+      const a = s.seats.AI_1.battlefield.find((p) => s.combat.attackers.includes(p.instanceId) && arenaCanBlock(b, p, s));
+      return a ? [{ attackerId: a.instanceId, blockerId: b.instanceId }] : [];
+    });
+    return { action: 'block', blockers: blockers.slice(0, 2) };
+  }
+  const card = me.hand.find((h) => !handCastBlock(s, 'PLAYER', h));
+  if (card) return { action: 'play_card', cardInstanceId: card };
+  if (view.waiting) return { action: 'pass' };
+  const attackerIds = me.battlefield.filter((p) => arenaCanAttack(p, s)).map((p) => p.instanceId);
+  if (s.phase === 'MAIN_1' && attackerIds.length > 0) return { action: 'attack', attackerIds };
+  return { action: 'end_turn' };
+}
+
 async function main() {
+  await Promise.all([route, auth]);
   const room = await openRoom();
   registerDynamicCards(records, false);
   const tests: Array<[string, () => Promise<void>]> = [
@@ -80,9 +140,8 @@ async function main() {
       room.table({ battlefield: [on('dra', 'shivan-dragon'), on('m1', 'mountain'), on('m2', 'mountain')] }, {});
       const r = await room.ana({ action: 'activate_ability', permId: 'dra', abilityId: ability('shivan-dragon') });
       assert.equal(r.status, 200, r.error);
-      assert.equal(room.state().stack.length, 1);
+      assert.equal(room.state().stack.length, 0, 'ninguém tinha resposta');
       assert.equal(room.state().seats.PLAYER.battlefield.filter((p) => p.tapped).length, 1, 'só um terreno virou');
-      await room.bia({ action: 'resolve_stack' });
       assert.equal(find(room.state(), 'dra')?.tempPowerMod, 1);
     }],
     ['Ninguém usa a permanente do outro', async () => {
@@ -110,10 +169,8 @@ async function main() {
       const life = room.state().seats.AI_1.life;
       const r = await room.ana({ action: 'activate_ability', permId: 'bal', abilityId: ping, targetFace: 'OPPONENT' });
       assert.equal(r.status, 200, r.error);
-      await room.ana({ action: 'resolve_stack' });
       assert.equal(room.state().seats.AI_1.life, life - 1);
       await room.ana({ action: 'activate_ability', permId: 'bal', abilityId: ping, targetPermId: 'dra' });
-      await room.ana({ action: 'resolve_stack' });
       assert.equal(find(room.state(), 'dra')?.damageMarked, 1);
       const gone = await room.ana({ action: 'activate_ability', permId: 'bal', abilityId: ping, targetPermId: 'sumiu' });
       assert.equal(gone.status, 409, 'alvo que saiu não vira dano no jogador');
@@ -132,14 +189,14 @@ async function main() {
       const stage = id("Thespian's Stage");
       room.table({ battlefield: [on('st', stage), on('f1', 'forest')], manaPool: { ...NO_MANA, C: 2 } }, {});
       assert.equal((await room.ana({ action: 'activate_ability', permId: 'st', abilityId: ability(stage), targetPermId: 'f1' })).status, 200);
-      await room.ana({ action: 'resolve_stack' });
       assert.equal(find(room.state(), 'st')?.cardId, 'forest');
     }],
     ['Conjurar vira só os terrenos do custo, e sobra para a habilidade', async () => {
       room.table({ hand: ['shock#1'], battlefield: [on('dra', 'shivan-dragon'), on('m1', 'mountain'), on('m2', 'mountain')] }, {});
-      const cast = await room.ana({ action: 'cast_spell', cardInstanceId: 'shock#1' });
+      const life = room.state().seats.AI_1.life;
+      const cast = await room.ana({ action: 'play_card', cardInstanceId: 'shock#1', targetFace: 'OPPONENT' });
       assert.equal(cast.status, 200, cast.error);
-      assert.equal(room.state().stack.length, 1);
+      assert.equal(room.state().seats.AI_1.life, life - 2);
       assert.equal(room.state().seats.PLAYER.battlefield.filter((p) => p.tapped).length, 1);
       assert.equal((await room.ana({ action: 'activate_ability', permId: 'dra', abilityId: ability('shivan-dragon') })).status, 200);
     }],
@@ -149,12 +206,166 @@ async function main() {
       assert.equal((await room.ana({ action: 'equip', permId: 'pla', targetPermId: 'dra' })).status, 409);
       const r = await room.ana({ action: 'equip', permId: 'pla', targetPermId: 'orn' });
       assert.equal(r.status, 200, r.error);
-      await room.bia({ action: 'resolve_stack' });
       assert.equal(find(room.state(), 'pla')?.equippedToPermId, 'orn');
       assert.equal((await room.ana({ action: 'equip', permId: 'pla', targetPermId: 'orn' })).status, 409, 'já está nela');
       assert.equal(room.state().seats.PLAYER.battlefield.filter((p) => p.tapped).length, 1);
       room.table({}, { battlefield: [on('pl2', 'cranial-plating', 'AI_1'), on('or2', 'ornithopter', 'AI_1')], manaPool: LOTS });
       assert.equal((await room.bia({ action: 'equip', permId: 'pl2', targetPermId: 'or2' })).status, 409, 'fora do turno dela');
+    }],
+    ['O rival com resposta na mão é perguntado, e a dele resolve primeiro', async () => {
+      room.table({ hand: ['shivan-dragon#1'], manaPool: LOTS }, { hand: ['shock#9'], battlefield: [on('m9', 'mountain', 'AI_1')] });
+      const cast = await room.ana({ action: 'play_card', cardInstanceId: 'shivan-dragon#1' });
+      assert.deepEqual(cast.room!.waiting, { kind: 'STACK', mine: false });
+      assert.equal((await room.ana({ action: 'pass' })).status, 409, 'quem conjurou não resolve sozinho');
+      assert.equal((await room.ana({ action: 'end_turn' })).status, 409);
+      const life = room.state().seats.PLAYER.life;
+      const reply = await room.bia({ action: 'play_card', cardInstanceId: 'shock#9', targetFace: 'OPPONENT' });
+      assert.equal(reply.status, 200, reply.error);
+      assert.equal(room.state().seats.PLAYER.life, life - 2);
+      assert.ok(room.state().seats.PLAYER.battlefield.some((p) => p.cardId === 'shivan-dragon'), 'sem mais respostas, o dragão entra');
+    }],
+    ['Passar deixa resolver; depois de 45 s sem resposta a mesa anda', async () => {
+      room.table({ hand: ['shivan-dragon#1'], manaPool: LOTS }, { hand: ['shock#9'], manaPool: LOTS });
+      await room.ana({ action: 'play_card', cardInstanceId: 'shivan-dragon#1' });
+      room.room.updatedAt -= 46_000;
+      assert.equal((await room.ana({ action: 'pass' })).status, 200);
+      assert.equal(room.state().stack.length, 0);
+    }],
+    ['Combate: bloqueio, truque depois do bloqueio e dano', async () => {
+      room.table({ battlefield: [on('dra', 'shivan-dragon'), on('m1', 'mountain')] }, { battlefield: [on('dr2', 'shivan-dragon', 'AI_1')] });
+      const atk = await room.ana({ action: 'attack', attackerIds: ['dra'] });
+      assert.deepEqual(atk.room!.waiting, { kind: 'BLOCK', mine: false }, atk.error);
+      const block = await room.bia({ action: 'block', blockers: [{ attackerId: 'dra', blockerId: 'dr2' }] });
+      assert.deepEqual(block.room!.waiting, { kind: 'TRICK', mine: false }, 'Ana pode dar +1/+0');
+      assert.equal((await room.ana({ action: 'activate_ability', permId: 'dra', abilityId: ability('shivan-dragon') })).status, 200);
+      assert.equal(room.state().phase, 'MAIN_2');
+      assert.equal(find(room.state(), 'dr2'), undefined);
+    }],
+    ['Fim do turno: o rival com mágica instantânea pode agir antes', async () => {
+      room.table({}, { hand: ['shock#9'], manaPool: LOTS });
+      const end = await room.ana({ action: 'end_turn' });
+      assert.deepEqual(end.room!.waiting, { kind: 'END', mine: false });
+      assert.equal(room.state().activeSeatId, 'PLAYER');
+      await room.bia({ action: 'pass' });
+      assert.equal(room.state().activeSeatId, 'AI_1');
+    }],
+    ['Cada um vê a mesa do seu lado e nunca a mão do outro', async () => {
+      room.table({ hand: ['shivan-dragon#1'] }, { hand: ['shock#9'] });
+      const [a, b] = await Promise.all(room.tokens.map((token) => get(`code=${room.code}`, token)));
+      assert.deepEqual(a.room!.state!.seats.PLAYER.hand, ['shivan-dragon#1']);
+      assert.deepEqual(b.room!.state!.seats.PLAYER.hand, ['shock#9']);
+      assert.equal(b.room!.state!.seats.PLAYER.name, 'Bia');
+      assert.equal(b.room!.state!.activeSeatId, 'AI_1');
+      assert.equal(JSON.stringify(a.room!.state).includes('shock#9'), false);
+      assert.equal(JSON.stringify(b.room!.state).includes('shivan-dragon#1'), false);
+      assert.equal((await get(`code=${room.code}`, 'x'.repeat(32))).status, 403);
+      const same = await get(`code=${room.code}&since=${a.room!.version}`, room.tokens[0]);
+      assert.equal(same.room, undefined, 'nada mudou');
+      assert.ok(same.presence);
+    }],
+    ['Uma vez por turno vale também na tela do convidado', async () => {
+      const wall = id('Blazing Rootwalla');
+      room.table({}, { battlefield: [on('wal', wall, 'AI_1')], manaPool: LOTS });
+      const used = await room.bia({ action: 'activate_ability', permId: 'wal', abilityId: ability(wall) });
+      assert.equal(used.status, 200, used.error);
+      const { state } = (await get(`code=${room.code}`, room.tokens[1])).room!;
+      assert.equal(canActivateAbilityNow(state!, 'PLAYER', 'wal', parseCardActivatedAbilities(CARDS_BY_ID.get(wall)!)[0]), false);
+    }],
+    ['Cartas importadas: só chegam as que o jogador já pode ver', async () => {
+      const ball = id('Walking Ballista');
+      room.table({}, { battlefield: [on('bal', ball, 'AI_1')], hand: [`${id('Mirror Entity')}#1`] });
+      const got = await get(`code=${room.code}&cards=${ball},${id('Mirror Entity')}`, room.tokens[0]);
+      assert.deepEqual(got.cards!.map((c) => c.exactName), ['Walking Ballista']);
+    }],
+    ['Mãos iniciais: trocar, escolher o fundo e só então jogar', async () => {
+      const o = await openRoom({ skipHands: false });
+      const first = o.state().activeSeatId === 'PLAYER' ? o.ana : o.bia;
+      assert.equal((await first({ action: 'end_turn' })).status, 409);
+      const again = await o.ana({ action: 'mulligan' });
+      assert.equal(again.room!.state!.mulligan.cardsToBottom, 1);
+      assert.equal(again.room!.state!.seats.PLAYER.hand.length, 7);
+      assert.equal((await o.ana({ action: 'keep' })).status, 409, 'falta escolher uma para o fundo');
+      const drop = o.state().seats.PLAYER.hand[2];
+      assert.equal((await o.ana({ action: 'keep', bottomIds: [drop] })).status, 200);
+      assert.equal(o.state().seats.PLAYER.hand.length, 6);
+      assert.equal(o.state().seats.PLAYER.deck.at(-1), drop);
+      const go = await o.bia({ action: 'keep' });
+      assert.equal(go.room!.opening, false);
+      assert.equal((await first({ action: 'end_turn' })).status, 200);
+    }],
+    ['Lobby: jogar agora junta dois jogadores do mesmo formato', async () => {
+      const deck = legalDeck();
+      const cookie = await account('carla');
+      const wait = await call({ action: 'quick', playerName: 'ignorado', ...deck }, cookie);
+      assert.equal(wait.room!.status, 'WAITING');
+      const seen = (await get('lobby=1')).rooms!.find((r) => r.code === wait.room!.code)!;
+      assert.equal(seen.hostName, 'carla');
+      assert.deepEqual(seen.hostRecord, { wins: 0, losses: 0 });
+      assert.equal((await call({ action: 'quick', ...deck }, cookie)).room!.status, 'WAITING', 'não joga contra si mesma');
+      const hidden = await call({ action: 'create', playerName: 'Privada', ...deck });
+      assert.equal((await get('lobby=1')).rooms!.some((r) => r.code === hidden.room!.code), false);
+      const pair = await call({ action: 'quick', playerName: 'Davi', ...deck }, await account('davi'));
+      assert.equal(pair.room!.code, wait.room!.code);
+      assert.equal(pair.room!.counted, true);
+      const end = await call({ code: pair.room!.code, token: pair.token, action: 'concede' });
+      assert.equal(end.room!.status, 'FINISHED');
+      const { readCloudDb } = await import('../cloudStore');
+      const { users } = readCloudDb();
+      assert.deepEqual([users.carla.pvp, users.davi.pvp], [{ wins: 1, losses: 0 }, { wins: 0, losses: 1 }]);
+    }],
+    ['Rival que some: a vitória só pode ser pedida depois de 2 minutos', async () => {
+      const o = await openRoom();
+      o.table({}, {});
+      await o.ana({ action: 'end_turn' });
+      assert.equal((await o.ana({ action: 'claim_win' })).status, 409);
+      o.room.players[2]!.lastSeen -= 121_000;
+      const won = await o.ana({ action: 'claim_win' });
+      assert.equal(won.room!.status, 'FINISHED');
+      assert.equal(won.room!.myWins, 1);
+      await o.ana({ action: 'rematch' });
+      const again = await o.bia({ action: 'rematch' });
+      assert.equal(again.room!.status, 'PLAYING');
+      assert.equal(again.room!.opening, true);
+      assert.equal(o.state().activeSeatId, 'AI_1', 'quem perdeu começa');
+    }],
+    ['Reiniciar o site não acaba com a partida', async () => {
+      const { saveRoomsNow } = await import('../pvpRooms');
+      saveRoomsNow();
+      const saved = JSON.parse(fs.readFileSync(path.join(dir, 'pvp-rooms.json'), 'utf8')) as { rooms: PvpRoom[] };
+      const back = saved.rooms.find((r) => r.code === room.code)!;
+      assert.equal(back.players[1].token, room.tokens[0]);
+      rooms().set(room.code, back);
+      assert.equal((await get(`code=${room.code}`, room.tokens[0])).status, 200);
+      rooms().set(room.code, room.room);
+    }],
+    ['Partidas inteiras entre dois jogadores terminam sem travar', async () => {
+      const reasons: Record<string, number> = {};
+      for (let n = 0; n < 12; n += 1) {
+        const o = await openRoom({ skipHands: false, seriesFormat: n % 3 === 0 ? 'BO3' : 'BO1' });
+        const seats = [o.ana, o.bia];
+        let steps = 0;
+        for (; o.room.status !== 'FINISHED'; steps += 1) {
+          assert.ok(steps < 6000, `travou no turno ${o.state().turn}, fase ${o.state().phase}, espera ${JSON.stringify(o.room.waiting)}`);
+          let moved = false;
+          for (const [i, send] of seats.entries()) {
+            const view = (await get(`code=${o.code}`, o.tokens[i])).room!;
+            const move = pickMove(view);
+            if (!move) continue;
+            const r = await send(move);
+            if (r.status === 200) moved = true;
+            else {
+              const key = `${move.action}: ${r.error}`;
+              reasons[key] = (reasons[key] ?? 0) + 1;
+              // What the screen offers must be accepted; when it isn't, the turn still goes on.
+              const back = await send({ action: view.waiting ? 'pass' : 'end_turn' });
+              if (back.status === 200) moved = true;
+            }
+            break;
+          }
+          assert.ok(moved, `ninguém pode agir: ${JSON.stringify(o.room.waiting)} ${o.state().phase}`);
+        }
+      }
+      assert.deepEqual(reasons, {});
     }],
   ];
   let failed = 0;
@@ -168,6 +379,7 @@ async function main() {
     }
   }
   console.log(failed === 0 ? `\n✔ ${tests.length} testes da sala online` : `\n✘ ${failed} de ${tests.length} falharam`);
-  if (failed > 0) process.exit(1);
+  fs.rmSync(dir, { recursive: true, force: true });
+  process.exit(failed > 0 ? 1 : 0);
 }
 void main();

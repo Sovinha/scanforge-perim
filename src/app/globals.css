@@ -2076,3 +2076,32 @@ html[data-duel-live] .page-enter {
   .duel-coin-air[data-flying='true'], .opening-card, .table-rule > * { animation: none !important; }
   .duel-coin { transition: none; }
 }
+
+/* ---------- Online match: the same cards of the solo table, sized by the free height ---------- */
+.pvp-table {
+  --tile-front: 15.5dvh;
+  --tile-back: 10dvh;
+  --hand-w: clamp(84px, 14dvh, 168px);
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  /* Not "hidden": that would still scroll when a card gets the focus. */
+  overflow: clip;
+  background: radial-gradient(ellipse at 50% 46%, rgba(120, 88, 34, 0.32), transparent 62%), linear-gradient(#17120d, #0b0a0c 48%, #0d1218);
+}
+.pvp-table .duel-row { justify-content: center; }
+.pvp-front { min-height: calc(var(--tile-front) * 1.12); }
+.pvp-back { min-height: calc(var(--tile-back) * 1.12); }
+@media (max-width: 767px) and (orientation: portrait) {
+  .pvp-table {
+    --tile-front: min(20vw, 9.6dvh);
+    --tile-back: min(14vw, 6.4dvh);
+    --hand-w: min(24vw, 14dvh);
+    --hand-tilt: 1.4deg;
+  }
+}
+@media (max-height: 480px) {
+  .pvp-table { --tile-front: 13dvh; --tile-back: 9dvh; --hand-w: 17dvh; --hand-tilt: 1.8deg; }
+}

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Alegreya, Inter } from 'next/font/google';
+import { AccountCenter } from '@/components/account/AccountCenter';
 import { TopNav } from '@/components/TopNav';
 import { GlobalCardHoverZoom } from '@/components/ui/GlobalCardHoverZoom';
 import './globals.css';
@@ -57,6 +58,7 @@ export default function RootLayout({
         <main className="mx-auto w-full max-w-[1680px] px-2.5 py-3 sm:px-4 sm:py-4">
           {children}
         </main>
+        <AccountCenter />
         <GlobalCardHoverZoom />
       </body>
     </html>

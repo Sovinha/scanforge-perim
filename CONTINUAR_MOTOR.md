@@ -72,11 +72,23 @@ Prontos: custos com alternativa (Bitter Triumph), pagar X de vida (Toxic Deluge)
 2. **Terrenos com Hideaway, Spree, Gift e fases de combate extras.**
 3. **Cartas com regra própria:** Necropotence, Urza's Saga, The One Ring, Teferi's Protection.
 4. **Cópias com exceções que faltam:** nome próprio, habilidade entre aspas (Phantasmal Image), limite pela mana gasta (Mockingbird), carta no cemitério (Echoing Deeps).
-5. **PvP online:** habilidades ativadas, de terrenos e equipar já funcionam (`npm run test:pvp`). Faltam tripular veículo, jogar de formas alternativas da mão, usar cartas do cemitério e escolher o modo e o X de uma mágica.
+5. **PvP online:** falta fazer as perguntas no meio de um efeito (vidência, escolher carta do grimório) ao jogador certo. Hoje o jogo responde sozinho. O resto da mesa já funciona (`npm run test:pvp`).
 
 ## Como funcionam as cópias
 
 Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é de verdade. Ao tirar uma permanente do campo, use sempre `leavingCardId(perm)`, nunca `perm.cardId`. Para listar as habilidades de uma permanente, use `permanentAbilities(card, perm)`: ela inclui a que a cópia manteve.
+
+## Como funciona o PvP online
+
+- `pvpRooms.ts` (servidor) guarda as salas, aplica as jogadas e grava tudo em `.data/pvp-rooms.json`: reiniciar o site não acaba com as partidas.
+- Depois de cada jogada, `settle` anda a mesa até alguém ter uma decisão. Um jogador só é perguntado quando tem com o que responder.
+- Cada jogador recebe a mesa virada para si: ele é sempre `PLAYER`. A mão do rival e os grimórios nunca saem do servidor.
+- Cartas importadas são lidas de novo no Scryfall pelo servidor.
+
+## Conta e progresso
+
+- `cloudSync.ts` decide o que fazer quando o aparelho e a conta se encontram; `useAccount.ts` salva sozinho a cada 20 s e ao sair da página. Novo dado do jogador no navegador? Inclua a chave em `SYNC_KEYS`.
+- Contas em `.data/cloud-db.json`, progresso em `.data/saves/`. Testes: `npm run test:account`.
 
 ## Limitações conhecidas
 

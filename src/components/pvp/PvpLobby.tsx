@@ -1,0 +1,245 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { Copy, Link2, Swords, Users } from 'lucide-react';
+import { GameButton, GamePanel } from '@/components/ui/GameControls';
+import { NamePlate } from '@/components/ui/ManaPentagon';
+import { PageHero } from '@/components/ui/PageHero';
+import { getDynamicCardRecord, isBuiltInCard } from '@/engine/dynamicCards';
+import { getDeckFormatIssue, MTG_FORMATS, MTG_FORMATS_BY_ID, type MtgFormatId } from '@/engine/formats';
+import { expandMainDeckIds, expandSideboardEntries, type MatchSeriesFormat } from '@/engine/matchSeries';
+import type { PvpLobbyRoom, PvpRoomView } from '@/engine/pvpPlay';
+import { useAccount } from '@/store/useAccount';
+import { useGameStore } from '@/store/useGameStore';
+
+const NAME_KEY = 'scanforge-pvp-name-v1';
+const SERIES: Array<{ id: MatchSeriesFormat; label: string }> = [
+  { id: 'BO1', label: 'Uma partida' },
+  { id: 'BO3', label: 'Melhor de 3' },
+  { id: 'BO5', label: 'Melhor de 5' },
+];
+const seriesLabel = (id: MatchSeriesFormat) => SERIES.find((s) => s.id === id)!.label;
+const FIELD = 'h-12 w-full rounded-lg border border-white/20 bg-black/50 px-3.5 text-base text-white placeholder:text-slate-400 focus:border-[#d6a954] focus:outline-none';
+const waited = (sec: number) => (sec < 60 ? 'agora mesmo' : `há ${Math.floor(sec / 60)} min`);
+
+export function PvpLobby({
+  invite,
+  busy,
+  error,
+  onEnter,
+}: {
+  /** Room code that came in the link. */
+  invite: string;
+  busy: boolean;
+  error: string | null;
+  onEnter: (payload: Record<string, unknown>) => void;
+}) {
+  const decks = useGameStore((s) => s.decks);
+  const activeDeckId = useGameStore((s) => s.activeDeckId);
+  const { user, open: openAccount, status } = useAccount();
+  const [deckId, setDeckId] = useState<string | null>(null);
+  const deck = decks.find((d) => d.id === (deckId ?? activeDeckId)) ?? decks[0];
+  const [name, setName] = useState('');
+  const [pickedFormat, setPickedFormat] = useState<MtgFormatId | null>(null);
+  const [series, setSeries] = useState<MatchSeriesFormat>('BO1');
+  const [code, setCode] = useState(invite);
+  const [lobby, setLobby] = useState<{ rooms: PvpLobbyRoom[]; playing: number } | null>(null);
+
+  useEffect(() => setName(localStorage.getItem(NAME_KEY) ?? ''), []);
+  useEffect(() => {
+    const load = async () => {
+      if (document.visibilityState !== 'visible') return;
+      const res = await fetch('/api/pvp-room?lobby=1', { cache: 'no-store' }).catch(() => null);
+      if (res?.ok) setLobby((await res.json()) as { rooms: PvpLobbyRoom[]; playing: number });
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const issues = useMemo(() => new Map(MTG_FORMATS.map((f) => [f.id, getDeckFormatIssue(deck?.entries ?? [], f.id, deck?.commanderCardId)])), [deck]);
+  const formatId = pickedFormat ?? MTG_FORMATS.find((f) => !issues.get(f.id))?.id ?? 'STANDARD';
+  const issue = issues.get(formatId);
+
+  const enter = (payload: Record<string, unknown>) => {
+    const deckCardIds = expandMainDeckIds(deck);
+    const sideboardCardIds = expandSideboardEntries(deck?.sideboard);
+    const imported = [...new Set([...deckCardIds, ...sideboardCardIds, ...(deck?.commanderCardId ? [deck.commanderCardId] : [])])].filter((id) => id.startsWith('sf_') && !isBuiltInCard(id));
+    localStorage.setItem(NAME_KEY, name);
+    onEnter({
+      playerName: name,
+      deckCardIds,
+      sideboardCardIds,
+      commanderCardId: deck?.commanderCardId,
+      cardNames: Object.fromEntries(imported.map((id) => [id, getDynamicCardRecord(id)?.exactName])),
+      ...payload,
+    });
+  };
+  const chip = (on: boolean) => `min-h-11 flex-1 rounded-lg border px-3 text-sm font-bold ${on ? 'border-[#d6a954] bg-[#d6a954]/20 text-[#f5d58d]' : 'border-white/15 bg-black/40 text-slate-300 hover:border-white/35'}`;
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-5 pb-8">
+      <PageHero art="Lightning Bolt" title="PvP online" description="Jogue contra outras pessoas, com quem estiver no site ou com um amigo.">
+        <p className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
+          <Users className="h-4 w-4 text-[#f2cf84]" />
+          {lobby ? `${lobby.rooms.length} esperando, ${lobby.playing} ${lobby.playing === 1 ? 'partida' : 'partidas'} em andamento` : 'Procurando salas'}
+        </p>
+      </PageHero>
+
+      {error && (
+        <p role="alert" className="rounded-lg border border-rose-400/50 bg-rose-950/50 px-4 py-2.5 text-sm text-rose-100">
+          {error}
+        </p>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <GamePanel className="space-y-4 p-5">
+          <NamePlate>Você</NamePlate>
+          {user ? (
+            <p className="text-base text-slate-200">
+              Jogando como <strong className="text-white">{user.displayName}</strong>. PvP: {user.pvp.wins}V {user.pvp.losses}D
+            </p>
+          ) : (
+            <div className="space-y-1.5">
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={24} placeholder="Seu nome" aria-label="Seu nome" className={FIELD} />
+              {status !== 'LOADING' && (
+                <p className="text-sm text-slate-300">
+                  <button type="button" onClick={() => openAccount('login')} className="min-h-9 font-semibold text-[#f2cf84] hover:underline">
+                    Entre na conta
+                  </button>{' '}
+                  para suas vitórias contarem no placar.
+                </p>
+              )}
+            </div>
+          )}
+          <label className="block space-y-1.5">
+            <span className="text-sm font-semibold text-slate-200">Deck</span>
+            <select value={deck?.id} onChange={(e) => setDeckId(e.target.value)} className={FIELD}>
+              {decks.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="space-y-1.5">
+            <span className="text-sm font-semibold text-slate-200">Formato</span>
+            <div role="group" aria-label="Formato" className="flex flex-wrap gap-1.5">
+              {MTG_FORMATS.map((f) => (
+                <button key={f.id} type="button" aria-pressed={formatId === f.id} onClick={() => setPickedFormat(f.id)} className={chip(formatId === f.id)}>
+                  {f.shortLabel}
+                </button>
+              ))}
+            </div>
+            <p className={`text-sm leading-snug ${issue ? 'text-amber-200' : 'text-slate-300'}`}>
+              {issue ? (
+                <>
+                  Seu deck não vale neste formato. {issue}{' '}
+                  <Link href="/deckbuilder" className="font-semibold text-[#f2cf84] hover:text-white">
+                    Ajustar o deck
+                  </Link>
+                </>
+              ) : (
+                MTG_FORMATS_BY_ID.get(formatId)?.rulesSummary
+              )}
+            </p>
+          </div>
+        </GamePanel>
+
+        <GamePanel className="flex flex-col gap-4 p-5">
+          <NamePlate>Encontrar partida</NamePlate>
+          <div role="group" aria-label="Duração" className="grid grid-cols-3 gap-1.5">
+            {SERIES.map((s) => (
+              <button key={s.id} type="button" aria-pressed={series === s.id} onClick={() => setSeries(s.id)} className={chip(series === s.id)}>
+                {s.label}
+              </button>
+            ))}
+          </div>
+          <GameButton variant="primary" size="lg" disabled={busy || Boolean(issue)} onClick={() => enter({ action: 'quick', formatId, seriesFormat: series })} className="w-full justify-center">
+            <Swords className="h-5 w-5" /> Jogar agora
+          </GameButton>
+          <p className="text-sm text-slate-300">Você entra com quem já espera neste formato ou fica na lista até alguém chegar.</p>
+          <div className="mt-auto space-y-2.5 border-t border-white/10 pt-4">
+            <GameButton disabled={busy || Boolean(issue)} onClick={() => enter({ action: 'create', formatId, seriesFormat: series })} className="w-full justify-center">
+              <Users className="h-4 w-4" /> Criar sala para um amigo
+            </GameButton>
+            <div className="flex gap-2">
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="Código da sala"
+                aria-label="Código da sala"
+                maxLength={6}
+                autoCapitalize="characters"
+                className={`${FIELD} min-w-0 flex-1 uppercase tracking-widest placeholder:normal-case placeholder:tracking-normal`}
+              />
+              <GameButton disabled={busy || code.trim().length !== 6} onClick={() => enter({ action: 'join', code: code.trim() })}>
+                <Link2 className="h-4 w-4" /> Entrar
+              </GameButton>
+            </div>
+          </div>
+        </GamePanel>
+      </div>
+
+      <GamePanel className="p-5">
+        <NamePlate>Esperando adversário</NamePlate>
+        {!lobby || lobby.rooms.length === 0 ? (
+          <p className="mt-3 text-base text-slate-300">{lobby ? 'Ninguém esperando agora. Toque em Jogar agora e seja o primeiro da lista.' : 'Procurando salas.'}</p>
+        ) : (
+          <ul className="mt-2 divide-y divide-white/10">
+            {lobby.rooms.map((r) => {
+              const blocked = issues.get(r.formatId);
+              return (
+                <li key={r.code} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                  <div className="min-w-0 flex-1 basis-48">
+                    <p className="truncate font-display text-lg font-bold text-white">
+                      {r.hostName}
+                      <span className="ml-2 font-sans text-sm font-normal text-slate-300">{r.hostRecord ? `${r.hostRecord.wins}V ${r.hostRecord.losses}D` : 'visitante'}</span>
+                    </p>
+                    <p className="text-sm text-slate-300">
+                      {r.formatLabel}, {seriesLabel(r.seriesFormat).toLowerCase()}, {waited(r.waitingSec)}
+                    </p>
+                    {blocked && <p className="text-sm text-amber-200">Seu deck não vale neste formato.</p>}
+                  </div>
+                  <GameButton disabled={busy || Boolean(blocked)} onClick={() => enter({ action: 'join', code: r.code })}>
+                    <Swords className="h-4 w-4" /> Jogar
+                  </GameButton>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </GamePanel>
+    </div>
+  );
+}
+
+export function PvpWaitingRoom({ room, onLeave }: { room: PvpRoomView; onLeave: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const link = `${window.location.origin}/pvp?room=${room.code}`;
+  return (
+    <div className="mx-auto max-w-xl px-4 py-8">
+      <GamePanel className="space-y-5 p-6 text-center">
+        <h1 className="font-display text-3xl font-extrabold text-[#fbeecb]">{room.isPublic ? 'Procurando adversário' : 'Esperando seu amigo'}</h1>
+        <p className="text-base text-slate-200">
+          {room.isPublic
+            ? 'Você está na lista de quem espera. A partida começa sozinha quando alguém entrar, com um aviso sonoro.'
+            : 'Mande o link. A partida começa sozinha quando ele entrar, com um aviso sonoro.'}
+        </p>
+        <p className="text-sm text-slate-300">
+          {room.formatLabel}, {seriesLabel(room.seriesFormat).toLowerCase()}
+        </p>
+        <p className="rounded-xl border border-[#d6a954]/50 bg-black/60 py-4 font-mono text-3xl font-black tracking-[0.3em] text-[#f5d58d]">{room.code}</p>
+        <div className="flex flex-wrap justify-center gap-3">
+          <GameButton variant="primary" onClick={() => void navigator.clipboard?.writeText(link).then(() => setCopied(true))}>
+            <Copy className="h-4 w-4" /> {copied ? 'Link copiado' : 'Copiar link'}
+          </GameButton>
+          <GameButton variant="ghost" onClick={onLeave}>
+            Cancelar
+          </GameButton>
+        </div>
+      </GamePanel>
+    </div>
+  );
+}
