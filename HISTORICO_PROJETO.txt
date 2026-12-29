@@ -335,4 +335,6 @@ npm run build        # Gera o build otimizado de produção
 - Magicas, habilidades ativadas, desencadeadas e continuas, planeswalkers, Sagas, Classes, Auras, emblemas e fichas com habilidade propria executados pelo texto oficial.
 - 995 das 1.200 cartas mais jogadas lidas por inteiro; o que nao e entendido nao e executado pela metade.
 - Novos: test:realcards (61 testes com cartas reais) e scripts audit-coverage, audit-abilities, read-card e fuzz-duels.
+- Depois: custos a escolha (Bitter Triumph), pagar X de vida (Toxic Deluge), cartas que viram copia (Clone, Thespian's Stage) e ciclo Enduring. 1.006 das 1.200 lidas, 84 testes com cartas reais.
+- Mesa: clicar num terreno com habilidade (Mutavault, Ghost Quarter) agora pergunta o que fazer; habilidade ativada aceita alvo do proprio lado; terreno animado fica junto das criaturas.
 - O que falta e como continuar: CONTINUAR_MOTOR.md

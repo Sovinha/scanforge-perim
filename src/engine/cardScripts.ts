@@ -11,6 +11,8 @@ import {
   parseAbilityCost,
   parseAbilityScript,
   parseCardFilter,
+  parseCastCost,
+  parseCopyChanges,
   parseModes,
   parsePermFilter,
   readAmount,
@@ -19,6 +21,7 @@ import {
   type AbilityCost,
   type AbilityScript,
   type CardFilter,
+  type CopyChanges,
   type PermFilter,
   type ScriptAmount,
   type ScriptCondition,
@@ -98,6 +101,8 @@ export interface CardScripts {
   emblems: CardEmblem[];
   /** "As this enters, choose a creature type." */
   choosesType?: boolean;
+  /** "You may have ~ enter as a copy of any creature on the battlefield". */
+  entersAsCopy?: { filter: PermFilter; as: CopyChanges };
   /** "This enters tapped." */
   entersTapped?: boolean;
   /** Loyalty abilities, by their place on the card; null = not understood. */
@@ -110,6 +115,8 @@ export interface CardScripts {
   flashFor: CardFilter[];
   /** "As an additional cost to cast this spell, ...": charged with the mana. */
   castCost?: AbilityCost;
+  /** The same when it says "discard a card or pay 3 life": one of these, chosen while casting. */
+  castCostOptions?: AbilityCost[];
   /** The optional kicker cost. */
   kicker?: AbilityCost;
   /** Text for the older readers: the lines nothing above took care of. */
@@ -354,11 +361,14 @@ export const isKeywordLine = (line: string): boolean => {
 
 const RAW_TRIGGER = /^(?:[^."]{2,40} — )?((?:when|whenever|at) .+)$/is;
 
+const BACK_AS_ENCHANTMENT = /if it was a creature, return it to the battlefield under its owner's control\. it's an enchantment\.?$/i;
+
 /** One line "When/Whenever/At ..., [if ...,] effect". */
 export function parseTriggerLine(raw: string, id: string, hasX = false): CardTrigger | null {
   const m = raw.trim().match(RAW_TRIGGER);
   if (!m) return null;
-  let text = m[1];
+  // Two sentences that only make sense together; the return itself checks what it was.
+  let text = m[1].replace(BACK_AS_ENCHANTMENT, 'return ~ as an enchantment');
   let limit: CardTrigger['limit'];
   text = text
     .replace(/ ?(?:this ability triggers only once each turn|do this only once each turn)\.?/i, () => {
@@ -443,7 +453,7 @@ function readSpell(lines: string[], hasX: boolean): ScriptMode[] | null {
   const opts = { isSpell: true, hasX };
   const body = lines.filter((l) => !isKeywordLine(l) && !SPELL_ASIDE.test(l) && !RAW_TRIGGER.test(l));
   // A cost the table doesn't charge would make the spell too cheap.
-  if (lines.some((l) => (/^as an additional cost/i.test(l) && !parseAbilityCost(l.match(EXTRA_COST)?.[1] ?? '?')) || /^cast this spell only/i.test(l)) || body.length === 0) return null;
+  if (lines.some((l) => (/^as an additional cost/i.test(l) && !parseCastCost(l.match(EXTRA_COST)?.[1] ?? '?')) || /^cast this spell only/i.test(l)) || body.length === 0) return null;
   const at = body.findIndex((l) => /^choose (?!a creature type\. )/i.test(l));
   if (at < 0) {
     const text = body.join(' ');
@@ -522,8 +532,9 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   const keep: string[] = [];
   for (const line of lines) {
     const extra = line.match(EXTRA_COST);
-    const cost = extra && parseAbilityCost(extra[1]);
-    if (cost) out.castCost = cost;
+    const costs = extra && parseCastCost(extra[1]);
+    if (costs && costs.length > 1) out.castCostOptions = costs;
+    else if (costs) out.castCost = costs[0];
     const kick = line.match(/^kicker(?: |—)(.+?)\.?$/i);
     const kicker = kick && parseAbilityCost(kick[1]);
     if (kicker) out.kicker = kicker;
@@ -536,7 +547,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     out.statics.push(...found.map((s) => (extra ? { ...s, condition: s.condition ? { is: 'ALL' as const, of: [extra, s.condition] } : extra } : s)));
     return true;
   };
-  if (isSpell) out.spell = readSpell(lines.flatMap((l) => l.split('\n')).filter(Boolean), /\{X\}/i.test(card.manaCost));
+  if (isSpell) out.spell = readSpell(lines.flatMap((l) => l.split('\n')).filter(Boolean), /\{X\}/i.test(card.manaCost) || Boolean(out.castCost?.lifeX));
 
   /** Class cards: what is printed below "Level N" works only from that level on. */
   let level = 1;
@@ -600,6 +611,16 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       out.entersWith.push(enters);
       return done();
     }
+    const twin =
+      line.match(/^you may have ~ enter(?: the battlefield)?(?: tapped)? as a copy of (?:any|an?) (.+?)( until end of turn)?(?:, except (.+?))?\.?$/i) ??
+      line.match(/^as ~ enters(?: the battlefield)?, you may have it become a copy of (?:any|an?) (.+?)( until end of turn)?(?:, except (.+?))?\.?$/i);
+    if (twin) {
+      const filter = parsePermFilter(twin[1].replace(/ on the battlefield$/i, ''));
+      const as = parseCopyChanges(twin[3]);
+      if (filter && as) out.entersAsCopy = { filter: { ...filter, other: true }, as: { ...as, ...(twin[2] ? { until: 'TURN' as const } : {}), ...(/enter(?: the battlefield)? tapped as/i.test(line) ? { tapped: true } : {}) } };
+      else out.unread.push(line);
+      return done();
+    }
     const flash = line.match(/^you may cast (.*?)spells as though they had flash\.?$/i);
     const quick = flash && parseCardFilter(flash[1].trim());
     if (quick) {
@@ -636,5 +657,5 @@ export const hasSpellScript = (card: CardDef): boolean => getCardScripts(card).s
 export function getUnscriptedText(card: CardDef, full: string): string {
   if (!getDynamicCardRecord(card.id)) return full;
   const scripts = getCardScripts(card);
-  return scripts.triggers.length + scripts.entersWith.length > 0 || scripts.entersTapped ? scripts.rest : full;
+  return scripts.triggers.length + scripts.entersWith.length > 0 || scripts.entersTapped || scripts.entersAsCopy ? scripts.rest : full;
 }

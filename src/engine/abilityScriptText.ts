@@ -361,6 +361,8 @@ export function describeCost(cost: AbilityCost): string {
       ? `exilar do seu cemitério ${cost.exileFromGraveyard.count} ${cardText(cost.exileFromGraveyard.filter, cost.exileFromGraveyard.count > 1)}`
       : '',
     cost.mill ? `triturar ${cards(String(cost.mill))}` : '',
+    cost.lifeX ? 'pagar X de vida' : '',
+    cost.show ? `mostrar ${cardText(cost.show.hand, false)} da sua mão${cost.show.board ? ' ou do seu campo' : ''}` : '',
   ]
     .filter(Boolean)
     .map((part, i) => (i === 0 ? part[0].toUpperCase() + part.slice(1) : part))
@@ -561,7 +563,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return [title, `${op.who && op.who !== 'YOU' ? `${who(op.who, script)} ` : ''}${from} ${count} ${cardText(op.filter, count !== 'uma')}, que vai ${to}${tail}`];
     }
     case 'RETURN_SELF':
-      return ['Voltar', `esta carta volta do cemitério para ${op.to === 'HAND' ? 'a mão do dono' : 'o campo'}${op.counters ? ` com ${op.counters} marcador(es) +1/+1` : ''}`];
+      return ['Voltar', `esta carta volta do cemitério para ${op.to === 'HAND' ? 'a mão do dono' : op.to === 'ENCHANTMENT' ? 'o campo como encantamento' : 'o campo'}${op.counters ? ` com ${op.counters} marcador(es) +1/+1` : ''}`];
     case 'EXILE_GRAVEYARD':
       return ['Exilar cemitério', `exila o cemitério: ${who(op.who, script)}`];
     case 'EXILE_TOP': {
@@ -603,6 +605,10 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Terreno extra', 'você pode baixar mais um terreno neste turno'];
     case 'FOG':
       return ['Prevenir combate', 'previne todo o dano de combate neste turno'];
+    case 'ENTER_COPY':
+      return ['Entrar como cópia', 'entra como cópia de uma permanente do campo'];
+    case 'BECOME_COPY':
+      return ['Virar cópia', `${on(op.who)} vira uma cópia ${'yard' in op.of ? `de ${cardText(op.of.yard, false)} do seu cemitério` : `de ${on(op.of)}`.replace(/^de o /, 'do ').replace(/^de a /, 'da ')}${op.as.until ? ' até o fim do turno' : ''}${op.as.keeps ? ', mas mantém esta habilidade' : ''}`];
     case 'FLIP_FACE':
       return ['Transformar', `transforma ${on(op.on)}`];
     case 'RETURN_TRANSFORMED':

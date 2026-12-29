@@ -128,6 +128,23 @@ function registerBack(rec: DynamicMtgCardRecord, back: CardBack): void {
   setDynamicScryfallImage(card.id, back.name, { small: back.imageSmall, normal: back.imageNormal, artCrop: back.imageArtCrop });
 }
 
+/** The Enduring cycle comes back from the graveyard as an enchantment that isn't a creature: kept as its other side. */
+function enchantmentSide(rec: DynamicMtgCardRecord): CardBack | undefined {
+  const RETURNS = /^.*if it was a creature, return it to the battlefield under its owner's control\. It's an enchantment\..*\n?/im;
+  if (!RETURNS.test(rec.oracleText ?? '')) return undefined;
+  return {
+    name: rec.card.name,
+    typeLine: 'Enchantment',
+    oracleText: rec.oracleText.replace(RETURNS, '').trim(),
+    type: 'ENCHANTMENT',
+    colors: rec.card.colors,
+    keywords: rec.card.keywords,
+    imageSmall: rec.imageSmall,
+    imageNormal: rec.imageNormal,
+    imageArtCrop: rec.imageArtCrop,
+  };
+}
+
 const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
 /** Real cards that ship with the site, so every format has enough of its own. */
 const BUILT_IN = standardCardsJson as unknown as DynamicMtgCardRecord[];
@@ -220,7 +237,8 @@ export function registerDynamicCards(
       aliases: mergedAliases,
       ...((rec.back ?? prev?.back) ? { back: rec.back ?? prev?.back } : {}),
     };
-    if (mergedRec.back) registerBack(mergedRec, mergedRec.back);
+    const back = mergedRec.back ?? enchantmentSide(mergedRec);
+    if (back) registerBack(mergedRec, back);
     dynamicById.set(rec.card.id, mergedRec);
     indexAliases(mergedRec);
 

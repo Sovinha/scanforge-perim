@@ -6,6 +6,7 @@ import {
   parseCardActivatedAbilities,
   getZoneAbilities,
   type ParsedActivatedAbility,
+  permanentAbilities,
 } from './activatedAbilities';
 import {
   getPermanentSubtype,
@@ -90,6 +91,7 @@ import {
   getSpellModeChoices,
   getSpellScript,
   castCostBlock,
+  paysLifeX,
   getSpellTargets,
   arenaActivateZoneAbility,
   withX,
@@ -401,6 +403,8 @@ function chooseAiSpellTarget(
 interface ScriptCast {
   target?: ArenaTarget;
   modeIndex?: number;
+  /** Set for "pay X life". */
+  xValue?: number;
   gain: number;
 }
 
@@ -424,11 +428,12 @@ function chooseScriptCast(state: ArenaDuelState, seatId: SeatId, handId: string)
             .slice(0, 4)
             .map(({ t }) => t)
         : [undefined];
-    for (const target of targets) {
-      const used = arenaPushSpellToStackSmart(state, seatId, handId, target, modeIndex);
+    const xs = paysLifeX(card) ? [1, 2, 3, 4, 5, 6, 7].filter((x) => x < state.seats[seatId].life - 2) : [undefined];
+    for (const [target, xValue] of targets.flatMap((t) => xs.map((x) => [t, x] as const))) {
+      const used = arenaPushSpellToStackSmart(state, seatId, handId, target, modeIndex, xValue);
       if (used.stack.length <= state.stack.length) continue;
       const gain = scorePosition(arenaResolveWholeStack(used), seatId) - base;
-      if (gain > (best?.gain ?? 0.2)) best = { target, modeIndex, gain };
+      if (gain > (best?.gain ?? 0.2)) best = { target, modeIndex, xValue, gain };
     }
   });
   return best;
@@ -783,7 +788,7 @@ export function arenaExecuteSingleAiStep(
             kick && !getHandPlayBlock(working, seatId, castable, kick)
               ? arenaUseHandPlaySmart(working, seatId, castable, kick, plan ? chosenTarget : undefined, plan?.modeIndex)
               : working;
-          const updated = kicked !== working && kicked.stack.length > working.stack.length ? kicked : arenaPushSpellToStackSmart(working, seatId, castable, chosenTarget, plan?.modeIndex);
+          const updated = kicked !== working && kicked.stack.length > working.stack.length ? kicked : arenaPushSpellToStackSmart(working, seatId, castable, chosenTarget, plan?.modeIndex, plan?.xValue);
           if (updated !== working) {
             return {
               nextState: updated,
@@ -892,7 +897,7 @@ export function arenaExecuteSingleAiStep(
       for (const perm of seat.battlefield) {
         const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
         if (!card || card.type === 'LAND' || perm.isToken) continue;
-        for (const ab of parseCardActivatedAbilities(card)) {
+        for (const ab of permanentAbilities(card, perm)) {
           if (ab.requiresSacrificeSelf || ab.effectKind === 'GAIN_KEYWORD_SELF') continue;
           // Strength for the turn is only worth buying for a creature about to attack.
           if (ab.effectKind === 'PUMP_SELF' && (!arenaCanAttack(perm, state) || perm.tempPowerMod >= 5)) continue;
@@ -1952,6 +1957,12 @@ export function arenaPushSpellToStackSmart(
   if (!canCastSpellAtTarget(state, seatId, card, target, chosenModeIndex)) {
     return state;
   }
+  // Only paying more mana is left: that is a play of its own.
+  const options = getHandPlays(state, seatId, cardInstanceId).filter((p) => p.kind === 'COST');
+  if (options.length > 0 && options.every((p) => p.castCost!.mana || castCostBlock(state, seatId, card, p.castCost))) {
+    const play = options.find((p) => p.castCost!.mana && !getHandPlayBlock(state, seatId, cardInstanceId, p));
+    return play ? arenaUseHandPlaySmart(state, seatId, cardInstanceId, play, target, chosenModeIndex, xValue) : state;
+  }
   if (HAS_X.test(card.manaCost) && xValue !== undefined) {
     const costCard = { ...card, manaCost: withX(card.manaCost, xValue) };
     if (!canPayWardToo(state, seatId, costCard, target)) return state;
@@ -1981,7 +1992,7 @@ export function arenaPushSpellToStackSmart(
   for (const step of plan.tapChoices) {
     next = arenaTapMana(next, seatId, step.permId, step.color, step.filter);
   }
-  return arenaPushSpellToStack(next, seatId, cardInstanceId, target, chosenModeIndex);
+  return arenaPushSpellToStack(next, seatId, cardInstanceId, target, chosenModeIndex, xValue);
 }
 
 /** Taps what `card` needs and runs `cast`; a refused cast must not leave the lands tapped. */
@@ -2023,8 +2034,8 @@ export function getHandPlayBlock(
   if (!anytime && state.stack.length > 0) return 'Espere a pilha resolver.';
   if (play.kind !== 'CYCLING') {
     if (!getSpellScript(card) && isPureCounterspell(card) && !findCounterTarget(state, seatId, card)) return 'Precisa de uma mágica do rival para anular.';
-    if (play.kind === 'KICKER') {
-      const blocked = castCostBlock(state, seatId, card, getCardScripts(card).kicker);
+    if (play.kind === 'KICKER' || play.kind === 'COST') {
+      const blocked = castCostBlock(state, seatId, card, play.castCost ?? getCardScripts(card).kicker);
       if (blocked) return blocked;
     }
     if (!canCastSpellAtTarget(state, seatId, card)) return 'Não há alvo válido agora.';
@@ -2339,7 +2350,7 @@ export function playerHasAbilityResponse(state: ArenaDuelState): boolean {
   for (const perm of seat.battlefield) {
     const card = getArenaPermanentCardDef(perm);
     if (!card || card.type === 'LAND' || perm.isToken) continue;
-    for (const ab of parseCardActivatedAbilities(card)) {
+    for (const ab of permanentAbilities(card, perm)) {
       if (!canActivateAbilityNow(state, 'PLAYER', perm.instanceId, ab)) continue;
       if (ab.targetMode !== 'NONE') {
         const reaches = getEnemySeatIds(state, 'PLAYER').some(
@@ -2460,7 +2471,7 @@ export function arenaAiRespondToStack(state: ArenaDuelState): ArenaDuelState {
     for (const perm of seat.battlefield) {
       const c = getArenaPermanentCardDef(perm);
       if (!c || c.type === 'LAND' || perm.isToken) continue;
-      for (const ab of parseCardActivatedAbilities(c)) {
+      for (const ab of permanentAbilities(c, perm)) {
         plays.push({
           name: c.name,
           play: (s, target) =>
@@ -2589,7 +2600,7 @@ export function canActivateAbilityNow(
   if (!perm) return false;
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
   if (!card) return false;
-  const parsed = parseCardActivatedAbilities(card).find((a) => a.id === ability.id);
+  const parsed = permanentAbilities(card, perm).find((a) => a.id === ability.id);
   if (!parsed) return false;
   return arenaCanAffordActivatedAbility(state, seatId, perm, parsed);
 }
@@ -2823,7 +2834,7 @@ export function arenaAutoActivatePlayerAbilities(
   for (const perm of seat.battlefield) {
     const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
     if (!card || card.type === 'LAND' || perm.isToken) continue;
-    for (const ab of parseCardActivatedAbilities(card)) {
+    for (const ab of permanentAbilities(card, perm)) {
       if (ab.targetMode !== 'NONE') continue;
       if (ab.requiresSacrificeSelf) continue;
       const freeGain =

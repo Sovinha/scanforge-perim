@@ -582,6 +582,195 @@ const tests: Array<[string, () => void]> = [
     assert.equal(kiki.length, 1);
     assert.equal(size(s, kiki[0].instanceId), '2/2');
   }],
+  // ---- Custos com escolha ----
+  ['Bitter Triumph: descartar uma carta ou pagar 3 de vida, à escolha', () => {
+    for (const [pick, life, hand] of [[/descart/i, 20, 0], [/vida/i, 17, 1]] as const) {
+      let s = table({ hand: inHand('Bitter Triumph', 'Opt') }, { battlefield: [on('bear', 'Grizzly Bears', 'AI_1')] });
+      const plays = duel.getHandPlays(s, 'PLAYER', s.seats.PLAYER.hand[0]).filter((p) => p.kind === 'COST');
+      assert.equal(plays.length, 2);
+      const play = plays.find((p) => pick.test(p.label));
+      assert.ok(play, plays.map((p) => p.label).join(' | '));
+      s = resolve(duel.arenaUseHandPlay(s, 'PLAYER', s.seats.PLAYER.hand[0], play, at('AI_1', 'bear')));
+      assert.equal(get(s, 'bear'), undefined);
+      assert.equal(s.seats.PLAYER.life, life);
+      assert.equal(s.seats.PLAYER.hand.length, hand);
+    }
+  }],
+  ['Demand Answers sem artefato nem carta para descartar não é conjurada', () => {
+    const s = table({ hand: inHand('Demand Answers') });
+    assert.equal(duel.arenaPushSpellToStack(s, 'PLAYER', s.seats.PLAYER.hand[0]).stack.length, 0);
+    const ok = resolve(cast(table({ hand: inHand('Demand Answers'), battlefield: [on('ring', 'Sol Ring')] }), 'PLAYER', 'Demand Answers'));
+    assert.equal(get(ok, 'ring'), undefined);
+    assert.equal(ok.seats.PLAYER.hand.length, 2);
+  }],
+  ['Eaten Alive sem criatura sua cobra {3}{B} a mais', () => {
+    let s = table({ hand: inHand('Eaten Alive'), manaPool: { ...NO_MANA, B: 6 } }, { battlefield: [on('bear', 'Grizzly Bears', 'AI_1')] });
+    s = resolve(auto.arenaPushSpellToStackSmart(s, 'PLAYER', s.seats.PLAYER.hand[0], at('AI_1', 'bear')));
+    assert.equal(get(s, 'bear'), undefined);
+    assert.equal(s.seats.PLAYER.manaPool.B, 1);
+  }],
+  ['Silvergill Adept: revelar um Tritão é grátis; sem ele, {3}', () => {
+    const cost = (hand: string[]) => {
+      let s = table({ hand: inHand(...hand), manaPool: { ...NO_MANA, U: 9 } });
+      s = auto.arenaPushSpellToStackSmart(s, 'PLAYER', s.seats.PLAYER.hand[0]);
+      return s.stack.length === 0 ? null : 9 - s.seats.PLAYER.manaPool.U;
+    };
+    assert.equal(cost(['Silvergill Adept', 'Lord of Atlantis']), 2);
+    assert.equal(cost(['Silvergill Adept', 'Opt']), 5);
+  }],
+  ['Dusk Mangler oferece os custos que dá para pagar', () => {
+    const s = table({ hand: inHand('Dusk Mangler', 'Opt'), battlefield: [on('bear', 'Grizzly Bears')] });
+    assert.equal(duel.getHandPlays(s, 'PLAYER', s.seats.PLAYER.hand[0]).filter((p) => p.kind === 'COST').length, 3);
+  }],
+  ['Toxic Deluge: X é a vida paga, e encolhe todas as criaturas', () => {
+    let s = table({ hand: inHand('Toxic Deluge'), battlefield: [on('bear', 'Grizzly Bears')] }, { battlefield: [on('angel', 'Serra Angel', 'AI_1')] });
+    s = resolve(cast(s, 'PLAYER', 'Toxic Deluge', { x: 3 }));
+    assert.equal(s.seats.PLAYER.life, 17);
+    assert.equal(get(s, 'bear'), undefined);
+    assert.equal(size(s, 'angel'), '1/1');
+  }],
+  ['Opt num duelo sem ninguém para responder não fica à espera', () => {
+    const s = resolve({ ...cast(table({ hand: inHand('Opt') }), 'PLAYER', 'Opt'), unattended: true });
+    assert.equal(s.pendingScry ?? null, null);
+    assert.equal(s.seats.PLAYER.hand.length, 1);
+  }],
+  // ---- Ciclo Enduring ----
+  ['Enduring Innocence volta como encantamento que não é criatura, e da segunda vez fica no cemitério', () => {
+    let s = table({ battlefield: [on('inn', 'Enduring Innocence')] });
+    const kill = (from: ArenaDuelState, key: string) => {
+      const armed = { ...from, seats: { ...from.seats, PLAYER: { ...from.seats.PLAYER, manaPool: LOTS, hand: inHand('Murder') } } };
+      return resolve(cast(armed, 'PLAYER', 'Murder', { target: at('PLAYER', key) }));
+    };
+    s = kill(s, 'inn');
+    const [back] = s.seats.PLAYER.battlefield;
+    assert.ok(back, 'voltou');
+    assert.equal(duel.isPermanentCurrentlyCreature(s, back), false);
+    assert.equal(duel.getArenaPermanentCardDef(back)?.type, 'ENCHANTMENT');
+    s = JSON.parse(JSON.stringify(s)) as ArenaDuelState;
+    s = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, manaPool: LOTS, hand: inHand('Disenchant') } } };
+    s = resolve(cast(s, 'PLAYER', 'Disenchant', { target: at('PLAYER', back.instanceId) }));
+    assert.equal(s.seats.PLAYER.battlefield.length, 0);
+    assert.ok(s.seats.PLAYER.graveyard.includes(id('Enduring Innocence')), 'no cemitério, com a face normal');
+  }],
+  ['Enduring Innocence como encantamento continua comprando carta com criaturas pequenas', () => {
+    let s = table({ hand: inHand('Murder'), battlefield: [on('inn', 'Enduring Innocence')] });
+    s = resolve(cast(s, 'PLAYER', 'Murder', { target: at('PLAYER', 'inn') }));
+    s = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, manaPool: LOTS, hand: inHand('Grizzly Bears') } } };
+    s = resolve(cast(s, 'PLAYER', 'Grizzly Bears'));
+    assert.equal(s.seats.PLAYER.hand.length, 1);
+  }],
+  // ---- Cópias ----
+  ['Clone copia a criatura escolhida, com o gatilho dela, e volta a ser Clone no cemitério', () => {
+    let s = table({ hand: inHand('Clone') }, { battlefield: [on('kavu', 'Flametongue Kavu', 'AI_1'), on('bear', 'Grizzly Bears', 'AI_1')] });
+    s = resolve(cast(s, 'PLAYER', 'Clone'), [0, at('AI_1', 'bear')]);
+    const [copy] = field(s, 'PLAYER', 'Flametongue Kavu');
+    assert.ok(copy, 'virou o Kavu');
+    assert.equal(size(s, copy.instanceId), '4/2');
+    assert.ok(copy.summoningSickness);
+    assert.equal(get(s, 'bear'), undefined, 'o gatilho do Kavu copiado matou o urso');
+    s = duel.runStateBasedActions(duel.destroyPermanent(s, 'PLAYER', copy.instanceId, 'teste'));
+    assert.deepEqual(s.seats.PLAYER.graveyard, [id('Clone')]);
+  }],
+  ['Clone que não copia nada é 0/0 e morre', () => {
+    let s = table({ hand: inHand('Clone') }, { battlefield: [on('bear', 'Grizzly Bears', 'AI_1')] });
+    s = resolve(cast(s, 'PLAYER', 'Clone'), [1]);
+    assert.equal(s.seats.PLAYER.battlefield.length, 0);
+    assert.deepEqual(s.seats.PLAYER.graveyard, [id('Clone')]);
+  }],
+  ['Clone espera a sua escolha sem morrer, também num duelo salvo', () => {
+    let s = table({ hand: inHand('Clone') }, { battlefield: [on('bear', 'Grizzly Bears', 'AI_1')] });
+    s = duel.runStateBasedActions(duel.arenaResolveTopOfStack(cast(s, 'PLAYER', 'Clone')));
+    assert.equal(s.pendingHandReveal?.options?.length, 2);
+    s = resolve(JSON.parse(JSON.stringify(s)) as ArenaDuelState, [0]);
+    assert.equal(field(s, 'PLAYER', 'Grizzly Bears').length, 1);
+  }],
+  ['Clone do rival escolhe sozinho a melhor criatura', () => {
+    let s = table({ battlefield: [on('dragon', 'Shivan Dragon'), on('bear', 'Grizzly Bears')] }, { hand: inHand('Clone') }, { activeSeatId: 'AI_1' });
+    s = resolve(cast(s, 'AI_1', 'Clone'));
+    assert.equal(field(s, 'AI_1', 'Shivan Dragon').length, 1);
+  }],
+  ['Regra das lendas: Clone de uma lenda sua manda uma ao cemitério, como a carta que é', () => {
+    let s = table({ hand: inHand('Clone'), battlefield: [on('hound', 'Isamaru, Hound of Konda')] });
+    s = resolve(cast(s, 'PLAYER', 'Clone'), [0]);
+    assert.equal(field(s, 'PLAYER', 'Isamaru, Hound of Konda').length, 1);
+    assert.equal(s.seats.PLAYER.graveyard.length, 1);
+  }],
+  ['Spark Double não é lendário e entra com o marcador a mais', () => {
+    let s = table({ hand: inHand('Spark Double'), battlefield: [on('hound', 'Isamaru, Hound of Konda')] });
+    s = resolve(cast(s, 'PLAYER', 'Spark Double'), [0]);
+    const both = field(s, 'PLAYER', 'Isamaru, Hound of Konda');
+    assert.equal(both.length, 2);
+    assert.equal(size(s, both[1].instanceId), '3/3');
+  }],
+  ['Spark Double de planeswalker: lealdade inicial mais um', () => {
+    let s = table({ hand: inHand('Spark Double'), battlefield: [on('pw', 'Chandra, Torch of Defiance', 'PLAYER', { counters: { ...duel.emptyCounters(), loyalty: 2 } })] });
+    s = resolve(cast(s, 'PLAYER', 'Spark Double'), [0]);
+    const [, copy] = field(s, 'PLAYER', 'Chandra, Torch of Defiance');
+    assert.equal(copy.counters.loyalty, 5);
+  }],
+  ['Phyrexian Metamorph copiando uma criatura também é artefato', () => {
+    let s = table({ hand: inHand('Phyrexian Metamorph', 'Demand Answers') }, { battlefield: [on('bear', 'Grizzly Bears', 'AI_1')] });
+    s = resolve(cast(s, 'PLAYER', 'Phyrexian Metamorph'), [0]);
+    assert.equal(field(s, 'PLAYER', 'Grizzly Bears').length, 1);
+    s = resolve(cast(s, 'PLAYER', 'Demand Answers'));
+    assert.deepEqual(s.seats.PLAYER.graveyard.map((c) => c.split('#')[0]).sort(), [id('Demand Answers'), id('Phyrexian Metamorph')].sort(), 'foi sacrificado como artefato');
+  }],
+  ['Cursed Mirror é a criatura até o fim do turno, com ímpeto', () => {
+    let s = table({ hand: inHand('Cursed Mirror') }, { battlefield: [on('dragon', 'Shivan Dragon', 'AI_1')] });
+    s = resolve(cast(s, 'PLAYER', 'Cursed Mirror'), [0]);
+    const [copy] = field(s, 'PLAYER', 'Shivan Dragon');
+    assert.ok(copy && !copy.summoningSickness);
+    assert.ok(duel.arenaHasKeyword(copy, 'haste'));
+    s = resolve(duel.arenaPassTurn(s));
+    assert.equal(get(s, copy.instanceId)?.cardId, id('Cursed Mirror'));
+    assert.ok(!duel.arenaHasKeyword(get(s, copy.instanceId)!, 'haste'));
+  }],
+  ["Thespian's Stage vira o terreno e pode virar outro depois", () => {
+    let s = table({ battlefield: [on('stage', "Thespian's Stage"), perm('isl', 'island', 'PLAYER')] }, { battlefield: [on('ash', 'Ash Barrens', 'AI_1')] });
+    const [ab] = parseCardActivatedAbilities(card("Thespian's Stage"));
+    s = resolve(duel.arenaActivateCardAbility(s, 'PLAYER', 'stage', ab.id, at('PLAYER', 'isl')));
+    assert.equal(get(s, 'stage')?.cardId, 'island');
+    assert.ok(get(s, 'stage')?.tapped);
+    s = JSON.parse(JSON.stringify({ ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, manaPool: LOTS, battlefield: s.seats.PLAYER.battlefield.map((p) => ({ ...p, tapped: false })) } } })) as ArenaDuelState;
+    s = resolve(duel.arenaActivateCardAbility(s, 'PLAYER', 'stage', ab.id, at('AI_1', 'ash')));
+    assert.equal(get(s, 'stage')?.cardId, id('Ash Barrens'));
+    s = duel.destroyPermanent(s, 'PLAYER', 'stage', 'teste');
+    assert.deepEqual(s.seats.PLAYER.graveyard, [id("Thespian's Stage")]);
+  }],
+  ['The Mycosynth Gardens só copia artefato seu de valor X', () => {
+    const s = table({ battlefield: [on('gar', 'The Mycosynth Gardens'), on('ring', 'Sol Ring')] });
+    const [ab] = parseCardActivatedAbilities(card('The Mycosynth Gardens'));
+    const use = (x: number) => resolve(duel.arenaActivateCardAbility(s, 'PLAYER', 'gar', ab.id, at('PLAYER', 'ring'), x));
+    assert.equal(get(use(1), 'gar')?.cardId, id('Sol Ring'));
+    assert.equal(get(use(2), 'gar')?.cardId, id('The Mycosynth Gardens'));
+  }],
+  ['Shifting Woodland com delírio vira a permanente do cemitério até o fim do turno', () => {
+    const yard = ['Shivan Dragon', 'Sol Ring', 'Opt', 'Ash Barrens'].map(id);
+    let s = table({ battlefield: [on('wood', 'Shifting Woodland')], graveyard: yard });
+    const [ab] = parseCardActivatedAbilities(card('Shifting Woodland'));
+    s = resolve(duel.arenaActivateCardAbility(s, 'PLAYER', 'wood', ab.id), [0]);
+    assert.equal(size(s, 'wood'), '5/5');
+    assert.equal(s.seats.PLAYER.graveyard.length, 4);
+    s = resolve(duel.arenaPassTurn(s));
+    assert.equal(get(s, 'wood')?.cardId, id('Shifting Woodland'));
+    const few = table({ battlefield: [on('wood', 'Shifting Woodland')], graveyard: yard.slice(1) });
+    assert.equal(duel.arenaActivateCardAbility(few, 'PLAYER', 'wood', ab.id).stack.length, 0, 'sem delírio, não ativa');
+  }],
+  ['Mirage Mirror copia até o fim do turno e a destruição a devolve ao que era', () => {
+    let s = table({ battlefield: [on('mir', 'Mirage Mirror')] }, { battlefield: [on('dragon', 'Shivan Dragon', 'AI_1')] });
+    const [ab] = parseCardActivatedAbilities(card('Mirage Mirror'));
+    s = resolve(duel.arenaActivateCardAbility(s, 'PLAYER', 'mir', ab.id, at('AI_1', 'dragon')));
+    assert.equal(size(s, 'mir'), '5/5');
+    assert.deepEqual(duel.destroyPermanent(s, 'PLAYER', 'mir', 'teste').seats.PLAYER.graveyard, [id('Mirage Mirror')]);
+    s = resolve(duel.arenaPassTurn(s));
+    assert.equal(get(s, 'mir')?.cardId, id('Mirage Mirror'));
+  }],
+  ['Vesuva entra virada como cópia de um terreno', () => {
+    let s = table({ hand: inHand('Vesuva') }, { battlefield: [on('ash', 'Ash Barrens', 'AI_1')] });
+    s = resolve(duel.arenaPlayLand(s, 'PLAYER', s.seats.PLAYER.hand[0]), [0]);
+    const [land] = field(s, 'PLAYER', 'Ash Barrens');
+    assert.ok(land?.tapped);
+  }],
 ];
 
 let failed = 0;

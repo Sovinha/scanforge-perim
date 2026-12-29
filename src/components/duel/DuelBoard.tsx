@@ -104,6 +104,8 @@ import {
   getTriggerTargetChoice,
   arenaBeginCombat,
   castCostBlock,
+  hasCastCostChoice,
+  paysLifeX,
   describeCastCost,
   getSpellModeChoices,
   getSpellScript,
@@ -186,6 +188,7 @@ import {
   parseCardActivatedAbilities,
   getZoneAbilities,
   type ParsedActivatedAbility,
+  permanentAbilities,
 } from '@/engine/activatedAbilities';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { isPlaneswalkerCard } from '@/engine/officialMtgRules';
@@ -1973,13 +1976,15 @@ export function DuelBoard() {
       return;
     }
     const cost = graveyardIndex !== undefined ? (getFlashbackCost(arena, 'PLAYER', card) ?? '') : (play?.cost ?? card.manaCost.split('//')[0]);
-    if (xValue === undefined && /\{X\}/i.test(cost)) {
+    if (xValue === undefined && (/\{X\}/i.test(cost) || paysLifeX(card))) {
       playSfx('CLICK');
       setPendingX({
         kind: 'SPELL',
         cast,
         card,
-        max: Math.max(0, getSpellMaxX(arena, 'PLAYER', card, graveyardIndex === undefined ? handId : undefined, cost)),
+        max: paysLifeX(card)
+          ? arena.seats.PLAYER.life - 1
+          : Math.max(0, getSpellMaxX(arena, 'PLAYER', card, graveyardIndex === undefined ? handId : undefined, cost)),
       });
       return;
     }
@@ -2521,11 +2526,13 @@ export function DuelBoard() {
       0
     );
 
+    // A land that became a creature stands with them: it attacks and blocks.
+    const isLiveLand = (p: ArenaPermanent) => getArenaPermanentCardDef(p)?.type === 'LAND' && isPermanentCurrentlyCreature(arena, p);
     const lands = seat.battlefield.filter(
-      (p) => getArenaPermanentCardDef(p)?.type === 'LAND'
+      (p) => getArenaPermanentCardDef(p)?.type === 'LAND' && !isLiveLand(p)
     );
     const creatures = seat.battlefield.filter(
-      (p) => getArenaPermanentCardDef(p)?.type === 'CREATURE'
+      (p) => getArenaPermanentCardDef(p)?.type === 'CREATURE' || isLiveLand(p)
     );
     // Auras and Equipment sit behind the card they are on, whoever controls them.
     const table = arena.seatOrder.flatMap((sid) => arena.seats[sid].battlefield);
@@ -2628,7 +2635,7 @@ export function DuelBoard() {
           ? isLegalAbilityTarget(arena, 'PLAYER', pendingTarget!.card, pendingTarget!.ability, {
               seatId,
               permanentId: perm.instanceId,
-            }, pendingTarget!.permId)
+            }, pendingTarget!.permId, pendingTarget!.xValue)
           : pendingTarget!.kind === 'MUGIC'
             ? card.type === 'CREATURE' && pendingTarget!.ability === 'PING'
             : isLegalChoice);
@@ -2639,12 +2646,10 @@ export function DuelBoard() {
         pendingTarget.ability === 'PUMP';
       const isValidFriendlySpellTarget =
         isHumanSeat &&
-        isLegalChoice &&
-        (pendingTarget?.kind === 'LOYALTY' ||
-          pendingTarget?.kind === 'TRIGGER' ||
+        ((isLegalChoice && (pendingTarget?.kind === 'LOYALTY' || pendingTarget?.kind === 'TRIGGER')) ||
           (pendingTarget?.kind === 'ACTIVATED_ABILITY' &&
-            isLegalAbilityTarget(arena, 'PLAYER', pendingTarget.card, pendingTarget.ability, { seatId, permanentId: perm.instanceId }, pendingTarget.permId)) ||
-          (pendingTarget?.kind === 'SPELL' && Boolean(pendingTarget.allowFriendlyCreature)));
+            isLegalAbilityTarget(arena, 'PLAYER', pendingTarget.card, pendingTarget.ability, { seatId, permanentId: perm.instanceId }, pendingTarget.permId, pendingTarget.xValue)) ||
+          (isLegalChoice && pendingTarget?.kind === 'SPELL' && Boolean(pendingTarget.allowFriendlyCreature)));
       const isAttackablePlaneswalker =
         isEnemy &&
         isAttackStep &&
@@ -2846,7 +2851,7 @@ export function DuelBoard() {
         !isPreGamePending &&
         !arena.winnerTeam &&
         !canFirebreathe
-          ? parseCardActivatedAbilities(card).filter(
+          ? permanentAbilities(card, perm).filter(
               // A Class shows its next level in a button of its own.
               (ab) => ab.script?.ops[0]?.op !== 'LEVEL' && arenaCanAffordActivatedAbility(arena, 'PLAYER', perm, ab)
             )
@@ -2957,7 +2962,7 @@ export function DuelBoard() {
         });
       }
       const ownAbilities =
-        isHumanSeat && !isEnemy && !isPreGamePending && !arena.winnerTeam && !canFirebreathe ? parseCardActivatedAbilities(card) : [];
+        isHumanSeat && !isEnemy && !isPreGamePending && !arena.winnerTeam && !canFirebreathe ? permanentAbilities(card, perm) : [];
       // A creature asks only when something can be done: a click on it is also how it attacks and blocks.
       if (usableAbilities.length > 0 || (ownAbilities.length > 0 && card.type !== 'LAND' && !isAttackStep && !isPlayerBlocking)) {
         for (const ab of ownAbilities) {
@@ -3317,7 +3322,7 @@ export function DuelBoard() {
       { cardId: string; tapped: boolean; perms: ArenaPermanent[] }
     >();
     for (const lp of lands) {
-      const key = `${lp.cardId}_${lp.tapped ? 'T' : 'U'}`;
+      const key = `${lp.cardId}_${lp.tapped ? 'T' : 'U'}_${lp.copying?.keeps ?? ''}`;
       const existing = landStackMap.get(key);
       if (existing) existing.perms.push(lp);
       else landStackMap.set(key, { cardId: lp.cardId, tapped: lp.tapped, perms: [lp] });
@@ -3342,6 +3347,9 @@ export function DuelBoard() {
             canCastSpellAtTarget(arena, 'PLAYER', pendingTarget.card, spot, pendingTarget.chosenModeIndex)
           );
         }
+        if (pendingTarget?.kind === 'ACTIVATED_ABILITY') {
+          return isLegalAbilityTarget(arena, 'PLAYER', pendingTarget.card, pendingTarget.ability, spot, pendingTarget.permId, pendingTarget.xValue);
+        }
         return (
           (pendingTarget?.kind === 'LOYALTY' || pendingTarget?.kind === 'TRIGGER') &&
           pendingTarget.targets.some((t) => t.permanentId === p.instanceId)
@@ -3353,10 +3361,55 @@ export function DuelBoard() {
         !isPreGamePending &&
         !stack.tapped &&
         arenaCanTapMana(arena, topPerm);
+      const landAbilities = !aimed && isHumanSeat && !isPreGamePending && !arena.winnerTeam ? permanentAbilities(card, topPerm) : [];
+      const canUse = (ab: (typeof landAbilities)[number]) => arenaCanAffordActivatedAbility(arena, 'PLAYER', topPerm, ab);
+      const readyAbility = landAbilities.find(canUse);
+
+      const tapLand = () => {
+        const producible = getProducibleManaColors(card);
+        if (producible.length > 1 && getManaFilter(card)?.outputs.length !== 1) {
+          playSfx('CLICK');
+          const rect = document.querySelector(`[data-perm-id="${topPerm.instanceId}"]`)?.getBoundingClientRect();
+          const vw = window.innerWidth;
+          setPendingManaPicker({
+            permId: topPerm.instanceId,
+            cardName: card.name,
+            ...manaPickerOptions(arena, topPerm, producible),
+            x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
+            y: rect ? Math.max(76, rect.top - 8) : window.innerHeight / 2,
+          });
+        } else {
+          playSfx('MANA');
+          setArena(arenaTapMana(arena, 'PLAYER', topPerm.instanceId, producible[0]));
+        }
+      };
+      /** Mana first: that is what a land is touched for most of the time. */
+      const askLand = () => {
+        playSfx('CLICK');
+        setAbilityPrompt({
+          permId: topPerm.instanceId,
+          cardName: card.name,
+          actions: [
+            ...(canTapOne ? [{ id: 'mana', title: 'Gerar mana', run: tapLand }] : []),
+            ...landAbilities.map((ab): AbilityPromptAction => {
+              const display = getAbilityDisplay(ab);
+              return {
+                id: ab.id,
+                cost: display.cost,
+                title: display.title,
+                detail: [display.detail, describeCostPicks(arena, 'PLAYER', topPerm.instanceId, ab)].filter(Boolean).join(' ') || undefined,
+                needsTarget: ab.targetMode !== 'NONE',
+                blocked: canUse(ab) ? undefined : abilityBlockReason(ab, topPerm),
+                run: () => beginAbility({ permId: topPerm.instanceId, card }, ab),
+              };
+            }),
+          ],
+        });
+      };
 
       return (
         <ArenaPermanentTile
-          key={`${stack.cardId}-${stack.tapped ? 't' : 'u'}`}
+          key={`${stack.cardId}-${stack.tapped ? 't' : 'u'}-${topPerm.copying?.keeps ?? ''}`}
           perm={topPerm}
           card={card}
           facesUp={facesUp}
@@ -3370,27 +3423,8 @@ export function DuelBoard() {
               resolvePendingTarget({ seatId, permanentId: aimed.instanceId });
               return;
             }
-            if (canTapOne) {
-              const producible = getProducibleManaColors(card);
-              if (producible.length > 1 && getManaFilter(card)?.outputs.length !== 1) {
-                playSfx('CLICK');
-                const rect = document
-                  .querySelector(`[data-perm-id="${topPerm.instanceId}"]`)
-                  ?.getBoundingClientRect();
-                const vw = typeof window !== 'undefined' ? window.innerWidth : 1024;
-                const vh = typeof window !== 'undefined' ? window.innerHeight : 768;
-                setPendingManaPicker({
-                  permId: topPerm.instanceId,
-                  cardName: card.name,
-                  ...manaPickerOptions(arena, topPerm, producible),
-                  x: rect ? Math.min(vw - 90, Math.max(90, rect.left + rect.width / 2)) : vw / 2,
-                  y: rect ? Math.max(76, rect.top - 8) : vh / 2,
-                });
-              } else {
-                playSfx('MANA');
-                setArena(arenaTapMana(arena, 'PLAYER', topPerm.instanceId, producible[0]));
-              }
-            }
+            if (readyAbility && !pendingTarget) askLand();
+            else if (canTapOne) tapLand();
           }}
           onMouseEnter={() =>
             hoverCard({
@@ -3953,14 +3987,15 @@ export function DuelBoard() {
                       playSfx('CLICK');
                       setHoveredCard(null);
                       const options: HandPlayOption[] = playOptions.map(({ play, reason }) => ({
-                        key: play.kind,
+                        key: `${play.kind}_${play.label}`,
                         label: play.label,
                         cost: play.cost,
                         note: play.note,
                         reason,
                         use: () => useHandPlay(handId, play),
                       }));
-                      if (card.type !== 'LAND') {
+                      // With a cost to choose, each choice is already in the list.
+                      if (card.type !== 'LAND' && !hasCastCostChoice(card)) {
                         options.unshift({
                           key: 'NORMAL',
                           label:
@@ -6435,7 +6470,7 @@ export function DuelBoard() {
       )}
 
       {pendingX && arena && (
-        <XValuePicker key={pendingX.card.id} cardName={pendingX.card.name} max={pendingX.max} onPick={pickX} onClose={() => setPendingX(null)} />
+        <XValuePicker key={pendingX.card.id} cardName={pendingX.card.name} max={pendingX.max} life={pendingX.kind === 'SPELL' && paysLifeX(pendingX.card)} onPick={pickX} onClose={() => setPendingX(null)} />
       )}
 
       {handSheet && arena && (

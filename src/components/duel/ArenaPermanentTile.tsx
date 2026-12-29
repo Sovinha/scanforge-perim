@@ -194,7 +194,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
     card.keywords.some((k) => k.toLowerCase() === 'planeswalker');
   const isNonCreaturePw =
     isPlaneswalker && card.id !== 'gideon-blackblade';
-  const isCreature = (card.type === 'CREATURE' && !isNonCreaturePw) || isCrewedVehicle;
+  // A land or artifact that became a creature shows its size too.
+  const isAnimated = card.type !== 'CREATURE' && Boolean(stats) && Boolean(perm.isCreatureUntilEndOfTurn || perm.isCreatureForever);
+  const isCreature = (card.type === 'CREATURE' && !isNonCreaturePw) || isCrewedVehicle || isAnimated;
   const frameCls = getArenaFrameGradient(card);
 
   const tokenVisual = (() => {
@@ -222,8 +224,8 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
     rulesId: card.rulesId,
   });
 
-  const baseP = card.power ?? 0;
-  const baseT = card.toughness ?? 0;
+  const baseP = (isAnimated ? stats?.power : card.power) ?? 0;
+  const baseT = (isAnimated ? stats?.toughness : card.toughness) ?? 0;
   const effP = stats?.power ?? baseP;
   const effT = stats?.toughness ?? baseT;
   const isBuffed = isCreature && (effP > baseP || effT > baseT);
@@ -465,7 +467,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           )}
 
           {/* MTG Arena Full-Bleed Land: authentic mana symbol badge (no text frame) */}
-          {isLand && artUrl && (
+          {isLand && !isAnimated && artUrl && (
             (() => {
               const rulesIdMap: Record<string, ManaColor> = {
                 LAND_ADD_W: 'W',

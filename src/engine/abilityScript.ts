@@ -199,10 +199,29 @@ export type ScriptDestination =
 
 export type RevealTo = 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED' | 'GRAVEYARD' | 'BOTTOM' | 'TOP';
 
+/** What a copy keeps or gains besides the copied values ("except it has flying"). */
+export interface CopyChanges {
+  keywords?: string[];
+  nonlegendary?: boolean;
+  /** Types and subtypes in addition to its other types. */
+  types?: string[];
+  /** Counters it enters with, only when the copied card has this type. */
+  counters?: Array<{ counter: 'plusOne' | 'loyalty' | 'shield'; if?: string }>;
+  /** "And it has this ability." */
+  keeps?: boolean;
+  /** Enters tapped when it copies something. */
+  tapped?: boolean;
+  until?: 'TURN';
+}
+
 export type ScriptOp =
   | { op: 'TOKEN'; amount: ScriptAmount; token: ScriptToken; tapped?: boolean; attacking?: boolean; who?: ScriptPlayers }
   | { op: 'ARTIFACT_TOKEN'; amount: ScriptAmount; kind: string; tapped?: boolean; who?: ScriptPlayers }
   | { op: 'COPY_TOKEN'; amount: ScriptAmount; on: ScriptRef; keywords: string[]; tapped?: boolean; attacking?: boolean; nonlegendary?: boolean }
+  /** `who` becomes a copy of a permanent, or of a card in your graveyard. */
+  | { op: 'BECOME_COPY'; who: ScriptRef; of: ScriptRef | { yard: CardFilter }; as: CopyChanges }
+  /** "You may have ~ enter as a copy of ...": see `entersAsCopy` in cardScripts.ts. */
+  | { op: 'ENTER_COPY'; filter: PermFilter; as: CopyChanges }
   | { op: 'COUNTERS'; amount: ScriptAmount; counter: ScriptCounter; on: ScriptRef }
   | { op: 'REMOVE_COUNTERS'; amount: ScriptAmount | 'ALL'; counter: ScriptCounter; on: ScriptRef }
   | { op: 'DOUBLE_COUNTERS'; on: ScriptRef }
@@ -249,7 +268,7 @@ export type ScriptOp =
       who?: ScriptPlayers;
       keywords?: string[];
     }
-  | { op: 'RETURN_SELF'; to: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'; counters?: number; counter?: ScriptCounter }
+  | { op: 'RETURN_SELF'; to: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED' | 'ENCHANTMENT'; counters?: number; counter?: ScriptCounter }
   | { op: 'EXILE_GRAVEYARD'; who: ScriptPlayers }
   | { op: 'EXILE_TOP'; amount: ScriptAmount; who: ScriptPlayers }
   | { op: 'SHUFFLE'; who: ScriptPlayers }
@@ -342,6 +361,10 @@ export interface AbilityCost {
   tapOthers?: { filter: PermFilter; count: number };
   exileFromGraveyard?: { filter: CardFilter; count: number };
   mill?: number;
+  /** "Reveal a Dragon card from your hand", "behold a Dragon": nothing is lost, but one must be there. */
+  show?: { hand: CardFilter; board?: PermFilter };
+  /** "Pay X life" on a spell without {X} in its mana cost. */
+  lifeX?: boolean;
 }
 
 export interface AbilityLimits {
@@ -691,6 +714,31 @@ function addTargets(ctx: Context, target: ScriptTarget, count = 1): number[] {
     slots.push(ctx.targets.length - 1);
   }
   return slots;
+}
+
+/** "it isn't legendary, is an artifact in addition to its other types, and has flying". */
+export function parseCopyChanges(raw: string | undefined): CopyChanges | null {
+  const out: CopyChanges = {};
+  if (!raw) return out;
+  for (const part of raw.replace(/\.$/, '').split(/, and |, | and (?=(?:it|they|has|is|isn't|this)\b)/i)) {
+    const text = part.trim().replace(/^(?:it|~|they)(?='s| )/i, '').replace(/^'s /, 'is ').trim();
+    let m: RegExpMatchArray | null;
+    if (/^(?:isn't|aren't) legendary$/i.test(text)) out.nonlegendary = true;
+    else if (/^has this ability$/i.test(text)) out.keeps = true;
+    else if ((m = text.match(new RegExp(`^has (${KW_LIST})$`, 'i')))) out.keywords = [...(out.keywords ?? []), ...keywordsOf(m[1])];
+    else if ((m = text.match(/^is an? ([a-z ]+?) in addition to its other (?:creature )?types(?: and (?:it )?has (this ability|.+))?$/i))) {
+      out.types = [...(out.types ?? []), ...m[1].toLowerCase().split(' ')];
+      if (/^this ability$/i.test(m[2] ?? '')) out.keeps = true;
+      else if (m[2]) {
+        if (!new RegExp(`^${KW_LIST}$`, 'i').test(m[2])) return null;
+        out.keywords = [...(out.keywords ?? []), ...keywordsOf(m[2])];
+      }
+    } else if ((m = text.match(/^enters with an additional (\+1\/\+1|loyalty|shield) counter on it(?: if it's a (creature|planeswalker))?$/i))) {
+      const counter = m[1].startsWith('+') ? 'plusOne' : (m[1].toLowerCase() as 'loyalty' | 'shield');
+      out.counters = [...(out.counters ?? []), { counter, ...(m[2] ? { if: m[2].toLowerCase() } : {}) }];
+    } else return null;
+  }
+  return out;
 }
 
 const PRONOUN = /^(?:it|him|her|them|they|that (?:creature|permanent|artifact|land|token|planeswalker|enchantment|vehicle)|those (?:creatures|tokens|permanents|lands|artifacts)|the (?:token|tokens|copy|creature)|each of (?:them|those creatures)|both creatures)$/i;
@@ -1371,6 +1419,19 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const on = parseRef(m[1], ctx);
     return one(on && { op: 'GAIN_CONTROL', on, until: !m[2] ? 'FOREVER' : /turn/i.test(m[2]) ? 'TURN' : 'SOURCE' });
   }
+  if ((m = text.match(/^(.+?) becomes? a copy of (.+?)( until end of turn)?(?:, except (.+))?$/i))) {
+    const as = parseCopyChanges(m[4]);
+    const who = as && parseRef(m[1], ctx);
+    if (!as || !who || (as.keeps && who.ref !== 'SELF')) return null;
+    if (m[3]) as.until = 'TURN';
+    const yard = m[2].match(/^target (.*?)cards? in your graveyard$/i);
+    if (yard) {
+      const cards = parseCardFilter(yard[1]);
+      return one(cards && { op: 'BECOME_COPY', who, of: { yard: cards }, as });
+    }
+    const of = parseRef(m[2], ctx);
+    return one(of && of.ref !== 'EACH' ? { op: 'BECOME_COPY', who, of, as } : null);
+  }
   if ((m = text.match(/^(.+?) fights? (.+)$/i))) {
     const by = /^~$/.test(m[1]) || (/^it$/i.test(m[1]) && (!ctx.last || ctx.last.ref === 'SELF')) ? undefined : parseRef(m[1], ctx);
     if (by === null) return undo();
@@ -1403,6 +1464,8 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const on = parseRef(m[2], ctx);
     return one(on && { op: 'SHIELD', amount, on });
   }
+  // Written by parseTriggerLine for the Enduring cycle.
+  if (/^return ~ as an enchantment$/i.test(text)) return [{ op: 'RETURN_SELF', to: 'ENCHANTMENT' }];
   if ((m = text.match(/^exile (.+?), then return (?:it|him|her|them|that card) to the battlefield transformed under (your|its owner's|his owner's|her owner's|their owner's) control$/i))) {
     const on = parseRef(m[1], ctx);
     return one(on && { op: 'RETURN_TRANSFORMED', on, yours: /your/i.test(m[2]) });
@@ -2196,6 +2259,10 @@ function moodOf(ops: ScriptOp[], slot: number): 'GOOD' | 'BAD' | undefined {
     if (op.op === 'SHIELD' && op.slots?.includes(slot)) return 'GOOD';
     if (op.op === 'SPLIT' && op.slots.includes(slot)) return op.what === 'DAMAGE' ? 'BAD' : 'GOOD';
     if (op.op === 'ATTACH' && hits(op.what)) return 'GOOD';
+    if (op.op === 'BECOME_COPY') {
+      if (hits(op.who)) return 'GOOD';
+      continue;
+    }
     if ('who' in op && player(op.who)) return ['MONARCH', 'DRAW', 'GAIN_LIFE', 'TOKEN', 'ARTIFACT_TOKEN', 'ENERGY', 'EXTRA_TURN'].includes(op.op) ? 'GOOD' : 'BAD';
     if (op.op === 'DAMAGE') {
       if (op.slots?.includes(slot) || (typeof op.to === 'object' && 'ref' in op.to && hits(op.to)) || (typeof op.to === 'object' && 'slot' in op.to && op.to.slot === slot)) return 'BAD';
@@ -2414,6 +2481,29 @@ export function parseAbilityCost(raw: string): AbilityCost | null {
     } else return null;
   }
   return cost;
+}
+
+/** What a spell asks for on top of its mana. More than one entry: the player picks which one to pay. */
+export function parseCastCost(raw: string): AbilityCost[] | null {
+  const read = (text: string): AbilityCost | null => {
+    const part = text.trim().replace(/^pay (?=\{)/i, '');
+    if (/^pay X life$/i.test(part)) return { ...parseAbilityCost('pay 1 life')!, life: 0, lifeX: true };
+    const shown = part.match(/^(?:(behold)|reveal) an? (.+?)( card from your hand)?$/i);
+    if (shown && Boolean(shown[1]) !== Boolean(shown[3])) {
+      const hand = parseCardFilter(shown[2]);
+      const board = shown[1] ? parsePermFilter(shown[2]) : undefined;
+      if (!hand || board === null) return null;
+      return { ...parseAbilityCost('pay 1 life')!, life: 0, show: { hand, ...(board ? { board } : {}) } };
+    }
+    return parseAbilityCost(part);
+  };
+  const text = raw.replace(/\.$/, '').trim();
+  const whole = read(text);
+  // Mana that is always due would be part of the mana cost.
+  if (whole) return whole.mana ? null : [whole];
+  const parts = text.split(/,? or (?=(?:sacrifice|discard|pay|reveal|behold|tap|exile|return) )|, (?=(?:sacrifice|discard|pay|reveal|behold|tap|exile|return) )/i);
+  const options = parts.map(read);
+  return parts.length > 1 && options.every((o) => o !== null) ? options : null;
 }
 
 export { LANDS as BASIC_LAND_WORDS };

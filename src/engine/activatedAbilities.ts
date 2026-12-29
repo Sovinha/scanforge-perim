@@ -1,3 +1,4 @@
+import { CARDS_BY_ID } from './catalog';
 import type { CardDef, ManaColor } from './types';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
@@ -547,9 +548,22 @@ export function getZoneAbilities(card: CardDef): ParsedActivatedAbility[] {
   return out;
 }
 
+/** An ability a copy kept from the card it was before ("except it has this ability"). */
+const keptAbility = (id: string | undefined): ParsedActivatedAbility | undefined => {
+  const card = CARDS_BY_ID.get(id?.replace(/_act_\d+$/, '') ?? '');
+  return card && parseCardActivatedAbilities(card).find((a) => a.id === id);
+};
+
+/** The abilities a permanent can use now, with the one it kept when it became a copy. */
+export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string } }): ParsedActivatedAbility[] {
+  const own = parseCardActivatedAbilities(card);
+  const kept = keptAbility(perm.copying?.keeps);
+  return kept && !own.some((a) => a.id === kept.id) ? [...own, kept] : own;
+}
+
 /** The ability behind an item on the stack, wherever its card was. */
 export const findActivatedAbility = (card: CardDef, id: string | undefined): ParsedActivatedAbility | undefined =>
-  parseCardActivatedAbilities(card).find((a) => a.id === id) ?? getZoneAbilities(card).find((a) => a.id === id);
+  parseCardActivatedAbilities(card).find((a) => a.id === id) ?? getZoneAbilities(card).find((a) => a.id === id) ?? keptAbility(id);
 
 /** Printed abilities of this card the table can't run yet. */
 export function getUnsupportedAbilities(card: CardDef): Array<{ cost: string; text: string }> {

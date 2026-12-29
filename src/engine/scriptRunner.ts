@@ -13,6 +13,7 @@ import type {
   AbilityCost,
   AbilityScript,
   CardFilter,
+  CopyChanges,
   Color,
   PermFilter,
   ScriptAmount,
@@ -54,6 +55,7 @@ import {
   detachAurasFromTarget,
   drawCards,
   emptyCounters,
+  enforceLegendRuleSba,
   executeOracleActions,
   fightCreatures,
   getArenaPermanentCardDef,
@@ -64,6 +66,7 @@ import {
   isPermanentCurrentlyCreature,
   isStackItemCounterable,
   killArenaCreature,
+  leavingCardId,
   makeCostStub,
   matchesCardFilter,
   matchesPermFilter,
@@ -144,6 +147,8 @@ export interface ScriptRun {
   /** Reply to the question the first waiting part asked. */
   answer?: number;
   stackId?: string;
+  /** The activated ability being resolved. */
+  abilityId?: string;
   /** A copy of a spell: there is no card behind it. */
   copy?: boolean;
 }
@@ -197,7 +202,7 @@ const everyPerm = (state: ArenaDuelState) =>
 export const ANY_X = 999;
 
 /** Puts the chosen X in place of the word. */
-function withX<T extends PermFilter | CardFilter>(filter: T, x: number): T {
+export function withX<T extends PermFilter | CardFilter>(filter: T, x: number): T {
   if (filter.maxMv !== 'X' && filter.mv !== 'X') return filter;
   if (x === ANY_X && filter.mv === 'X') return { ...filter, mv: undefined };
   return { ...filter, ...(filter.maxMv === 'X' ? { maxMv: x } : {}), ...(filter.mv === 'X' ? { mv: x } : {}) };
@@ -596,6 +601,12 @@ export function costBlock(state: ArenaDuelState, seatId: SeatId, permId: string,
     return 'Faltam cartas no seu cemitério.';
   }
   if (cost.mill && seat.deck.length < cost.mill) return 'Faltam cartas no grimório.';
+  if (cost.lifeX && seat.life <= 1) return 'Vida insuficiente.';
+  if (cost.show) {
+    const { hand, board } = cost.show;
+    const there = seat.hand.some((id) => matchesCardFilter(id, hand)) || (board && costPicks(state, seatId, permId, { filter: board, count: 1 }));
+    if (!there) return 'Falta a carta para mostrar.';
+  }
   return null;
 }
 
@@ -699,7 +710,7 @@ function removePermanent(
     },
   };
   if (perm.isCommander && next.seats[owner].commanderCardId) next = editSeat(next, owner, { commanderInZone: true });
-  else if (!perm.isToken) next = editSeat(next, owner, place(next.seats[owner], extractCardId(perm.cardId)));
+  else if (!perm.isToken) next = editSeat(next, owner, place(next.seats[owner], extractCardId(leavingCardId(perm))));
   return detachAurasFromTarget(applyLeaveBattlefieldTriggers(next, sid, perm), perm.instanceId);
 }
 
@@ -925,6 +936,7 @@ function startRun(state: ArenaDuelState, item: StackItem, picks: Array<ArenaTarg
     cardId: item.cardId,
     permId,
     source,
+    abilityId: item.ability?.abilityId,
     picks,
     known,
     x: item.xValue ?? source?.perm.cast?.x ?? 0,
@@ -1017,7 +1029,7 @@ function fromGraveyard(state: ArenaDuelState, run: ScriptRun, ref: ScriptRef, to
   const was = ref.ref === 'SELF' ? run.source : ref.ref === 'EVENT' ? run.event?.perm : undefined;
   if (!was || was.perm.isToken) return state;
   const owner = was.perm.owner ?? was.seatId;
-  const cardId = extractCardId(was.perm.cardId);
+  const cardId = extractCardId(leavingCardId(was.perm));
   const seat = state.seats[owner];
   const at = seat.graveyard.map((id) => extractCardId(id)).lastIndexOf(cardId);
   if (at < 0) return state;
@@ -1124,6 +1136,73 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       say(`criou ${n} ficha(s) que são cópia de ${nameOf(model.perm)}.`);
       return { state: next };
+    }
+    case 'BECOME_COPY': {
+      const who = perms(op.who);
+      if (who.length === 0) return { state: next };
+      let modelId: string | undefined;
+      let model: ArenaPermanent | undefined;
+      if ('yard' in op.of) {
+        const filter = withX(op.of.yard, run.x);
+        const pool = [...new Set(next.seats[seatId].graveyard.map((id) => extractCardId(id)))].filter((id) => matchesCardFilter(id, filter) && !['INSTANT', 'SORCERY'].includes(cardOf(id)?.type ?? 'INSTANT'));
+        if (pool.length === 0) return { state: next };
+        if (run.answer === undefined && pool.length > 1 && canAsk(next, seatId)) {
+          return { state: next, ask: { title: 'Virar cópia de qual carta do seu cemitério?', options: pool.map((id) => ({ label: cardNames([id]), cardId: id })) } };
+        }
+        modelId = pool[run.answer ?? -1] ?? [...pool].sort((a, b) => (cardOf(b)?.cmc ?? 0) - (cardOf(a)?.cmc ?? 0))[0];
+      } else {
+        const [found] = perms(op.of);
+        if (!found) return { state: next };
+        if (!canBeCopied(found.perm)) {
+          say('não consegue copiar uma ficha sem carta.');
+          return { state: next };
+        }
+        model = found.perm;
+        modelId = model.cardId;
+      }
+      for (const { sid, perm } of who) {
+        if (perm.instanceId === model?.instanceId) continue;
+        const kept = op.as.keeps ? (run.abilityId ?? perm.copying?.keeps) : undefined;
+        edit(sid, perm.instanceId, (p) => {
+          const copy = becomeCopy(p, modelId!, op.as, model);
+          return kept ? { ...copy, copying: { ...copy.copying!, keeps: kept } } : copy;
+        });
+      }
+      say(`${list(who)} virou cópia de ${cardOf(modelId)?.name}${op.as.until ? ' até o fim do turno' : ''}.`);
+      return { state: enforceLegendRuleSba(next, seatId) };
+    }
+    case 'ENTER_COPY': {
+      const self = findPerm(next, run.permId);
+      if (!self) return { state: next };
+      const enters = (perm: ArenaPermanent, def: CardDef): Step => ({ state: enforceLegendRuleSba(applyEtbTriggers(next, self.sid, perm, def), self.sid) });
+      const pool = everyPerm(next)
+        .filter(({ perm }) => canBeCopied(perm) && matchesPermFilter(next, seatId, perm, op.filter, run.permId))
+        .map(({ perm }) => perm)
+        .sort((a, b) => permanentValue(next, b) - permanentValue(next, a));
+      if (run.answer === undefined && pool.length > 0 && canAsk(next, seatId)) {
+        return {
+          state: next,
+          ask: { title: 'Entrar como cópia de quê?', options: [...pool.map((p) => ({ label: optionName(next, p), cardId: extractCardId(p.cardId) })), { label: 'Entrar sem copiar nada' }] },
+        };
+      }
+      const model = pool[run.answer ?? 0];
+      if (!model) {
+        // Marked as settled, so it isn't asked again.
+        const plain = { ...self.perm, copying: { printed: self.perm.cardId } };
+        edit(self.sid, run.permId, () => plain);
+        return enters(plain, card);
+      }
+      const def = cardOf(model.cardId)!;
+      const quick = [...getPrintedKeywords(def), ...(op.as.keywords ?? [])].some((k) => k.toLowerCase() === 'haste');
+      const kind = isPlaneswalkerCard(def) ? 'planeswalker' : def.type.toLowerCase();
+      const counters = { ...self.perm.counters };
+      if (kind === 'planeswalker') counters.loyalty = getDynamicCardRecord(def.id)?.startingLoyalty ?? model.counters.loyalty;
+      if (/\b(?:saga|class)\b/i.test(getDynamicCardRecord(def.id)?.typeLine ?? '')) counters.charge = 1;
+      for (const c of op.as.counters ?? []) if (!c.if || c.if === kind) counters[c.counter] += 1;
+      const copy = { ...becomeCopy(self.perm, model.cardId, op.as, model), counters, tapped: self.perm.tapped || Boolean(op.as.tapped), summoningSickness: kind === 'creature' && !quick };
+      edit(self.sid, run.permId, () => copy);
+      say(`entrou como cópia de ${def.name}.`);
+      return enters(copy, def);
     }
     case 'POPULATE': {
       const best = next.seats[seatId].battlefield
@@ -1492,19 +1571,22 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       return done(count);
     }
     case 'RETURN_SELF': {
-      const holder = next.seatOrder.find((sid) => next.seats[sid].graveyard.some((id) => extractCardId(id) === run.cardId));
-      const mine = next.seats[run.seatId].graveyard.some((id) => extractCardId(id) === run.cardId) ? run.seatId : undefined;
+      // A copy went to the graveyard as the card it really is.
+      const cardId = run.source?.perm.copying ? extractCardId(leavingCardId(run.source.perm)) : run.cardId;
+      if (op.to === 'ENCHANTMENT' && (isBackFace(run.cardId) || !cardOf(cardId + BACK_SUFFIX))) return { state: next };
+      const holder = next.seatOrder.find((sid) => next.seats[sid].graveyard.some((id) => extractCardId(id) === cardId));
+      const mine = next.seats[run.seatId].graveyard.some((id) => extractCardId(id) === cardId) ? run.seatId : undefined;
       const owner = run.source?.perm.owner ?? run.source?.seatId ?? mine ?? holder;
       if (!owner || run.source?.perm.isToken) return { state: next };
       const yard = next.seats[owner].graveyard;
-      const at = yard.map((id) => extractCardId(id)).lastIndexOf(run.cardId);
+      const at = yard.map((id) => extractCardId(id)).lastIndexOf(cardId);
       if (at < 0) return { state: next };
       next = editSeat(next, owner, { graveyard: yard.filter((_, i) => i !== at) });
       if (op.to === 'HAND') {
-        next = editSeat(next, owner, { hand: [...next.seats[owner].hand, run.cardId] });
+        next = editSeat(next, owner, { hand: [...next.seats[owner].hand, cardId] });
         say(`voltou para a mão de ${next.seats[owner].name}.`);
       } else {
-        next = putCardOntoBattlefield(next, owner, run.cardId, {
+        next = putCardOntoBattlefield(next, owner, op.to === 'ENCHANTMENT' ? cardId + BACK_SUFFIX : cardId, {
           ...(op.to === 'BATTLEFIELD_TAPPED' ? { tapped: true } : {}),
           ...(op.counters ? { counters: { ...emptyCounters(), [op.counter ?? 'plusOne']: op.counters } } : {}),
         });
@@ -2237,6 +2319,36 @@ function joinAttack(state: ArenaDuelState, seatId: SeatId, ids: string[]): Arena
   for (const id of ids) next = setPermanent(next, seatId, id, (p) => ({ ...p, tapped: true, summoningSickness: false }));
   return { ...next, combat: { ...next.combat, attackers: [...next.combat.attackers, ...ids] } };
 }
+
+/** Until-end-of-turn copies go back to what they were. */
+export const endCopy = (perm: ArenaPermanent): ArenaPermanent => {
+  const { copying, ...rest } = perm;
+  return { ...rest, copying: undefined, ...copying?.before };
+};
+
+/** Turns a permanent into a copy of a card; what is on it (counters, Auras, damage) stays. */
+function becomeCopy(perm: ArenaPermanent, modelId: string, as: CopyChanges, model?: ArenaPermanent): ArenaPermanent {
+  const def = cardOf(modelId);
+  const before = { cardId: perm.cardId, copying: perm.copying, notLegendary: perm.notLegendary, permanentKeywords: perm.permanentKeywords };
+  return {
+    ...perm,
+    cardId: extractCardId(modelId),
+    ...(perm.isToken
+      ? { tokenName: def?.name, tokenSubtype: undefined, tokenPower: def?.power, tokenToughness: def?.toughness, tokenKeywords: def ? getPrintedKeywords(def) : [], tokenColors: def?.colors }
+      : {}),
+    usedAbilities: undefined,
+    notLegendary: as.nonlegendary || model?.notLegendary || undefined,
+    permanentKeywords: as.keywords ? [...(perm.permanentKeywords ?? []), ...as.keywords] : perm.permanentKeywords,
+    copying: {
+      printed: leavingCardId(perm),
+      ...(as.types || model?.copying?.types ? { types: [...(model?.copying?.types ?? []), ...(as.types ?? [])] } : {}),
+      ...(as.until ? { until: as.until, before } : {}),
+    },
+  };
+}
+
+/** Only what has a card behind it can be copied by a card: plain creature tokens have none. */
+const canBeCopied = (perm: ArenaPermanent) => Boolean(cardOf(perm.cardId));
 
 function copyPermanent(
   state: ArenaDuelState,

@@ -8,8 +8,10 @@ O jogo lê o texto oficial (em inglês) das cartas vindas do Scryfall e executa 
 
 | Cartas (por popularidade no EDHREC) | Lidas por inteiro |
 |---|---|
-| 1 a 1.200 | 995 (83%) |
-| 1.201 a 5.000 | 2.282 de 3.800 (60%) |
+| 1 a 1.200 | 1.006 (84%) |
+| 1.201 a 5.000 | 2.273 de 3.800 (60%) |
+
+O segundo número caiu um pouco porque 12 cartas que entram como cópia com uma condição ainda não entendida (Phantasmal Image, Mockingbird) antes contavam como lidas sem estar.
 
 **Regra principal: nunca executar pela metade.** Se uma palavra da frase não foi entendida, o leitor devolve `null` e a linha não faz nada. Mantenha isso ao adicionar textos novos.
 
@@ -43,7 +45,7 @@ O leitor vale só para cartas dinâmicas (Scryfall). As cartas escritas à mão 
 
 ```bash
 npm run typecheck
-npm run test:realcards        # 61 testes com cartas reais
+npm run test:realcards        # 84 testes com cartas reais
 for f in src/engine/__tests__/*.ts; do npx tsx "$f" || echo "FALHOU $f"; done
 npm run build
 ```
@@ -60,21 +62,25 @@ O simulador procura erros, laços sem fim e cartas que somem. "Sem vencedor" que
 
 Ao montar uma mesa à mão num teste, chame `refreshStatics` antes de ler poder e resistência. Nas partidas isso já acontece a cada ação.
 
-Última rodada: 16 suítes, tipos e build passaram. Em 392 partidas simuladas nenhuma travou. O duelo foi testado no Chrome. O lint não roda porque falta a configuração do ESLint.
+Última rodada: 16 suítes, tipos e build passaram. Em 900 partidas simuladas nenhuma travou. O duelo foi testado no Chrome. O lint não roda porque falta a configuração do ESLint.
 
 ## O que falta, na ordem sugerida
 
-1. **Custos com alternativa:** "descarte uma carta ou pague 3 de vida" (Bitter Triumph, Demand Answers, Redirect Lightning).
-2. **"Torna-se uma cópia":** Thespian's Stage, Shifting Woodland, The Mycosynth Gardens.
-3. **Pagar X de vida:** Toxic Deluge.
-4. **Ciclo Enduring:** volta ao campo como encantamento que não é criatura.
-5. **Auras em jogador** (maldições) e em carta do cemitério (Animate Dead). Hoje ficam na mão, sem alvo legal.
-6. **Terrenos com Hideaway, Spree, Gift e fases de combate extras.**
-7. **Cartas com regra própria:** Necropotence, Urza's Saga, The One Ring, Teferi's Protection.
+Prontos: custos com alternativa (Bitter Triumph), pagar X de vida (Toxic Deluge), cópias (Clone, Spark Double, Thespian's Stage, Mirage Mirror) e o ciclo Enduring.
+
+1. **Auras em jogador** (maldições) e em carta do cemitério (Animate Dead). Hoje ficam na mão, sem alvo legal.
+2. **Terrenos com Hideaway, Spree, Gift e fases de combate extras.**
+3. **Cartas com regra própria:** Necropotence, Urza's Saga, The One Ring, Teferi's Protection.
+4. **Cópias com exceções que faltam:** nome próprio, habilidade entre aspas (Phantasmal Image), limite pela mana gasta (Mockingbird), carta no cemitério (Echoing Deeps).
+5. **Habilidades ativadas no PvP online:** a tela e a sala ainda não têm essa ação.
+
+## Como funcionam as cópias
+
+Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é de verdade. Ao tirar uma permanente do campo, use sempre `leavingCardId(perm)`, nunca `perm.cardId`. Para listar as habilidades de uma permanente, use `permanentAbilities(card, perm)`: ela inclui a que a cópia manteve.
 
 ## Limitações conhecidas
 
 - O jogo escolhe sozinho: o que sacrificar como custo (o botão mostra qual), a divisão de dano entre alvos e o tipo de criatura escolhido por permanentes.
 - As perguntas da etapa final são respondidas automaticamente.
-- No PvP online, perguntas no meio de um efeito também são respondidas automaticamente. Essa mudança (`src/app/api/pvp-room/route.ts`) ainda não foi testada numa partida online.
+- No PvP online, perguntas no meio de um efeito também são respondidas automaticamente, inclusive a vidência. Partidas online foram testadas por simulação, não por duas pessoas.
 - Cartas de duas faces salvas antes desta versão precisam ser baixadas de novo para se transformarem.
