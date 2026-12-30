@@ -201,7 +201,7 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
     case 'TABLE_SPELLS':
       return 'o número de outras mágicas conjuradas neste turno';
     case 'REPLICATED':
-      return 'o número de vezes que você pagou o custo de replicar';
+      return 'o número de vezes que você pagou o custo adicional';
     case 'SPELLS_CAST':
       return 'o número de mágicas que você conjurou neste turno';
     case 'CARDS_DRAWN':

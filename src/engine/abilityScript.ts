@@ -885,7 +885,7 @@ function parseCount(raw: string, ctx: Context): ScriptAmount | null {
   if (/^colors? among permanents you control$/i.test(text)) return { of: 'COLORS', times: 1 };
   if (/^other spells? cast this turn$/i.test(text)) return { of: 'TABLE_SPELLS', times: 1, plus: -1 };
   if (/^creatures? blocking (?:it|~)(?: beyond the first)?$/i.test(text)) return { of: 'BLOCKERS', times: 1, ref: { ref: 'SELF' }, ...(/beyond/i.test(text) ? { beyond: 1 } : {}) };
-  if (/^times? you paid its replicate cost$/i.test(text)) return { of: 'REPLICATED', times: 1 };
+  if (/^times? you paid its (?:replicate|squad) cost$/i.test(text)) return { of: 'REPLICATED', times: 1 };
   if (/^(?:spells?|other spells?) you've cast this turn$/i.test(text)) return { of: 'SPELLS_CAST', times: 1, ...(/other/i.test(text) ? { plus: -1 } : {}) };
   if (/^cards? you've drawn this turn$/i.test(text)) return { of: 'CARDS_DRAWN', times: 1 };
   if (/^creatures? that died this turn$/i.test(text)) return { of: 'CREATURES_DIED', times: 1 };
@@ -1796,7 +1796,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     if (to.startsWith('BATTLEFIELD')) ctx.last = { ref: 'CREATED' };
     return one(filter && amount !== null ? { op: 'MOVE_CARD', from: 'GRAVEYARD', to, filter, amount, ...(all ? { all: true } : {}) } : null);
   }
-  if ((m = text.match(new RegExp(`^put (a|an|${NUM}|up to one|any number of) (.*?)cards?( with mana value (?:\\d+|x)(?: or less)?)? from your hand onto the battlefield( tapped)?$`, 'i')))) {
+  if ((m = text.match(new RegExp(`^put (a|an|${NUM}|up to (?:one|two|three)|any number of) (.*?)cards?( with mana value (?:\\d+|x)(?: or less)?)? from your hand onto the battlefield( tapped)?$`, 'i')))) {
     const filter = parseCardFilter(`${m[2].trim()}${m[3] ?? ''}`);
     const amount = /any number/i.test(m[1]) ? 99 : amountOf(m[1].replace(/^up to /i, ''), ctx);
     ctx.last = { ref: 'CREATED' };
@@ -2079,6 +2079,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const on = parseRef(m[1], ctx);
     return one(on && { op: 'PREPARE', on, ...(m[2] ? { off: true } : {}) });
   }
+  if (/^you may play (?:up to )?two additional lands this turn$/i.test(text)) return [{ op: 'EXTRA_LAND' }, { op: 'EXTRA_LAND' }];
   if (/^you may play an additional land this turn$/i.test(text) || /^play an additional land this turn$/i.test(text)) return [{ op: 'EXTRA_LAND' }];
   if ((m = text.match(/^(players|your opponents|each opponent|that player|target player|target opponent) can't gain life this turn$/i))) {
     const who = /^players$/i.test(m[1]) ? 'EACH_PLAYER' : parsePlayers(m[1], ctx);
@@ -2321,6 +2322,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     return { is: 'COMPARE', amount: { of: 'OPPONENT_HAND', times: 1 }, ...(/more/i.test(m[2] ?? '') ? { min: n } : m[2] ? { max: n } : { min: n, max: n }) };
   }
   if (/^~ is attacking$/i.test(text)) return { is: 'SOURCE_ATTACKING' };
+  if (/^its squad cost was paid$/i.test(text)) return { is: 'COMPARE', amount: { of: 'REPLICATED', times: 1 }, min: 1 };
   if (/^(?:~|it) devoured a creature$/i.test(text)) return { is: 'COMPARE', amount: { of: 'DEVOURED', times: 1 }, min: 1 };
   if (/^~ is on the battlefield$/i.test(text)) return { is: 'SOURCE_HERE' };
   if (/^you're the monarch$/i.test(text)) return { is: 'MONARCH' };
@@ -2507,7 +2509,7 @@ function parseSentence(raw: string, ctx: Context): ScriptOp[] | null {
     const then = parseSentence(`${m[1]} ${m[2]}s${m[3]}`, ctx);
     return then ? [{ op: 'MAY', then, else: [], text: raw }] : restore(ctx, saved);
   }
-  if ((m = text.match(/^you may (.+)$/i)) && !/^you may (?:choose new targets|play an additional land|play (?:it|that|those)|cast (?:it|that|those))/i.test(text)) {
+  if ((m = text.match(/^you may (.+)$/i)) && !/^you may (?:choose new targets|play (?:an|(?:up to )?two) additional land|play (?:it|that|those)|cast (?:it|that|those))/i.test(text)) {
     const then = parseSentence(m[1], ctx);
     if (then && isNoCost(then)) {
       // Choosing nothing is already part of these.
@@ -3457,7 +3459,7 @@ export function parseModes(text: string, opts: ReadOptions = {}): ScriptMode[] |
     const ops: ScriptOp[] = [...first.script.ops, { op: 'IF', cond: { is: 'COMMANDER' }, then: rest, else: [] }];
     return [...others, { ...both, label: `${both.label} (com comandante)`, script: makeScript(ops, both.script.targets) }];
   }
-  const m = text.match(/^choose (one or both|one or more|up to one|up to two|any number|one|two|three)(?:\. you may choose the same mode more than once\.?)? ?(?:—|-)?\s*\n?((?:\s*•[^•]+)+)$/i);
+  const m = text.match(/^choose (one or both|one or more|up to one|up to two|any number|all|one|two|three)(?:\. you may choose the same mode more than once\.?)? ?(?:—|-)?\s*\n?((?:\s*•[^•]+)+)$/i);
   if (!m) return null;
   const bullets = m[2].split('•').map((b) => b.trim()).filter(Boolean);
   const single: ScriptMode[] = [];
@@ -3472,7 +3474,7 @@ export function parseModes(text: string, opts: ReadOptions = {}): ScriptMode[] |
   const how = m[1].toLowerCase();
   const repeat = /same mode more than once/i.test(text);
   const [min, max] = {
-    one: [1, 1], 'up to one': [0, 1], two: [2, 2], three: [3, 3], 'up to two': [0, 2], 'one or both': [1, 2],
+    all: [single.length, single.length], one: [1, 1], 'up to one': [0, 1], two: [2, 2], three: [3, 3], 'up to two': [0, 2], 'one or both': [1, 2],
     'one or more': [1, single.length], 'any number': [0, single.length],
   }[how] as [number, number];
   const out: ScriptMode[] = [];
@@ -3538,6 +3540,7 @@ export function parseAbilityScript(raw: string, opts: ReadOptions = {}): Ability
   const text = raw
     .trim()
     .replace(/ ([.,])/g, '$1')
+    .replace(/\bexile all opponents' graveyards\b/i, "Exile each opponent's graveyard")
     .replace(TOKEN_AFTERWARDS, '$1 with $2"$3\nWhen this token leaves the battlefield, it $4"')
     .replace(/\b(search your library for up to x [^.,]+), where x is ([^.]+?), (put [^.]+)/i, '$1, $3, where x is $2')
     .replace(/\bdraw half x cards, rounded (up|down)/gi, 'draw cards equal to half X, rounded $1')

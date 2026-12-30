@@ -10,7 +10,7 @@ import { BACK_SUFFIX, frontCardId, isBackFace, isVariant } from './cardFaces';
 import { CARDS_BY_ID } from './catalog';
 import { printedLines } from './printedLinePt';
 import { readAttachedLine, readStaticLine } from './staticText';
-import { getAdventureHalf, getBestowed, getFused, getOverloaded } from './adventure';
+import { getAdventureHalf, getBestowed, getEntwined, getFused, getOverloaded } from './adventure';
 import { readFlashback, readZonePermit, TOP_SEEN } from './zonePlay';
 import { readTableRule } from './tableRules';
 import type { CardDef } from './types';
@@ -129,6 +129,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
   if (/^bestow /i.test(line)) return getBestowed(card) !== undefined;
   if (/^(?:morph|megamorph|disguise)\b/i.test(line)) return faceUpCost(card) !== null;
   if (/^eternalize\b/i.test(line)) return getZoneAbilities(card).length > 0;
+  if (/^entwine\b/i.test(line)) return getEntwined(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^fuse$/i.test(line)) return getFused(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;

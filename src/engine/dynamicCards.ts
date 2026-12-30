@@ -1,6 +1,6 @@
 import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
-import { isGrant, textOfGrant, ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
+import { isGrant, textOfGrant, ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import { creatureManaRule, landColors } from './scryfallCard';
@@ -472,6 +472,20 @@ function makeVariant(cardId: string, frontId: string, front: DynamicMtgCardRecor
     const cost = costs.join('');
     const card: CardDef = { ...printed, id: cardId, name: name.join(' // '), manaCost: cost, cmc: manaValue(cost), colors: costColors(cost, printed.colors), type: types.some((t) => !/instant/i.test(t)) ? 'SORCERY' : 'INSTANT' };
     return { ...same, card, typeLine: types[0], oracleText: `${drop(one)}\n${drop(two)}`, textPt: onePt ? `${drop(onePt)}\n${drop(twoPt)}` : undefined };
+  }
+  if (suffix === ENTWINE_SUFFIX) {
+    const [line, , cost] = front.oracleText.match(/^entwine( |—)([^(\n]+?)\s*(?:\([^\n]*)?$/im) ?? [];
+    if (!line) return undefined;
+    const mana = /^(?:\{[^}]+\})+$/.test(cost);
+    const strip = (text: string) => text.split('\n').filter((l) => !/^(?:entwine|entrela[çc]ar)\b/i.test(l)).join('\n');
+    const all = strip(front.oracleText).replace(/^Choose (?:one|two) —/m, 'Choose all —');
+    const extra = mana ? '' : `As an additional cost to cast this spell, ${cost[0].toLowerCase()}${cost.slice(1)}\n`;
+    return {
+      ...same,
+      card: { ...printed, id: cardId, manaCost: mana ? `${printed.manaCost}${cost}` : printed.manaCost, keywords: printed.keywords.filter((k) => !/entwine/i.test(k)), rulesId: 'VANILLA_KEYWORDS' },
+      oracleText: extra + all,
+      textPt: mana && front.textPt ? strip(front.textPt).replace(/^Escolha (?:uma?|dois|duas)\b/m, 'Escolha todos') : undefined,
+    };
   }
   if (suffix === FORETOLD_SUFFIX) {
     const cost = front.oracleText.match(/^foretell ((?:\{[^}]+\})+)/im)?.[1];

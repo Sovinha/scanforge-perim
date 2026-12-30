@@ -37,7 +37,10 @@ export const CLOAK_SUFFIX = '~cl';
 /** A foretold card, waiting to be cast for its foretell cost. */
 export const FORETOLD_SUFFIX = '~ft';
 
-const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft)$/;
+/** A modal spell cast for its entwine cost: every mode at once. */
+export const ENTWINE_SUFFIX = '~etw';
+
+const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw)$/;
 
 /** An ability given in quotes, read as a card with that text alone (see grants.ts). */
 const GRANT_PREFIX = 'gv!';

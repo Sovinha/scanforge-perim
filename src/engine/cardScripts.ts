@@ -144,6 +144,8 @@ export interface CardScripts {
   /** "As this enters, choose a card name." */
   choosesName?: boolean;
   /** "You may have ~ enter as a copy of any creature on the battlefield". */
+  /** Squad: paid any number of times, for as many copies when it enters. */
+  squad?: AbilityCost;
   /** Devour: what it may eat as it enters, and the counters for each (`EACH`: as many as it ate). */
   devour?: { filter: PermFilter; times: number | 'EACH' };
   entersAsCopy?: { filter: PermFilter; as: CopyChanges };
@@ -543,6 +545,7 @@ export function keywordRuns(card: CardDef, word: string): boolean {
   const scripts = getCardScripts(card);
   if (/^bloodthirst \d+$/i.test(word)) return true;
   if (/^devour\b/i.test(word)) return scripts.devour !== undefined;
+  if (/^dredge \d+$/i.test(word)) return true;
   if (/^buyback\b/i.test(word)) return Boolean(scripts.buyback && scripts.spell);
   if (/^casualty \d+$/i.test(word)) return Boolean(scripts.kicker && scripts.spell);
   if (/^(?:retrace|jump-start)$/i.test(word)) return scripts.spell !== null;
@@ -998,6 +1001,16 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       for (const roman of chapter[1].split(', ')) out.chapters.push({ at: ROMAN[roman] ?? 0, script });
       if (!script) out.unread.push(line);
       return keep.push(printed[i]);
+    }
+    const team = line.match(/^squad(?: |—)(.+?)\.?$/i);
+    if (team) {
+      const cost = parseAbilityCost(team[1]);
+      const copies = parseTriggerLine("When ~ enters, if its squad cost was paid, create a token that's a copy of ~ for each time you paid its squad cost.", id);
+      if (cost && copies) {
+        out.squad = cost;
+        out.triggers.push(copies);
+      } else out.unread.push(line);
+      return done();
     }
     const eats = line.match(DEVOUR);
     if (eats) {

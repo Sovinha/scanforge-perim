@@ -209,6 +209,8 @@ export type RunOp =
   | { op: 'TOOK_NONE'; hand: number; then: ScriptOp[] }
   /** What is left to cast among the cards an effect exiled. */
   | { op: 'CAST_NEXT'; pool: Array<{ cardId: string; owner: SeatId }>; pay?: 'ENERGY' }
+  /** Draws one at a time, because Dredge may take the place of each. */
+  | { op: 'DRAW_ONE'; seatId: SeatId; left: number }
   | { op: 'PAID'; then: ScriptOp[]; else: ScriptOp[] }
   /** Whether a commander that went to the hand goes to the command zone instead. */
   | { op: 'COMMANDER_HOME'; seatId: SeatId; cardId: string };
@@ -695,7 +697,7 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
       case 'TABLE_SPELLS':
         return Object.values(flags.spellsCastBySeat ?? {}).reduce((sum: number, n) => sum + (n ?? 0), 0);
       case 'REPLICATED':
-        return state.stack.find((s) => s.id === run.event?.stackId)?.replicated ?? 0;
+        return state.stack.find((s) => s.id === run.event?.stackId)?.replicated ?? run.source?.perm.cast?.replicated ?? 0;
       case 'SPELLS_CAST':
         return flags.spellsCastBySeat?.[run.seatId] ?? 0;
       case 'CARDS_DRAWN':
@@ -916,12 +918,13 @@ export function payUnusualCosts(state: ArenaDuelState, seatId: SeatId, permId: s
 }
 
 /** "{1} for each age counter on it": the same cost, so many times over. */
-const costTimes = (cost: AbilityCost, n: number): AbilityCost => ({
+export const costTimes = (cost: AbilityCost, n: number): AbilityCost => ({
   ...cost,
   mana: cost.mana.repeat(n),
   life: cost.life * n,
   discard: cost.discard * n,
   ...(cost.energy ? { energy: cost.energy * n } : {}),
+  ...(cost.exileFromGraveyard ? { exileFromGraveyard: { ...cost.exileFromGraveyard, count: cost.exileFromGraveyard.count * n } } : {}),
   ...(cost.mill ? { mill: cost.mill * n } : {}),
   ...(cost.sacrifice ? { sacrifice: { ...cost.sacrifice, count: cost.sacrifice.count * n } } : {}),
 });
@@ -965,6 +968,15 @@ export const payCastCost = (state: ArenaDuelState, seatId: SeatId, card: CardDef
   payAll(state, looseRun(seatId, card.id), { ...cost, mana: '' }, seatId, card.name) ?? { state };
 
 // ── Small moves ────────────────────────────────────────────────────────────────────────────────
+
+/** Cards in the graveyard with a Dredge this library can still pay (CR 702.52). */
+export function dredgeable(state: ArenaDuelState, seatId: SeatId): Array<{ cardId: string; n: number }> {
+  const seat = state.seats[seatId];
+  return [...new Set(seat.graveyard.map((id) => extractCardId(id)))].flatMap((cardId) => {
+    const n = Number(getDynamicCardRecord(cardId)?.oracleText.match(/^dredge (\d+)/im)?.[1] ?? 0);
+    return n > 0 && n <= seat.deck.length ? [{ cardId, n }] : [];
+  });
+}
 
 function millCards(state: ArenaDuelState, seatId: SeatId, count: number): { state: ArenaDuelState; gone: string[] } {
   const seat = state.seats[seatId];
@@ -1883,14 +1895,44 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     // ── Cards and life ──────────────────────────────────────────────────────────────────────
     case 'DRAW': {
       let count = 0;
+      const later: RunOp[] = [];
       for (const sid of players(op.who)) {
         const n = amount(op.amount, sid);
         if (n <= 0) continue;
         count += n;
         say(`${next.seats[sid].name} compra ${n} carta(s).`);
-        next = drawCards(next, sid, n);
+        if (dredgeable(next, sid).length > 0) later.push({ op: 'DRAW_ONE', seatId: sid, left: n });
+        else next = drawCards(next, sid, n);
       }
-      return done(count);
+      return { ...done(count), ...(later.length > 0 ? { more: later } : {}) };
+    }
+    case 'DRAW_ONE': {
+      const pool = dredgeable(next, op.seatId);
+      if (op.left <= 0 || next.seats[op.seatId].eliminated) return { state: next };
+      if (pool.length === 0) return { state: drawCards(next, op.seatId, op.left) };
+      if (run.answer === undefined && canAsk(next, op.seatId)) {
+        return {
+          state: next,
+          ask: {
+            seatId: op.seatId,
+            title: `Comprar uma carta${op.left > 1 ? ` (faltam ${op.left})` : ''} ou Dragar?`,
+            options: [{ label: 'Comprar do grimório' }, ...pool.map((d) => ({ label: `Dragar ${d.n}: ${cardNames([d.cardId])}`, cardId: d.cardId }))],
+          },
+        };
+      }
+      // The computer digs only with an empty hand and a library that can take it.
+      const { hand, deck } = next.seats[op.seatId];
+      const own = !asksSeat(next, op.seatId) && hand.length < 2 ? pool.find((d) => cardOf(d.cardId)?.type !== 'LAND' && deck.length - d.n >= 20) : undefined;
+      const pick = run.answer !== undefined ? pool[run.answer - 1] : own;
+      if (!pick) next = drawCards(next, op.seatId, 1);
+      else {
+        const milled = millCards(next, op.seatId, pick.n);
+        const seat = milled.state.seats[op.seatId];
+        const at = seat.graveyard.map((id) => extractCardId(id)).indexOf(pick.cardId);
+        next = editSeat(milled.state, op.seatId, { graveyard: seat.graveyard.filter((_, i) => i !== at), hand: [...seat.hand, `${pick.cardId}#dredge_${next.nextInstanceSeq}`] });
+        next = { ...next, nextInstanceSeq: next.nextInstanceSeq + 1, log: [...next.log, `🪦 ${seat.name} dragou ${cardNames([pick.cardId])} em vez de comprar: triturou ${cardNames(milled.gone)}.`] };
+      }
+      return { state: next, ...(op.left > 1 ? { more: [{ ...op, left: op.left - 1 }] } : {}) };
     }
     case 'DISCARD': {
       let count = 0;

@@ -1,6 +1,6 @@
 import { CARDS_BY_ID } from './catalog';
 import { getCanonicalCardData } from './cardCanonical';
-import { ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, frontCardId, FUSE_SUFFIX, halfKind, hasSpellHalf, isAdventureHalf, isBackFace, isOverloaded, isVariant, OVERLOAD_SUFFIX, type HalfKind } from './cardFaces';
+import { ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, ENTWINE_SUFFIX, frontCardId, FUSE_SUFFIX, halfKind, hasSpellHalf, isAdventureHalf, isBackFace, isOverloaded, isVariant, OVERLOAD_SUFFIX, type HalfKind } from './cardFaces';
 import { getDynamicCardRecord } from './dynamicCards';
 import { getCardScripts } from './cardScripts';
 import type { CardDef } from './types';
@@ -34,6 +34,12 @@ export function getPlayableBack(card: CardDef): CardDef | undefined {
 export function getFused(card: CardDef): CardDef | undefined {
   const both = isVariant(card.id) ? undefined : CARDS_BY_ID.get(card.id + FUSE_SUFFIX);
   return both && getCardScripts(both).spell ? both : undefined;
+}
+
+/** A modal spell with every mode, as it is when its entwine cost is paid too. */
+export function getEntwined(card: CardDef): CardDef | undefined {
+  const all = isVariant(card.id) ? undefined : CARDS_BY_ID.get(card.id + ENTWINE_SUFFIX);
+  return all && getCardScripts(all).spell ? all : undefined;
 }
 
 /** The Aura a creature is while cast for its bestow cost. */

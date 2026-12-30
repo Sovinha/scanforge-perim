@@ -28,6 +28,8 @@ import {
   applyEntersWith,
   endCopy,
   holds,
+  dredgeable,
+  costTimes,
   looseRun,
   ofChosenType,
   withX as filterWithX,
@@ -64,7 +66,7 @@ import { deathKeeper, entersAs, entersSilently, extraTriggers, isSpellSafe, name
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
-import { getAdventureHalf, getBestowed, getFused, getHalfKind, getOverloaded, getPlayableBack } from './adventure';
+import { getAdventureHalf, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack } from './adventure';
 import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, printedCardId } from './cardFaces';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
@@ -1038,7 +1040,7 @@ export interface ArenaPermanent {
   /** Same, for what was made by something that is still resolving. */
   madeOn?: string;
   /** How it was cast; absent when it was put onto the battlefield some other way. */
-  cast?: { x?: number; kicked?: boolean; mana?: ManaColor[] };
+  cast?: { x?: number; kicked?: boolean; replicated?: number; mana?: ManaColor[] };
   tokenColors?: ManaColor[];
   /** Who the card belongs to, only while someone else controls it. */
   owner?: SeatId;
@@ -8728,7 +8730,7 @@ function leaveStack(state: ArenaDuelState, item: StackItem, card: CardDef): Aren
 
 /** What a permanent remembers of the spell it was; a copied spell becomes a token (CR 707.10f). */
 const fromStack = (item: StackItem, card: CardDef): Partial<ArenaPermanent> => ({
-  cast: { x: item.xValue ?? 0, kicked: item.kicked, mana: item.isCopy ? undefined : item.mana },
+  cast: { x: item.xValue ?? 0, kicked: item.kicked, ...(item.replicated ? { replicated: item.replicated } : {}), mana: item.isCopy ? undefined : item.mana },
   ...(item.isCopy
     ? { isToken: true, tokenName: card.name, tokenPower: card.power, tokenToughness: card.toughness, tokenKeywords: getPrintedKeywords(card) }
     : {}),
@@ -11468,7 +11470,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
   }
   const nextTurn = wrappedTurn ? state.turn + 1 : state.turn;
   const activeSeat = cleanedSeats[nextSeatId];
-  const drawQty = Math.min(
+  let drawQty = Math.min(
     1 + activeSeat.extraDrawPerTurn,
     towerMaxDraws({ ...state, turn: nextTurn, activeSeatId: nextSeatId }, nextSeatId)
   );
@@ -11513,6 +11515,10 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
     // Multiplayer: the eliminated seat never gets to act, so hand the turn to the next one.
     return deckOutState.winnerTeam ? deckOutState : arenaPassTurn(deckOutState);
   }
+
+  // Dredge may take the place of the draw, so it is made at the end, card by card.
+  const dugLater = !looksAhead && dredgeable({ ...state, seats: cleanedSeats }, nextSeatId).length > 0 ? drawQty : 0;
+  if (dugLater > 0) drawQty = 0;
 
   const stunLogs: string[] = [];
   const fateCards = looksAhead ? activeSeat.deck.slice(0, fate + 1) : [];
@@ -11973,6 +11979,10 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
   let stepped = noteEvent(finalAfterUpkeep, { on: 'UPKEEP', seatId: nextSeatId });
   for (let i = 1; i <= drawQty; i += 1) stepped = noteEvent(stepped, { on: 'DRAWS', seatId: nextSeatId, amount: 1, nth: i, ...(i === 1 ? { drawStep: true, cardId: firstDrawn } : {}) });
   stepped = noteEvent(noteEvent(stepped, { on: 'DRAW_STEP', seatId: nextSeatId }), { on: 'MAIN', seatId: nextSeatId });
+  if (dugLater > 0) {
+    const [first] = dredgeable({ ...state, seats: cleanedSeats }, nextSeatId);
+    stepped = runOps(stepped, looseRun(nextSeatId, first.cardId), [{ op: 'DRAW_ONE', seatId: nextSeatId, left: dugLater }]);
+  }
   return orderNewTriggers(turnedState, stepped);
 }
 
@@ -18163,7 +18173,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18318,6 +18328,32 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       note: `Paga o custo de reforço (${[kicker.mana, extra].filter(Boolean).join(' e ')}) para o efeito extra.`,
       card,
     });
+  }
+  const all = getEntwined(card);
+  if (all) {
+    const extra = getCardScripts(all).castCost;
+    plays.push({ kind: 'ENTWINE', label: 'Entrelaçar', cost: all.manaCost, note: `Paga também o custo de entrelaçar${extra ? ` (${describeCost(extra)})` : ''} e faz todos os efeitos.`, card: all });
+  }
+  const { squad } = getCardScripts(card);
+  if (squad) {
+    const printed = card.manaCost.split('//')[0].trim();
+    const each = manaValueOf(squad.mana);
+    const most = each > 0 ? Math.floor((manaWithinReach(state, seatId) - manaValueOf(printed)) / each) : 10;
+    for (let times = 1; times <= Math.max(1, Math.min(10, most)); times += 1) {
+      const whole = costTimes(squad, times);
+      const { mana: _mana, ...rest } = whole;
+      const asks = describeCost({ ...rest, mana: '' });
+      if (times > 1 && castCostBlock(state, seatId, card, whole)) break;
+      plays.push({
+        kind: 'REPLICATE',
+        label: `Esquadrão ${times}×`,
+        cost: `${printed}${whole.mana}`,
+        note: `Paga o custo de esquadrão ${times === 1 ? 'uma vez' : `${times} vezes`}${asks ? ` (${asks})` : ''}: ao entrar, cria ${times === 1 ? 'uma ficha que é cópia dela' : `${times} fichas que são cópias dela`}.`,
+        card,
+        times,
+        ...(asks ? { castCost: whole } : {}),
+      });
+    }
   }
   const { replicate } = getCardScripts(card);
   if (replicate) {
@@ -18619,7 +18655,7 @@ export function arenaUseHandPlay(
     };
   }
 
-  const castId = play.kind === 'ADVENTURE' || play.kind === 'OVERLOAD' || play.kind === 'BESTOW' || play.kind === 'FACE_DOWN' || play.kind === 'LAND' ? `${play.card.id}#${state.nextInstanceSeq}` : handId;
+  const castId = play.kind === 'ADVENTURE' || play.kind === 'OVERLOAD' || play.kind === 'ENTWINE' || play.kind === 'BESTOW' || play.kind === 'FACE_DOWN' || play.kind === 'LAND' ? `${play.card.id}#${state.nextInstanceSeq}` : handId;
   const staged: ArenaDuelState = {
     ...state,
     seats: {

@@ -2152,7 +2152,7 @@ function chooseAiAdventure(
   }
   for (const handId of state.seats[seatId].hand) {
     const card = CARDS_BY_ID.get(extractCardId(handId));
-    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'WARP' || p.kind === 'OVERLOAD');
+    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'WARP' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE');
     if (card && other && !getHandPlayBlock(state, seatId, handId, other)) {
       const next = arenaUseHandPlaySmart(state, seatId, handId, other);
       const cast = next.stack.length > state.stack.length;
