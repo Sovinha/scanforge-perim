@@ -2862,14 +2862,14 @@ function runOfficialMtgRulesTests() {
     'Ficha Zumbi 2/2 deve resolver CardDef sintético para aparecer no campo'
   );
 
-  // 30B. Planeswalker (Liliana) can never attack/block as a creature (even stateless helper)
+  // 30B. Planeswalker (Liliana) can never attack/block as a creature
   const lilianaPerm = makePerm('lil-1', 'liliana-dreadhorde-general', 'PLAYER', {
     counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 6, charge: 0 },
   });
   assert.equal(
-    arenaCanAttack(lilianaPerm),
+    arenaCanAttack(lilianaPerm, cryptState),
     false,
-    'Liliana (Planeswalker) não pode atacar mesmo sem o estado completo'
+    'Liliana (Planeswalker) não pode atacar'
   );
 
   // 30C. Dreadhorde Invasion upkeep logs [HP] and Amass creates a dedicated Zombie Army

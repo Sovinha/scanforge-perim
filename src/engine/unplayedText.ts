@@ -1,14 +1,17 @@
 import { parseAlternativeCost, readCondition } from './abilityScript';
-import { getUnsupportedAbilities } from './activatedAbilities';
-import { AIM_TOLL, EXTRA_LANDS, HAND_MANA, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { faceUpCost, getUnsupportedAbilities, getZoneAbilities } from './activatedAbilities';
+import { parseEscapeCost } from './mtgAdvancedMechanics';
+import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS, HAND_MANA, SELF_EXILE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
-import { getCardScripts, isKeywordLine, nameSourceAsTilde, stripReminder } from './cardScripts';
+import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
 import { getDynamicCardRecord } from './dynamicCards';
-import { isBackFace } from './cardFaces';
+import { BACK_SUFFIX, frontCardId, isBackFace, isVariant } from './cardFaces';
+import { CARDS_BY_ID } from './catalog';
 import { printedLines } from './printedLinePt';
-import { readStaticLine } from './staticText';
-import { getOverloaded } from './adventure';
+import { readAttachedLine, readStaticLine } from './staticText';
+import { getAdventureHalf, getBestowed, getFused, getOverloaded } from './adventure';
+import { readFlashback, readZonePermit, TOP_SEEN } from './zonePlay';
 import { readTableRule } from './tableRules';
 import type { CardDef } from './types';
 
@@ -24,13 +27,20 @@ const UNPLAYED_KEYWORD =
 /** Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. */
 const PLAYED_LINE: RegExp[] = [
   /^this spell can't be countered/i,
-  /^as ~ enters(?: the battlefield)?, (?:choose a creature type|you may pay \d+ life\. if you don't, it enters(?: the battlefield)? tapped)\.?$/i,
+  /^as ~ enters(?: the battlefield)?, (?:choose a creature type|choose a player|choose an opponent|you may pay \d+ life\. if you don't, it enters(?: the battlefield)? tapped)\.?$/i,
   /^as ~ enters(?: the battlefield)?, choose a basic land type\. then you may pay \d+ life\. if you don't, it enters tapped\.?$/i,
-  /^~ is the chosen type\.?$/i,
+  /^~ is the chosen type(?: in addition to its other types)?\.?$/i,
   /^a deck can have (?:any number of|up to \w+) cards named /i,
   /^as ~ enters(?: the battlefield)?, choose a (?:nonland )?card name\.?$/i,
+  /^if it's neither day nor night, it becomes day as ~ enters\.?$/i,
+  /^if you would proliferate, proliferate twice instead\.?$/i,
+  FACE_UP_COUNTERS,
   AIM_TOLL,
+  SELF_EXILE,
   YARD_CAST,
+  GIVES_ESCAPE,
+  PLAYER_HEXPROOF,
+  TOP_SEEN,
   /^~ enters(?: the battlefield)? tapped\.?$/i,
   /^~ enters(?: the battlefield)? tapped unless (?:you control \w+ or (?:fewer|more) (?:other|basic) lands|you have two or more opponents|you control a basic land)\.?$/i,
   /^you have no maximum hand size\.?$/i,
@@ -111,18 +121,28 @@ const landEntry = (line: string): boolean => {
 
 function played(card: CardDef, line: string, raw: string): boolean {
   if (/^overload /i.test(line)) return getOverloaded(card) !== undefined;
+  if (/^(?:disturb \{|aftermath$)/i.test(line)) return true;
+  if (/^bestow /i.test(line)) return getBestowed(card) !== undefined;
+  if (/^(?:morph|megamorph|disguise)\b/i.test(line)) return faceUpCost(card) !== null;
+  if (/^eternalize\b/i.test(line)) return getZoneAbilities(card).length > 0;
+  if (/^fuse$/i.test(line)) return getFused(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;
-  if (isKeywordLine(line)) return !line.replace(/\.$/, '').split(/, |; /).some((word) => UNPLAYED_KEYWORD.test(word.trim()));
+  if (isKeywordLine(line)) return !line.replace(/\.$/, '').split(/, |; /).some((word) => UNPLAYED_KEYWORD.test(word.trim()) && !keywordRuns(card, word.trim()));
   return (
     PLAYED_LINE.some((rx) => rx.test(line)) ||
+    readZonePermit(line) !== null ||
+    (/^escape—/i.test(line) && parseEscapeCost(card) !== null) ||
+    (/^flashback—/i.test(line) && getCardScripts(card).spell !== null && readFlashback(line) !== null) ||
     tableLine(line) ||
     readStaticLine(line) !== null ||
+    readAttachedLine(line) !== null ||
     landEntry(line) ||
     attachedPlayed(card, line) ||
     EXTRA_LANDS.test(`${raw}\n`) ||
     readOwnDiscount(card, raw) !== null ||
     (/^as an additional cost to cast this spell/i.test(line) && Boolean(getCardScripts(card).kicker ?? getCardScripts(card).castCost ?? getCardScripts(card).castCostOptions)) ||
+    (/^(?:[A-Z][\w ]+ — )?the (?:second|third) spell you cast each turn costs /i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.nth)) ||
     (/^the first .* costs \{\d+\} less to cast\.?$/i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.first)) ||
     (/ rather than pay (?:this spell's|its) mana cost\.?$/i.test(line) && parseAlternativeCost(line) !== null) ||
     (/\bspells?\b.* cost \{\d+\} (?:more|less) to cast\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
@@ -140,6 +160,15 @@ export function getUnplayedText(card: CardDef): string[] {
   const cached = CACHE.get(card.id);
   if (cached) return cached;
   const out = readUnplayed(card);
+  // The other half or side is part of the card: what it can't do is missing from this one.
+  if (!isVariant(card.id) && !isBackFace(card.id) && getDynamicCardRecord(card.id)) {
+    const other = getAdventureHalf(card) ?? CARDS_BY_ID.get(card.id + BACK_SUFFIX);
+    if (other) {
+      const scripts = getCardScripts(other);
+      const lost = (other.type === 'INSTANT' || other.type === 'SORCERY') && !scripts.spell;
+      out.push(...(lost ? [getCardRulesText(other) ?? ''] : getUnplayedText(other)).filter((l) => l && !out.includes(l)));
+    }
+  }
   CACHE.set(card.id, out);
   return out;
 }
@@ -169,6 +198,8 @@ function readUnplayed(card: CardDef): string[] {
   }
 
   const scripts = getCardScripts(card);
+  // A spell nobody here reads whole does only what the older reader guesses from it.
+  if (isSpell && !scripts.spell && !isVariant(card.id)) return blocks.map((_, i) => shown(i)).filter((l) => l && !isKeywordLine(l));
   const unread = scripts.unread.map((l) => l.split('\n')[0].trim());
   const kept = new Set(scripts.rest.split('\n').map((l) => l.trim()));
   return blocks.flatMap((raw, i) => {

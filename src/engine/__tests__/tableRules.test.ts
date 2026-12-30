@@ -1,6 +1,5 @@
 // Regras que uma carta impõe à mesa inteira: cada carta real, com o texto oficial, faz o que diz.
 import assert from 'node:assert/strict';
-import raw from './helpers/tableCards.json';
 import * as duel from '../arenaDuel';
 import * as auto from '../arenaAutomation';
 import type { ArenaDuelState, ArenaPermanent, ArenaSeatState, ArenaTarget, SeatId } from '../arenaDuel';
@@ -15,60 +14,7 @@ import { refreshStatics } from '../statics';
 import { tableAbilityBlock } from '../tableRules';
 import { getUnplayedText } from '../unplayedText';
 import { LOTS, NO_MANA, perm, scene, withSeed } from './helpers/duelTrace';
-
-const IDS = new Map<string, string>();
-for (const card of raw as unknown as ScryfallCardRaw[]) {
-  const rec = compileScryfallCard(card)!;
-  registerDynamicCards([rec], false);
-  IDS.set(card.name, rec.card.id);
-}
-const id = (name: string) => {
-  const found = IDS.get(name) ?? (CARDS_BY_ID.has(name) ? name : undefined);
-  assert.ok(found, `carta fora do teste: ${name}`);
-  return found;
-};
-const LION = 'elite-vanguard'; // 2/1 branca
-const on = (key: string, name: string, seat: SeatId = 'PLAYER', extra: Partial<ArenaPermanent> = {}) => perm(key, id(name), seat, extra);
-const table = (mine: ArenaPermanent[], theirs: ArenaPermanent[] = [], me: Partial<ArenaSeatState> = {}, foe: Partial<ArenaSeatState> = {}) =>
-  refreshStatics(scene({ battlefield: mine, manaPool: LOTS, ...me }, { battlefield: theirs, manaPool: LOTS, ...foe }));
-const at = (seatId: SeatId, permanentId: string): ArenaTarget => ({ seatId, permanentId });
-const face = (seatId: SeatId): ArenaTarget => ({ seatId, face: true });
-const get = (s: ArenaDuelState, key: string) => s.seatOrder.flatMap((sid) => s.seats[sid].battlefield).find((p) => p.instanceId === key);
-const tryCast = (s: ArenaDuelState, name: string, target?: ArenaTarget, seat: SeatId = 'PLAYER') => {
-  const handId = `${id(name)}#h${s.nextInstanceSeq}`;
-  const ready = { ...s, seats: { ...s.seats, [seat]: { ...s.seats[seat], hand: [...s.seats[seat].hand, handId] } } };
-  return duel.arenaPushSpellToStack(ready, seat, handId, target);
-};
-const cast = (s: ArenaDuelState, name: string, target?: ArenaTarget, seat: SeatId = 'PLAYER') => {
-  const next = tryCast(s, name, target, seat);
-  assert.ok(next.stack.length > s.stack.length, `${name} não foi conjurada: ${next.log.at(-1)}`);
-  return next;
-};
-const refused = (s: ArenaDuelState, name: string, seat: SeatId, target?: ArenaTarget) => {
-  const next = tryCast(s, name, target, seat);
-  assert.equal(next.stack.length, s.stack.length, `${name} devia ser recusada`);
-  assert.ok(duel.arenaTowerCastBlock(s, seat, CARDS_BY_ID.get(id(name))!), 'sem explicação para o jogador');
-};
-function resolve(start: ArenaDuelState): ArenaDuelState {
-  let s = start;
-  for (let i = 0; i < 80 && s.stack.length > 0 && !s.winnerTeam && !s.pendingScript; i += 1) {
-    const choice = duel.getTriggerTargetChoice(s, 'PLAYER');
-    s = choice ? duel.arenaChooseTriggerTarget(s, choice.itemId, choice.targets[0]) : duel.arenaResolveTopOfStack(s);
-  }
-  return s;
-}
-const play = (s: ArenaDuelState, name: string, target?: ArenaTarget, seat: SeatId = 'PLAYER') => resolve(cast(s, name, target, seat));
-const hand = (s: ArenaDuelState, ...names: string[]): ArenaDuelState => ({ ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, hand: names.map((n, i) => `${id(n)}#x${i}`) } } });
-
-/** Resolve tudo respondendo às perguntas do jogador na ordem dada; sem resposta, a primeira opção. */
-const settle = (start: ArenaDuelState, ...picks: number[]): ArenaDuelState => {
-  let s = resolve(start);
-  for (let i = 0; i < 30 && s.pendingHandReveal; i += 1) s = resolve(duel.arenaResolveHandReveal(s, picks.shift() ?? 0));
-  return s;
-};
-const seat = (s: ArenaDuelState, sid: SeatId, patch: Partial<ArenaSeatState>): ArenaDuelState => ({ ...s, seats: { ...s.seats, [sid]: { ...s.seats[sid], ...patch } } });
-const count = (s: ArenaDuelState, sid: SeatId, what: (p: ArenaPermanent) => boolean = () => true) => s.seats[sid].battlefield.filter(what).length;
-const isToken = (p: ArenaPermanent) => Boolean(p.isToken);
+import { IDS, id, LION, on, table, at, face, get, tryCast, cast, refused, resolve, play, hand, settle, seat, count, isToken } from './helpers/realCards';
 
 const tests: Array<[string, () => void]> = [
   ['Custos alternativos: pagar vida, exilar carta, devolver Ilha, sacrificar Montanhas', () => {

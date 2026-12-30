@@ -1,5 +1,9 @@
 import type { CardDef } from './types';
 import { getCardRulesText } from './cardRules';
+import { isGrant } from './cardFaces';
+import { faceUpCost } from './activatedAbilities';
+import { CARDS_BY_ID } from './catalog';
+import { grantedMana } from './grants';
 import { getDynamicCardRecord } from './dynamicCards';
 import {
   KW,
@@ -18,7 +22,11 @@ import {
   parsePermFilter,
   readAmount,
   readCondition,
+  readPrintedShields,
+  setGrantReader,
   setOwnTextReader,
+  splitLimits,
+  withQuotes,
   type AbilityCost,
   type AbilityScript,
   type CardFilter,
@@ -32,7 +40,7 @@ import {
   type ScriptPlayers,
   type ScriptRef,
 } from './abilityScript';
-import { readManaBonus, readStaticLine, type ManaBonus, type StaticAbility } from './staticText';
+import { readAttachedLine, readManaBonus, readStaticLine, type ManaBonus, type StaticAbility } from './staticText';
 
 /**
  * What a card does, read line by line from its official text: the effect of a spell, triggered
@@ -45,7 +53,7 @@ type Watch = { self: true; or?: PermFilter } | { attached: true; orSelf?: boolea
 
 export type TriggerEvent =
   | {
-      on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE';
+      on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE' | 'MONSTROUS' | 'FACE_UP';
       what: Watch;
       batch?: boolean;
       alone?: boolean;
@@ -56,17 +64,31 @@ export type TriggerEvent =
       /** TARGETED: whose spell or ability, and whether only spells count. */
       by?: 'YOU' | 'OPPONENT';
       spell?: boolean;
+      /** TARGETED: only by spells like this one. */
+      cards?: CardFilter;
+      /** What the creature on the other side of the block has to be. */
+      other?: PermFilter;
+      /** The source dealt damage to it this turn. */
+      hurtBy?: boolean;
     }
   | { on: 'HITS_PLAYER'; what: Watch; batch?: boolean; anyDamage?: boolean; /** Planeswalkers too. */ walkers?: boolean }
-  | { on: 'YOU_ATTACK'; min: number }
-  | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge' }
+  | { on: 'YOU_ATTACK'; min: number; /** Only these attackers count. */ filter?: PermFilter }
+  | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; kicked?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge'; /** Where it was cast from. */ from?: CastFrom; notFrom?: CastFrom }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
   | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean }
   | { on: 'SACRIFICES'; filter: PermFilter; who?: 'OPPONENT' | 'ANY' }
-  | { on: 'CYCLED'; self: boolean }
-  | { on: 'YARD_LEFT'; filter: CardFilter }
+  | { on: 'CYCLED'; self: boolean; who?: 'ANY' }
+  /** Targets an opponent, something of theirs or a card in their graveyard (CR 701.65). */
+  | { on: 'CRIME' | 'PROLIFERATES' }
+  /** Day becomes night or night becomes day. */
+  | { on: 'DAY_CHANGED' }
+  | { on: 'YARD_LEFT'; filter: CardFilter; /** Once for each card, not for all of them together. */ each?: boolean; yourTurn?: boolean }
+  /** A source deals noncombat damage to one of your opponents. */
+  | { on: 'BURNS'; by: 'YOU' | 'ANY' }
+  /** Damage that would be dealt to you was prevented. */
+  | { on: 'PREVENTED' }
   /** A card put into a graveyard; `elsewhere`: from anywhere other than the battlefield. */
-  | { on: 'YARD_ENTERED'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter: CardFilter; batch?: boolean; elsewhere?: boolean }
+  | { on: 'YARD_ENTERED'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter: CardFilter; batch?: boolean; elsewhere?: boolean; /** Straight from the library. */ milled?: boolean }
   | { on: 'PLAYS_LAND' }
   | { on: 'SEARCHES'; who: 'YOU' | 'OPPONENT' | 'ANY' }
   /** The last named counter of the source is gone, or it never had one. */
@@ -75,6 +97,8 @@ export type TriggerEvent =
   | { on: 'LEVELED'; level: number }
   /** "Whenever the Ring tempts you". */
   | { on: 'TEMPTED' };
+
+export type CastFrom = 'HAND' | 'GRAVEYARD' | 'EXILE' | 'COMMAND' | 'LIBRARY';
 
 export interface CardTrigger {
   id: string;
@@ -111,6 +135,8 @@ export interface CardScripts {
   emblems: CardEmblem[];
   /** "As this enters, choose a creature type." */
   choosesType?: boolean;
+  /** "As this enters, choose a player" or an opponent. */
+  choosesPlayer?: boolean;
   /** "As this enters, choose a basic land type." */
   choosesLandType?: boolean;
   /** "As this enters, choose a card name." */
@@ -119,6 +145,7 @@ export interface CardScripts {
   entersAsCopy?: { filter: PermFilter; as: CopyChanges };
   /** "This enters tapped." */
   entersTapped?: boolean;
+  entersPrepared?: boolean;
   /** Loyalty abilities, by their place on the card; null = not understood. */
   loyalty: Array<AbilityScript | null>;
   /** Saga chapters: `at` is the lore counter. */
@@ -133,6 +160,12 @@ export interface CardScripts {
   castCostOptions?: AbilityCost[];
   /** The optional kicker cost. */
   kicker?: AbilityCost;
+  /** The kicker is the promise of a gift, which costs nothing. */
+  gift?: boolean;
+  /** The kicker is a buyback cost: once paid, the spell goes back to its owner's hand. */
+  buyback?: boolean;
+  /** Lines about the wearer that \`statics\` runs, as printed. */
+  attachedLines: string[];
   /** The mana of "Replicate {1}", when the spell itself was understood. */
   replicate?: string;
   /** Text for the older readers: the lines nothing above took care of. */
@@ -147,14 +180,43 @@ export const stripReminder = (text: string) => text.replace(/\([^)]*\)/g, ' ').r
 export function nameSourceAsTilde(card: CardDef, text: string): string {
   const full = [getDynamicCardRecord(card.id)?.exactName, card.name]
     .flatMap((n) => (n ? n.split(' // ').map((x) => x.trim()) : []))
-    .flatMap((n) => [n, n.split(',')[0], ...(/^[A-Z]\w+ (?:the|of) /.test(n) ? [n.split(' ')[0]] : [])])
+    .flatMap((n) => [n, n.split(',')[0], ...(/^[A-Z]\w+ (?:the|of) /.test(n) ? [n.split(' ')[0]] : []), ...shortNames(card, n, text)])
     .sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const name of new Set(full)) {
-    if (name.length <= 2) continue;
-    out = out.replace(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), '~');
+  if (/["“]/.test(text)) {
+    // Inside quotes "this creature" is whoever gets the ability; the card's own name is still the card.
+    return text
+      .split(/(["“][^"“”]+["”])/)
+      .map((part, i) => (i % 2 === 0 ? nameSourceAsTilde(card, part) : namesAs(full, part, '¬').replace(/\bthis (?:aura|equipment)\b/gi, '¬').replace(THIS, '~')))
+      .join('');
   }
-  return out.replace(/\bthis (?:creature|artifact|enchantment|vehicle|equipment|land|permanent|token|aura|case|spacecraft|planeswalker|saga|class|battle|siege|mount)\b/gi, '~');
+  return namesAs(full, text, '~').replace(THIS, '~');
+}
+
+/** A legend is called by the start of its name ("Edgar Markov": "Edgar attacks"), when that word can't be anything else. */
+function shortNames(card: CardDef, name: string, text: string): string[] {
+  if (!/legendary/i.test(getDynamicCardRecord(card.id)?.typeLine ?? '')) return [];
+  const first = name.split(/[ ,]/)[0];
+  const starts = [name.split(/ (?:of|the) /)[0], first];
+  return starts.filter(
+    (n) =>
+      n.length > 2 &&
+      n !== name &&
+      /^[A-Z]/.test(n) &&
+      !/^(?:The|Lord|Lady|King|Queen|Captain|General|Doctor|Professor|Saint|Sir)$/.test(n) &&
+      new RegExp(`\\b${n}(?:'s (?:power|toughness|controller|owner)| (?:is|isn't|enters|attacks|attacked|deals|dealt|dies|died|gets|has|leaves|gains|becomes|blocks|can't|can|or another|and|from|until|to|on|onto|under|unless|if|was|for)\\b|[,.])`).test(text) &&
+      !new RegExp(`\\b(?:an?|another|target|each|every|other|nontoken|that|named|or|enchanted|[Nn]on-?\\w+|\\w+ less) ${n}\\b|\\b${n} (?:cards?|creatures?|tokens?|spells?|permanents?)\\b`).test(text)
+  );
+}
+
+const THIS = /\bthis (?:creature|artifact|enchantment|vehicle|equipment|land|permanent|token|aura|case|spacecraft|planeswalker|saga|class|battle|siege|mount)\b/gi;
+
+function namesAs(names: string[], text: string, mark: string): string {
+  let out = text;
+  for (const name of new Set(names)) {
+    if (name.length <= 2) continue;
+    out = out.replace(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), mark);
+  }
+  return out;
 }
 
 const NTH: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4 };
@@ -187,7 +249,7 @@ const about = (what: Watch): ScriptRef => ('attached' in what && what.orSelf ? {
 
 /** "when ~ enters", "whenever a creature you control dies", "at the beginning of your upkeep"... */
 export function parseEvent(raw: string): ReadEvent | null {
-  const text = raw.trim().replace(/^(?:when|whenever|at) /i, '').replace(/ the battlefield\b/gi, '').replace(/ under your control\b/i, ' you control');
+  const text = raw.trim().replace(/^(?:when|whenever|at) /i, '').replace(/ the battlefield\b/gi, '').replace(/ player or battle$| one or more players$/i, (all) => (/one/.test(all) ? ' a player' : ' player')).replace(/^you put one or more ((?:[+-]1\/[+-]1 )?)counters on (.+)$/i, (all, kind: string, on: string) => (kind === '+1/+1 ' ? `one or more +1/+1 counters are put on ${on}` : all)).replace(/ under your control\b/i, ' you control');
   let m: RegExpMatchArray | null;
 
   // "enters and at the beginning of your upkeep", "dies and whenever ...".
@@ -199,10 +261,10 @@ export function parseEvent(raw: string): ReadEvent | null {
     return { events: [...a.events, ...b.events], ...(same && a.subject ? { subject: a.subject } : {}), ...(a.player === b.player && a.player ? { player: a.player } : {}) };
   }
   // "~ attacks or becomes the target of a spell".
-  const either = text.match(/^(.+?) ((?:attacks|enters|dies|blocks)) or ((?:becomes the target|deals|is dealt|is put into) .+)$/i);
+  const either = text.match(/^(.+?) ((?:attacks|enters|dies|blocks)) or ((?:becomes the target|deals|is dealt|is put into) .+|dies|becomes monstrous|is turned face up)$/i);
   if (either) {
     const [a, b] = [parseEvent(`${either[1]} ${either[2]}`), parseEvent(`${either[1]} ${either[3]}`)];
-    return a && b && { events: [...a.events, ...b.events], ...(a.subject ? { subject: a.subject } : {}) };
+    return a && b && { events: [...a.events, ...b.events], ...(a.subject ? { subject: a.subject } : {}), ...(a.player && a.player === b.player ? { player: a.player } : {}) };
   }
   if (/^you create or sacrifice a token$/i.test(text)) {
     const token: PermFilter = { types: [], subtypes: [], token: true };
@@ -212,10 +274,10 @@ export function parseEvent(raw: string): ReadEvent | null {
     const filter = parseCardFilter(m[1].trim());
     return filter && { events: [{ on: 'YARD_LEFT', filter }] };
   }
-  if ((m = text.match(/^(an?|one or more) (.*?)cards? (?:is|are) put into (your|an opponent's|a) graveyard from anywhere( other than)?$/i))) {
+  if ((m = text.match(/^(an?|one or more) (.*?)cards? (?:is|are) put into (your|an opponent's|a) graveyard from (?:anywhere( other than)?|(your|their) library)$/i))) {
     const filter = parseCardFilter(m[2].trim());
     const batch = /^one or more/i.test(m[1]) || undefined;
-    return filter && { events: [{ on: 'YARD_ENTERED', who: /^your$/i.test(m[3]) ? 'YOU' : /opponent/i.test(m[3]) ? 'OPPONENT' : 'ANY', filter, batch, ...(m[4] ? { elsewhere: true } : {}) }], player: 'EVENT' };
+    return filter && { events: [{ on: 'YARD_ENTERED', who: /^your$/i.test(m[3]) ? 'YOU' : /opponent/i.test(m[3]) ? 'OPPONENT' : 'ANY', filter, batch, ...(m[4] ? { elsewhere: true } : {}), ...(m[5] ? { milled: true } : {}) }], player: 'EVENT' };
   }
   if ((m = text.match(/^another creature dies, or a creature card is put into a graveyard from anywhere other than, or a creature card leaves your graveyard$/i))) {
     const filter: CardFilter = { types: ['creature'], subtypes: [] };
@@ -225,6 +287,13 @@ export function parseEvent(raw: string): ReadEvent | null {
   if (/^~ has no \w+ counters on it$/i.test(text) && !/[+-]\d/.test(text)) return { events: [{ on: 'EMPTIED' }], subject: { ref: 'SELF' } };
   if (/^you play another land$/i.test(text)) return { events: [{ on: 'PLAYS_LAND' }] };
   if (/^end of combat(?: on your turn)?$/i.test(text)) return { events: [{ on: 'END_COMBAT', whose: /your/i.test(text) ? 'YOU' : 'EACH' }], player: 'EVENT' };
+  if ((m = text.match(/^(?:a|an) (.*?)card leaves your graveyard( during your turn)?$/i))) {
+    const filter = parseCardFilter(m[1].trim());
+    return filter && { events: [{ on: 'YARD_LEFT', filter, each: true, ...(m[2] ? { yourTurn: true } : {}) }] };
+  }
+  if (/^a source you control deals noncombat damage to an opponent$/i.test(text)) return { events: [{ on: 'BURNS', by: 'YOU' }], player: 'EVENT' };
+  if (/^an opponent is dealt noncombat damage$/i.test(text)) return { events: [{ on: 'BURNS', by: 'ANY' }], player: 'EVENT' };
+  if (/^damage that would be dealt to you is prevented$/i.test(text)) return { events: [{ on: 'PREVENTED' }] };
   if (/^the ring tempts you$/i.test(text)) return { events: [{ on: 'TEMPTED' }] };
   if ((m = text.match(/^~ becomes level (\d)$/i))) return { events: [{ on: 'LEVELED', level: Number(m[1]) }] };
   if ((m = text.match(/^you (scry|surveil|scry or surveil)$/i))) {
@@ -236,13 +305,18 @@ export function parseEvent(raw: string): ReadEvent | null {
       [/^your upkeep$/, 'UPKEEP', 'YOU'],
       [/^(?:each|each player's) upkeep$/, 'UPKEEP', 'EACH'],
       [/^each opponent's upkeep$/, 'UPKEEP', 'OPPONENT'],
-      [/^the upkeep of enchanted creature's controller$/, 'UPKEEP', 'ATTACHED'],
+      [/^the upkeep of enchanted (?:creature|permanent|land|artifact|enchantment)'s controller$/, 'UPKEEP', 'ATTACHED'],
       [/^your draw step$/, 'DRAW_STEP', 'YOU'],
+      [/^each opponent's draw step$/, 'DRAW_STEP', 'OPPONENT'],
       [/^each player's draw step$/, 'DRAW_STEP', 'EACH'],
       [/^your (?:first|precombat) main phase$/, 'MAIN', 'YOU'],
       [/^your (?:second|postcombat) main phase$/, 'MAIN_2', 'YOU'],
       [/^combat on your turn$/, 'COMBAT', 'YOU'],
       [/^each combat$/, 'COMBAT', 'EACH'],
+      [/^each of your (?:postcombat|second) main phases$/, 'MAIN_2', 'YOU'],
+      [/^each player's (?:first|precombat) main phase$/, 'MAIN', 'EACH'],
+      [/^combat on each opponent's turn$/, 'COMBAT', 'OPPONENT'],
+      [/^the end step of (?:enchanted|equipped) (?:creature|permanent|land|artifact)'s controller$/, 'END_STEP', 'ATTACHED'],
       [/^your end step$/, 'END_STEP', 'YOU'],
       [/^(?:each|the) end step$/, 'END_STEP', 'EACH'],
       [/^each player's end step$/, 'END_STEP', 'EACH'],
@@ -259,14 +333,48 @@ export function parseEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^(you|an opponent|a player) casts? a spell with mana value equal to the number of charge counters on ~$/i))) {
     return { events: [{ on: 'CAST', who: /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY', mvCounters: 'charge' }], player: 'EVENT' };
   }
+  if (/^day becomes night or night becomes day$/i.test(text)) return { events: [{ on: 'DAY_CHANGED' }] };
+  if (/^you commit a crime$/i.test(text)) return { events: [{ on: 'CRIME' }] };
+  if (/^you proliferate$/i.test(text)) return { events: [{ on: 'PROLIFERATES' }] };
+  if (/^~ becomes monstrous$/i.test(text)) return { events: [{ on: 'MONSTROUS', what: { self: true } }], subject: { ref: 'SELF' } };
+  if (/^you cast a kicked spell$/i.test(text)) return { events: [{ on: 'CAST', who: 'YOU', kicked: true }], player: 'EVENT' };
+  if ((m = text.match(/^you cast your first spell during each opponent's turn$/i))) return { events: [{ on: 'CAST', who: 'YOU', nth: 1, turn: 'OTHERS' }], player: 'EVENT' };
+  if ((m = text.match(/^you cast an? (instant or sorcery|creature|aura|instant|sorcery) spell that targets (.+)$/i))) {
+    const what = watch(m[2]);
+    const cards = parseCardFilter(/^aura$/i.test(m[1]) ? 'Aura' : m[1]);
+    // One spell with several targets is still one spell cast.
+    return what && cards && { events: [{ on: 'TARGETED', what, by: 'YOU', spell: true, cards, batch: true }], ...('self' in what && !what.or ? { subject: { ref: 'SELF' } } : {}) };
+  }
+  if ((m = text.match(/^(.+?) dealt damage by ~ this turn dies$/i))) {
+    const what = watch(m[1]);
+    return what && { events: [{ on: 'DIES', what, hurtBy: true }], subject: { ref: 'EVENT' }, player: 'EVENT' };
+  }
+  if (/^a player cycles a card$/i.test(text)) return { events: [{ on: 'CYCLED', self: false, who: 'ANY' }], player: 'EVENT' };
+  if ((m = text.match(/^you attack (?:a player )?with (one|two|three|four) or more (?!creatures$)(.+)$/i))) {
+    const filter = parsePermFilter(m[2]);
+    return filter && { events: [{ on: 'YOU_ATTACK', min: NUMBERS[m[1].toLowerCase()], filter }], player: 'EVENT' };
+  }
+  if (/^you attack a player$/i.test(text)) return { events: [{ on: 'YOU_ATTACK', min: 1 }], player: 'EVENT' };
   if (/^you cast (?:~|this spell)$/i.test(text)) return { events: [{ on: 'CAST', who: 'YOU', self: true }] };
   if ((m = text.match(/^you cast (?:a|an) ((?:instant or sorcery |creature |aura )?)spell that targets (.+)$/i)) && !m[1].trim()) {
     const what = watch(m[2]);
     return what && { events: [{ on: 'TARGETED', what, by: 'YOU', spell: true }], subject: about(what) };
   }
-  if ((m = text.match(/^(you|an opponent|a player) casts? (?:or copy |or copies )?(?:a|an|another|your|their) (.*?) ?spells?( with (?:mana value \d+(?: or (?:less|greater))?|\{X\} in its mana cost)| of the chosen type)?( each turn| (?:during|from|with|that) .+)?$/i))) {
+  if ((m = text.match(/^(you|an opponent|a player) casts? (?:or copy |or copies )?(?:a|an|another|your|their|one or more) (.*?) ?spells?( with (?:mana value \d+(?: or (?:less|greater))?|\{X\} in its mana cost)| of the chosen type)?( each turn| (?:during|from|with|that) .+)?$/i))) {
     const when = m[4]?.match(/^ during (your|an opponent's|each opponent's) turn$/i);
     const turn = when ? (/^your$/i.test(when[1]) ? ('YOURS' as const) : ('OTHERS' as const)) : undefined;
+    // From where it was cast.
+    const place = m[4]?.match(/^ from (?:(anywhere other than )?(?:your|their) (hand|graveyard|library)|(exile)|(a graveyard))$/i);
+    if (place) {
+      const from: CastFrom = place[3] ? 'EXILE' : place[4] ? 'GRAVEYARD' : (place[2].toUpperCase() as CastFrom);
+      const plain = parseEvent(text.slice(0, -m[4].length));
+      return plain && { ...plain, events: plain.events.map((e) => (e.on === 'CAST' ? { ...e, ...(place[1] ? { notFrom: from } : { from }) } : e)) };
+    }
+    const nthOf = /each turn/i.test(m[4] ?? '') && m[2].match(/^(first|second|third|fourth) (.+)$/i);
+    if (nthOf) {
+      const cards = parseCardFilter(nthOf[2] + (m[3] ?? ''));
+      return cards && { events: [{ on: 'CAST', who: /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY', nth: NTH[nthOf[1].toLowerCase()], filter: cards }], player: 'EVENT' };
+    }
     if (m[4] && !/each turn/i.test(m[4]) && !turn) return null;
     const width = m[3];
     m[3] = turn ? '' : m[4];
@@ -301,6 +409,11 @@ export function parseEvent(raw: string): ReadEvent | null {
   if (/^you cycle or discard a card$/i.test(text)) return { events: [{ on: 'DISCARDS', who: 'YOU' }] };
 
   // Permanents.
+  if ((m = text.match(/^(.+?) enters (tapped|untapped)$/i)) && !/^~/.test(m[1])) {
+    const what = watch(m[1]);
+    const tapped = /^tapped$/i.test(m[2]);
+    return what && 'filter' in what && what.filter ? { events: [{ on: 'ENTERS', what: { ...what, filter: { ...what.filter, tapped } } as Watch }], subject: { ref: 'EVENT' }, player: 'EVENT' } : null;
+  }
   const batch = /^one or more /i.test(text) || undefined;
   const read = (who: string, build: (what: Watch) => TriggerEvent[], player?: ScriptPlayers): ReadEvent | null => {
     const what = watch(who);
@@ -320,8 +433,17 @@ export function parseEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^(.+?) blocks or becomes blocked by a creature$/i))) return facing(m[1], (what) => [{ on: 'BLOCKS', what }, { on: 'BLOCKED_BY', what }]);
   if ((m = text.match(/^(.+?) becomes blocked by a creature$/i))) return facing(m[1], (what) => [{ on: 'BLOCKED_BY', what }]);
   if ((m = text.match(/^(.+?) blocks a creature$/i))) return facing(m[1], (what) => [{ on: 'BLOCKS', what }]);
+  if ((m = text.match(/^(.+?) (blocks|becomes blocked by|blocks or becomes blocked by) (?:a|an) (.+)$/i))) {
+    const other = parsePermFilter(m[3].replace(/ without flanking$/i, ''));
+    const how = m[2].toLowerCase();
+    if (!other || (!other.types.includes('creature') && !other.allTypes?.includes('creature') && other.subtypes.length === 0)) return null;
+    if (/ without flanking$/i.test(m[3])) other.withoutKeyword = 'Flanking';
+    return facing(m[1], (what) => [...(/^blocks/.test(how) ? [{ on: 'BLOCKS' as const, what, other }] : []), ...(/becomes/.test(how) ? [{ on: 'BLOCKED_BY' as const, what, other }] : [])]);
+  }
+  if ((m = text.match(/^(.+?) deals damage to a creature$/i))) return facing(m[1], (what) => [{ on: 'HITS_CREATURE', what }]);
   if ((m = text.match(/^(.+?) deals combat damage to a creature$/i))) return facing(m[1], (what) => [{ on: 'HITS_CREATURE', what }]);
   // Combat, and whatever else the table announces as dealt by a creature.
+  if ((m = text.match(/^(.+?) deals combat damage$/i))) return read(m[1], (what) => [{ on: 'HITS_PLAYER', what }, { on: 'HITS_CREATURE', what }]);
   if ((m = text.match(/^(.+?) deals damage$/i))) return read(m[1], (what) => [{ on: 'HITS_PLAYER', what, anyDamage: true }, { on: 'HITS_CREATURE', what }]);
   if ((m = text.match(/^(.+?) attacks and isn't blocked$/i))) return read(m[1], (what) => [{ on: 'UNBLOCKED', what }], 'EVENT');
   if ((m = text.match(/^(.+?) and at least (one|two|three|four) other creatures? attack$/i))) return read(m[1], (what) => [{ on: 'ATTACKS', what, withOthers: NUMBERS[m![2].toLowerCase()] }], 'EVENT');
@@ -329,6 +451,9 @@ export function parseEvent(raw: string): ReadEvent | null {
     const many = /^one or more/i.test(m[1]) || undefined;
     const what = watch(m[1]);
     return what && { events: [{ on: 'ATTACKS', what, atYou: true, batch: many }], subject: many ? undefined : { ref: 'EVENT' } };
+  }
+  if ((m = text.match(/^(.+?) (?:enters? or )?(?:is|are) turned face up$/i))) {
+    return read(m[1], (what) => [...(/ or is /i.test(text) ? [{ on: 'ENTERS' as const, what }] : []), { on: 'FACE_UP', what, batch }]);
   }
   if ((m = text.match(/^(.+?) becomes? (tapped|untapped)$/i))) return read(m[1], (what) => [{ on: m![2].toUpperCase() as 'TAPPED' | 'UNTAPPED', what, batch }]);
   if ((m = text.match(/^one or more \+1\/\+1 counters are put on (.+)$/i))) {
@@ -350,7 +475,7 @@ export function parseEvent(raw: string): ReadEvent | null {
     if (walkers && !m[2]) return null;
     return read(m[1], (what) => [{ on: 'HITS_PLAYER', what, batch, ...(m![2] ? {} : { anyDamage: true }), ...(walkers ? { walkers } : {}) }], 'EVENT');
   }
-  if ((m = text.match(/^(.+?) (enters?|dies?|leaves?|attacks?(?: a player| you)?|blocks?)( you control)?$/i))) {
+  if ((m = text.match(/^(.+?) (enters?|dies?|leaves?|attacks?(?: a player| an opponent| you)?|blocks?)( you control)?$/i))) {
     if (/ you$/i.test(m[2])) return null;
     const on = { e: 'ENTERS', d: 'DIES', l: 'LEAVES', a: 'ATTACKS', b: 'BLOCKS' }[m[2][0].toLowerCase()] as 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS';
     return read(`${m[1]}${m[3] ?? ''}`, (what) => [{ on, what, batch }], 'EVENT');
@@ -385,6 +510,7 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^living weapon$/i, () => 'When ~ enters, create a 0/0 black Phyrexian Germ creature token, then attach ~ to it.'],
   [/^for mirrodin!$/i, () => 'When ~ enters, create a 2/2 red Rebel creature token, then attach ~ to it.'],
   [/^job select$/i, () => 'When ~ enters, create a 1/1 colorless Hero creature token, then attach ~ to it.'],
+  [/^firebending x, where x is (.+)$/i, (what) => `Whenever ~ attacks, add an amount of {R} equal to ${what}.`],
   [/^storm$/i, () => 'When you cast this spell, copy it for each other spell cast this turn.'],
   [/^modular (?:\d+|—sunburst)$/i, () => 'When ~ dies, you may put X +1/+1 counters on target artifact creature, where X is the number of +1/+1 counters on ~.'],
   [/^graft \d+$/i, () => 'Whenever another creature enters, you may remove a +1/+1 counter from ~. If you do, put a +1/+1 counter on that creature.'],
@@ -392,7 +518,43 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^cascade$/i, () => 'When you cast this spell, cascade.'],
   [/^mobilize (\d+)$/i, (n) => `Whenever ~ attacks, create ${n} 1/1 red Warrior creature tokens that are tapped and attacking. Sacrifice them at the beginning of the next end step.`],
   [/^exploit$/i, () => 'When ~ enters, you may sacrifice a creature.'],
+  [/^echo(?: |—)(.+)$/i, (cost) => `At the beginning of your upkeep, sacrifice ~ unless you ${toPay(cost)}. This ability triggers only once.`],
+  [/^cumulative upkeep(?: |—)(.+)$/i, (cost) => `At the beginning of your upkeep, put an age counter on ~. Sacrifice ~ unless you ${toPay(cost)} for each age counter on ~.`],
+  [/^vanishing \d+$/i, () => 'At the beginning of your upkeep, if ~ has one or more time counters on it, remove a time counter from ~.'],
+  [/^vanishing \d+$/i, () => 'When ~ has no time counters on it, sacrifice ~.'],
+  [/^fading \d+$/i, () => 'At the beginning of your upkeep, if ~ has one or more fade counters on it, remove a fade counter from ~.'],
+  [/^fading \d+$/i, () => 'At the beginning of your upkeep, if ~ has no fade counters on it, sacrifice ~.'],
+  [/^flanking$/i, () => 'Whenever ~ becomes blocked by a creature without flanking, that creature gets -1/-1 until end of turn.'],
+  [/^rampage (\d+)$/i, (n) => `Whenever ~ becomes blocked, it gets +${n}/+${n} until end of turn for each creature blocking it beyond the first.`],
+  [/^dethrone$/i, () => 'Whenever ~ attacks, if defending player has the most life or is tied for most life, put a +1/+1 counter on ~.'],
+  [/^provoke$/i, () => 'Whenever ~ attacks, you may untap target creature defending player controls. If you do, that creature blocks ~ this turn if able.'],
+  [/^unleash$/i, () => 'When ~ enters, you may put a +1/+1 counter on ~.'],
 ];
+
+/** "Echo {2}{R}" and "Echo—Discard a card": what "unless you" is followed by. */
+const toPay = (cost: string): string => (cost.startsWith('{') ? `pay ${cost}` : cost[0].toLowerCase() + cost.slice(1)).replace(/\.$/, '');
+
+/** Whether the table runs this keyword of this card ("Echo {2}{R}", "Buyback {3}"). */
+export function keywordRuns(card: CardDef, word: string): boolean {
+  const scripts = getCardScripts(card);
+  if (/^bloodthirst \d+$/i.test(word)) return true;
+  if (/^buyback\b/i.test(word)) return Boolean(scripts.buyback && scripts.spell);
+  if (/^casualty \d+$/i.test(word)) return Boolean(scripts.kicker && scripts.spell);
+  if (/^(?:retrace|jump-start)$/i.test(word)) return scripts.spell !== null;
+  if (/^miracle\b/i.test(word)) return miracleCost(card) !== undefined && (scripts.spell !== null || !/^(?:INSTANT|SORCERY)$/.test(card.type));
+  if (/^(?:morph|megamorph|disguise)\b/i.test(word)) return faceUpCost(card) !== null;
+  if (/^gift\b/i.test(word)) return Boolean(giftOf(word)) && (scripts.spell !== null || Boolean(scripts.gift));
+  if (/^harmonize\b/i.test(word)) return scripts.spell !== null;
+  if (/^foretell\b/i.test(word)) return /^foretell (?:\{[^}]+\})+$/i.test(word);
+  const texts = KEYWORD_TEXT.flatMap(([rx, build]) => {
+    const m = word.match(rx);
+    return m ? [build(m[1] ?? '')] : [];
+  });
+  return texts.length > 0 && texts.every((text) => parseTriggerLine(text, '') !== null);
+}
+
+/** Keywords that are simply true while the card is on the battlefield. */
+const KEYWORD_STATIC: Array<[RegExp, string]> = [[/^unleash$/i, "~ can't block as long as ~ has a +1/+1 counter on it"]];
 
 /** Keywords (with or without a number or cost) other parts of the game already deal with, or that change nothing here. */
 const OTHER_KEYWORDS =
@@ -433,13 +595,14 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
   if (untapped) text = text.replace(/ untapped, /i, ', ');
   for (const at of text.matchAll(/, /g)) {
     const whole = text.slice(0, at.index);
-    const during = whole.match(/^(.+?) while (~ is .+)$/i);
-    const meanwhile = during && readCondition(during[2]);
-    const read = parseEvent(during ? during[1] : whole);
+    const during = whole.match(/^(.+?) while (.+)$/i);
+    const mine = during ? null : parseEvent(whole) ? null : whole.match(/^(.+?) during your turn$/i);
+    const meanwhile = mine ? readCondition("it's your turn") : during && readCondition(during[2]);
+    const read = parseEvent((during ?? mine)?.[1] ?? whole);
     if (!read || (during && !meanwhile)) continue;
     // The X paid for a permanent is still known when it enters (CR 107.3m), and only then.
     const knowsX = hasX && read.events.every((e) => e.on === 'ENTERS') && /^when ~ enters/i.test(text);
-    const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX } : {}) };
+    const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX } : {}), ...(read.events.some((e) => e.on === 'YARD_ENTERED') ? { seenCards: true } : {}) };
     let effect = text.slice((at.index ?? 0) + 2);
     let condition: ScriptCondition | undefined = untapped ? { is: 'SOURCE_TAPPED', not: true } : (meanwhile ?? undefined);
     if (/^if /i.test(effect)) {
@@ -474,13 +637,15 @@ export function keywordCounters(card: CardDef): EntersWith[] {
   const out: EntersWith[] = [];
   for (const [, , n] of text.matchAll(/^(.*, )?(?:modular|graft) (\d+)\b/gim)) out.push({ counter: 'plusOne', amount: Number(n) });
   if (/^(?:.*, )?(?:modular—)?sunburst\b/im.test(text)) out.push({ counter: card.type === 'CREATURE' ? 'plusOne' : 'charge', amount: { of: 'COLORS_SPENT', times: 1 } });
+  for (const [, n] of text.matchAll(/^(?:vanishing|fading) (\d+)\b/gim)) out.push({ counter: 'charge', amount: Number(n) });
+  for (const [, , n] of text.matchAll(/^(.*, )?bloodthirst (\d+)\b/gim)) out.push({ counter: 'plusOne', amount: Number(n), condition: { is: 'BLOODTHIRST' } });
   if (/^(?:.*, )?ravenous\b/im.test(text)) out.push({ counter: 'plusOne', amount: { of: 'X', times: 1 } });
   return out;
 }
 
 function parseEntersWith(raw: string): EntersWith | null {
   const gains = raw.match(new RegExp(` and with (${KW_LIST})\\.?$`, 'i'));
-  const line = (gains ? raw.slice(0, gains.index) : raw).replace(/^if (?:~|this spell) was kicked, it enters/i, 'if it was kicked, ~ enters');
+  const line = (gains ? raw.slice(0, gains.index) : raw).replace(/^(~ enters(?: the battlefield)?) tapped with /i, '$1 with ').replace(/^if (?:~|this spell) was kicked, it enters/i, 'if it was kicked, ~ enters');
   const m = line.match(
     new RegExp(`^(?:if (.+?), )?~ enters(?: the battlefield)? with (${NUM}|twice x|a number of) (?:additional )?(\\S+) counters? on it(?: (?:for each|equal to|if) (.+?))?(?:, where x is (.+?))?\\.?$`, 'i')
   );
@@ -507,7 +672,7 @@ function parseEntersWith(raw: string): EntersWith | null {
   return amount === null || Number.isNaN(amount as number) ? null : { counter, amount, ...(condition ? { condition } : {}), ...(gains ? { keywords: keywordsOf(gains[1]) } : {}) };
 }
 
-const EMPTY: CardScripts = { spell: null, triggers: [], statics: [], manaBonus: [], emblems: [], flashFor: [], entersWith: [], loyalty: [], chapters: [], rest: '', unread: [] };
+const EMPTY: CardScripts = { attachedLines: [], spell: null, triggers: [], statics: [], manaBonus: [], emblems: [], flashFor: [], entersWith: [], loyalty: [], chapters: [], rest: '', unread: [] };
 const CACHE = new Map<string, CardScripts>();
 /** Costs, limits and permissions of a spell that other parts of the game read. */
 const SPELL_ASIDE =
@@ -515,14 +680,70 @@ const SPELL_ASIDE =
 
 const EXTRA_COST = /^as an additional cost to cast this spell, (.+?)\.?$/i;
 
+/** "Whenever a creature dies this turn, ..." is what the spell does, not an ability of the card. */
+const WATCHES_TURN = /^(?:[^."]{2,40} — )?when(?:ever)? (?!~)[^.]+? this turn, (?!if )/i;
+
+/** What the opponent gets for each kind of gift (CR 702.174). */
+const GIFTS: Array<[RegExp, string, string]> = [
+  [/^a card$/i, 'draws a card', 'uma carta'],
+  [/^a tapped fish$/i, 'creates a tapped 1/1 blue Fish creature token', 'um Peixe virado'],
+  [/^a food$/i, 'creates a Food token', 'uma Comida'],
+  [/^a treasure$/i, 'creates a Treasure token', 'um Tesouro'],
+  [/^an octopus$/i, 'creates an 8/8 blue Octopus creature token', 'um Polvo 8/8'],
+  [/^an extra turn$/i, 'takes an extra turn after this one', 'um turno extra'],
+];
+const giftOf = (line: string) => {
+  const what = line.match(/^gift (.+?)\.?$/i)?.[1];
+  const found = what === undefined ? undefined : GIFTS.find(([rx]) => rx.test(what));
+  return found && { gives: `Whoever gets the gift ${found[1]}.`, label: found[2] };
+};
+
+/** The text of a spell once it is known whether the gift was promised. */
+function withGift(text: string, promised: boolean): string {
+  const out: string[] = [];
+  for (const sentence of text.split(/(?<=\.)\s+/)) {
+    const lead = sentence.match(/^(?:then )?if the gift (was|wasn't) promised( and [^,]+)?, (.+)$/i);
+    const tail = lead ? null : sentence.match(/^(.+?) if the gift (was|wasn't) promised\.$/i);
+    if (!lead && !tail) {
+      out.push(sentence);
+      continue;
+    }
+    if (/^was$/i.test(lead ? lead[1] : tail![2]) !== promised) continue;
+    const also = lead?.[2] ? `if ${lead[2].slice(5)}, ` : '';
+    let then = lead ? lead[3] : `${tail![1]}.`;
+    if (/^instead |\binstead\.$/i.test(then)) {
+      out.pop();
+      then = then.replace(/^instead /i, '').replace(/ instead\.$/i, '.');
+    }
+    then = also + then;
+    out.push(then[0].toUpperCase() + then.slice(1));
+  }
+  return out.join(' ');
+}
+
 function readSpell(lines: string[], hasX: boolean): ScriptMode[] | null {
+  const gift = lines.map(giftOf).find(Boolean);
+  if (gift) {
+    const rest = lines.filter((l) => !giftOf(l));
+    const read = (promised: boolean) => readSpell(rest.map((l) => withGift(l, promised)).filter(Boolean), hasX);
+    const [plain, given] = [read(false), read(true)];
+    // The gift comes before everything else the spell does.
+    const first = parseAbilityScript(gift.gives, { isSpell: true });
+    if (!first || plain?.length !== 1 || given?.length !== 1) return null;
+    return [
+      { ...plain[0], label: 'Sem presente' },
+      { ...given[0], label: `Prometendo ${gift.label} a um oponente`, script: makeScript([...first.ops, ...given[0].script.ops], given[0].script.targets) },
+    ];
+  }
   const opts = { isSpell: true, hasX };
-  const body = lines.filter((l) => !isKeywordLine(l) && !SPELL_ASIDE.test(l) && !RAW_TRIGGER.test(l));
+  const body = lines.filter((l) => !isKeywordLine(l) && !SPELL_ASIDE.test(l) && !/^(?:flashback|escape)—/i.test(l) && (!RAW_TRIGGER.test(l) || WATCHES_TURN.test(l)));
   // A cost the table doesn't charge would make the spell too cheap.
   if (lines.some((l) => (/^as an additional cost/i.test(l) && !(/ you may /i.test(l) && parseAbilityCost(l.match(EXTRA_COST)?.[1].replace(/^you may /i, '') ?? '?')) && !parseCastCost(l.match(EXTRA_COST)?.[1] ?? '?')) || /^cast this spell only/i.test(l)) || body.length === 0) return null;
   // A spell or a permanent: on this table those are two ways of casting it.
   const either = body.length === 1 && body[0].match(/^return target spell or (nonland permanent an opponent controls) to its owner's hand\.$/i);
   if (either) return parseModes(`Choose one —\n• Return target ${either[1]} to its owner's hand.\n• Return target spell to its owner's hand.`, opts);
+  const put = body.length === 1 && body[0].match(/^put target spell or ((?:nonland )?permanent) into its owner's library second from the top\.$/i);
+  if (put) return parseModes(`Choose one —\n• Put target ${put[1]} into its owner's library second from the top.\n• Put target spell into its owner's library second from the top.`, opts);
   const at = body.findIndex((l) => /^choose (?!a creature type\. |creature or land\. |two target |target )/i.test(l));
   if (at < 0) {
     const text = body.join(' ');
@@ -563,32 +784,36 @@ function linkExploit(lines: string[]): void {
 
 /** "You get an emblem with "Creatures you control get +2/+2."" */
 function readEmblem(out: CardScripts, text: string, id: string): AbilityScript | null {
-  const m = text.match(/^you get an emblem with ["“](.+)["”]\.?$/i);
-  if (!m || /["“”]/.test(m[1])) return null;
-  const body = m[1].replace(/\bthis emblem\b/gi, '~');
+  const m = text.match(/^([^"“]+\. )?you get an emblem with ["“]([^"“”]+)["”]\.?$/i);
+  const first = m?.[1] ? parseAbilityScript(m[1]) : null;
+  if (!m || (m[1] && !first)) return null;
+  const body = m[2].replace(/\bthis emblem\b/gi, '~');
   const trigger = parseTriggerLine(body, id);
   const statics = trigger ? null : readStaticLine(body);
-  if (!trigger && !statics?.every((s) => s.filter)) return null;
+  const rule = /^you have no maximum hand size\.?$/i.test(body);
+  if (!trigger && !rule && !readPrintedShields(body) && !statics?.every((s) => s.filter)) return null;
   out.emblems.push({ text: body, ...(trigger ? { trigger } : {}), ...(statics ? { statics } : {}) });
-  return makeScript([{ op: 'EMBLEM', text: body }], []);
+  return makeScript([...(first?.ops ?? []), { op: 'EMBLEM', text: body }], first?.targets ?? []);
 }
 
 /** The trigger behind an id, on the card or on an emblem it gave. */
 /** Ward and Madness belong to whatever has them, so their abilities are written from the cost alone. */
 export const WARD_ID = 'ward:';
 export const MADNESS_ID = 'madness:';
+export const MIRACLE_ID = 'miracle:';
+const COST_ID = /^(?:ward|madness|miracle):/;
 const COST_TRIGGERS = new Map<string, CardTrigger | null>();
 
 function costTrigger(id: string): CardTrigger | undefined {
   let found = COST_TRIGGERS.get(id);
   if (found === undefined) {
     const ward = id.startsWith(WARD_ID);
-    const cost = parseAbilityCost(id.slice(ward ? WARD_ID.length : MADNESS_ID.length));
+    const cost = parseAbilityCost(id.replace(COST_ID, ''));
     const ops: ScriptOp[] = !cost
       ? []
       : ward
         ? [{ op: 'MAY', who: 'EVENT', cost, then: [], else: [{ op: 'COUNTER_SPELL', filter: '', abilities: true }], text: id }]
-        : [{ op: 'MAY', cost, then: [{ op: 'CAST_DISCARDED' }], else: [], text: id }];
+        : [{ op: 'MAY', cost, then: [{ op: 'CAST_DISCARDED', ...(id.startsWith(MIRACLE_ID) ? { drawn: true } : {}) }], else: [], text: id }];
     found = cost ? { id, line: '', events: [], script: { ops, targets: [] } } : null;
     COST_TRIGGERS.set(id, found);
   }
@@ -597,14 +822,17 @@ function costTrigger(id: string): CardTrigger | undefined {
 
 export const madnessCost = (card: CardDef): string | undefined => getDynamicCardRecord(card.id)?.oracleText?.match(/^Madness ((?:\{[^}X]+\})+)/im)?.[1];
 
+export const miracleCost = (card: CardDef): string | undefined => getDynamicCardRecord(card.id)?.oracleText?.match(/^Miracle ((?:\{[^}X]+\})+)/im)?.[1];
+
 export const findTrigger = (card: CardDef, id: string | undefined): CardTrigger | undefined => {
-  if (id?.startsWith(WARD_ID) || id?.startsWith(MADNESS_ID)) return costTrigger(id);
-  const scripts = getCardScripts(card);
+  if (id && COST_ID.test(id)) return costTrigger(id);
+  const grant = id && isGrant(id) ? CARDS_BY_ID.get(id.split('_')[0]) : undefined;
+  const scripts = getCardScripts(grant ?? card);
   return scripts.triggers.find((t) => t.id === id) ?? scripts.emblems.find((e) => e.trigger?.id === id)?.trigger;
 };
 
 export function readCard(card: CardDef, oracle: string, typeLine: string): CardScripts {
-  const out: CardScripts = { ...EMPTY, triggers: [], statics: [], manaBonus: [], emblems: [], flashFor: [], entersWith: [], loyalty: [], chapters: [], unread: [] };
+  const out: CardScripts = { ...EMPTY, attachedLines: [], triggers: [], statics: [], manaBonus: [], emblems: [], flashFor: [], entersWith: [], loyalty: [], chapters: [], unread: [] };
   const type = typeLine.split('//')[0].toLowerCase();
   // Bullets belong to the line that introduces them.
   // A double-faced card is one face at a time: the other one is a card of its own (see cardFaces.ts).
@@ -639,8 +867,25 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     const team = line.match(/^teamwork (\d+)$/i);
     const kicker = kick ? parseAbilityCost(kick[1]) : optional ? parseAbilityCost(optional[1]) : team ? { ...parseAbilityCost('pay 1 life')!, life: 0, tapPower: Number(team[1]) } : null;
     if (kicker) out.kicker = kicker;
+    const back = line.match(/^buyback(?: |—)(.+?)\.?$/i);
+    const again = back && parseAbilityCost(back[1]);
+    if (again && !out.kicker) {
+      out.kicker = again;
+      out.buyback = true;
+    }
+    const casualty = line.match(/^casualty (\d+)$/i);
+    if (casualty) out.kicker = parseAbilityCost(`Sacrifice a creature with power ${casualty[1]} or greater`)!;
   }
   const isSpell = /\b(?:instant|sorcery)\b/.test(type);
+  const gift = isSpell ? undefined : lines.map(giftOf).find(Boolean);
+  if (gift && !out.kicker) {
+    // On a permanent the promise is an extra cost of nothing, and the gift comes as it enters.
+    out.kicker = parseAbilityCost('{0}')!;
+    out.gift = true;
+    lines.forEach((line, i) => {
+      lines[i] = giftOf(line) ? `When ~ enters, if it was kicked, ${gift.gives[0].toLowerCase()}${gift.gives.slice(1)}` : line.replace(/\bthe gift (was|wasn't) promised\b/gi, 'it $1 kicked');
+    });
+  }
   /** Adds what the line says is always true; false when it isn't that kind of line or isn't understood. */
   const readStatic = (line: string, extra?: ScriptCondition): boolean => {
     const found = readStaticLine(line);
@@ -681,8 +926,9 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     if (isSpell) {
       line.replace(/\.$/, '').split(/, |; /).forEach((part, j) => {
         const again = out.spell ? part.match(/^replicate ((?:\{[^}]+\})+)$/i)?.[1] : undefined;
-        if (!again && !/^(?:storm|cascade)$/i.test(part)) return;
-        const text = again ? 'When you cast this spell, copy it for each time you paid its replicate cost.' : KEYWORD_TEXT.find(([rx]) => rx.test(part))![1]('');
+        const casualty = /^casualty \d+$/i.test(part) && Boolean(out.spell);
+        if (!again && !casualty && !/^(?:storm|cascade)$/i.test(part)) return;
+        const text = casualty ? 'When you cast this spell, if it was kicked, copy it.' : again ? 'When you cast this spell, copy it for each time you paid its replicate cost.' : KEYWORD_TEXT.find(([rx]) => rx.test(part))![1]('');
         const trigger = parseTriggerLine(text, `${id}_${j}`);
         if (trigger) out.triggers.push(trigger);
         if (trigger && again) out.replicate = again;
@@ -714,9 +960,12 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       parts.forEach((part, j) => {
         for (const [rx, build] of KEYWORD_TEXT) {
           const m = part.match(rx);
-          const trigger = m && parseTriggerLine(build(m[1] ?? ''), `${id}_${j}`);
+          // One keyword may stand for two abilities.
+          const again = out.triggers.filter((t) => t.id.startsWith(`${id}_${j}`)).length;
+          const trigger = m && parseTriggerLine(build(m[1] ?? ''), `${id}_${j}${again ? `_${again}` : ''}`);
           if (trigger) out.triggers.push(trigger);
         }
+        for (const [rx, text] of KEYWORD_STATIC) if (rx.test(part)) out.statics.push(...(readStaticLine(text) ?? []));
       });
       return keep.push(printed[i]);
     }
@@ -731,7 +980,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       line.match(/^as ~ enters(?: the battlefield)?, you may have it become a copy of (?:any|an?) (.+?)( until end of turn)?(?:, except (.+?))?\.?$/i);
     if (twin) {
       const filter = parsePermFilter(twin[1].replace(/ on the battlefield$/i, ''));
-      const as = parseCopyChanges(twin[3]);
+      const as = twin[3] ? withQuotes(twin[3], parseCopyChanges) : {};
       if (filter && as) out.entersAsCopy = { filter: { ...filter, other: true }, as: { ...as, ...(twin[2] ? { until: 'TURN' as const } : {}), ...(/enter(?: the battlefield)? tapped as/i.test(line) ? { tapped: true } : {}) } };
       else out.unread.push(line);
       return done();
@@ -750,11 +999,26 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       out.choosesName = true;
       return keep.push(printed[i]);
     }
+    if (/^as ~ enters(?: the battlefield)?, choose (?:a player|an opponent)\.?$/i.test(line)) {
+      out.choosesPlayer = true;
+      return keep.push(printed[i]);
+    }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/i.test(line)) {
       out.choosesType = true;
       return keep.push(printed[i]);
     }
+    const worn = readAttachedLine(line);
+    if (worn) {
+      out.statics.push(...worn);
+      out.attachedLines.push(printed[i]);
+      return done();
+    }
+    if (line.includes('"') && readStatic(line)) return done();
     if (!readStatic(line) && / gets? [+-]\d+\/[+-]\d+/i.test(line) && !/:|\b(?:enchanted|equipped)\b/i.test(line)) out.unread.push(line);
+    if (/^~ enters(?: the battlefield)? prepared\.?$/i.test(line)) {
+      out.entersPrepared = true;
+      return done();
+    }
     if (/^~ enters(?: the battlefield)? tapped\.?$/i.test(line) && !/\bland\b/.test(type)) {
       out.entersTapped = true;
       return done();
@@ -765,13 +1029,28 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   return out;
 }
 
-setOwnTextReader((text) => {
+setGrantReader((text) => {
+  if (text.includes('¬')) return false;
+  if (grantedMana(text)) return true;
+  if (parseTriggerLine(text, 'grant') || readStaticLine(text)) return true;
+  if (isKeywordLine(text) && text.replace(/\.$/, '').split(/, |; /).every((part) => KEYWORD_TEXT.some(([rx, build]) => rx.test(part) && parseTriggerLine(build(part.match(rx)![1] ?? ''), 'grant')))) return true;
+  const paid = text.match(/^([^:"]+): (.+)$/s);
+  const limits = paid && splitLimits(paid[2]);
+  // Tapping for mana is the business of `tableMana`, which only knows one mana at a time.
+  if (!paid || !limits || (/\{T\}/.test(paid[1]) && /\badd (?:\{|an? |x |\w+ mana)/i.test(paid[2]))) return false;
+  return Boolean(parseAbilityCost(paid[1]) && parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(paid[1]) }));
+});
+
+setOwnTextReader((text) => text.split('\n').every(readsTokenLine));
+
+function readsTokenLine(text: string): boolean {
   const line = text.replace(/\bthis (?:token|creature)\b/gi, '~').trim();
   if (isKeywordLine(line) || parseTriggerLine(line, 'token') || readStaticLine(line)) return true;
   if (/^\{T\}: Add (?:\{[WUBRGC]\}|one mana of any color)\.?$/i.test(line)) return true;
   const paid = line.match(/^([^:]+): (.+)$/);
-  return Boolean(paid && parseAbilityCost(paid[1]) && parseAbilityScript(paid[2], { hasX: /\{X\}/i.test(paid[1]) }));
-});
+  const limits = paid && splitLimits(paid[2]);
+  return Boolean(paid && limits && parseAbilityCost(paid[1]) && parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(paid[1]) }));
+}
 
 /** True when the strict reader runs this instant or sorcery. */
 export const hasSpellScript = (card: CardDef): boolean => getCardScripts(card).spell !== null;
@@ -780,5 +1059,5 @@ export const hasSpellScript = (card: CardDef): boolean => getCardScripts(card).s
 export function getUnscriptedText(card: CardDef, full: string): string {
   if (!getDynamicCardRecord(card.id)) return full;
   const scripts = getCardScripts(card);
-  return scripts.triggers.length + scripts.entersWith.length > 0 || scripts.entersTapped || scripts.entersAsCopy ? scripts.rest : full;
+  return scripts.triggers.length + scripts.entersWith.length > 0 || scripts.entersTapped || scripts.entersPrepared || scripts.entersAsCopy ? scripts.rest : full;
 }

@@ -1,8 +1,9 @@
 import { CARDS_BY_ID } from './catalog';
 import { getCardScripts } from './cardScripts';
+import { grantedCards } from './grants';
 import { extractCardId } from './duelTypes';
 import { protectionOf, type StaticAbility } from './staticText';
-import { amountOf, holds, looseRun } from './scriptRunner';
+import { amountOf, holds, kinOf, looseRun } from './scriptRunner';
 import { getArenaPermanentCardDef, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type EquipmentGrant, type SeatId } from './arenaDuel';
 
 /** Grants kept on a permanent under this prefix are worked out again every time something changes. */
@@ -13,6 +14,8 @@ interface Source {
   permId: string;
   cardId: string;
   abilities: StaticAbility[];
+  /** Tells an ability given to the permanent from its own. */
+  key?: string;
 }
 
 function sourcesOf(state: ArenaDuelState): Source[] {
@@ -23,8 +26,17 @@ function sourcesOf(state: ArenaDuelState): Source[] {
     for (const perm of seat.battlefield) {
       if (perm.silenced) continue;
       const card = getArenaPermanentCardDef(perm);
-      const abilities = card ? getCardScripts(card).statics : [];
+      const abilities = card ? getCardScripts(card).statics.filter((s) => !s.fromYard) : [];
       if (card && abilities.length > 0) out.push({ seatId, permId: perm.instanceId, cardId: card.id, abilities });
+      for (const grant of grantedCards(perm)) {
+        const given = getCardScripts(grant).statics;
+        if (given.length > 0) out.push({ seatId, permId: perm.instanceId, cardId: card?.id ?? grant.id, abilities: given, key: `${grant.id}:` });
+      }
+    }
+    for (const cardId of new Set(seat.graveyard.map((held) => extractCardId(held)))) {
+      const card = CARDS_BY_ID.get(cardId);
+      const abilities = card ? getCardScripts(card).statics.filter((s) => s.fromYard) : [];
+      if (card && abilities.length > 0) out.push({ seatId, permId: `yard:${cardId}`, cardId, abilities });
     }
     for (const emblem of seat.emblems ?? []) {
       const card = CARDS_BY_ID.get(extractCardId(emblem.cardId));
@@ -40,7 +52,7 @@ const only = (perm: ArenaPermanent, keep: (key: string) => boolean): Array<[stri
 
 function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
   const grants = new Map<string, Array<[string, EquipmentGrant]>>();
-  for (const { seatId, permId, cardId, abilities } of sources) {
+  for (const { seatId, permId, cardId, abilities, key = '' } of sources) {
     abilities.forEach((ability, i) => {
       const run = looseRun(seatId, cardId, permId);
       // Some records keep a number where the card prints "*".
@@ -51,17 +63,25 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
         power: amountOf(state, run, ability.power) - (ability.sets?.power ? printed?.power ?? 0 : 0),
         toughness: amountOf(state, run, ability.toughness) - (ability.sets?.toughness ? printed?.toughness ?? 0 : 0),
         keywords: ability.keywords,
-        losesKeywords: [],
+        losesKeywords: ability.loses ?? [],
         protectionColors: protectionOf(ability.keywords).colors,
         ...(ability.cantAttack ? { cantAttack: true } : {}),
         ...(ability.cantBlock ? { cantBlock: true } : {}),
       };
+      const source = ability.attached ? state.seats[seatId].battlefield.find((p) => p.instanceId === permId) : undefined;
+      const on = source?.attachedToPermId ?? source?.equippedToPermId;
       for (const sid of state.seatOrder) {
         for (const perm of state.seats[sid].battlefield) {
-          const hit = ability.filter ? matchesPermFilter(state, seatId, perm, ability.filter, permId) : perm.instanceId === permId;
+          const hit = ability.attached ? perm.instanceId === on : ability.filter ? matchesPermFilter(state, seatId, perm, ability.filter, permId) : perm.instanceId === permId;
           // An effect that sets the size takes the place of the printed "*".
           if (!hit || (ability.sets && perm.basePower !== undefined)) continue;
-          grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${i}`, grant]]);
+          // Coat of Arms: a number for each creature.
+          const kin = typeof ability.power === 'object' && ability.power.of === 'KIN' ? kinOf(state, perm) : 0;
+          if (kin > 0) {
+            grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, { ...grant, power: kin, toughness: kin }]]);
+            continue;
+          }
+          grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, grant]]);
         }
       }
     });
@@ -89,7 +109,7 @@ export function refreshStatics(state: ArenaDuelState): ArenaDuelState {
   let next = state;
   // One bonus can depend on another (a count of creatures with flying, a power that grew).
   for (let i = 0; i < 3; i += 1) {
-    const after = pass(next, sources);
+    const after = pass(next, i === 0 ? sources : sourcesOf(next));
     if (after === next) break;
     next = after;
   }

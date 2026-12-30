@@ -1,3 +1,4 @@
+import { grantedCards } from './grants';
 import { creatureManaRule } from './scryfallCard';
 import { CARDS_BY_ID } from './catalog';
 import type { CardDef, ManaColor } from './types';
@@ -9,12 +10,16 @@ import {
   chapterAbility,
   makeScript,
   parseAbilityScript,
+  readAmount,
+  readCondition,
   splitLimits,
   type AbilityCost,
   type AbilityScript,
+  type ScriptAmount,
   type ScriptCondition,
 } from './abilityScript';
-import { nameSourceAsTilde } from './cardScripts';
+import { getCardScripts, nameSourceAsTilde } from './cardScripts';
+import { ADVENTURE_SUFFIX, frontCardId, halfKind, hasSpellHalf, isFaceDown, isVariant } from './cardFaces';
 import { parseRevealUntil } from './oracleEffects';
 import { printedLinePt } from './printedLinePt';
 
@@ -81,8 +86,10 @@ export interface ParsedActivatedAbility {
   zone?: 'HAND' | 'GRAVEYARD';
   /** Where the card itself goes to pay for it. */
   selfCost?: 'DISCARD' | 'EXILE';
-  /** Costs {1} less for each legendary creature you control. */
-  legendDiscount?: boolean;
+  /** Turns the face-down permanent up: a special action, no stack (CR 702.37e). */
+  turnsUp?: 'MORPH' | 'MEGAMORPH' | 'MANIFEST';
+  /** Casts a copy of this card, printed on the permanent, instead of being an ability (Prepared). */
+  castsCopy?: string;
 }
 
 const ABILITY_CACHE = new Map<string, ParsedActivatedAbility[]>();
@@ -311,10 +318,50 @@ function classifyEffect(effectRaw: string): {
 export const isManaScript = (ability: ParsedActivatedAbility): boolean =>
   Boolean(ability.script && ability.script.targets.length === 0 && ability.script.ops.length > 0 && ability.script.ops.every((op) => op.op === 'ADD_MANA'));
 
+/** What Morph, Megamorph or Disguise asks for to turn the card up; null when it isn't understood. */
+export function faceUpCost(card: CardDef): { kind: 'Morph' | 'Megamorph' | 'Disguise'; text: string; cost: AbilityCost } | null {
+  const m = (getDynamicCardOracleText(card.id) ?? '').split('\n//\n')[0].match(/^(morph|megamorph|disguise)(?: |—)([^\n(]+)/im);
+  const cost = m && !/\{X\}/i.test(m[2]) ? parseAbilityCost(m[2].trim().replace(/\.$/, '')) : null;
+  if (!m || !cost || cost.tap || cost.sacrificeSelf || cost.exileSelf || cost.bounceSelf) return null;
+  return { kind: (m[1][0].toUpperCase() + m[1].slice(1).toLowerCase()) as 'Morph', text: m[2].trim(), cost };
+}
+
+/** The ways of turning a face-down card up, all of them known only to whoever controls it. */
+function turnUpAbilities(cardId: string): ParsedActivatedAbility[] {
+  const real = CARDS_BY_ID.get(frontCardId(cardId));
+  const cost = real && faceUpCost(real);
+  const mana = real?.type === 'CREATURE' ? real.manaCost.split('//')[0].replace(/\{X\}/gi, '').trim() : '';
+  const ways: Array<{ cost: AbilityCost; text: string; how: 'MORPH' | 'MEGAMORPH' | 'MANIFEST' }> = [];
+  if (cost) ways.push({ cost: cost.cost, text: cost.text, how: cost.kind === 'Megamorph' ? 'MEGAMORPH' : 'MORPH' });
+  const plain = mana ? parseAbilityCost(mana) : null;
+  if (plain) ways.push({ cost: plain, text: mana, how: 'MANIFEST' });
+  return ways.map((way, i) => ({
+    id: `${cardId}_act_${i}`,
+    costText: way.text,
+    effectText: 'Turn this creature face up.',
+    shortLabel: `Desvirar ${real!.name}${way.cost.mana ? ` ${way.cost.mana}` : ''}`,
+    manaCost: way.cost.mana,
+    requiresTap: false,
+    requiresSacrificeSelf: false,
+    lifeCost: way.cost.life,
+    effectKind: 'SCRIPT',
+    targetMode: 'NONE',
+    amount: 1,
+    cost: way.cost,
+    script: makeScript([{ op: 'TURN_UP', on: { ref: 'SELF' } }], []),
+    turnsUp: way.how,
+  }));
+}
+
 export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbility[] {
   const cached = ABILITY_CACHE.get(card.id);
   if (cached) return cached;
 
+  if (isFaceDown(card.id)) {
+    const found = turnUpAbilities(card.id);
+    ABILITY_CACHE.set(card.id, found);
+    return found;
+  }
   const out: ParsedActivatedAbility[] = [];
   const unsupported: Array<{ cost: string; text: string }> = [];
 
@@ -411,7 +458,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         if (!getZoneAbilities(card).some((a) => a.effectText === effectPart)) unsupported.push({ cost: costPart, text: effectPart });
         continue;
       }
-      const effect = nameSourceAsTilde(card, effectPart);
+      const { text: effect, discount } = splitDiscount(nameSourceAsTilde(card, effectPart));
       // Its own button on the table (see getTransformActivationCost and getStationThreshold).
       if (/^transform ~|\btransformed\b/i.test(effect) && (!getDynamicCardRecord(card.id)?.back || /^vorinclex/i.test(card.name))) continue;
 
@@ -444,6 +491,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         .filter(Boolean)
         .join(', ');
 
+      if (discount) DISCOUNTS.set(`${card.id}_act_${idx}`, discount);
       out.push({
         id: `${card.id}_act_${idx++}`,
         costText: costPart,
@@ -475,6 +523,9 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
     }
   }
 
+  const prepared = preparedSpell(card);
+  if (prepared) out.push(prepared);
+
   UNSUPPORTED_CACHE.set(card.id, unsupported);
   for (const ab of out) {
     const whole = printedLinePt(card, (en) => en.includes(`${ab.costText}: ${ab.effectText.split('\n')[0]}`));
@@ -485,8 +536,59 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
   return out;
 }
 
+/** The spell printed on a card with "prepared", as the button that casts a copy of it. */
+function preparedSpell(card: CardDef): ParsedActivatedAbility | undefined {
+  const record = getDynamicCardRecord(card.id);
+  if (isVariant(card.id) || !record || record.back || !hasSpellHalf(record.typeLine) || halfKind(record.typeLine, record.oracleText) !== 'PREPARE') return undefined;
+  const half = CARDS_BY_ID.get(card.id + ADVENTURE_SUFFIX);
+  const modes = half && getCardScripts(half).spell;
+  if (!half || !modes) return undefined;
+  const text = getDynamicCardOracleText(half.id) ?? '';
+  const script = modes.length === 1 ? modes[0].script : parseAbilityScript(text, { hasX: /\{X\}/i.test(half.manaCost), isSpell: true });
+  if (!script) return undefined;
+  return {
+    id: `${card.id}_prepared`,
+    costText: half.manaCost,
+    effectText: text,
+    textPt: getDynamicCardRecord(half.id)?.textPt,
+    shortLabel: `Conjurar ${half.name}`,
+    manaCost: half.manaCost,
+    requiresTap: false,
+    requiresSacrificeSelf: false,
+    lifeCost: 0,
+    effectKind: 'SCRIPT',
+    targetMode: script.target ? 'SCRIPT_TARGET' : 'NONE',
+    amount: 1,
+    sorceryOnly: half.type === 'SORCERY' || undefined,
+    script,
+    condition: { is: 'PREPARED' },
+    castsCopy: half.id,
+  };
+}
+
 /** Mark on a cost: {1} less for each legendary creature its player controls. */
-export const LEGEND_DISCOUNT = 'LEGEND_DISCOUNT';
+/** "This ability costs {1} less to activate for each ...", by the id of the ability. */
+export interface AbilityDiscount {
+  each: number;
+  amount?: ScriptAmount;
+  condition?: ScriptCondition;
+}
+const DISCOUNTS = new Map<string, AbilityDiscount>();
+export const abilityDiscount = (abilityId: string): AbilityDiscount | undefined => DISCOUNTS.get(abilityId);
+
+const DISCOUNT_LINE = / ?This ability costs \{(\d+|X)\} less to activate(?: (for each|if|as long as|during) ([^."]+?)|, where X is ([^."]+?))\.(?= |$)/i;
+
+/** Takes the discount out of an effect; the sentence stays, and so nothing reads the ability, when it isn't understood. */
+function splitDiscount(effect: string): { text: string; discount?: AbilityDiscount } {
+  const m = effect.match(DISCOUNT_LINE);
+  if (!m) return { text: effect };
+  const x = /x/i.test(m[1]);
+  const amount = m[4] ? (x ? readAmount(m[4]) : null) : /each/i.test(m[2]) && !x ? readAmount(`the number of ${m[3]}`) : undefined;
+  const condition = m[4] || /each/i.test(m[2]) ? undefined : x ? null : readCondition(/during/i.test(m[2]) ? m[3].replace(/^your turn$/i, "it's your turn") : m[3]);
+  // The payment doesn't know which permanent is asking, so nothing about the source itself can count.
+  if (amount === null || condition === null || /"SELF"|SOURCE|"TARGET"/.test(JSON.stringify([amount, condition]))) return { text: effect };
+  return { text: effect.replace(DISCOUNT_LINE, '').trim(), discount: { each: x ? 1 : Number(m[1]), ...(amount === undefined ? {} : { amount }), ...(condition ? { condition } : {}) } };
+}
 
 const OFF_BOARD_COST = /discard (?:this card|~)$|exile (?:this card|~) from your graveyard|return (?:this card|~) from your graveyard/i;
 const RETURNS_FROM_GRAVEYARD = /^return (?:this card|~) from your graveyard to /i;
@@ -507,7 +609,11 @@ const ZONE_KEYWORDS: Array<[RegExp, (m: RegExpMatchArray) => { cost: string; tex
   ],
   [
     /^embalm ((?:\{[^}]+\})+)/i,
-    (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Create a token that's a copy of ~. Activate only as a sorcery.", label: 'Embalsamar' }),
+    (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Create a token that's a copy of ~, except it's a white Zombie in addition to its other types. Activate only as a sorcery.", label: 'Embalsamar' }),
+  ],
+  [
+    /^eternalize(?: |—)(.+?)\.?$/i,
+    (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Create a token that's a copy of ~, except it's a 4/4 black Zombie in addition to its other types. Activate only as a sorcery.", label: 'Eternizar' }),
   ],
 ];
 
@@ -525,8 +631,7 @@ export function getZoneAbilities(card: CardDef): ParsedActivatedAbility[] {
       ? known.build(known.m!)
       : { cost: line.slice(0, at).trim(), text: line.slice(at + 1).trim(), label: '' };
     const plain = nameSourceAsTilde(card, costText.replace(/^[A-Z][\w' ]+ — ?(?=\{|[A-Za-z])/, '')).replace(/this card/gi, '~');
-    const legendDiscount = / ?This ability costs \{1\} less to activate for each legendary creature you control\.?/i;
-    const effect = nameSourceAsTilde(card, text.replace(legendDiscount, ''));
+    const { text: effect, discount } = splitDiscount(nameSourceAsTilde(card, text));
     const returns = RETURNS_FROM_GRAVEYARD.test(effect);
     if (!OFF_BOARD_COST.test(plain) && !returns) continue;
     const fromHand = /discard ~$/i.test(plain);
@@ -541,6 +646,7 @@ export function getZoneAbilities(card: CardDef): ParsedActivatedAbility[] {
     // Tapping or sacrificing itself makes no sense away from the battlefield: some other wording.
     if (!cost || !script || cost.tap || cost.untap || cost.sacrificeSelf || cost.exileSelf || cost.bounceSelf || cost.removeCounters || cost.addCounters) continue;
     if (limits.oncePerTurn || limits.once || (!selfCost && !returns)) continue;
+    if (discount) DISCOUNTS.set(`${card.id}_zone_${out.length}`, discount);
     out.push({
       id: `${card.id}_zone_${out.length}`,
       costText,
@@ -558,7 +664,6 @@ export function getZoneAbilities(card: CardDef): ParsedActivatedAbility[] {
       cost,
       script,
       condition: limits.condition,
-      ...(legendDiscount.test(text) ? { legendDiscount: true } : {}),
       zone: fromHand ? 'HAND' : 'GRAVEYARD',
       selfCost,
     });
@@ -574,10 +679,13 @@ const keptAbility = (id: string | undefined): ParsedActivatedAbility | undefined
 };
 
 /** The abilities a permanent can use now, with the one it kept when it became a copy. */
-export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string }; counters?: { charge: number }; silenced?: unknown }): ParsedActivatedAbility[] {
+export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string }; counters?: { charge: number }; silenced?: unknown; isToken?: boolean; manifested?: boolean } & Parameters<typeof grantedCards>[0]): ParsedActivatedAbility[] {
   if (perm.silenced) return [];
-  const all = parseCardActivatedAbilities(card);
-  const own = all.some((a) => a.chapter) ? all.filter((a) => (a.chapter ?? 0) <= (perm.counters?.charge ?? 0)) : all;
+  // A copy of a face-down permanent is a plain 2/2; only what was manifested turns up for its mana cost.
+  const all = parseCardActivatedAbilities(card).filter((a) => !a.turnsUp || (!perm.isToken && (a.turnsUp !== 'MANIFEST' || perm.manifested)));
+  const given = grantedCards(perm).flatMap(parseCardActivatedAbilities);
+  const printed = all.some((a) => a.chapter) ? all.filter((a) => (a.chapter ?? 0) <= (perm.counters?.charge ?? 0)) : all;
+  const own = given.length > 0 ? [...printed, ...given] : printed;
   const kept = keptAbility(perm.copying?.keeps);
   return kept && !own.some((a) => a.id === kept.id) ? [...own, kept] : own;
 }
@@ -597,19 +705,22 @@ export function getUnsupportedAbilities(card: CardDef): Array<{ cost: string; te
  * can verify affordability and auto-tap lands cleanly!
  */
 export function makeAbilityCostCard(ability: ParsedActivatedAbility, x = 0): CardDef {
+  const spell = ability.castsCopy ? CARDS_BY_ID.get(ability.castsCopy) : undefined;
+  if (spell) return { ...spell, manaCost: spell.manaCost.replace(/\{X\}/gi, x > 0 ? `{${x}}` : '') };
   const colors: ManaColor[] = [];
   for (const raw of ability.manaCost.match(/\{([WUBRG])(?:[/P][WUBRG]?)?\}/gi) ?? []) {
     const c = raw.slice(1, 2).toUpperCase() as ManaColor;
     if (!colors.includes(c)) colors.push(c);
   }
   return {
-    id: ability.id,
+    // A special action isn't an ability: what taxes abilities leaves it alone.
+    id: ability.turnsUp ? `special_${ability.id}` : ability.id,
     name: ability.shortLabel,
     colors: colors.length > 0 ? colors : ['C'],
     manaCost: ability.manaCost.replace(/\{X\}/gi, x > 0 ? `{${x}}` : ''),
     cmc: 0,
     type: 'INSTANT',
-    keywords: ability.legendDiscount ? [LEGEND_DISCOUNT] : [],
+    keywords: [],
     rulesId: 'VANILLA_KEYWORDS',
     realBrlRef: 0,
     goldPrice: 0,

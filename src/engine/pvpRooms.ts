@@ -45,6 +45,7 @@ import {
   getArenaPermanentCardDef,
   getCardsToBottomForMulligan,
   getHandPlays,
+  getYardCard,
   isCardEligibleForHandReveal,
   zoneAbilityBlock,
   type ArenaDuelState,
@@ -53,9 +54,10 @@ import {
   type SeatId,
 } from './arenaDuel';
 import { getZoneAbilities } from './activatedAbilities';
-import { arenaPlayYardLand, beginWithLeylines } from './arenaDuel';
+import { arenaPlayYardLand, beginWithLeylines, getTopPlay, LIBRARY_TOP } from './arenaDuel';
 import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from './catalog';
 import { DATA_DIR, recordPvpResult } from './cloudStore';
+import { isFaceDown } from './cardFaces';
 import { extractCardId } from './duelTypes';
 import { getAllDynamicCards, getDynamicCardRecord, isBuiltInCard, registerDynamicCards, unregisterDynamicCards, type DynamicMtgCardRecord } from './dynamicCards';
 import { getDeckTargetSize, rateCardList } from './deckRating';
@@ -217,6 +219,21 @@ export function seatOf(room: PvpRoom, token: unknown): Slot | null {
  */
 const seenBy = (state: ArenaDuelState, slot: Slot): ArenaDuelState =>
   slot === 1 ? state : JSON.parse(JSON.stringify(state).replace(/"((?:\d+:)?)(PLAYER|AI_1)"/g, (_, turn, seat) => `"${turn}${seat === 'PLAYER' ? 'AI_1' : 'PLAYER'}"`));
+
+/** What lies face down is known only to whoever controls it: for the other player every one of them is the same card. */
+export function hideFaceDown(state: ArenaDuelState, viewer: SeatId): ArenaDuelState {
+  const own = new Set<string>();
+  let hidden = false;
+  const see = (cardId: string, controller: string) => {
+    if (!isFaceDown(cardId)) return;
+    if (controller === viewer) own.add(cardId.split('#')[0]);
+    else hidden = true;
+  };
+  for (const sid of state.seatOrder) for (const p of state.seats[sid].battlefield) see(p.cardId, sid);
+  for (const item of state.stack) see(item.cardId, item.controller);
+  if (!hidden) return state;
+  return JSON.parse(JSON.stringify(state).replace(/([\w'.,-]+)~(fd|cl)(?=[#_"\\])/g, (whole, id, how) => (own.has(`${id}~${how}`) ? whole : `plains~${how}`)));
+}
 
 // ===== Decks =====
 
@@ -664,6 +681,10 @@ export interface PvpAction extends RawDeck {
   /** Position and name of another way of using a card (Adventure, Evoke, Cycling...). */
   playIndex?: unknown;
   playLabel?: unknown;
+  /** Which way a card in the graveyard is cast. */
+  yardKind?: unknown;
+  /** Plays the card on top of the library. */
+  fromTop?: unknown;
   graveyardIndex?: unknown;
   cardId?: unknown;
   bottomIds?: unknown;
@@ -731,16 +752,18 @@ function play(room: PvpRoom, slot: Slot, body: PvpAction): ArenaDuelState | stri
       return did(arenaPlayYardLand(s, me, String(body.cardId ?? '')), 'Não dá para jogar este terreno do cemitério agora.');
     case 'play_graveyard': {
       const index = int(body.graveyardIndex, 1000) ?? -1;
-      const id = seat.graveyard[index];
+      const top = body.fromTop === true;
+      const id = top ? seat.deck[0] : seat.graveyard[index];
       const card = id === undefined ? undefined : CARDS_BY_ID.get(extractCardId(id));
-      if (!card || card.id !== body.cardId) return 'O cemitério mudou. Escolha de novo.';
+      if (!card || card.id !== body.cardId) return top ? 'O topo do grimório mudou.' : 'O cemitério mudou. Escolha de novo.';
+      if (top) return main || card.type === 'INSTANT' ? did(arenaCastFromGraveyardSmart(s, me, LIBRARY_TOP, 'ESCAPE', target, modeIndex, x), 'Falta mana ou alvo.') : 'Só no seu turno, fora do combate.';
       if (typeof body.abilityId === 'string') {
         const ability = getZoneAbilities(card).find((a) => a.id === body.abilityId);
         if (!ability) return 'Esta habilidade não existe.';
         return zoneAbilityBlock(s, me, id, ability) ?? did(arenaActivateZoneAbilitySmart(s, me, index, ability, target, x), 'Falta mana ou alvo.');
       }
-      if (card.type !== 'INSTANT' && !main) return 'Só no seu turno, fora do combate.';
-      return did(arenaCastFromGraveyardSmart(s, me, index, 'FLASHBACK', target, modeIndex, x), 'Falta mana ou alvo.');
+      if (getYardCard(card).type !== 'INSTANT' && !main) return 'Só no seu turno, fora do combate.';
+      return did(arenaCastFromGraveyardSmart(s, me, index, body.yardKind === 'ESCAPE' ? 'ESCAPE' : 'FLASHBACK', target, modeIndex, x), 'Falta mana ou alvo.');
     }
     case 'activate_loyalty':
       if (!perm || !main || !canUseLoyaltyNow(s, perm)) return 'Só uma vez por turno, no seu turno e fora do combate.';
@@ -927,6 +950,13 @@ const publicEvents = (queue: CombatEvent[]): CombatEvent[] =>
       popupText: value ? `${value > 0 ? '+' : ''}${value}` : undefined,
     }));
 
+/** Only the top card, and only for whoever has a card that shows it. */
+function seenDeckOf(s: ArenaDuelState, sid: SeatId, slot: Slot, hide: (ids: string[]) => string[]): string[] {
+  const { deck } = s.seats[sid];
+  const hidden = hide(deck);
+  return sid === seatId(slot) && getTopPlay(s, sid) ? [deck[0], ...hidden.slice(1)] : hidden;
+}
+
 export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
   const me = room.players[slot]!;
   const them = room.players[other(slot)];
@@ -939,11 +969,11 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
     // An effect that shows this player the other hand.
     const shown = choosing && s.pendingHandReveal && !s.pendingHandReveal.action.startsWith('OWN_') ? s.pendingHandReveal.targetSeatId : null;
     const seats = Object.fromEntries(
-      Object.entries(s.seats).map(([sid, seat]) => [sid, { ...seat, hand: sid === seatId(slot) || sid === shown ? seat.hand : hide(seat.hand), deck: hide(seat.deck) }])
+      Object.entries(s.seats).map(([sid, seat]) => [sid, { ...seat, hand: sid === seatId(slot) || sid === shown ? seat.hand : hide(seat.hand), ...(seat.foretold && sid !== seatId(slot) ? { foretold: hide(seat.foretold) } : {}), deck: seenDeckOf(s, sid as SeatId, slot, hide), seenDeck: undefined }])
     ) as ArenaDuelState['seats'];
     const mine = room.opening?.[slot];
     state = seenBy(
-      {
+      hideFaceDown({
         ...s,
         seats,
         log: s.log.slice(-80),
@@ -964,7 +994,7 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
               },
             }
           : {}),
-      },
+      }, seatId(slot)),
       slot
     );
   }

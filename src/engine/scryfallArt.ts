@@ -1,5 +1,5 @@
 import type { CardDef } from './types';
-import { frontCardId } from './cardFaces';
+import { frontCardId, isFaceDown } from './cardFaces';
 import { LIMITED_SCRYFALL_NAME_BY_ID } from './limitedPool';
 import cardImageManifest from '@/data/cardImageManifest.json';
 import artCropIds from '@/data/artCropIds.json';
@@ -182,6 +182,8 @@ export function getScryfallCardImageUrl(
   cardId: string,
   version: 'small' | 'normal' | 'art_crop' = 'normal'
 ): string | null {
+  // Only the back shows: the real picture would tell the other player what it is.
+  if (isFaceDown(cardId)) return '/mtg-card-back.webp';
   cardId = frontCardId(cardId);
   if (failedScryfallIds.has(cardId)) return null;
   const dyn = DYNAMIC_IMAGE_MAP.get(cardId);

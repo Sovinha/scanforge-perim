@@ -30,6 +30,7 @@ import {
   isRoomCard,
   isVorinclexTransformCard,
 } from '@/engine/mtgAdvancedMechanics';
+import { frontCardId } from '@/engine/cardFaces';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { isTokenCard, tokenImage } from '@/engine/tokenCatalog';
 import type { CardDef, ManaColor } from '@/engine/types';
@@ -179,15 +180,17 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const tokenArts = useTokenArts(perm);
   // MTG Arena style: battlefield permanents show their art in a coloured frame; the
   // full card face is one hover away and only stands in when the art is unavailable.
+  // Whoever controls a face-down card may look at it (CR 708.5).
+  const shownId = isEnemy ? card.id : frontCardId(card.id);
   const fullCardUrl =
     !isToken && card.type !== 'LAND' && imgFailed && !fullCardFailed
-      ? getScryfallCardImageUrl(card.id, 'small')
+      ? getScryfallCardImageUrl(shownId, 'small')
       : null;
   const tokenArtUrl =
     isToken && catalog && !tokenArtFailed ? tokenImage(card, tokenArts, 'art_crop') : null;
   const faceUrl = fullCardUrl;
   const artUrl =
-    !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
+    !isToken && !imgFailed ? getScryfallCardImageUrl(shownId, 'art_crop') : null;
   const isLand = card.type === 'LAND';
   const subtype = isToken ? 'NONE' : getPermanentSubtype(card);
   const isCrewedVehicle = subtype === 'VEHICLE' && Boolean(perm.isCrewedThisTurn);

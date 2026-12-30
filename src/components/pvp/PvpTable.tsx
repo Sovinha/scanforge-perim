@@ -45,7 +45,10 @@ import {
   getArenaPermanentCardDef,
   getArenaSpellTargetKind,
   getEquipmentEquipCost,
+  getEscapeCost,
+  getTopPlay,
   getFlashbackCost,
+  getYardCard,
   getHandPlays,
   getLoyaltyAbilityTargets,
   getLoyaltyTextPt,
@@ -125,6 +128,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const { presence, busy, error, setError, offline, send, leave } = pvp;
   const isTouch = useTouch();
   const me = state.seats.PLAYER;
+  const topPlay = getTopPlay(state, 'PLAYER');
   const them = state.seats.AI_1;
   const rival = room.theirName ?? 'o rival';
   const live = room.status === 'PLAYING' && !room.opening;
@@ -670,7 +674,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       <div className="pb-1">{seatStrip(true)}</div>
 
       {/* Hand */}
-      <div className="duel-hand" style={{ '--n': me.hand.length + (me.adventureReady?.length ?? 0) + yardLands(state, 'PLAYER').length } as React.CSSProperties}>
+      <div className="duel-hand" style={{ '--n': me.hand.length + (me.adventureReady?.length ?? 0) + yardLands(state, 'PLAYER').length + (topPlay ? 1 : 0) } as React.CSSProperties}>
         {me.hand.map((handId, i) => {
           const card = cardOf(handId);
           if (!card) return null;
@@ -716,6 +720,24 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
             </button>
           ) : null;
         })}
+        {topPlay && (
+          <button
+            type="button"
+            aria-label={topPlay.cost === null ? `${topPlay.card.name}, no topo do grimório` : `Jogar ${topPlay.card.name} do topo do grimório`}
+            onClick={() => {
+              const { card, cost } = topPlay;
+              const base = { action: 'play_graveyard', fromTop: true, cardId: card.id };
+              if (cost === null || !canAct) setSheet({ kind: 'READ', card, owner: 'Topo do seu grimório' });
+              else if (card.type === 'LAND') act(base);
+              else beginSpell(card, cost, base);
+            }}
+            style={{ '--fan': (me.hand.length + 1) / 2 + (me.adventureReady?.length ?? 0) + yardLands(state, 'PLAYER').length } as React.CSSProperties}
+            className={`duel-hand-card relative shrink-0 rounded-[7px] ${topPlay.cost !== null && canAct ? 'is-playable ring-2 ring-[#f2cf84]' : 'opacity-60'}`}
+          >
+            <RealMtgCard card={topPlay.card} size="normal" disableHoverZoom />
+            <span className="absolute inset-x-1 top-6 rounded bg-sky-800 px-1 py-0.5 text-center text-[11px] font-bold text-white">Topo do grimório</span>
+          </button>
+        )}
         {yardLands(state, 'PLAYER').map((cardId, i) => {
           const card = cardOf(cardId);
           const ready = canAct && canPlayYardLand(state, 'PLAYER', cardId);
@@ -849,7 +871,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
           })}
         </Dialog>
       )}
-      {sheet?.kind === 'ZONE' && <Zone state={state} seat={sheet.seat} zone={sheet.zone} canAct={canAct} onClose={() => setSheet(null)} onRead={(card) => setSheet({ kind: 'READ', card, owner: state.seats[sheet.seat].name })} onSpell={beginSpell} onAbility={beginAbility} />}
+      {sheet?.kind === 'ZONE' && <Zone state={state} seat={sheet.seat} zone={sheet.zone} canAct={canAct} onClose={() => setSheet(null)} onRead={(card) => setSheet({ kind: 'READ', card, owner: state.seats[sheet.seat].name })} onPlay={(base) => { setSheet(null); act(base); }} onSpell={beginSpell} onAbility={beginAbility} />}
       {sheet?.kind === 'LOG' && (
         <Dialog title="Histórico" onClose={() => setSheet(null)}>
           <ol className="max-h-[60dvh] space-y-1.5 overflow-y-auto text-[15px] leading-snug text-slate-200">
@@ -973,6 +995,7 @@ function Zone({
   canAct,
   onClose,
   onRead,
+  onPlay,
   onSpell,
   onAbility,
 }: {
@@ -982,6 +1005,8 @@ function Zone({
   canAct: boolean;
   onClose: () => void;
   onRead: (card: CardDef) => void;
+  /** Lands: nothing else to ask. */
+  onPlay: (base: Payload) => void;
   onSpell: (card: CardDef, cost: string, base: Payload) => void;
   onAbility: (card: CardDef, ability: ParsedActivatedAbility, base: Payload) => void;
 }) {
@@ -1000,14 +1025,21 @@ function Zone({
             const own = seat === 'PLAYER' && zone === 'graveyard';
             const base = { action: 'play_graveyard', graveyardIndex: index, cardId: card.id };
             const flashback = own ? getFlashbackCost(state, 'PLAYER', card) : null;
+            const escape = own ? getEscapeCost(state, 'PLAYER', card)?.manaCost : null;
+            const cast = getYardCard(card);
             return (
               <li key={`${id}_${index}`} className="space-y-1.5">
                 <button type="button" aria-label={`Ler ${card.name}`} onClick={() => onRead(card)} className="block w-full">
                   <RealMtgCard card={card} size="small" disableHoverZoom />
                 </button>
                 {flashback && (
-                  <button type="button" className={button} disabled={!canAct || !arenaCanAffordWithAutoTap(state, 'PLAYER', { ...card, manaCost: flashback })} onClick={() => onSpell(card, flashback, base)}>
-                    Conjurar daqui
+                  <button type="button" className={button} disabled={!canAct || !arenaCanAffordWithAutoTap(state, 'PLAYER', { ...cast, manaCost: flashback })} onClick={() => onSpell(cast, flashback, base)}>
+                    {cast === card ? 'Conjurar daqui' : `Conjurar ${cast.name}`}
+                  </button>
+                )}
+                {typeof escape === 'string' && (
+                  <button type="button" className={button} disabled={!canAct || !arenaCanAffordWithAutoTap(state, 'PLAYER', { ...card, manaCost: escape })} onClick={() => (card.type === 'LAND' ? onPlay({ ...base, yardKind: 'ESCAPE' }) : onSpell(card, escape, { ...base, yardKind: 'ESCAPE' }))}>
+                    {card.type === 'LAND' ? 'Jogar daqui' : flashback ? 'Escapar' : 'Conjurar daqui'}
                   </button>
                 )}
                 {(own ? getZoneAbilities(card) : [])

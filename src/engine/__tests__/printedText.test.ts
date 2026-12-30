@@ -161,7 +161,7 @@ check('linha passiva que ninguém faz ganha aviso', () => {
   const first = 'The first creature spell you cast each turn costs {2} less to cast.';
   assert.deepEqual(getUnplayedText(make('Teste Primeira', 'Artifact', '{2}', first)), []);
   const equip = 'Equipped creature gets +1/+1 for each artifact you control.';
-  assert.deepEqual(getUnplayedText(make('Teste Espada', 'Artifact — Equipment', '{2}', `${equip}\nEquip {2}`)), [equip]);
+  assert.deepEqual(getUnplayedText(make('Teste Espada', 'Artifact — Equipment', '{2}', `${equip}\nEquip {2}`)), []);
   assert.equal(getUnplayedText(CARDS_BY_ID.get('spark-double')!).length, 1);
 });
 

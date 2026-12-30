@@ -1,9 +1,9 @@
 import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
-import { BACK_SUFFIX, frontCardId, isBackFace, TEXT_TOKEN, textOfHalf } from './cardFaces';
+import { isGrant, textOfGrant, ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
-import { creatureManaRule } from './scryfallCard';
+import { creatureManaRule, landColors } from './scryfallCard';
 import type { CardPt } from './scryfallCard';
 import type { CardDef } from './types';
 
@@ -18,6 +18,8 @@ export interface CardBack {
   power?: number;
   toughness?: number;
   loyalty?: number;
+  /** Printed cost of a side that can be played from the hand; '' on a land. Absent on sides reached only by transforming. */
+  castCost?: string;
   imageSmall: string;
   imageNormal: string;
   imageArtCrop: string;
@@ -102,18 +104,25 @@ export function ensureTextToken(cardId: string): CardDef | undefined {
   return card;
 }
 
+/** Cards saved before the back could be played lack its cost: a land nothing on the front leads to is one of those. */
+function playableBack(oracleText: string, back: CardBack): CardBack {
+  const [front] = oracleText.split('\n//\n');
+  return back.castCost === undefined && back.type === 'LAND' && !/transform|convert/i.test(front) ? { ...back, castCost: '' } : back;
+}
+
 function registerBack(rec: DynamicMtgCardRecord, back: CardBack): void {
+  const mana = back.type === 'LAND' ? landColors(back.oracleText) : [];
   const card: CardDef = {
     ...rec.card,
     id: rec.card.id + BACK_SUFFIX,
     name: back.name,
     type: back.type,
-    colors: back.colors,
+    colors: mana.length > 0 ? mana : back.colors,
     keywords: back.keywords,
     power: back.power,
     toughness: back.toughness,
-    manaCost: '',
-    rulesId: 'VANILLA_KEYWORDS',
+    manaCost: back.castCost ?? '',
+    rulesId: mana.length > 1 ? 'TAP_ADD_ANY_COLOR' : mana.length === 1 ? `LAND_ADD_${mana[0]}` : 'VANILLA_KEYWORDS',
   };
   dynamicById.set(card.id, {
     ...rec,
@@ -246,7 +255,7 @@ export function registerDynamicCards(
       textPt: rec.textPt ?? prev?.textPt,
       textAuto: rec.textPt ? rec.textAuto : prev?.textAuto,
       aliases: mergedAliases,
-      ...((rec.back ?? prev?.back) ? { back: rec.back ?? prev?.back } : {}),
+      ...((rec.back ?? prev?.back) ? { back: playableBack(rec.oracleText ?? '', (rec.back ?? prev?.back)!) } : {}),
     };
     const back = mergedRec.back ?? enchantmentSide(mergedRec);
     if (back) registerBack(mergedRec, back);
@@ -375,12 +384,116 @@ export function hydrateDynamicCardsFromStorage(): number {
 }
 
 export function getDynamicCardOracleText(cardId: string): string | undefined {
+  const variant = isVariant(cardId) ? variantRecord(cardId) : undefined;
+  if (variant) return variant.oracleText;
   const rec = dynamicById.get(frontCardId(cardId));
   return rec && (rec.back ? rec.oracleText.split('\n//\n')[0] : textOfHalf(cardId, rec.oracleText, rec.typeLine));
 }
 
 export function getDynamicCardRecord(cardId: string): DynamicMtgCardRecord | undefined {
-  return dynamicById.get(frontCardId(cardId));
+  return (isVariant(cardId) ? variantRecord(cardId) : undefined) ?? dynamicById.get(frontCardId(cardId));
+}
+
+const VARIANTS = new Map<string, { of: DynamicMtgCardRecord | undefined; made: DynamicMtgCardRecord | null }>();
+
+const manaValue = (cost: string): number =>
+  (cost.match(/\{([^}]+)\}/g) ?? []).reduce((sum, s) => sum + (/^\{\d+\}$/.test(s) ? Number(s.slice(1, -1)) : /X/i.test(s) ? 0 : 1), 0);
+const costColors = (cost: string, others: CardDef['colors']): CardDef['colors'] => {
+  const found = [...new Set(cost.match(/[WUBRG]/g) ?? [])] as CardDef['colors'];
+  return found.length > 0 ? found : others;
+};
+const typeOf = (typeLine: string): CardDef['type'] => (/instant/i.test(typeLine) ? 'INSTANT' : 'SORCERY');
+
+/** The card as it is while cast or lying some other way: its second half, both halves, an Aura, face down. */
+function variantRecord(cardId: string): DynamicMtgCardRecord | undefined {
+  const frontId = frontCardId(cardId);
+  const front = dynamicById.get(frontId);
+  const known = VARIANTS.get(cardId);
+  if (known && known.of === front) return known.made ?? undefined;
+  const made = makeVariant(cardId, frontId, front);
+  VARIANTS.set(cardId, { of: front, made: made ?? null });
+  if (made?.imageNormal.startsWith('/')) setDynamicScryfallImage(cardId, made.exactName, { small: made.imageSmall, normal: made.imageNormal, artCrop: made.imageArtCrop });
+  return made;
+}
+
+function makeVariant(cardId: string, frontId: string, front: DynamicMtgCardRecord | undefined): DynamicMtgCardRecord | undefined {
+  if (isGrant(cardId)) {
+    const card: CardDef = { id: cardId, name: 'Habilidade recebida', colors: ['C'], manaCost: '', cmc: 0, type: 'ENCHANTMENT', keywords: [], rulesId: 'VANILLA_KEYWORDS', realBrlRef: 0, goldPrice: 0, tierCap: 'COMMON', regionTag: 'TOKEN' };
+    return { card, exactName: card.name, imageSmall: '', imageNormal: '', imageArtCrop: '', typeLine: 'Enchantment', oracleText: textOfGrant(cardId), aliases: [], setCode: '', collectorNumber: '' };
+  }
+  const suffix = cardId.slice(frontId.length);
+  const printed = front?.card ?? CARDS_BY_ID.get(frontId);
+  if (!printed) return undefined;
+  if (suffix === FACE_DOWN_SUFFIX || suffix === CLOAK_SUFFIX) {
+    // A 2/2 with no name, cost, color or text: nothing of the real card shows (CR 708.2).
+    const cloaked = suffix === CLOAK_SUFFIX;
+    const back = '/mtg-card-back.webp';
+    return {
+      card: {
+        ...printed,
+        id: cardId,
+        name: 'Criatura virada para baixo',
+        colors: ['C'],
+        manaCost: '',
+        cmc: 0,
+        type: 'CREATURE',
+        power: 2,
+        toughness: 2,
+        keywords: cloaked ? ['Ward'] : [],
+        rulesId: 'VANILLA_KEYWORDS',
+      },
+      exactName: 'Face-down creature',
+      imageSmall: back,
+      imageNormal: back,
+      imageArtCrop: back,
+      typeLine: 'Creature',
+      oracleText: cloaked ? 'Ward {2}' : '',
+      textPt: cloaked ? 'Salvaguarda {2}' : undefined,
+      aliases: [],
+      setCode: '',
+      collectorNumber: '',
+    };
+  }
+  if (!front || front.back) return undefined;
+  const same = { ...front, startingLoyalty: undefined, aliases: [] };
+  const [one, two] = front.oracleText.split('\n//\n');
+  const [onePt, twoPt] = (front.textPt ?? '').split('\n//\n');
+  const costs = printed.manaCost.split('//').map((c) => c.trim());
+  const types = front.typeLine.split('//').map((t) => t.trim());
+  const name = front.exactName.split('//').map((n) => n.trim());
+  if (suffix === ADVENTURE_SUFFIX) {
+    if (!hasSpellHalf(front.typeLine) || !costs[1]) return undefined;
+    const card: CardDef = { ...printed, id: cardId, name: name[1], manaCost: costs[1], cmc: manaValue(costs[1]), colors: costColors(costs[1], printed.colors), type: typeOf(types[1]), power: undefined, toughness: undefined, keywords: [], rulesId: 'ADVENTURE_HALF' };
+    return { ...same, card, exactName: name[1], typeLine: types[1], oracleText: two ?? '', textPt: twoPt };
+  }
+  if (suffix === FUSE_SUFFIX) {
+    if (!/^fuse\b/im.test(two ?? '')) return undefined;
+    const drop = (text: string | undefined) => (text ?? '').split('\n').filter((l) => !/^(?:fuse|fundir|fus[ãa]o)\b/i.test(l)).join('\n');
+    const cost = costs.join('');
+    const card: CardDef = { ...printed, id: cardId, name: name.join(' // '), manaCost: cost, cmc: manaValue(cost), colors: costColors(cost, printed.colors), type: types.some((t) => !/instant/i.test(t)) ? 'SORCERY' : 'INSTANT' };
+    return { ...same, card, typeLine: types[0], oracleText: `${drop(one)}\n${drop(two)}`, textPt: onePt ? `${drop(onePt)}\n${drop(twoPt)}` : undefined };
+  }
+  if (suffix === FORETOLD_SUFFIX) {
+    const cost = front.oracleText.match(/^foretell ((?:\{[^}]+\})+)/im)?.[1];
+    if (!cost) return undefined;
+    const strip = (text: string) => text.split('\n').filter((l) => !/^(?:foretell|predizer|preconizar|profetizar) /i.test(l)).join('\n');
+    return { ...same, startingLoyalty: front.startingLoyalty, card: { ...printed, id: cardId, manaCost: cost }, oracleText: strip(front.oracleText), textPt: front.textPt && strip(front.textPt) };
+  }
+  if (suffix === BESTOW_SUFFIX) {
+    const cost = front.oracleText.match(/^bestow (?:—\s*)?((?:\{[^}]+\})+)/im)?.[1];
+    if (!cost) return undefined;
+    const strip = (text: string) => text.split('\n').filter((l) => !/^(?:bestow|agraciar|conceder)\b/i.test(l)).join('\n');
+    const card: CardDef = { ...printed, id: cardId, type: 'ENCHANTMENT', power: undefined, toughness: undefined, rulesId: 'VANILLA_KEYWORDS' };
+    return { ...same, card, typeLine: 'Enchantment — Aura', oracleText: `Enchant creature\n${strip(front.oracleText)}`, textPt: front.textPt ? `Encantar criatura\n${strip(front.textPt)}` : undefined };
+  }
+  return undefined;
+}
+
+// Whoever looks a card up finds these too, on any screen and on the server, without registering them first.
+{
+  const cards = CARDS_BY_ID as Map<string, CardDef>;
+  const plain = cards.get.bind(cards);
+  cards.get = (id: string) => plain(id) ?? (id && isVariant(id) ? variantRecord(id)?.card : undefined);
 }
 
 export function resolveDynamicAliasCard(rawName: string): CardDef | undefined {

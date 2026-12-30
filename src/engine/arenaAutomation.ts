@@ -42,6 +42,9 @@ import {
   arenaCanTapMana,
   arenaCastCommander,
   arenaCastFromGraveyard,
+  cardFromZone,
+  LIBRARY_TOP,
+  zoneCastCost,
   arenaCastSpell,
   arenaCheckAiStackResponses,
   arenaChooseSmartBlockers,
@@ -83,6 +86,7 @@ import {
   getArenaSpellTargetKind,
   getEnemySeatIds,
   getFlashbackCost,
+  yardCastOptions,
   makeCostStub,
   isLegalRemovalTarget,
   isPermanentCurrentlyCreature,
@@ -945,6 +949,8 @@ export function arenaExecuteSingleAiStep(
           } else if (isManaScript(ab) && !ab.requiresTap) {
             // Rivals don't sacrifice or discard for mana they may not need.
             continue;
+          } else if (ab.turnsUp) {
+            // Being the real card again is always what the 2/2 was waiting for.
           } else if (ab.effectKind === 'SCRIPT') {
             const pick = bestScriptUse(state, seatId, card, perm, ab);
             if (!pick) continue;
@@ -1019,10 +1025,10 @@ export function arenaExecuteSingleAiStep(
         };
       }
       if (
-        seat.battlefield.some((p) => arenaCanAttack(p)) &&
+        seat.battlefield.some((p) => arenaCanAttack(p, state)) &&
         seat.mugicCharges >= 2
       ) {
-        const atkHost = seat.battlefield.find((p) => arenaCanAttack(p));
+        const atkHost = seat.battlefield.find((p) => arenaCanAttack(p, state));
         if (atkHost) {
           return {
             nextState: arenaSpendMugic(state, seatId, 'PUMP', {
@@ -1614,7 +1620,7 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
   if (!p || p.eliminated) return false;
 
   if (state.phase === 'COMBAT_DECLARE_ATTACKERS') {
-    return p.battlefield.some((perm) => arenaCanAttack(perm));
+    return p.battlefield.some((perm) => arenaCanAttack(perm, state));
   }
 
   if (state.phase === 'COMBAT_DAMAGE') {
@@ -1648,7 +1654,7 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
     // Can cast Commander from COM with Smart Auto-Tap?
     if (canCastCommanderSmart(state, 'PLAYER')) return true;
     // In MAIN_1, having ready attackers is a useful action (entering Combat)
-    if (state.phase === 'MAIN_1' && p.battlefield.some((perm) => arenaCanAttack(perm))) {
+    if (state.phase === 'MAIN_1' && p.battlefield.some((perm) => arenaCanAttack(perm, state))) {
       return true;
     }
   }
@@ -1922,14 +1928,15 @@ export function arenaCastFromGraveyardSmart(
   chosenModeIndex?: number,
   xValue?: number
 ): ArenaDuelState {
-  const card = CARDS_BY_ID.get(extractCardId(state.seats[seatId].graveyard[graveyardIndex] ?? ''));
+  const card = cardFromZone(state, seatId, graveyardIndex);
   if (!card) return state;
+  if (card.type === 'LAND' && kind === 'ESCAPE') return arenaCastFromGraveyard(state, seatId, graveyardIndex, kind);
   const printed =
     kind === 'FLASHBACK'
       ? getFlashbackCost(state, seatId, card)
       : kind === 'UNEARTH'
         ? parseUnearthCost(card)
-        : getEscapeCost(state, seatId, card)?.manaCost;
+        : zoneCastCost(state, seatId, card, graveyardIndex)?.manaCost;
   if (!printed) return state;
   const cost = withX(printed, xValue);
   let tapped = state;
@@ -1938,15 +1945,20 @@ export function arenaCastFromGraveyardSmart(
   } else {
     const costCard =
       kind !== 'UNEARTH' ? { ...card, manaCost: cost } : makeCostStub('gy_unearth', cost);
-    const plan = planSmartAutoTap(state, seatId, costCard);
-    if (!plan.canAfford) return state;
+    const plan =
+      kind === 'FLASHBACK'
+        ? yardCastOptions(state, seatId, card, cost)
+            .map((o) => planSmartAutoTap(state, seatId, { ...costCard, manaCost: o.cost }))
+            .find((p) => p.canAfford)
+        : planSmartAutoTap(state, seatId, costCard);
+    if (!plan?.canAfford) return state;
     for (const step of plan.tapChoices) {
       tapped = arenaTapMana(tapped, seatId, step.permId, step.color, step.filter);
     }
   }
   const cast = arenaCastFromGraveyard(tapped, seatId, graveyardIndex, kind, target, chosenModeIndex, xValue);
   // A refused cast must not leave the lands tapped.
-  const left = cast.seats[seatId].graveyard.length < state.seats[seatId].graveyard.length;
+  const left = graveyardIndex === LIBRARY_TOP ? cast.seats[seatId].deck.length < state.seats[seatId].deck.length : cast.seats[seatId].graveyard.length < state.seats[seatId].graveyard.length;
   if (left || cast.winnerTeam) return cast;
   return cast === tapped ? state : { ...state, log: cast.log };
 }
@@ -2053,11 +2065,12 @@ export function getHandPlayBlock(
       (arenaCanAffordWithAutoTap(state, seatId, getHandPlayCostCard(play), { excludeHandInstanceId: handId }) ? undefined : 'Falta mana.')
     );
   }
-  const anytime = play.kind === 'CYCLING' || hasFlashSpeedForSeat(state, seatId, card);
+  const anytime = play.kind === 'CYCLING' || (play.kind === 'FORETELL' && state.activeSeatId === seatId) || hasFlashSpeedForSeat(state, seatId, card);
   const mainPhase = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   if (!anytime && (state.activeSeatId !== seatId || !mainPhase)) return 'Só no seu turno, fora do combate.';
   if (!anytime && state.stack.length > 0) return 'Espere a pilha resolver.';
-  if (play.kind !== 'CYCLING') {
+  if (play.kind === 'FORETELL' && state.activeSeatId !== seatId) return 'Só no seu turno.';
+  if (play.kind !== 'CYCLING' && play.kind !== 'FORETELL') {
     if (!getSpellScript(card) && isPureCounterspell(card) && !findCounterTarget(state, seatId, card)) return 'Precisa de uma mágica do rival para anular.';
     if (play.kind === 'KICKER' || play.castCost) {
       const blocked = castCostBlock(state, seatId, card, play.castCost ?? getCardScripts(card).kicker);
@@ -3014,7 +3027,7 @@ export function arenaSmartAutoStep(
     // 1. Auto-skip combat if player has 0 legal attackers
     if (
       next.phase === 'COMBAT_DECLARE_ATTACKERS' &&
-      !next.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p))
+      !next.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p, next))
     ) {
       next = {
         ...next,

@@ -175,7 +175,7 @@ const tests: Array<[string, () => void]> = [
     const modes = duel.getSpellModeChoices(card('Cryptic Command'));
     assert.equal(modes.length, 6, 'as seis combinações de dois modos');
     const s = table({ hand: inHand('Cryptic Command') }, { battlefield: [on('bear', 'Grizzly Bears', 'AI_1')] });
-    const mode = modes.findIndex((m) => /return target/i.test(m.text) && /draw a card/i.test(m.text));
+    const mode = modes.findIndex((m) => /devolve/i.test(m.text) && /compra 1 carta/i.test(m.text));
     const done = resolve(cast(s, 'PLAYER', 'Cryptic Command', { mode, target: at('AI_1', 'bear') }));
     assert.equal(get(done, 'bear'), undefined);
     assert.equal(done.seats.AI_1.hand.length, 1);

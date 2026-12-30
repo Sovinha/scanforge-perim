@@ -134,8 +134,13 @@ import {
   getEquipmentEquipCost,
   canCastSpellAtTarget,
   spellReachesOwnSide,
+  cardFromZone,
   getEscapeCost,
+  getTopPlay,
+  LIBRARY_TOP,
+  zoneCastCost,
   getFlashbackCost,
+  getYardCard,
   getLoyaltyAbilityTargets,
   getLoyaltyTextPt,
   loyaltyAbilityHasTarget,
@@ -326,6 +331,7 @@ interface SpellCast {
   card: CardDef;
   /** Set when casting from the graveyard with Flashback. */
   graveyardIndex?: number;
+  yardKind?: 'FLASHBACK' | 'ESCAPE';
   /** Set when it is an Adventure, Evoke, kicker and the like. */
   play?: HandPlay;
   modeIndex?: number;
@@ -354,6 +360,7 @@ type PendingTarget =
       xValue?: number;
       /** Set when casting from the graveyard with Flashback. */
       graveyardIndex?: number;
+      yardKind?: 'FLASHBACK' | 'ESCAPE';
       /** Set when it is an Adventure, Evoke and the like. */
       play?: HandPlay;
     }
@@ -1999,7 +2006,7 @@ export function DuelBoard() {
           arena,
           'PLAYER',
           pendingTarget.graveyardIndex,
-          'FLASHBACK',
+          pendingTarget.yardKind ?? 'FLASHBACK',
           target,
           pendingTarget.chosenModeIndex,
           pendingTarget.xValue
@@ -2056,7 +2063,7 @@ export function DuelBoard() {
   /** Asks what is still open about a spell (mode, then X, then target) and casts it once nothing is. */
   const beginSpell = (cast: SpellCast) => {
     if (!arena) return;
-    const { handId, card, graveyardIndex, play, modeIndex, xValue } = cast;
+    const { handId, card, graveyardIndex, yardKind = 'FLASHBACK', play, modeIndex, xValue } = cast;
     setHandSheet(null);
     setZoneViewer(null);
     const isSpell = card.type === 'INSTANT' || card.type === 'SORCERY';
@@ -2066,7 +2073,8 @@ export function DuelBoard() {
       setPendingModalSpell({ ...cast, modes });
       return;
     }
-    const cost = graveyardIndex !== undefined ? (getFlashbackCost(arena, 'PLAYER', card) ?? '') : (play?.cost ?? card.manaCost.split('//')[0]);
+    const inYard = graveyardIndex === undefined ? undefined : cardFromZone(arena, 'PLAYER', graveyardIndex);
+    const cost = inYard ? ((yardKind === 'ESCAPE' ? zoneCastCost(arena, 'PLAYER', inYard, graveyardIndex!)?.manaCost : getFlashbackCost(arena, 'PLAYER', inYard)) ?? '') : (play?.cost ?? card.manaCost.split('//')[0]);
     if (xValue === undefined && (/\{X\}/i.test(cost) || paysLifeX(card))) {
       playSfx('CLICK');
       setPendingX({
@@ -2086,7 +2094,7 @@ export function DuelBoard() {
         play
           ? arenaUseHandPlaySmart(arena, 'PLAYER', handId, play, undefined, modeIndex, xValue)
           : graveyardIndex !== undefined
-            ? arenaCastFromGraveyardSmart(arena, 'PLAYER', graveyardIndex, 'FLASHBACK', undefined, modeIndex, xValue)
+            ? arenaCastFromGraveyardSmart(arena, 'PLAYER', graveyardIndex, yardKind, undefined, modeIndex, xValue)
             : arenaPushSpellToStackSmart(arena, 'PLAYER', handId, undefined, modeIndex, xValue)
       );
       return;
@@ -2099,6 +2107,7 @@ export function DuelBoard() {
       card,
       play,
       graveyardIndex,
+      yardKind,
       chosenModeIndex: modeIndex,
       xValue,
       allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER' || faces.some((t) => t.seatId !== 'PLAYER'),
@@ -2204,7 +2213,23 @@ export function DuelBoard() {
     applyArenaUpdate(arenaActivateLoyalty(arena, 'PLAYER', permId, ability.mode, targets[0], xValue));
   };
 
-  const castFlashback = (graveyardIndex: number, card: CardDef) => beginSpell({ handId: card.id, card, graveyardIndex });
+  const topPlay = arena ? getTopPlay(arena, 'PLAYER') : null;
+  /** From the graveyard or the top of the library because a card allows it. */
+  const playFromZone = (index: number, card: CardDef) => {
+    if (!arena) return;
+    if (card.type !== 'LAND') return castFlashback(index, card, 'ESCAPE');
+    const next = arenaCastFromGraveyardSmart(arena, 'PLAYER', index, 'ESCAPE');
+    if (next === arena) {
+      playSfx('SCAN_ALERT');
+      setDropNotice('Jogue terrenos no seu turno, se ainda puder baixar um.');
+      return;
+    }
+    playSfx('LAND');
+    setZoneViewer(null);
+    applyArenaUpdate(next);
+  };
+  const castFlashback = (graveyardIndex: number, card: CardDef, yardKind: 'FLASHBACK' | 'ESCAPE' = 'FLASHBACK') =>
+    beginSpell({ handId: card.id, card: yardKind === 'FLASHBACK' ? getYardCard(card) : card, graveyardIndex, yardKind });
 
   /** Registers a win outside the career and lists what it brought. Called once, when the duel ends. */
   const collectVictory = () => {
@@ -4159,6 +4184,31 @@ export function DuelBoard() {
                       </button>
                     );
                   })}
+                  {topPlay && (
+                    <button
+                      type="button"
+                      aria-label={topPlay.cost === null ? `${topPlay.card.name}, no topo do grimório` : `Jogar ${topPlay.card.name} do topo do grimório`}
+                      onMouseEnter={() => hoverCard({ card: topPlay.card, seatName: 'Topo do seu grimório' })}
+                      onMouseLeave={() => hoverCard(null)}
+                      onClick={() => {
+                        if (topPlay.cost !== null && !isPreGamePending) {
+                          setHoveredCard(null);
+                          playFromZone(LIBRARY_TOP, topPlay.card);
+                          return;
+                        }
+                        playSfx('SCAN_ALERT');
+                        setDropNotice('Topo do grimório: você pode ver esta carta, mas não jogá-la agora.');
+                      }}
+                      style={{ '--fan': (seat.hand.length + 1) / 2 + (seat.adventureReady?.length ?? 0) + (seat.suspended?.length ?? 0) + yardLands(arena, 'PLAYER').length } as React.CSSProperties}
+                      className={`duel-hand-card is-exiled relative shrink-0 rounded-[7px] ${topPlay.cost !== null && !isPreGamePending ? 'is-playable ring-2 ring-[#38bdf8]' : ''}`}
+                    >
+                      <RealMtgCard card={topPlay.card} size="normal" />
+                      <span className="absolute inset-x-1 top-6 rounded bg-sky-800 px-1 py-0.5 text-center text-[11px] font-bold text-white">
+                        <span className="board:hidden short:inline">TOPO</span>
+                        <span className="hidden board:inline short:hidden">Topo do grimório</span>
+                      </span>
+                    </button>
+                  )}
                   {yardLands(arena, 'PLAYER').map((cardId, idx) => {
                     const card = CARDS_BY_ID.get(cardId);
                     if (!card) return null;
@@ -5576,7 +5626,7 @@ export function DuelBoard() {
                                 onClick={() => castFlashback(i, c)}
                                 className="rounded bg-indigo-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-indigo-500"
                               >
-                                Recap. {fbCost}
+                                {getYardCard(c) === c ? 'Recap.' : getYardCard(c).name} <ManaText text={fbCost} />
                               </button>
                             )}
                             {ueCost && (
@@ -5614,13 +5664,10 @@ export function DuelBoard() {
                             {escInfo && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  playSfx('SPELL');
-                                  setArena(arenaCastFromGraveyardSmart(arena, 'PLAYER', i, 'ESCAPE'));
-                                }}
+                                onClick={() => playFromZone(i, c)}
                                 className="rounded bg-amber-600 px-1.5 py-0.5 font-mono text-[9px] font-bold text-white hover:bg-amber-500"
                               >
-                                Escapar <ManaText text={escInfo.manaCost} />
+                                {escInfo.exileCount > 0 ? 'Escapar' : c.type === 'LAND' ? 'Jogar' : 'Conjurar'} <ManaText text={escInfo.manaCost} />
                               </button>
                             )}
                           </div>

@@ -1,6 +1,6 @@
 import { CARDS_BY_ID } from './catalog';
 import { getCanonicalCardData } from './cardCanonical';
-import { ADVENTURE_SUFFIX, isAdventureHalf, isOverloaded, OVERLOAD_SUFFIX } from './cardFaces';
+import { ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, frontCardId, FUSE_SUFFIX, halfKind, hasSpellHalf, isAdventureHalf, isBackFace, isOverloaded, isVariant, OVERLOAD_SUFFIX, type HalfKind } from './cardFaces';
 import { getDynamicCardRecord } from './dynamicCards';
 import { getCardScripts } from './cardScripts';
 import type { CardDef } from './types';
@@ -16,7 +16,34 @@ export function getOverloaded(card: CardDef): CardDef | undefined {
   return getCardScripts(known).spell ? known : undefined;
 }
 
-/** The Adventure half of a creature card, as the instant or sorcery it is while being cast. */
+/** What kind of two-in-one card this is, from either half; undefined for every other card. */
+export function getHalfKind(cardId: string): HalfKind | undefined {
+  const id = frontCardId(cardId);
+  const record = getDynamicCardRecord(id);
+  const typeLine = record?.typeLine ?? getCanonicalCardData(id)?.typeLine;
+  return record?.back || !typeLine || !hasSpellHalf(typeLine) ? undefined : halfKind(typeLine, record?.oracleText ?? '');
+}
+
+/** The other side of a double-faced card when it can be played from the hand. */
+export function getPlayableBack(card: CardDef): CardDef | undefined {
+  if (isBackFace(card.id) || isVariant(card.id) || getDynamicCardRecord(card.id)?.back?.castCost === undefined) return undefined;
+  return CARDS_BY_ID.get(card.id + BACK_SUFFIX);
+}
+
+/** Both halves of a card with Fuse as one spell, when the table runs them together. */
+export function getFused(card: CardDef): CardDef | undefined {
+  const both = isVariant(card.id) ? undefined : CARDS_BY_ID.get(card.id + FUSE_SUFFIX);
+  return both && getCardScripts(both).spell ? both : undefined;
+}
+
+/** The Aura a creature is while cast for its bestow cost. */
+export function getBestowed(card: CardDef): { card: CardDef; cost: string } | undefined {
+  const aura = isVariant(card.id) ? undefined : CARDS_BY_ID.get(card.id + BESTOW_SUFFIX);
+  const cost = aura && getDynamicCardRecord(card.id)?.oracleText.match(/^bestow (?:—\s*)?((?:\{[^}]+\})+)/im)?.[1];
+  return aura && cost ? { card: aura, cost } : undefined;
+}
+
+/** The second half of a card with two on one side, as the instant or sorcery it is while being cast. */
 export function getAdventureHalf(card: CardDef): CardDef | undefined {
   if (isAdventureHalf(card.id)) return undefined;
   const known = CARDS_BY_ID.get(card.id + ADVENTURE_SUFFIX);

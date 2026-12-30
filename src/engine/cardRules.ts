@@ -1,3 +1,4 @@
+import { HAS } from './grants';
 import type { CardDef } from './types';
 import { getDynamicCardOracleText } from './dynamicCards';
 import { getCanonicalOracleText } from './cardCanonical';
@@ -137,6 +138,18 @@ function phraseKeyword(keyword: string): string {
   if (low === 'is a creature') return 'é uma criatura agora';
   if (low === 'all colors') return 'tem todas as cores';
   if (low === "can't be blocked by lesser power") return 'não pode ser bloqueada por criaturas com poder menor';
+  if (low === 'stays tapped') return 'não desvira na etapa de desvirar';
+  if (low === 'must be blocked') return 'precisa ser bloqueada, se possível';
+  if (low === 'must attack') return 'ataca a cada combate, se puder';
+  if (low === 'lure') return 'toda criatura que puder bloqueá-la precisa bloquear';
+  if (low === 'no abilities') return 'as habilidades ativadas dela não podem ser ativadas';
+  if (low === "can't attack alone") return 'não pode atacar sozinha';
+  if (low === "can't block alone") return 'não pode bloquear sozinha';
+  if (/^must block /.test(low)) return 'precisa bloquear a criatura escolhida, se puder';
+  if (/^can't block /.test(low)) return 'não pode bloquear a criatura escolhida';
+  if ((m = low.match(/^needs (\d) blockers$/))) return `só pode ser bloqueada por ${m[1]} ou mais criaturas`;
+  if ((m = low.match(/^needs defender with: (.+)$/))) return `só ataca quem controla ${m[1]}`;
+  if ((m = low.match(/^can't be blocked (by|but by): (.+)$/))) return m[1] === 'by' ? `não pode ser bloqueada por ${m[2]}` : `só pode ser bloqueada por ${m[2]}`;
   if (low === "can't be blocked by more than one") return 'não pode ser bloqueada por mais de uma criatura';
   return keyword;
 }
@@ -144,7 +157,7 @@ function phraseKeyword(keyword: string): string {
 export function localizeTokenKeywords(keywords: string[]): string[] {
   return keywords
     .filter((k) => k.toLowerCase() !== 'artifact')
-    .map((k) => TOKEN_KEYWORD_PT[k.toLowerCase()] ?? phraseKeyword(k));
+    .map((k) => (k.startsWith(HAS) ? `“${k.slice(HAS.length).replace(/~/g, 'this creature')}”` : undefined) ?? TOKEN_KEYWORD_PT[k.toLowerCase()] ?? phraseKeyword(k));
 }
 
 function getTokenRulesText(card: CardDef): string {

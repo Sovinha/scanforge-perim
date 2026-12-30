@@ -14,6 +14,7 @@ import type {
   ScriptPlayers,
   ScriptRef,
 } from './abilityScript';
+import type { Shield } from './preventionText';
 
 /** Portuguese wording of an ability the engine read from the printed text. */
 
@@ -92,7 +93,11 @@ function noun(filter: PermFilter, plural: boolean): { text: string; fem: boolean
     filter.withKeyword ? `com ${localizeTokenKeywords([filter.withKeyword]).join('')}` : '',
     filter.withoutKeyword ? `sem ${localizeTokenKeywords([filter.withoutKeyword]).join('')}` : '',
     filter.counter ? `com marcador${filter.counter === 'ANY' ? '' : ` ${COUNTER_PT[filter.counter]}`}` : '',
+    filter.commander ? 'que seja comandante' : '',
     filter.enteredThisTurn ? 'que entrou neste turno' : '',
+    filter.snow ? 'da neve' : '',
+    filter.modified ? `modificad${o}` : '',
+    filter.faceDown === undefined ? '' : `com a face para ${filter.faceDown ? 'baixo' : 'cima'}`,
     filter.than ? { LESSER: 'com poder menor que o desta criatura', GREATER: 'com poder maior que o desta criatura', OUTGROWS: 'com poder ou resistência maior que os desta criatura' }[filter.than] : '',
     filter.chosen ? 'do tipo escolhido' : '',
     filter.dealtDamage ? 'que sofreu dano neste turno' : '',
@@ -113,6 +118,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return `o número de ${those}`;
     case 'HAND':
       return 'o número de cartas na sua mão';
+    case 'LIBRARY':
+      return 'o número de cartas no seu grimório';
     case 'OPPONENT_HAND':
       return 'o número de cartas na mão do oponente';
     case 'GRAVEYARD':
@@ -171,6 +178,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de oponentes que perderam vida neste turno';
     case 'ATTACKING_KIN':
       return 'o número de outras criaturas atacantes que têm um tipo em comum com ela';
+    case 'BLOCKERS':
+      return `o número de criaturas que a bloqueiam${value.beyond ? ' além da primeira' : ''}`;
     case 'DOMAIN':
       return 'o número de tipos de terreno básico que você controla';
     case 'OPPONENT_LIFE':
@@ -203,6 +212,36 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return value.all ? 'a maior perda de vida de um jogador neste turno' : 'a vida perdida neste turno';
     case 'EXPERIENCE':
       return 'o número de marcadores de experiência que você tem';
+    case 'SPELL_COLORS':
+      return 'o número de cores daquela mágica';
+    case 'LARGEST_KIN':
+      return 'o maior número de criaturas suas com um tipo em comum';
+    case 'KIN':
+      return 'o número de outras criaturas em campo com um tipo em comum com ela';
+    case 'START_LIFE':
+      return 'o seu total de vida inicial';
+    case 'CAST_MATCHING':
+      return `o número de mágicas (${cardText(value.cards!, true)}) que você conjurou neste turno`;
+    case 'ALL_COUNTERS':
+      return `o número de marcadores em ${refText(value.ref ?? { ref: 'SELF' }, script)}`;
+    case 'PARTY':
+      return 'o número de criaturas no seu grupo';
+    case 'ALL_HANDS':
+      return 'o número de cartas nas mãos de todos os jogadores';
+    case 'FULLEST_HAND':
+      return 'o maior número de cartas na mão de um oponente';
+    case 'FULLEST_YARD':
+      return 'o maior número de cartas no cemitério de um oponente';
+    case 'COMMANDER_CASTS':
+      return 'o número de vezes que você conjurou o seu comandante da zona de comando';
+    case 'ATTACHMENTS':
+      return `o número de ${noun(value.filter!, true).text} em ${refText(value.ref ?? { ref: 'SELF' }, script)}`;
+    case 'NAMESAKES':
+      return `o número de cartas com este nome ${value.all ? 'em todos os cemitérios' : 'no seu cemitério'}`;
+    case 'YARD_MVS':
+      return 'o número de valores de mana diferentes no seu cemitério';
+    case 'YARD_GREATEST_MV':
+      return 'o maior valor de mana entre as cartas do seu cemitério';
     case 'YOUR_TURNS':
       return 'o número de turnos que você já teve';
   }
@@ -214,7 +253,8 @@ function amountText(value: ScriptAmount, script: AbilityScript): { n: string; ta
   const times = Math.abs(value.times) > 1 ? `${Math.abs(value.times)} vezes ` : '';
   const half = value.half ? 'metade de ' : '';
   const plus = value.plus ? ` ${value.plus > 0 ? 'mais' : 'menos'} ${Math.abs(value.plus)}` : '';
-  return { n: 'X', tail: `, em que X é ${half}${times}${kindOfAmount(value, script)}${plus}` };
+  const also = value.also === undefined ? '' : ` mais ${typeof value.also === 'number' ? value.also : kindOfAmount(value.also, script)}`;
+  return { n: 'X', tail: `, em que X é ${half}${times}${kindOfAmount(value, script)}${plus}${also}` };
 }
 
 function targetText(script: AbilityScript, slot: number): string {
@@ -261,6 +301,8 @@ function refText(ref: ScriptRef, script: AbilityScript): string {
 function who(players: ScriptPlayers, script: AbilityScript): string {
   if (players === 'YOU') return 'você';
   if (players === 'EACH_OPPONENT') return 'cada oponente';
+  if (players === 'GIFTED') return 'o oponente que recebe o presente';
+  if (players === 'CHOSEN') return 'o jogador escolhido';
   if (players === 'EACH_PLAYER') return 'cada jogador';
   if (players === 'EVENT') return 'aquele jogador';
   if (players === 'COUNTERED') return 'quem conjurou a mágica anulada';
@@ -334,6 +376,10 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return `o reforço ${not}tiver sido pago`;
     case 'RAID':
       return `você ${not}tiver atacado neste turno`;
+    case 'MOST_LIFE':
+      return 'o jogador atacado tiver a maior vida';
+    case 'BLOODTHIRST':
+      return 'um oponente tiver sofrido dano neste turno';
     case 'MORBID':
       return `${not}tiver morrido uma criatura neste turno`;
     case 'REVOLT':
@@ -356,6 +402,8 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return 'ninguém tiver conjurado mágicas no turno anterior';
     case 'TWO_SPELLS_LAST_TURN':
       return 'alguém tiver conjurado duas ou mais mágicas no turno anterior';
+    case 'PREPARED':
+      return cond.not ? 'se ela não estiver preparada' : 'se ela estiver preparada';
     case 'SOURCE_TAPPED':
       return `esta carta ${not}estiver virada`;
     case 'SOURCE_ATTACKING':
@@ -364,12 +412,22 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return `${not}tiver sido conjurada de um cemitério`;
     case 'RESOLVED':
       return `esta for a ${cond.times}ª vez que esta habilidade resolve neste turno`;
+    case 'DID_THIS_TURN':
+      return { CRIME: 'você tiver cometido um crime neste turno', DESCENDED: 'um card de permanente tiver ido para o seu cemitério neste turno', YARD_LEFT: 'uma carta tiver saído do seu cemitério neste turno' }[cond.what];
+    case 'DAYTIME':
+      return { DAY: 'for dia', NIGHT: 'for noite', NEITHER: 'não for dia nem noite' }[cond.when];
+    case 'FROM_HAND':
+      return `esta mágica ${not}tiver sido conjurada da sua mão`;
+    case 'MONSTROUS':
+      return `esta criatura ${not}for monstruosa`;
     case 'BLESSED':
       return `você ${not}tiver a bênção da cidade`;
     case 'DISCARDED_CARD':
       return `a carta descartada ${not}for uma ${cardText(cond.filter)}`;
     case 'NONE_IN_HAND':
       return `você não tiver ${cardText(cond.filter, true)} na mão`;
+    case 'MOVED_CARD':
+      return `ela for uma ${cardText(cond.filter)}`;
     case 'EXILED_CARD':
       return `uma ${cardText(cond.filter)} tiver sido exilada assim`;
     case 'THEIR_TURN':
@@ -419,6 +477,32 @@ export function describeCost(cost: AbilityCost): string {
 const lines = (ops: ScriptOp[], script: AbilityScript) => ops.map((op) => describeOp(op, script)[1]).join('; ');
 
 /** [short label for the button, full sentence] */
+/** Prevention in words: what is stopped, for whom and from where. */
+function shieldText({ combat, to, by, stops, next, once, sure, then, atMost }: Shield, script: AbilityScript): string {
+  const dano = `dano${combat === undefined ? '' : combat ? ' de combate' : ' que não seja de combate'}`;
+  const things = (filter: PermFilter) => refText({ ref: 'EACH', filter }, script);
+  const wheres = by && [
+    ...(by.refs ?? []).map((ref) => refText(ref, script)),
+    ...(by.except ? [`criaturas, menos ${refText(by.except, script)}`] : by.refs ? [] : [by.choice ? 'uma fonte à sua escolha' : by.facing ? 'criaturas no mesmo bloqueio' : by.perms ? (by.perms.types.length + by.perms.subtypes.length > 0 ? things(by.perms) : 'essas fontes') : 'mágicas']),
+  ];
+  const whom = to && [
+    ...(to.player ? [{ YOU: 'você', ANY: 'jogadores', OPPONENT: 'oponentes' }[to.player]] : []),
+    ...(to.refs ?? []).map((ref) => refText(ref, script)),
+    ...(to.slots ? [slotsText(script, to.slots)] : []),
+    ...(to.perms ?? []).map(things),
+  ];
+  const tail = `${whom ? ` a ${whom.join(' e ')}` : ''}${wheres ? ` por ${wheres.join(' e ')}` : ''}`;
+  if (sure) return `o ${dano} causado${tail} não pode ser prevenido`;
+  const some = (value: ScriptAmount) => amountText(value, script);
+  const what =
+    next !== undefined
+      ? `os próximos ${some(next).n} de ${dano} causados${tail}${some(next).tail}`
+      : stops === 'ALL'
+        ? `${once ? 'o próximo' : 'todo o'} ${dano} causado${tail}`
+        : `${'some' in stops ? some(stops.some).n : 'allBut' in stops ? `tudo menos ${stops.allBut}` : 'metade'} de cada ${dano} causado${tail}`;
+  return `previne ${what}${atMost ? ` (até ${atMost} de dano)` : ''}${then ? ` e, com o dano prevenido, ${lines(then.ops, then)}` : ''}`;
+}
+
 function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
   const amount = (value: ScriptAmount) => amountText(value, script);
   const on = (ref: ScriptRef) => refText(ref, script);
@@ -448,7 +532,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     }
     case 'COPY_TOKEN': {
       const { n, tail } = amount(op.amount);
-      const kws = op.size ? ` ${op.size.join('/')}` : op.keywords.length > 0 ? ` com ${localizeTokenKeywords(op.keywords).join(' e ')}` : '';
+      const kws = op.size ? ` ${op.size.join('/')}${op.keywords.includes('Type: Zombie') ? ' Zumbi' : ''}` : op.keywords.length > 0 ? ` com ${localizeTokenKeywords(op.keywords).join(' e ')}` : '';
       return ['Criar cópia', `cria ${n} ficha${n === '1' ? '' : 's'} que é cópia de ${on(op.on)}${kws}${tail}`];
     }
     case 'COUNTERS': {
@@ -461,7 +545,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Tirar marcadores', `tira ${n} marcador(es) ${COUNTER_PT[op.counter]} de ${on(op.on)}${tail}`];
     }
     case 'DOUBLE_COUNTERS':
-      return ['Dobrar marcadores', `dobra os marcadores +1/+1 de ${on(op.on)}`];
+      return ['Dobrar marcadores', `dobra os marcadores ${op.all ? 'de cada tipo' : '+1/+1'} de ${on(op.on)}`];
     case 'KEYWORD_COUNTER': {
       const kw = localizeTokenKeywords([op.keyword]).join('');
       return [`Marcador de ${kw}`, `coloca um marcador de ${kw} em ${on(op.on)}`];
@@ -499,6 +583,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
         'Must Attack': 'ataca neste turno se puder',
         'Must Be Blocked': 'precisa ser bloqueada neste turno, se possível',
         'Skip Untap': 'não desvira na próxima vez',
+        'Must Block ~': 'bloqueia esta criatura neste turno, se puder',
+        "Can't Block ~": 'não pode bloquear esta criatura neste turno',
       };
       const text = what[op.what] ?? localizeTokenKeywords([op.what]).join('');
       return [text[0].toUpperCase() + text.slice(1).replace(' neste turno', ''), `${on(op.on)} ${text}`];
@@ -553,6 +639,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Regenerar', `regenera ${on(op.on)}`];
     case 'GOAD':
       return ['Provocar', `${on(op.on)} precisa atacar no próximo turno`];
+    case 'PREPARE':
+      return [op.off ? 'Despreparar' : 'Preparar', `${on(op.on)} ${op.off ? 'deixa de estar preparada' : 'fica preparada: a mágica impressa nela pode ser conjurada uma vez'}`];
     case 'PHASE_OUT':
       return ['Sair de fase', `${on(op.on)} sai de fase`];
     case 'REMOVE_FROM_COMBAT':
@@ -573,9 +661,14 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     }
     case 'ATTACH':
       return ['Anexar', `anexa ${op.what ? on(op.what) : 'esta carta'} a ${on(op.on)}`.replace(/ a a /, ' à ').replace(/ a o /, ' ao ')];
+    case 'KEEP_ONLY': {
+      const kept = op.keep.map((k) => `${k.amount} ${noun(k.filter, k.amount !== 1).text}`).join(', ');
+      return ['Ficar com poucos', `${who(op.who, script)} escolhe ${kept} e sacrifica o resto (${noun({ ...op.pool, controller: undefined }, true).text})`];
+    }
     case 'EDICT': {
       const { n, tail } = amount(op.amount);
       if (op.to === 'HAND') return ['Devolver à mão', `${who(op.who, script)} devolve para a mão ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];
+      if (op.upTo) return ['Sacrificar', `você sacrifica quantos quiser: ${noun({ ...op.filter, controller: undefined }, true).text}`];
       return ['Forçar sacrifício', `${who(op.who, script)} sacrifica ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];
     }
     case 'SCRY':
@@ -592,6 +685,14 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       const { n, tail } = amount(op.amount);
       return [`Triturar ${cards(n)}`, `você tritura ${cards(n)} e pode jogar o que triturou neste turno${tail}`];
     }
+    case 'RETURN_DEAD':
+      return ['Voltar ao campo', `põe essa carta de volta no campo de batalha${op.tapped ? ' virada' : ''} sob ${op.yours ? 'o seu controle' : 'o controle do dono'}${op.counters ? ' com um marcador +1/+1' : ''}`];
+    case 'YARD_TO_FIELD':
+      return ['Pôr em campo', `põe ${op.one ? 'uma dessas cartas' : 'essas cartas'} no campo de batalha${op.tapped ? ' virada(s)' : ''}`];
+    case 'DIG_UNTIL': {
+      const { n, tail } = amount(op.count);
+      return ['Revelar até achar', `revela cartas do topo do seu grimório até achar ${n === '1' ? 'uma' : n} ${cardText(op.filter)}${tail} e a põe ${op.to === 'HAND' ? 'na mão' : `no campo de batalha${op.attacking ? ' virada e atacando' : op.tapped ? ' virada' : ''}`}; o resto vai ${op.rest === 'GRAVEYARD' ? 'para o cemitério' : op.rest === 'BOTTOM' ? 'para o fundo do grimório' : 'embaralhado para o grimório'}`];
+    }
     case 'MILL_UNTIL':
       return ['Triturar', `${who(op.who, script)} revela cartas do topo do grimório até achar uma ${cardText(op.filter)} e põe todas no cemitério`];
     case 'SWAP_WITH_YARDS':
@@ -607,7 +708,28 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       ];
     case 'SET_X':
       return ['Efeito com X', `${lines(op.then, script)}, em que X é ${typeof op.amount === 'number' ? op.amount : kindOfAmount(op.amount, script)}`];
+    case 'MANIFEST': {
+      const verb = op.cloak ? 'manifesta com Salvaguarda {2}' : 'manifesta';
+      if (op.dread) return ['Manifestar pavor', 'olhe as duas cartas do topo do grimório: uma entra virada para baixo como criatura 2/2 e a outra vai para o cemitério'];
+      const { n, tail } = amount(op.amount);
+      return ['Manifestar', `${verb} ${n} carta${n === '1' ? '' : 's'} ${op.hand ? 'da mão' : 'do topo do grimório'}: entra virada para baixo como criatura 2/2${tail}`];
+    }
+    case 'TURN_UP':
+      return ['Desvirar', `desvira ${on(op.on)}, com a face para cima`];
+    case 'TURN_DOWN':
+      return ['Virar para baixo', `vira ${on(op.on)} com a face para baixo`];
+    case 'COPY_CARD':
+      return ['Exilar e copiar', `${op.optional ? 'você pode exilar' : 'exila'} uma ${cardText(op.filter)} de ${op.anyYard ? 'um cemitério' : 'seu cemitério'} e cria uma ficha que é cópia dela${op.size ? `, só que ${op.size.join('/')}` : ''}${op.attacking ? ', virada e atacando' : ''}`];
+    case 'JOIN_ATTACK':
+      return ['Entrar atacando', 'ela entra virada e atacando'];
+    case 'COMMANDER_TO_HAND':
+      return ['Comandante para a mão', `põe o seu comandante na sua mão, da zona de comando${op.yard ? ' ou do cemitério' : ''}`];
+    case 'SPREAD_COUNTERS':
+      return ['Mover marcadores', 'você pode mover marcadores +1/+1 desta criatura para outras criaturas, um de cada vez'];
+    case 'SWAP_HAND_YARD':
+      return ['Trocar mão e cemitério', 'troca a sua mão pelo seu cemitério'];
     case 'CAST_DISCARDED':
+      if (op.drawn) return ['Milagre', 'você conjura a carta que acabou de comprar'];
       return ['Conjurar a carta descartada', 'você conjura a carta que descartou'];
     case 'CONVOKERS_CONNIVE':
       return ['Conluio', 'cada criatura que ajudou a pagar esta mágica faz conluio: você compra uma carta, descarta uma e, se não for terreno, ela ganha um marcador +1/+1'];
@@ -734,10 +856,6 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return [op.clash ? 'Duelar' : 'Jogar a moeda', `${op.clash ? 'compara o valor de mana do topo dos grimórios com um oponente' : 'joga uma moeda'}${op.win.length > 0 ? `; se ganhar: ${lines(op.win, script)}` : ''}${op.lose.length > 0 ? `; se perder: ${lines(op.lose, script)}` : ''}`];
     case 'MONARCH':
       return ['Virar monarca', `${who(op.who, script)} se torna o monarca`];
-    case 'SHIELD': {
-      const { n, tail } = amount(op.amount);
-      return [`Prevenir ${n} de dano`, `previne os próximos ${n} de dano a ${op.on === 'YOU' ? 'você' : op.on === 'ANY' ? slotsText(script, op.slots ?? [0]) : on(op.on)} neste turno${tail}`];
-    }
     case 'DIES_TO_EXILE':
       return ['Exilar se morrer', `se ${on(op.on)} fosse morrer neste turno, é exilada`];
     case 'REVEAL_TOP': {
@@ -758,6 +876,12 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Impedir mágicas', `seus oponentes não podem conjurar mágicas${op.filter ? ' que não sejam de criatura' : ''} neste turno`];
     case 'EMBLEM':
       return ['Emblema', `você recebe um emblema: “${op.text.replace(/~/g, 'este emblema')}”`];
+    case 'SWAP_CONTROL':
+      return ['Trocar o controle', `troca o controle de ${on(op.a)} e ${on(op.b)}`];
+    case 'RESHAPE':
+      return [`Virar ${localizeTokenSubtype(op.subtype)}`, `faz ${on(op.on)} perder todas as habilidades e virar uma criatura ${localizeTokenSubtype(op.subtype)} ${op.power}/${op.toughness}`];
+    case 'FOR_NOW':
+      return [op.until === 'TURN' ? 'Até o fim do turno' : 'Até seu próximo turno', `${op.until === 'TURN' ? 'até o fim do turno' : 'até seu próximo turno'} vale${op.once ? ' uma vez' : ''}: “${op.text}”`];
     case 'FLASH_TURN':
       return ['Lampejo neste turno', 'você pode conjurar mágicas neste turno como se tivessem lampejo'];
     case 'PROTECT':
@@ -769,6 +893,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'LEVEL':
       return [`Nível ${op.level}`, `sobe para o nível ${op.level}`];
     case 'FREE_CAST':
+      if (op.yard) return ['Conjurar do cemitério', `você pode conjurar uma ${cardText(op.filter)} do seu cemitério sem pagar o custo; depois ela é exilada`];
       return ['Conjurar de graça', `você pode conjurar da mão uma ${cardText(op.filter)} sem pagar o custo`];
     case 'WIN':
       return ['Vencer', 'você vence o jogo'];
@@ -778,8 +903,10 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Explorar', `${on(op.on)} explora`];
     case 'CONNIVE':
       return ['Conspirar', `${on(op.on)} conspira: compra e descarta, com marcador +1/+1 se não descartar terreno`];
-    case 'PREVENT':
-      return ['Prevenir dano', `previne o dano causado a ${op.on === 'YOU' ? 'você' : on(op.on)} neste turno`];
+    case 'NO_GAIN':
+      return ['Impedir ganho de vida', `${who(op.who, script)} não pode ganhar vida neste turno`];
+    case 'PREVENTION':
+      return [op.shields[0].sure ? 'Dano garantido' : 'Prevenir dano', `${op.shields.map((shield) => shieldText(shield, script)).join('; ')}${op.until === 'TURN' ? ' neste turno' : ' até o seu próximo turno'}`];
     case 'ADD_MANA': {
       const { n, tail } = amount(op.amount);
       if (op.perColor) return ['Gerar mana', op.perColor === 'EACH' ? 'gera uma mana de cada cor entre os seus permanentes' : 'gera mana de uma cor à escolha, igual à sua devoção a ela'];
@@ -787,6 +914,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     }
     case 'COUNTER_SPELL': {
       const pay = op.pay === undefined ? '' : `, a menos que o dono pague {${amount(op.pay).n}}${amount(op.pay).tail}`;
+      if (op.bounce && op.to === 'LIBRARY_SECOND') return ['Devolver mágica', 'põe a mágica no grimório do dono, como a segunda do topo'];
       if (op.bounce) return ['Devolver mágica', 'devolve a mágica do oponente para a mão do dono'];
       return ['Anular', `anula a ${op.abilities === 'ONLY' ? 'habilidade' : op.abilities ? 'mágica ou habilidade' : 'mágica'} do oponente${pay}`];
     }
@@ -807,7 +935,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'MAY': {
       const then = lines(op.then, script);
       const otherwise = lines(op.else, script);
-      const cost = op.cost ? describeCost(op.cost) : '';
+      const cost = op.cost ? `${describeCost(op.cost)}${op.costTimes === undefined ? '' : ` vezes ${typeof op.costTimes === 'number' ? op.costTimes : kindOfAmount(op.costTimes, script)}`}` : '';
       const lower = cost ? cost[0].toLowerCase() + cost.slice(1) : '';
       const by = op.who && op.who !== 'YOU' ? who(op.who, script) : 'você';
       const first = op.then[0] ?? op.else[0];

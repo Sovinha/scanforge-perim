@@ -210,6 +210,7 @@ export const isRulesTextAuto = (cardId: string): boolean => !RULES_PT.has(frontC
 export function getRulesLinesPt(cardId: string): string[] | undefined {
   const lines = RULES_PT.get(frontCardId(cardId)) ?? dynamicLines(cardId);
   if (!isAdventureHalf(cardId)) return lines;
+  if (!RULES_PT.has(frontCardId(cardId))) return lines;
   const half = lines?.filter((line) => line.startsWith('Aventura: ')).map((line) => line.slice(10));
   return half?.length ? half.map((line) => line.charAt(0).toUpperCase() + line.slice(1)) : undefined;
 }

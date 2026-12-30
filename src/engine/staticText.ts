@@ -7,11 +7,14 @@
 import {
   COLORS,
   KW_LIST,
+  NUMBERS,
   keywordsOf,
   parsePermFilter,
   readAmount,
   readCondition,
+  singular,
   titleCase,
+  withQuotes,
   type PermFilter,
   type ScriptAmount,
   type ScriptCondition,
@@ -19,11 +22,17 @@ import {
 import type { ManaColor } from './types';
 
 export interface StaticAbility {
+  /** What this Aura or Equipment is attached to, instead of the card itself. */
+  attached?: true;
+  /** Keywords it takes away. */
+  loses?: string[];
   /** Absent: the card itself. */
   filter?: PermFilter;
   condition?: ScriptCondition;
   power: ScriptAmount;
   toughness: ScriptAmount;
+  /** Works only while the card is in the graveyard (Anger, Wonder). */
+  fromYard?: boolean;
   /** What is printed as "*": that number is the whole size, not a bonus. */
   sets?: { power?: boolean; toughness?: boolean };
   /** Restrictions travel as keywords too: "Can't Be Blocked", "Must Attack". */
@@ -64,6 +73,16 @@ function readBonus(raw: string): Omit<StaticAbility, 'filter' | 'condition'> | n
     else if ((m = text.match(/^can't be blocked(?=$| and |, )/i))) out.keywords.push("Can't Be Blocked");
     else if ((m = text.match(/^can't be blocked by (?:creatures with power (\d+) or (less|greater)|(more than one creature))(?=$| and |, )/i))) out.keywords.push(m[3] ? "Can't Be Blocked By More Than One" : `Can't Be Blocked By Power ${m[1]} Or ${/less/i.test(m[2]) ? 'Less' : 'Greater'}`);
     else if ((m = text.match(/^can't be blocked except by creatures with (flying|haste|defender)(?=$| and |, )/i))) out.keywords.push(`Can't Be Blocked Except By ${titleCase(m[1])}`);
+    else if ((m = text.match(/^can't be blocked except by (two|three|four) or more creatures(?=$| and |, )/i))) out.keywords.push(`Needs ${NUMBERS[m[1].toLowerCase()]} Blockers`);
+    else if ((m = text.match(/^can't be blocked (except )?by (.+?)(?=$| and |, )/i)) && parsePermFilter(m[2])) out.keywords.push(`Can't Be Blocked ${m[1] ? 'But By' : 'By'}: ${m[2]}`);
+    else if ((m = text.match(/^(?:doesn't|don't) untap during (?:its|their) controllers?(?:'s|s'|') untap steps?(?=$|,? and )/i))) out.keywords.push(STAYS_TAPPED);
+    else if ((m = text.match(/^must be blocked if able(?=$| and |, )/i))) out.keywords.push('Must Be Blocked');
+    else if ((m = text.match(/^can't (attack|block|attack or block) alone(?=$| and |, )/i))) out.keywords.push(...(/attack/i.test(m[1]) ? ["Can't Attack Alone"] : []), ...(/block/i.test(m[1]) ? ["Can't Block Alone"] : []));
+    else if ((m = text.match(/^its activated abilities can't be activated(?=$| and |, )/i))) out.keywords.push(NO_ABILITIES);
+    else if ((m = text.match(/^is goaded(?=$| and |, )/i))) out.keywords.push('Must Attack');
+    else if ((m = text.match(new RegExp(`^loses? (${KW_LIST})(?=$|,? and |, )`, 'i')))) out.loses = [...(out.loses ?? []), ...keywordsOf(m[1])];
+    else if ((m = text.match(/^(?:is|are) (?:an? )?((?:(?:artifact|enchantment|[A-Z][a-z]+) )+)in addition to (?:its|their) other (?:(?:creature|card) )?types(?=$| and |, )/)))
+      out.keywords.push(...m[1].trim().split(' ').map((word) => TYPE_MARK + (/^[A-Z]/.test(word) ? singular(word) : word)));
     else if ((m = text.match(/^can't attack or block(?=$| and |, )/i))) out.cantAttack = out.cantBlock = true;
     else if ((m = text.match(/^can't attack(?=$| and |, )/i))) out.cantAttack = true;
     else if ((m = text.match(/^can't block(?=$| and |, )/i))) out.cantBlock = true;
@@ -81,9 +100,46 @@ const ABILITY_WORD = /^[A-Z][\w']*(?: [\w']+){0,3} — (?=[A-Z~])/;
 
 /** Marks a static ability leaves on a permanent, next to its keywords. */
 export const IS_CREATURE = 'Is A Creature';
+/** The gods of Theros while their controller has too little devotion. */
+export const NOT_CREATURE = 'Not A Creature';
+/** "Is a Rogue in addition to its other types". */
+export const TYPE_MARK = 'Type: ';
 export const ALL_COLORS = 'All Colors';
+export const STAYS_TAPPED = 'Stays Tapped';
+export const NO_ABILITIES = 'No Abilities';
+
+/** "Lands you control have "{T}: Add {G}."" is a rule of the table (see tableRules.ts). */
+const TEAM_MANA = /^(?!~).+? (?:has|have) "\{T\}: Add [^"]+"\.?$/i;
 
 export function readStaticLine(raw: string): StaticAbility[] | null {
+  // "Other creatures you control have 'Ward—Pay 2 life.'" is a keyword in quotes.
+  const line = raw.replace(/"(ward—pay \d+ life)\.?"/i, '$1');
+  return TEAM_MANA.test(line) ? null : withQuotes(line, (bare) => readBareStatic(bare) ?? readTwoSubjects(bare));
+}
+
+/** "~ gets +2/+2 and creatures you control have vigilance": two abilities in one sentence. */
+function readTwoSubjects(line: string): StaticAbility[] | null {
+  // "Lieutenant — As long as you control your commander, ~ gets +2/+2 and creatures you control have vigilance."
+  const lead = line.replace(ABILITY_WORD, '').match(/^(as long as [^,]+), (.+)$/i);
+  if (lead) {
+    const both = readTwoSubjects(lead[2]);
+    const [first] = (both && readBareStatic(`${lead[1]}, ~ has flying`)) ?? [];
+    return both && first?.condition && both.every((s) => !s.condition) ? both.map((s) => ({ ...s, condition: first.condition })) : null;
+  }
+  if (/\. | as long as | if | unless /i.test(line) || /^(?:as long as|during) /i.test(line)) return null;
+  for (const at of line.matchAll(/,? and (?=(?:other |each |all |creatures |[A-Z]|~))/g)) {
+    const [first, second] = [readBareStatic(line.slice(0, at.index)), readBareStatic(line.slice((at.index ?? 0) + at[0].length))];
+    if (first && second) return [...first, ...second];
+  }
+  return null;
+}
+
+function readBareStatic(raw: string): StaticAbility[] | null {
+  const buried = raw.match(/^as long as (?:~|this card) is in your graveyard(?: and ([^,]+))?, (.+)$/i);
+  if (buried) {
+    const given = readBareStatic(buried[1] ? `As long as ${buried[1]}, ${buried[2]}` : buried[2]);
+    return given && given.every((s) => s.filter) ? given.map((s) => ({ ...s, fromYard: true })) : null;
+  }
   let text = raw
     .trim()
     .replace(ABILITY_WORD, '')
@@ -91,14 +147,19 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
     .replace(/ also (?=gets? )/i, ' ')
     .replace(/protection from (\w+) and from (\w+)/i, 'protection from $1, protection from $2')
     .replace(/^(.+) during your turn$/i, 'During your turn, $1');
-  // "Other creatures you control have 'Ward—Pay 2 life.'" is a keyword in quotes.
-  text = text.replace(/"(ward—pay \d+ life)\.?"/i, '$1');
+  text = text.replace(/^~ doesn't untap during your untap step\b/i, "~ doesn't untap during its controller's untap step");
+  const needs = text.match(/^~ can't attack unless defending player controls an? (.+)$/i);
+  if (needs) return parsePermFilter(needs[1]) && [{ power: 0, toughness: 0, keywords: [`Needs Defender With: ${needs[1]}`] }];
+  if (/^all creatures able to block ~ do so$/i.test(text)) return [{ power: 0, toughness: 0, keywords: ['Lure'] }];
   if (/^creatures with power less than ~'s power can't block (?:it|~)$/i.test(text)) return [{ power: 0, toughness: 0, keywords: ["Can't Be Blocked By Lesser Power"] }];
+  if (/^each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it$/i.test(text)) {
+    return [{ power: { of: 'KIN', times: 1 }, toughness: { of: 'KIN', times: 1 }, keywords: [], filter: { types: ['creature'], subtypes: [] } }];
+  }
   const byColor = text.match(new RegExp(`^each creature you control has (.+)$`, 'i'))?.[1].split(/, (?:and )?/).map((part) => part.match(new RegExp(`^(${KW_LIST}) if it's (white|blue|black|red|green)$`, 'i')));
   if (byColor?.every(Boolean)) {
     return byColor.map((part) => ({ power: 0, toughness: 0, keywords: keywordsOf(part![1]), filter: { types: ['creature'], subtypes: [], controller: 'YOU', colors: [COLORS[part![2].toLowerCase()] as 'W'] } }));
   }
-  if (/["“”:•]/.test(text) || /\. /.test(text) || /until |this turn|\btarget\b/i.test(text)) return null;
+  if (/["“”:•]/.test(text) || /\. /.test(text) || /until |this turn|\btarget\b/i.test(text.replace(/^as long as .+?this turn, /i, '').replace(/ (?:as long as|if|unless) .+? this turn$/i, ''))) return null;
   let condition: ScriptCondition | undefined;
   let m: RegExpMatchArray | null;
 
@@ -133,6 +194,7 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
   }
 
   const own = /^(?:~|it)(?='s| )/i.test(text);
+  if (condition && /^(?:~|it) isn't a creature$/i.test(text)) return [{ power: 0, toughness: 0, keywords: [NOT_CREATURE], condition }];
   if (own && (m = text.match(/^(?:~|it)'s power and toughness are each equal to (.+)$/i))) {
     const size = readAmount(m[1]);
     return size === null || condition ? null : [{ power: size, toughness: size, sets: { power: true, toughness: true }, keywords: [] }];
@@ -145,7 +207,7 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
     const toughness: ScriptAmount = !m[3] ? 0 : typeof size === 'number' ? size + more : { ...size, plus: (size.plus ?? 0) + more };
     return [{ power: size, toughness, sets: { power: true, toughness: Boolean(m[3]) }, keywords: [] }];
   }
-  m = text.match(/^(.+?) ((?:gets?|has|have|can't|attacks? each) .+)$/i);
+  m = text.match(/^(.+?) ((?:gets?|has|have|can't|attacks? each|doesn't|don't|must|loses?|is goaded|its activated|(?:is|are) (?=[^,.]+ in addition to (?:its|their) other)) ?.*)$/i);
   if (!m) return null;
   const bonus = readBonus(m[2]);
   if (!bonus) return null;
@@ -159,6 +221,31 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
   const filter = parsePermFilter(subject[0].toLowerCase() === subject[0] || /^[A-Z][a-z]+s?\b/.test(subject) ? subject.replace(new RegExp(`^(${PLAIN_WORD}|Creatures?|Artifacts|Enchantments|Lands?|Permanents?|Planeswalkers?|Tokens)\\b`), (w) => w.toLowerCase()) : subject);
   if (!filter) return null;
   return [{ ...bonus, filter, ...(condition ? { condition } : {}) }];
+}
+
+const OLD_WORD = '(?:flying|deathtouch|double strike|first strike|trample|lifelink|vigilance|haste|hexproof|shroud|indestructible|reach|menace|protection from (?:white|blue|black|red|green|everything)(?: and from (?:white|blue|black|red|green))?)';
+const OLD_PIECE = `(?:gets? [+-]\\d+/[+-]\\d+|(?:has |have )?${OLD_WORD}|can't attack or block|can't attack|can't block)`;
+/** What \`parseEquipmentGrant\` already gives the wearer. */
+const OLD_ATTACHED = new RegExp(`^(?:equipped|enchanted) creature ${OLD_PIECE}(?:(?:,? and |, )${OLD_PIECE})*\\.?$`, 'i');
+
+/** "Enchanted creature gets +1/+1 for each Forest you control and doesn't untap ...": about what this is attached to. */
+export const readAttachedLine = (raw: string): StaticAbility[] | null => withQuotes(raw, readBareAttached);
+
+function readBareAttached(raw: string): StaticAbility[] | null {
+  const subjects = raw.match(/\b(?:enchanted|equipped) (?:creature|permanent|land|artifact)\b/gi) ?? [];
+  if (subjects.length !== 1 || OLD_ATTACHED.test(raw)) return null;
+  const line = raw
+    .replace(/\b(?:enchanted|equipped) (?:creature|permanent|land|artifact)'s activated abilities can't be activated/i, `${subjects[0]} its activated abilities can't be activated`)
+    .replace(/gets an additional /i, 'gets ');
+  // "It" and "its" would be taken for the card itself.
+  if (/\b(?:it|it's|its(?! controller's untap| activated abilities can't| other (?:creature |card )?types))\b/i.test(line)) return null;
+  const at = line.search(/\b(?:enchanted|equipped) /i);
+  const front = line.slice(0, at);
+  // Only a condition may come first, and it has to be about something else.
+  if (front && !/^(?:during your turn|as long as [^~]+), $/i.test(front) && !/^all creatures able to block $/i.test(front)) return null;
+  const read = readStaticLine(front + '~' + line.slice(at + subjects[0].length));
+  if (!read || read.some((s) => s.filter || s.sets)) return null;
+  return read.map((s) => ({ ...s, attached: true as const }));
 }
 
 /** "Whenever enchanted land is tapped for mana, its controller adds an additional {G}." */

@@ -77,7 +77,7 @@ function commanderDeck(pool: DynamicMtgCardRecord[]): { commander: string; deck:
   const fits = pool.filter(({ card }) => card.type !== 'LAND' && card.id !== commander.id && [...getCardColorIdentity(card)].every((c) => identity.has(c)));
   const deck = [...new Set(fits.map(({ card }) => card.id))].sort(() => Math.random() - 0.5).slice(0, 62);
   const colors = [...identity];
-  while (deck.length < 99) deck.push(colors.length > 0 ? LAND[colors[deck.length % colors.length]] : 'wastes');
+  while (deck.length < 99) deck.push(colors.length > 0 ? LAND[colors[deck.length % colors.length]] : CARDS_BY_ID.has('sf_wastes') ? 'sf_wastes' : 'plains');
   return { commander: commander.id, deck };
 }
 

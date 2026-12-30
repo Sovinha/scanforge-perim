@@ -4,8 +4,11 @@
  * mana, abilities that trigger again. Lines are read whole or not at all; the engine asks the
  * questions exported here.
  */
-import { NUMBERS, parseCardFilter, parsePermFilter, readAmount, readCondition, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition } from './abilityScript';
+import { grantedMana, grantedTexts } from './grants';
+import { NO_ABILITIES } from './staticText';
+import { NUMBERS, parseCardFilter, parsePermFilter, readAmount, readCondition, readPrintedShields, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition } from './abilityScript';
 import { CARDS_BY_ID } from './catalog';
+import type { Shield } from './preventionText';
 import { getCardRulesText } from './cardRules';
 import { nameSourceAsTilde, stripReminder } from './cardScripts';
 import { extractCardId } from './duelTypes';
@@ -24,6 +27,8 @@ export type TableRule =
   | { rule: 'ENTERS'; tapped: boolean; filter: PermFilter }
   | { rule: 'YARD_TO_EXILE'; who: Who; dying?: PermFilter }
   | { rule: 'NO_LIFE_GAIN' }
+  /** Damage prevention, or damage that can't be prevented: see prevention.ts. */
+  | { rule: 'SHIELD'; shield: Shield }
   | { rule: 'LIFE_GAIN'; times: number; plus: number }
   | { rule: 'LIFE_LOSS'; times: number }
   | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean }
@@ -107,6 +112,8 @@ export function readTableRule(raw: string): TableRule[] | null {
     const dying = permFilter(m[1]);
     return dying && [{ rule: 'YARD_TO_EXILE', who: 'ALL', dying }];
   }
+  const shields = readPrintedShields(text);
+  if (shields) return shields.map((shield) => ({ rule: 'SHIELD' as const, shield }));
   if (/^players can't gain life$/i.test(text)) return [{ rule: 'NO_LIFE_GAIN' }];
   if ((m = text.match(/^if you would gain life, you gain (twice that much life|that much life plus (\d+)) instead$/i))) return [{ rule: 'LIFE_GAIN', times: m[2] ? 1 : 2, plus: Number(m[2] ?? 0) }];
   if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/i.test(text)) return [{ rule: 'LIFE_LOSS', times: 2 }];
@@ -125,6 +132,7 @@ export function readTableRule(raw: string): TableRule[] | null {
     }];
   }
   if (/^if a source would deal damage to you or a permanent you control, prevent half that damage, rounded up$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'YOU', times: 0.5, plus: 0 }];
+  if (/^if a source would deal damage to a permanent or player, it deals half that damage, rounded down, to that permanent or player instead$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'ANY', times: 0.5, plus: 0 }];
   if ((m = text.match(/^if one or more \+1\/\+1 counters would be put on (?:a|an) (.+?), (?:(that many plus one)|twice that many)(?: \+1\/\+1 counters)? are put on (?:it|that \w+) instead$/i))) {
     const filter = permFilter(m[1]);
     return filter && [{ rule: 'COUNTERS', times: m[2] ? 1 : 2, plus: m[2] ? 1 : 0, only: 'plusOne', filter }];
@@ -253,6 +261,7 @@ export function tableAbilityBlock(state: ArenaDuelState, perm: ArenaPermanent, m
     if (rule.yourTurn && state.activeSeatId !== seatId) continue;
     if (matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)) return `${nameOf(holder)}: esta habilidade não pode ser ativada.`;
   }
+  if (Object.values(perm.attachedGrants ?? {}).some((g) => g.keywords.includes(NO_ABILITIES))) return 'As habilidades desta carta não podem ser ativadas.';
   const own = extractCardId(perm.cardId);
   for (const { perm: holder, rule } of live(state, 'NAMED')) {
     if (rule.lock && holder.chosenName === own && !(mana && rule.lock === 'NOT_MANA')) return `${nameOf(holder)}: as habilidades de ${nameOf(perm)} não podem ser ativadas.`;
@@ -349,6 +358,10 @@ export function tableDamage(state: ArenaDuelState, from: SeatId, to: SeatId, amo
   return n;
 }
 
+/** The prevention printed on what is on the table. */
+export const shieldRules = (state: ArenaDuelState): Array<{ seatId: SeatId; perm: ArenaPermanent; shield: Shield }> =>
+  live(state, 'SHIELD').map(({ seatId, perm, rule }) => ({ seatId, perm, shield: rule.shield }));
+
 /** Counters about to be put on a permanent, after what the table adds. */
 export function tableCounters(state: ArenaDuelState, target: ArenaPermanent, counter: string, amount: number): number {
   if (amount <= 0) return amount;
@@ -373,6 +386,7 @@ export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: Mana
   const only = onlyType(state, perm);
   if (only) return only.rule.adds;
   let out = own;
+  for (const text of grantedTexts(perm)) out = [...out, ...(grantedMana(text) ?? []).filter((c) => !out.includes(c))];
   for (const { seatId, perm: holder, rule } of live(state, 'MANA')) {
     if (rule.adds.every((c) => out.includes(c))) continue;
     if (!matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)) continue;

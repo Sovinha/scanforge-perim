@@ -14,6 +14,7 @@ export interface CardPt {
 
 export interface ScryfallCardRaw {
   name: string;
+  layout?: string;
   /** Added by our server: Portuguese name and text (see cardsPt.ts). */
   pt?: CardPt;
   flavor_name?: string;
@@ -219,6 +220,13 @@ function inferRulesIdFromOracle(
   return 'VANILLA_KEYWORDS';
 }
 
+/** Colors of mana printed on a land that is the other side of a card. */
+export function landColors(text: string): ManaColor[] {
+  if (/^\{T\}: Add (?:one|two|three) mana of any (?:one )?color/im.test(text)) return ['W', 'U', 'B', 'R', 'G'];
+  const made = [...text.matchAll(/^\{T\}: Add ([^.]+)/gim)].flatMap((m) => m[1].match(/[WUBRG](?=\})/g) ?? []);
+  return [...new Set(made)] as ManaColor[];
+}
+
 /** Turns a Scryfall card into a playable record. Shared by the API route and the sync scripts. */
 export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord | null {
   const face = raw.card_faces?.[0];
@@ -320,6 +328,7 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
           power: backType === 'CREATURE' ? (parseStat(other.power) ?? 0) : parseStat(other.power),
           toughness: backType === 'CREATURE' ? (parseStat(other.toughness) ?? 1) : parseStat(other.toughness),
           loyalty: parseStat(other.loyalty),
+          ...(raw.layout === 'modal_dfc' ? { castCost: other.mana_cost ?? '' } : {}),
           imageSmall: other.image_uris?.small ?? other.image_uris!.normal!,
           imageNormal: other.image_uris!.normal!,
           imageArtCrop: other.image_uris?.art_crop ?? other.image_uris!.normal!,

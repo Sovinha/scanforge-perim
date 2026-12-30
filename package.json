@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
+    "test": "node scripts/test-all.mjs",
     "test:smoke": "tsx src/engine/__tests__/smoke.ts",
     "test:arena": "tsx src/engine/__tests__/arenaAutomation.test.ts",
     "test:rules": "tsx src/engine/__tests__/officialMtgRules.test.ts",

@@ -24,16 +24,58 @@ export function isAdventureHalf(cardId: string): boolean {
   return cardId.endsWith(ADVENTURE_SUFFIX);
 }
 
+/** Both halves of a split card with Fuse, cast together. */
+export const FUSE_SUFFIX = '~fus';
+
+/** A creature cast for its bestow cost: an Aura until what it enchants is gone. */
+export const BESTOW_SUFFIX = '~bst';
+
+/** Face down (Morph, Manifest), and face down with ward {2} (Disguise, Cloak). */
+export const FACE_DOWN_SUFFIX = '~fd';
+export const CLOAK_SUFFIX = '~cl';
+
+/** A foretold card, waiting to be cast for its foretell cost. */
+export const FORETOLD_SUFFIX = '~ft';
+
+const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft)$/;
+
+/** An ability given in quotes, read as a card with that text alone (see grants.ts). */
+const GRANT_PREFIX = 'gv!';
+export const grantId = (text: string): string => GRANT_PREFIX + encodeURIComponent(text);
+export const isGrant = (id: string): boolean => id.startsWith(GRANT_PREFIX);
+export const textOfGrant = (id: string): string => decodeURIComponent(id.slice(GRANT_PREFIX.length));
+
+/** The same card under another name for as long as it is cast, enchants or lies face down that way. */
+export const isVariant = (cardId: string): boolean => VARIANT.test(cardId) || isGrant(cardId);
+
+export const isFaceDown = (cardId: string): boolean => /~(?:fd|cl)$/.test(cardId.split('#')[0]);
+export const isBestowed = (cardId: string): boolean => cardId.split('#')[0].endsWith(BESTOW_SUFFIX);
+
 /** Id of the printed card, for either half. */
 export function frontCardId(cardId: string): string {
-  if (cardId.endsWith(OVERLOAD_SUFFIX)) return cardId.slice(0, -OVERLOAD_SUFFIX.length);
-  return isAdventureHalf(cardId) ? cardId.slice(0, -ADVENTURE_SUFFIX.length) : cardId;
+  return cardId.replace(VARIANT, '');
+}
+
+/** The card as it is kept in every zone but the stack and the battlefield. */
+export const printedCardId = (cardId: string): string => frontFaceId(frontCardId(cardId));
+
+/** Two halves on one side: the second one is a spell of its own (Adventure, Omen, split, prepare). */
+export const hasSpellHalf = (typeLine: string | undefined): boolean => /\/\/.*\b(?:Instant|Sorcery)\b/i.test(typeLine ?? '');
+
+export type HalfKind = 'ADVENTURE' | 'OMEN' | 'PREPARE' | 'AFTERMATH' | 'SPLIT';
+
+export function halfKind(typeLine: string, text: string): HalfKind {
+  const [front, other] = typeLine.split('//');
+  if (/adventure/i.test(other)) return 'ADVENTURE';
+  if (/omen/i.test(other)) return 'OMEN';
+  if (!/instant|sorcery/i.test(front)) return 'PREPARE';
+  return /^aftermath\b/im.test(text.split('\n//\n')[1] ?? '') ? 'AFTERMATH' : 'SPLIT';
 }
 
 /** Text of the half named by `cardId`, from the text of the whole card. */
 export function textOfHalf(cardId: string, text: string, typeLine: string | undefined): string {
   if (isOverloaded(cardId)) return text.split('\n').filter((l) => !/^Overload /i.test(l)).join('\n').replace(/\btarget\b/g, 'each');
-  if (!typeLine || !/\/\/.*Adventure/i.test(typeLine)) return text;
+  if (!hasSpellHalf(typeLine)) return text;
   const [front, adventure] = text.split('\n//\n');
   return (isAdventureHalf(cardId) ? adventure : front) ?? text;
 }
