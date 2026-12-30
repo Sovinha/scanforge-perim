@@ -2,6 +2,19 @@
 
 Leia este arquivo inteiro antes de mexer. Responda em português simples e curto. Branch: `feat/engine-abilities`.
 
+## Comece por aqui (30/12/2026, troca de PC)
+Prioridade do dono do projeto: fazer o motor do jogo entender mais cartas. Está tudo no GitHub, na branch `feat/engine-abilities`; a main e o servidor ainda não receberam nada disto.
+1. `git status`. Se houver mudança local, olhar antes e não apagar nada. Depois: `git fetch`, `git switch feat/engine-abilities`, `git pull --ff-only`, `npm install`.
+2. Baixar do Scryfall o arquivo em lote "Oracle Cards" para fora do projeto.
+3. Conferir o ponto de partida: `SAVE=<decks.json> npx tsx scripts/card-gaps.ts <oracle-cards.json> CARTAS-FALTANDO.md`. O `SAVE` guarda só as cartas dos decks, um arquivo pequeno para as simulações.
+4. Seguir `CARTAS-FALTANDO.md` de cima para baixo, uma mecânica por vez. `npx tsx scripts/read-card.ts <cartas.json> "Nome"` mostra o que o motor entendeu de uma carta.
+5. Para cada carta: o efeito, o teste em `src/engine/__tests__/tableRules.test.ts` (com a carta real em `helpers/tableCards.json`) e os testes todos. No fim da leva: gerar a lista de novo, simular, montar o site e olhar no navegador (PC e celular).
+6. Pedir autorização antes de cada publicação: git, main e servidor. Ainda falta levar a branch para a main e depois atualizar o servidor.
+
+Todos os testes (Git Bash): `npx tsc --noEmit; ls src/engine/__tests__/*.ts | xargs -P 4 -I{} sh -c 'npx tsx {} >/dev/null 2>&1 || echo FALHOU {}'`
+
+Onde o motor lê as cartas: `abilityScript.ts` (texto em inglês vira passos), `cardScripts.ts` (gatilhos e palavras-chave), `scriptRunner.ts` (executa), `staticText.ts` e `statics.ts` (efeitos contínuos), `tableRules.ts` (regras para a mesa toda), `abilityScriptText.ts` (texto em português) e `unplayedText.ts` (o aviso do que não funciona).
+
 ## Os dois pedidos em andamento
 1. "Ainda tem carta que está gerando ficha e essas fichas ou tokens saem com imagem de IA, use o catálogo oficial do jogo, podendo o usuário escolher qual ficha ou token em deck."
 2. "Pegue os decks mais usados em 2026 de cada formato, simule e verifique os logs pra saber se nosso jogo está redondo pra jogadores."
@@ -39,6 +52,7 @@ Medida: das 1.273 cartas dos decks de torneio e Commander, as que têm alguma li
 - O computador só pensa em resposta com até 10 efeitos na pilha; acima disso, uma mesa com 54 gatilhos levava minutos.
 
 ## O que falta
+- A lista completa, com o trecho que falta em cada carta, está em `CARTAS-FALTANDO.md`.
 - Mais jogadas ainda com lacuna: Nyxborn Hydra (Conceder), Emrakul (Promised End), Superior Spider-Man, Devourer of Destiny (mão inicial), Life from the Loam (Dragar), Animate Dead, Moraug, Tamiyo (Field Researcher), Conduit of Worlds, Pact of the Serpent, criaturas que entram "preparadas", Gift, iniciativa, Harmonize, Mox Diamond, Cabal Therapy, Unir (Splice).
 - Pithing Needle e Disruptor Flute: a lista de nomes traz só cartas à vista (campo, cemitério, exílio e comandantes).
 - Replicar com custo que não é mana (Reiterating Bolt, Exterminate!, Psionic Ritual) e em permanentes (Hatchery Sliver, Changing Loyalty).
