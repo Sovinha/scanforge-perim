@@ -65,7 +65,7 @@ Medida: das 33.443 cartas válidas do Magic, as que funcionam por inteiro subira
 - Aproximações: o jogador escolhido e quem recebe o Presente saem sozinhos (só importa com 3 ou mais jogadores); Miríade não faz nada no 1 contra 1; "qualquer jogador pode ativar" vale só para o dono; as condições sobre cartas preditas não são lidas.
 
 ## Só carta completa chega ao jogador (30/12/2026)
-`isCardComplete` (`src/engine/cardIntake.ts`) decide toda carta nova e os decks dos rivais. Todo caminho novo que entregue carta deve usar essa regra; na carreira, `getCareerNewCardPool`. `getCareerCardPool` continua valendo para o que o jogador já tem. Falta conferir no PC: ver a Tarefa 0 em `RETOMAR-CELULAR.md`.
+`isCardComplete` (`src/engine/cardIntake.ts`) decide toda carta nova e os decks dos rivais. Todo caminho novo que entregue carta deve usar essa regra; na carreira, `getCareerNewCardPool`. `getCareerCardPool` continua valendo para o que o jogador já tem. Depois de ensinar cartas novas, refazer o total do álbum no PC: `npx tsx scripts/sync-album-totals.ts`.
 
 ## O que falta
 - A lista completa, com o trecho que falta em cada carta, está em `CARTAS-FALTANDO.md`.

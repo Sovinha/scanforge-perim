@@ -74,6 +74,18 @@ const tests: Array<[string, () => void | Promise<void>]> = [
     assert.equal(RECORDS.some((r) => getDynamicCardRecord(r.card.id)), false);
     edition = RAWS;
   }],
+  ['Edição pequena enche o booster repetindo as cartas completas que tem', async () => {
+    edition = withCards(() => RAWS.filter((_, i) => isCardComplete(RECORDS[i].card)).slice(0, 5));
+    for (let seed = 1; seed <= 20; seed += 1) {
+      const made = await career.prepareEditionBooster('con', { formatId: 'LEGACY', rngSeed: seed, rngCursor: 0 });
+      assert.ok(made.ok, made.error);
+      assert.equal(made.pack.length, career.getEditionBoosterProfile(career.getCareerEdition('con')!).cardCount);
+      assert.equal(new Set(made.pack.map((c) => c.cardId)).size, edition.length);
+      assert.deepEqual(incomplete(made.pack.map((c) => c.cardId)), []);
+      unregisterDynamicCards(RECORDS.map((r) => r.card.id));
+    }
+    edition = RAWS;
+  }],
   ['Mercado, trocas, leilão, olheiro e deck inicial', () => withCards(() => {
     for (const formatId of FORMATS) {
       assert.deepEqual(incomplete(career.getCareerNewCardPool(formatId).map((c) => c.id)), [], formatId);

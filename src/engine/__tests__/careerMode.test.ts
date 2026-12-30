@@ -2189,8 +2189,11 @@ console.log('\n[19] Calendário da carreira e total do álbum');
 
   // Álbum
   const editions = SETS_INDEX.filter((e) => isCareerBoosterEdition(e));
-  const strange = editions.filter((e) => MTG_FORMATS.some((f) => !(getAlbumTotal(e.code, f.id) >= 15 && getAlbumTotal(e.code, f.id) <= e.cardCount)));
+  const strange = editions.filter((e) => MTG_FORMATS.some((f) => !(getAlbumTotal(e.code, f.id) > 0 && getAlbumTotal(e.code, f.id) <= e.cardCount)));
   check('toda edição tem total no álbum, nunca maior que a impressa', strange.length === 0, strange.map((e) => e.code).join());
+  // With fewer cards than a pack holds, the booster repeats what the edition has (cardIntake.test.ts).
+  const small = editions.filter((e) => MTG_FORMATS.some((f) => getAlbumTotal(e.code, f.id) < 15)).map((e) => e.code);
+  check('só duas edições pequenas têm menos cartas completas que um booster', small.every((c) => ['big', 'mat'].includes(c)), small.join());
   const total = getAlbumTotal('woe', 'STANDARD');
   check('Eldraine conta só o que sai no booster', total > 150 && total < 276, String(total));
   const complete: CareerSave = { ...start, album: { woe: Array.from({ length: total }, (_, i) => `c${i}`) } };

@@ -22,7 +22,7 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
-**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Tarefas 0, 1 e 2B feitas. Falta: 4 e 2.
+**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Prontas: 0, 0B, 1 e 2B; a 4 está em andamento. Falta também a 2.
 
 ## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.
@@ -33,9 +33,10 @@ Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo le
 - 10 cartas antigas do site saíram dos sorteios (ex.: Goldspan Dragon, Bonecrusher Giant, Chain Lightning). Sem a última, dois guardiões vermelhos da Torre no Pauper ficavam com o mesmo deck: agora levam uma segunda cor.
 - Teste: `src/engine/__tests__/cardIntake.test.ts`.
 
-**Conferir no PC** (depende de saber quais cartas saem em cada edição):
-- Se cada edição ainda enche o booster. Se faltar carta, dizer quais edições antes de afrouxar a regra.
-- Rodar `npx tsx scripts/sync-album-totals.ts`: `albumTotals.json` ainda conta pela regra antiga, então o total do álbum está maior do que o que dá para obter.
+**Conferido no PC (30/12/2026)**: `npm test` 38 de 38, build sem erro, e o código já está em `feat/engine-abilities`. `albumTotals.json` refeito: as cartas que dá para obter caíram de 59.380 para 44.284, somando as 243 edições (75%).
+
+## Tarefa 0B: edição pequena que não enchia o booster (FEITA em 30/12/2026, no PC)
+The Big Score (13 cartas completas) e March of the Machine: The Aftermath (11) não enchiam um booster. Agora a edição pequena repete as cartas completas que tem.
 
 ## Tarefa 1: Station (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 `src/engine/stationText.ts` separa o texto por nível; cada nível só vale com as cargas dele. A nave vira criatura no número da frase "artifact creature at N+"; sem a frase impressa, vale o último nível de quem tem poder e resistência. Planetas nunca viram criatura. Teste: `station.test.ts`.
@@ -45,7 +46,7 @@ Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo le
 ## Tarefa 2: ajustes pequenos do mesmo duelo
 - O registro usa "Trigger CAST" também para entrar em campo e atacar. Mostrar o tipo certo.
 - Texto em português do K't'inga: "uma ou Klingons alvo e/ou Guerreiros que você controla ganham voar" deveria ser "um ou dois Klingons e/ou Guerreiros alvo que você controla ganham voar". Corrigir a frase geral ("one or two target ..."), não só a carta.
-- Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: perguntar ao dono antes de mudar.
+- Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: **não mudar** sem resposta do dono.
 
 ## Tarefa 2B: falhas do duelo contra Kangee (FEITA em 30/12/2026, mesma branch)
 Teste: `duelReports.test.ts`.
