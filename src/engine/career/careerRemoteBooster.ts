@@ -172,8 +172,10 @@ async function rollEditionPack(
     const missing = new Set<string>();
     const usedRarities = new Set<EditionRarity>();
     const usedIds = new Set<string>();
+    const empty: typeof slots = [];
 
     for (const slot of slots) {
+      const filled = pack.length + missing.size;
       search: for (const rarity of RARITY_FALLBACK[slot.rarity]) {
         while (next[rarity] < queues[rarity].length) {
           const candidate = queues[rarity][next[rarity]];
@@ -196,9 +198,19 @@ async function rollEditionPack(
           break search;
         }
       }
+      if (pack.length + missing.size === filled) empty.push(slot);
     }
 
     if (missing.size === 0) {
+      // A small edition repeats the cards it has; a format with too few still opens the whole edition instead.
+      if (legalIn === null && pack.length > 0) {
+        const whole = [...pack];
+        empty.forEach((slot, i) => {
+          const same = whole.filter((c) => c.rarity === slot.rarity);
+          const from = same.length > 0 ? same : whole;
+          pack.push({ ...from[i % from.length], foil: slot.foil });
+        });
+      }
       if (pack.length < slots.length) {
         unregisterDynamicCards([...downloaded.keys()]);
         return {

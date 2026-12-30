@@ -22,7 +22,7 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
-**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. A Tarefa 0 está pronta. Ordem do que falta: 0B, 1, 2B, 2 e 4.
+**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. As tarefas 0 e 0B estão prontas. Ordem do que falta: 1, 2B, 2 e 4.
 
 ## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.
@@ -35,11 +35,8 @@ Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo le
 
 **Conferido no PC (30/12/2026)**: `npm test` 38 de 38, build sem erro, e o código já está em `feat/engine-abilities`. `albumTotals.json` refeito: as cartas que dá para obter caíram de 59.380 para 44.284, somando as 243 edições (75%).
 
-## Tarefa 0B: edição pequena que não enche o booster
-Sem contar o formato, duas edições ficaram com menos cartas completas do que cabe num booster: The Big Score (13 de 14) e March of the Machine: The Aftermath (11 de 15). Em `rollEditionPack` (`src/engine/career/careerRemoteBooster.ts`) isso dá "não tem cartas suficientes": nada é cobrado, mas um booster já ganho dessas edições não abre.
-- Quando a edição inteira (`legalIn` nulo) não tiver cartas para todos os espaços, repetir as cartas completas que ela tem, como `completePack` já faz no booster avulso. Só falhar se não houver nenhuma.
-- Com formato, manter como está: primeiro tenta o formato e depois a edição inteira.
-- Teste: edição com menos cartas completas que espaços abre cheia e só com cartas completas.
+## Tarefa 0B: edição pequena que não enchia o booster (FEITA em 30/12/2026, no PC)
+The Big Score (13 cartas completas) e March of the Machine: The Aftermath (11) não enchiam um booster. Agora a edição pequena repete as cartas completas que tem.
 
 ## Tarefa 1: corrigir Station (achado num duelo real)
 O K't'inga-Class Battle Cruiser (`4+ | Flying`) tinha 4 cargas e foi bloqueado por fichas sem voar nem alcance. Dois defeitos confirmados:
