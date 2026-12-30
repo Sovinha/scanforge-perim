@@ -37,6 +37,25 @@ Pronto quando houver testes com cartas reais para: voar só a partir do nível, 
 - Texto em português do K't'inga: "uma ou Klingons alvo e/ou Guerreiros que você controla ganham voar" deveria ser "um ou dois Klingons e/ou Guerreiros alvo que você controla ganham voar". Corrigir a frase geral ("one or two target ..."), não só a carta.
 - Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: perguntar ao dono antes de mudar.
 
+## Tarefa 2B: falhas do segundo duelo (contra Kangee, 30/12/2026)
+Conferido no código do commit 150ed9e: nenhuma destas está resolvida. Fazer logo depois da Tarefa 1, na ordem abaixo.
+
+1. **Dano como se não tivesse sido bloqueada** (Tornado Elemental e mais 15 cartas): "You may have this creature assign its combat damage as though it weren't blocked." No duelo, uma ficha 1/1 segurou os 8 de dano. O dano sai em `resolveCombatDamage` (`src/engine/arenaDuel.ts`).
+   - É escolha do controlador: todo o dano no jogador ou planeswalker atacado, ou o normal nos bloqueadores. Os bloqueadores causam o dano deles do mesmo jeito.
+   - Não é atropelar: vai o dano inteiro.
+   - As 16: Tornado Elemental, Thorn Elemental, Rhox, Lone Wolf, Wolf Pack, Pride of Lions, Deathcoil Wurm, Spinebiter, Indomitable Might, Siege Behemoth, Ruxa, Proud Wildbonder, Imaryll, Wolverine (Claws Out), Garruk (Savage Herald), Invasion of Ikoria. Nem todas têm a frase igual: ler o texto de cada uma.
+2. **Devorar (Devour)**, 27 cartas. Mycoloth entrou com o jogador tendo uma ficha de Cão e o jogo não ofereceu o sacrifício; sem marcadores, ele nunca cria Saprófitas. Ao entrar, escolher quantas criaturas sacrificar; entra já com N marcadores +1/+1 por criatura. O computador também precisa decidir.
+3. **Splintering Wind**: a habilidade `{2}{G}` inteira não é lida e o botão não aparece. Precisa de: 1 de dano na criatura alvo; ficha verde 1/1 Splinter com voar e "Cumulative upkeep {G}"; e, quando a ficha sai do campo, 1 de dano em você e em cada criatura que você controla. A manutenção cumulativa já é lida em `cardScripts.ts` para cartas; falta a ficha receber essa habilidade e o gatilho de saída.
+4. **Dovin's Veto com custo e nome errados** (`supreme-decree-azorius`). O registro mostra o rival gerando {W}{W}{W}{W}{U} (5) para conjurá-la. O oficial é {W}{U}; `cards.expanded.json` diz {1}{W}{U} e `cardCanonical` diz {W}{U}. A causa dos 5 ainda não foi investigada: ver se o computador vira terrenos demais ao responder na pilha, pois isso pode afetar outras cartas. O nome "Decreto do Senado Celeste" não é o oficial; usar o nome oficial em português e procurar outras cartas de `cards.expanded.json` com nome ou custo diferente do canônico.
+5. **Texto**:
+   - Ficha com parênteses vazios: "Ficha Phyrexian Golem 3/3 ()". `localizeTokenKeywords` tira "artifact", mas quem escreve o registro olha a lista antes do filtro.
+   - Splintering Wind em português: "Verde 1/1 Splinter ficha de criatura" deveria ser "Crie uma ficha de criatura verde 1/1 do tipo ...".
+   - Mighty Emergence: falta "nela" no fim ("pode colocar dois marcadores +1/+1 nela").
+   - Tipos sem traduzir nas fichas: "Ally branca", "Soldier branca".
+   - No registro, a morte aparece antes do dano que a causou (Anjo de Serra e Elemental do Tornado).
+
+Cada item precisa de teste com a carta real. Os itens 1 a 3 estão prontos quando o aviso "Ainda não funciona por completo" sumir **e** o efeito acontecer na partida.
+
 ## Tarefa 3: aviso de combo infinito
 Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `comboWatch.ts`, `ComboAlert.tsx` e o teste `creatureWalkers.test.ts`. Juntar dá conflito em 6 arquivos: `scripts/fuzz-duels.ts` e, em `src/engine`, `abilityScript.ts`, `arenaDuel.ts`, `cardScripts.ts`, `scriptRunner.ts` e `staticText.ts`. A correção do ataque de planeswalkers já existe aqui por outro caminho: manter a daqui e trazer o combo. Usar os testes de lá para ver se falta mais alguma coisa.
 
