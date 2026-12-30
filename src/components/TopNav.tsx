@@ -27,6 +27,7 @@ const NAV_ITEMS = [
   { href: '/duel', label: 'Mesa', art: 'Arid Mesa' },
   { href: '/pvp', label: 'PvP', art: 'Chandra, Torch of Defiance' },
   { href: '/deckbuilder', label: 'Decks', art: "Bolas's Citadel" },
+  { href: '/pending', label: 'Pendentes', art: 'Unfinished Business' },
   { href: '/news', label: 'Novidades', art: 'Library of Alexandria' },
 ];
 

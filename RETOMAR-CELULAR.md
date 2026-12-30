@@ -72,6 +72,7 @@ Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `
 Myriad não faz nada no 1 contra 1 pela regra oficial. Para as frases comuns: `rules-coverage.ts` e depois `rules-gaps.ts`. Quando o dono relatar uma carta, ela passa na frente.
 
 ## Ao terminar
+Rodar `npx tsx scripts/sync-pending.ts /tmp/cartas.json` para a página Pendentes acompanhar o motor.
 Atualizar este arquivo, o `RETOMAR.md` e `CARTAS-FALTANDO.md`, enviar e dizer ao dono:
 1. o nome da branch e o último commit;
 2. o que ficou pronto e o que não ficou;

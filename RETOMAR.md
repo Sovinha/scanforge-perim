@@ -67,6 +67,11 @@ Medida: das 33.443 cartas válidas do Magic, as que funcionam por inteiro subira
 ## Só carta completa chega ao jogador (30/12/2026)
 `isCardComplete` (`src/engine/cardIntake.ts`) decide toda carta nova e os decks dos rivais. Todo caminho novo que entregue carta deve usar essa regra; na carreira, `getCareerNewCardPool`. `getCareerCardPool` continua valendo para o que o jogador já tem. Depois de ensinar cartas novas, refazer o total do álbum no PC: `npx tsx scripts/sync-album-totals.ts`.
 
+## Página Pendentes (30/12/2026)
+`/pending`, no menu: as cartas com efeito que falta, com cada linha marcada (funciona ou não), busca pelos dois nomes e filtro pelo que falta. A lista é `src/data/pendingCards.json.gz`, feita por `npx tsx scripts/sync-pending.ts <cartas.json>` com o mesmo leitor do aviso da carta. **Rodar de novo sempre que o motor aprender algo**; `pendingCards.test.ts` acusa lista velha nas cartas dos testes.
+
+Achado ao fazer a lista: cerca de 1.060 cartas não têm nada por fazer, mas ficam fora dos boosters porque `classifyCardSupport` (leitor antigo, usado em `isCardComplete`) as chama de UNSUPPORTED. Exemplos: Despoil, Uproot, Living End. Decidir com o dono antes de soltar.
+
 ## O que falta
 - A lista completa, com o trecho que falta em cada carta, está em `CARTAS-FALTANDO.md`.
 - Mais jogadas ainda com lacuna: Emrakul (Promised End), Superior Spider-Man, Devourer of Destiny (mão inicial), Animate Dead, Moraug, Tamiyo (Field Researcher), Conduit of Worlds, iniciativa, Mox Diamond, Cabal Therapy, Unir (Splice), Vínculo de alma (Soulbond), Velocidade.

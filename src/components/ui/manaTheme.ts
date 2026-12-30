@@ -15,6 +15,7 @@ const ROUTE_MANA: Record<string, SiteMana> = {
   '/play': 'G',
   '/deckbuilder': 'C',
   '/collection': 'C',
+  '/pending': 'B',
   '/news': 'U',
 };
 
