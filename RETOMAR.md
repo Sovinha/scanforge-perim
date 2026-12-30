@@ -37,7 +37,7 @@ Onde o motor lê as cartas: `abilityScript.ts` (texto em inglês vira passos), `
 - Item 7: 27 testes, `tsc` e build sem erro. Simulação: 240 partidas de 60 cartas, 120 de Commander e 59 de Commander com 4. Falta publicar (pedir autorização).
 
 ## Entender mais cartas (30/12/2026)
-Medida: das 1.273 cartas dos decks de torneio e Commander, as que têm alguma linha sem funcionar caíram de 451 para 321.
+Medida: das 1.273 cartas dos decks de torneio e Commander, as que têm alguma linha sem funcionar caíram de 451 para 320.
 - **Salvaguarda (Ward) impressa na carta não era cobrada e não havia aviso.** Agora quem mira paga ou a mágica é anulada.
 - **Custos alternativos não eram oferecidos** (Snuff Out, Daze, Fireblast, Flare, Land Grant, Force of Negation): agora são uma opção da carta na mão.
 - **Escapar** passa pela pilha, como toda mágica; antes a carta entrava direto no campo e feitiços com Escapar não faziam nada.
