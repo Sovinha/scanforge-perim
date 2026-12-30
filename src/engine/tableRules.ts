@@ -30,6 +30,10 @@ export type TableRule =
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean }
   | { rule: 'ONLY_MANA'; filter: PermFilter; adds: ManaColor[] }
+  /** The card named as this entered: its abilities are locked, or casting it costs more. */
+  | { rule: 'NAMED'; lock?: 'ALL' | 'NOT_MANA'; tax?: number }
+  /** "Creatures lose all abilities." */
+  | { rule: 'MUTE'; filter: PermFilter }
   | { rule: 'YARD_LANDS' }
   | { rule: 'AGAIN'; filter?: PermFilter; attached?: boolean; cause?: AgainCause; entering?: PermFilter };
 
@@ -76,6 +80,13 @@ export function readTableRule(raw: string): TableRule[] | null {
   if ((m = text.match(/^(.*?)spells you control can't be countered$/i))) {
     const filter = parseCardFilter(m[1]);
     return filter && [{ rule: 'SAFE_SPELLS', filter }];
+  }
+  if ((m = text.match(/^activated abilities of sources with the chosen name can't be activated( unless they're mana abilities)?$/i))) return [{ rule: 'NAMED', lock: m[1] ? 'NOT_MANA' : 'ALL' }];
+  if ((m = text.match(/^spells with the chosen name cost \{(\d+)\} more to cast$/i))) return [{ rule: 'NAMED', tax: Number(m[1]) }];
+  if (/^spells with the chosen name /i.test(text)) return null;
+  if ((m = text.match(/^((?:all )?creatures(?: your opponents control)?) lose all abilities$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'MUTE', filter }];
   }
   if ((m = text.match(/^activated abilities of (.+?) can't be activated( unless they're mana abilities)?$/i))) {
     const filter = permFilter(m[1]);
@@ -242,10 +253,22 @@ export function tableAbilityBlock(state: ArenaDuelState, perm: ArenaPermanent, m
     if (rule.yourTurn && state.activeSeatId !== seatId) continue;
     if (matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)) return `${nameOf(holder)}: esta habilidade não pode ser ativada.`;
   }
+  const own = extractCardId(perm.cardId);
+  for (const { perm: holder, rule } of live(state, 'NAMED')) {
+    if (rule.lock && holder.chosenName === own && !(mana && rule.lock === 'NOT_MANA')) return `${nameOf(holder)}: as habilidades de ${nameOf(perm)} não podem ser ativadas.`;
+  }
   // A land that is only a Mountain has nothing else to use.
   const only = mana ? undefined : onlyType(state, perm);
   return only ? `${nameOf(only.perm)}: este terreno só faz mana.` : null;
 }
+
+/** Extra mana for a card named by Disruptor Flute and the like. */
+export const namedTax = (state: ArenaDuelState, cardId: string): number =>
+  live(state, 'NAMED').reduce((sum, { perm, rule }) => sum + (rule.tax && perm.chosenName === cardId ? rule.tax : 0), 0);
+
+/** What takes away the abilities of this permanent. */
+export const mutedBy = (state: ArenaDuelState, perm: ArenaPermanent): string[] =>
+  live(state, 'MUTE').filter(({ seatId, perm: holder, rule }) => matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)).map(({ perm: holder }) => holder.instanceId);
 
 /** Whether `entered` makes the abilities of `holder` trigger. */
 export const entersSilently = (state: ArenaDuelState, holder: SeatId, entered: ArenaPermanent): boolean =>

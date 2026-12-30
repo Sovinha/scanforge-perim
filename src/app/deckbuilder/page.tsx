@@ -19,6 +19,7 @@ import {
   validateDeckForFormat,
   withoutCommander,
   type MtgFormatId,
+  copyLimit,
 } from '@/engine/formats';
 import { isOfficialMtgCard } from '@/engine/scryfallArt';
 import { isBasicLandId } from '@/engine/collection';
@@ -239,8 +240,8 @@ export default function DeckbuilderPage() {
 
     // Copies in the deck and in the sideboard count together.
     const inMain = entries.find((e) => e.cardId === matchCardId)?.qty ?? 0;
-    if (delta > 0 && inMain + (existing?.qty ?? 0) >= maxCopies) {
-      toast(`O deck e a reserva já têm as ${maxCopies} cópias de ${matchName}.`);
+    if (delta > 0 && inMain + (existing?.qty ?? 0) >= (matchCardId ? copyLimit(matchCardId, maxCopies) : maxCopies)) {
+      toast(`O deck e a reserva já têm todas as cópias permitidas de ${matchName}.`);
       return;
     }
     const nextQty = Math.max(0, (existing?.qty ?? 0) + delta);
@@ -310,7 +311,7 @@ export default function DeckbuilderPage() {
         ? curSb.filter((r) => r !== existingSb)
         : curSb.map((r) => (r === existingSb ? { ...r, qty: r.qty - 1 } : r));
 
-    const maxCopy = isBasicLandId(card.id) ? MAX_BASICS : maxCopies;
+    const maxCopy = isBasicLandId(card.id) ? MAX_BASICS : copyLimit(card.id, maxCopies);
     const existingMain = activeDeck.entries.find((e) => e.cardId === card.id);
     const nextEntries = existingMain
       ? activeDeck.entries.map((e) =>
@@ -473,7 +474,7 @@ export default function DeckbuilderPage() {
 
   function limitOf(cardId: string): number {
     if (isBasicLandId(cardId)) return MAX_BASICS;
-    return Math.max(0, maxCopies - (activeDeck?.sideboard?.find((r) => r.cardId === cardId)?.qty ?? 0));
+    return Math.max(0, copyLimit(cardId, maxCopies) - (activeDeck?.sideboard?.find((r) => r.cardId === cardId)?.qty ?? 0));
   }
 
   const problems = new Map(validateDeckForFormat(entries, selectedFormat).violations.map((v) => [v.cardId, v.reasonPt]));

@@ -5,12 +5,15 @@ import { bodyValue, fillDeckPlan, fitToPower, scalePlan, type DeckPlan } from '.
 import { commanderFit } from './commanderThemes';
 import { getCardPower, getDeckShape, splitBasicLands } from './deckRating';
 import {
+  copyLimit,
   getCardColorIdentity,
   isLegalCommanderCard as checkCommanderCard,
   validateCommanderDeckOfficial,
 } from './officialMtgRules';
 import { isOfficialMtgCard } from './scryfallArt';
 import type { CardDef, DeckArchetype, DeckEntry, ManaColor } from './types';
+
+export { copyLimit };
 
 export type MtgFormatId =
   | 'STANDARD'
@@ -230,14 +233,15 @@ export function validateDeckForFormat(
     const isBasic = BASIC_LAND_IDS.has(cardId);
 
     // 1. Copy limit (singleton for Commander, 4-of otherwise)
-    if (!isBasic && qty > format.maxCopies) {
+    const most = copyLimit(cardId, format.maxCopies);
+    if (!isBasic && qty > most) {
       violations.push({
         cardId,
         cardName: card.name,
         reasonPt:
-          format.maxCopies === 1
+          most === 1
             ? `só pode 1 cópia em ${format.shortLabel} (o deck tem ${qty}).`
-            : `pode ter até ${format.maxCopies} cópias (o deck tem ${qty}).`,
+            : `pode ter até ${most} cópias (o deck tem ${qty}).`,
       });
     }
 

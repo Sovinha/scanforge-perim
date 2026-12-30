@@ -126,10 +126,25 @@ const TOKEN_KEYWORD_PT: Record<string, string> = {
   defender: 'Defensor',
 };
 
+/** "Ward {2}", "Can't Be Blocked By Power 2 Or Less": keywords with a value of their own. */
+function phraseKeyword(keyword: string): string {
+  const low = keyword.toLowerCase();
+  let m = low.match(/^ward (\{.+\})$/);
+  if (m) return `Salvaguarda ${m[1].toUpperCase()}`;
+  if ((m = low.match(/^ward—pay (\d+) life$/))) return `Salvaguarda (pagar ${m[1]} de vida)`;
+  if ((m = low.match(/^can't be blocked by power (\d+) or (less|greater)$/))) return `não pode ser bloqueada por criaturas com poder ${m[1]} ou ${m[2] === 'less' ? 'menos' : 'mais'}`;
+  if ((m = low.match(/^can't be blocked except by (.+)$/))) return `só pode ser bloqueada por criaturas com ${TOKEN_KEYWORD_PT[m[1]] ?? m[1]}`;
+  if (low === 'is a creature') return 'é uma criatura agora';
+  if (low === 'all colors') return 'tem todas as cores';
+  if (low === "can't be blocked by lesser power") return 'não pode ser bloqueada por criaturas com poder menor';
+  if (low === "can't be blocked by more than one") return 'não pode ser bloqueada por mais de uma criatura';
+  return keyword;
+}
+
 export function localizeTokenKeywords(keywords: string[]): string[] {
   return keywords
     .filter((k) => k.toLowerCase() !== 'artifact')
-    .map((k) => TOKEN_KEYWORD_PT[k.toLowerCase()] ?? k);
+    .map((k) => TOKEN_KEYWORD_PT[k.toLowerCase()] ?? phraseKeyword(k));
 }
 
 function getTokenRulesText(card: CardDef): string {

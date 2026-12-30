@@ -120,6 +120,8 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-30', title: 'Turnos com tempo', text: 'Nos duelos contra o computador, cada turno tem 2 minutos, e o rival segue o mesmo relógio. Em Automação, escolha 1, 2 ou 3 minutos, ou jogue sem tempo.', href: '/duel', linkLabel: 'Jogar um duelo' },
+  { date: '2026-12-30', title: 'Mais 130 cartas passaram a funcionar', text: 'Salvaguarda agora cobra de quem mira. Dá para planejar, usar Iminente, Cria e Loucura, e pagar custos alternativos, como em Snuff Out e Fireblast. O Um Anel, Mox de Cromo e Pithing Needle seguem a regra oficial.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-29', title: 'Fichas com a arte oficial', text: 'As fichas criadas no duelo usam as imagens do catálogo oficial. No deckbuilder, você escolhe a arte de cada ficha do seu deck.', href: '/deckbuilder', linkLabel: 'Escolher as fichas' },
   { date: '2026-12-29', title: 'Mais cartas de torneio funcionando', text: 'O Anel agora tenta você, as sagas fazem todos os capítulos, e Sobrecarga, Dobra, Replicar e Tempestade seguem a regra oficial. Raio, Choque e outras cartas antigas podem mirar em qualquer lado da mesa.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-29', title: 'Todas as cartas em português', text: 'O texto de qualquer carta aparece em português, e o nome também quando ela saiu no idioma. Dá para buscar pelos dois nomes.', href: '/deckbuilder', linkLabel: 'Buscar uma carta' },

@@ -1,7 +1,7 @@
 'use client';
 
-import { memo } from 'react';
-import { Flag, Moon, Sparkles, Sun, Swords } from 'lucide-react';
+import { memo, useEffect, useRef, useState } from 'react';
+import { Flag, Moon, Sparkles, Sun, Swords, Timer } from 'lucide-react';
 import type { DuelPhase } from '@/engine/duelTypes';
 
 const STEPS: Array<{
@@ -62,6 +62,52 @@ export const PhaseTrack = memo(function PhaseTrack({
     </ol>
   );
 });
+
+/** Counts down by itself, so the table is not drawn again every second. */
+export function TurnClock({ waitKey, seconds, running, onExpire }: { waitKey: string | null; seconds: number; running: boolean; onExpire: () => void }) {
+  const [left, setLeft] = useState(seconds);
+  const expire = useRef(onExpire);
+  useEffect(() => {
+    expire.current = onExpire;
+  });
+  const spent = useRef(0);
+  useEffect(() => {
+    spent.current = 0;
+    setLeft(seconds);
+  }, [waitKey, seconds]);
+  useEffect(() => {
+    if (!waitKey || !running) return;
+    let last = performance.now();
+    let acted = 0;
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      // Nobody loses a turn for leaving the tab: hidden time does not count.
+      if (!document.hidden) spent.current += Math.min(now - last, 1000);
+      last = now;
+      setLeft(Math.max(0, Math.ceil(seconds - spent.current / 1000)));
+      if (spent.current >= seconds * 1000 && now - acted > 600) {
+        acted = now;
+        expire.current();
+      }
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [waitKey, seconds, running]);
+  if (!waitKey) return null;
+  const short = left <= 15;
+  return (
+    <span
+      role="timer"
+      aria-label={`${left} segundos para decidir`}
+      title="Tempo para decidir. Mude em Automação e velocidade."
+      className={`flex h-9 items-center gap-1 rounded-lg border px-2 font-mono text-[11px] font-bold tabular-nums ${
+        short ? 'border-rose-400 bg-rose-950/90 text-rose-100 motion-safe:animate-pulse' : 'border-white/12 bg-black/65 text-slate-200'
+      }`}
+    >
+      <Timer className="h-3.5 w-3.5" />
+      {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+    </span>
+  );
+}
 
 /** Turn announcement that sweeps across the table and leaves by itself (CSS only). */
 export const TurnBanner = memo(function TurnBanner({

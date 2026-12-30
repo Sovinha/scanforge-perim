@@ -156,9 +156,10 @@ check('linha passiva que ninguém faz ganha aviso', () => {
   const line = 'Creatures your opponents control enter with a stun counter on them.';
   assert.deepEqual(getUnplayedText(make('Teste Virado', 'Enchantment', '{W}', line)), [line]);
   assert.deepEqual(getUnplayedText(make('Teste Convocar', 'Creature — Elf', '{6}{G}', 'Convoke\nReach', { power: '5', toughness: '5', keywords: ['Convoke', 'Reach'] })), []);
-  assert.deepEqual(getUnplayedText(make('Teste Evoluir', 'Creature — Elf', '{1}{G}', 'Evolve', { power: '1', toughness: '1', keywords: ['Evolve'] })), ['Evolve']);
+  assert.deepEqual(getUnplayedText(make('Teste Myriad', 'Creature — Elf', '{1}{G}', 'Myriad', { power: '1', toughness: '1', keywords: ['Myriad'] })), ['Myriad']);
+  assert.deepEqual(getUnplayedText(make('Teste Evoluir', 'Creature — Elf', '{1}{G}', 'Evolve', { power: '1', toughness: '1', keywords: ['Evolve'] })), []);
   const first = 'The first creature spell you cast each turn costs {2} less to cast.';
-  assert.deepEqual(getUnplayedText(make('Teste Primeira', 'Artifact', '{2}', first)), [first]);
+  assert.deepEqual(getUnplayedText(make('Teste Primeira', 'Artifact', '{2}', first)), []);
   const equip = 'Equipped creature gets +1/+1 for each artifact you control.';
   assert.deepEqual(getUnplayedText(make('Teste Espada', 'Artifact — Equipment', '{2}', `${equip}\nEquip {2}`)), [equip]);
   assert.equal(getUnplayedText(CARDS_BY_ID.get('spark-double')!).length, 1);

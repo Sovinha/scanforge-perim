@@ -23,10 +23,26 @@ Leia este arquivo inteiro antes de mexer. Responda em português simples e curto
 - Item 6: conferido em PC e celular deitado. Artes de ficha com código terminado em "b" não carregavam; corrigido em `tokenCatalog.ts`.
 - Item 7: 27 testes, `tsc` e build sem erro. Simulação: 240 partidas de 60 cartas, 120 de Commander e 59 de Commander com 4. Falta publicar (pedir autorização).
 
+## Entender mais cartas (30/12/2026)
+Medida: das 1.273 cartas dos decks de torneio e Commander, as que têm alguma linha sem funcionar caíram de 451 para 321.
+- **Salvaguarda (Ward) impressa na carta não era cobrada e não havia aviso.** Agora quem mira paga ou a mágica é anulada.
+- **Custos alternativos não eram oferecidos** (Snuff Out, Daze, Fireblast, Flare, Land Grant, Force of Negation): agora são uma opção da carta na mão.
+- **Escapar** passa pela pilha, como toda mágica; antes a carta entrava direto no campo e feitiços com Escapar não faziam nada.
+- Terreno que ganha um tipo ("é uma Ilha além dos outros tipos") agora gera a mana dele.
+- Mecânicas: Cria (Offspring), Planejar, Iminente, Loucura, Mentor, Treinar, Evoluir, Tumulto, Ascender, Reverberar, Trabalho em equipe, Blight, experiência, escolher nome de carta, escolher tipo de terreno.
+- Cartas: O Um Anel, Proteção de Teferi, Mox de Cromo, Labirinto de Ugin, Etali, Emrakul (Aeons Torn), Kaito, Pithing Needle, Dress Down, Dark Depths, Meren, Terror of the Peaks e outras. Testes em `tableRules.test.ts`.
+- Turno com 4 jogadores: o pior caso caiu de 10 s para 4 s (`matchesPermFilter` só calcula força e resistência quando o filtro usa).
+
+## Tempo nos turnos (30/12/2026)
+- `src/engine/turnClock.ts`: relógio do duelo contra o computador (livre, 1, 2 ou 3 min; padrão 2). Só corre quando a mesa espera pelo jogador; no turno do rival, 45 s por decisão. Acabou o tempo: responde a pergunta aberta, confirma os bloqueios marcados ou passa o turno. O rival tem o mesmo limite. A lição não tem relógio, e o PvP continua com os prazos que já tinha.
+- `scripts/fuzz-duels.ts` para e acusa um turno que passa de 20 s (`TURN=` muda o limite).
+- O computador só pensa em resposta com até 10 efeitos na pilha; acima disso, uma mesa com 54 gatilhos levava minutos.
+
 ## O que falta
-- Efeito de entrada ainda não executado (o jogo avisa na mesa): Labirinto de Ugin, Tablet of Discovery, Caçador Vingador, Raptor Amplificado, Overlord of the Balemurk, Trepadeira de Portão, Salt Vampire, Portador da Última Dádiva, O Um Anel, Mox de Cromo e outras lendárias de Commander (procure "ainda não é executado" no LOG da simulação).
-- Comando de Kozilek não faz nada ao resolver.
+- Mais jogadas ainda com lacuna: Nyxborn Hydra (Conceder), Emrakul (Promised End), Superior Spider-Man, Devourer of Destiny (mão inicial), Life from the Loam (Dragar), Animate Dead, Moraug, Tamiyo (Field Researcher), Conduit of Worlds, Pact of the Serpent, criaturas que entram "preparadas", Gift, iniciativa, Harmonize, Mox Diamond, Cabal Therapy, Unir (Splice).
+- Pithing Needle e Disruptor Flute: a lista de nomes traz só cartas à vista (campo, cemitério, exílio e comandantes).
 - Replicar com custo que não é mana (Reiterating Bolt, Exterminate!, Psionic Ritual) e em permanentes (Hatchery Sliver, Changing Loyalty).
+- O computador ainda não usa custo alternativo, Planejar nem Iminente; e, se não pode pagar a Salvaguarda, não tenta outro alvo.
 - `scripts/sync-portuguese.ts` usa `download_uri`, que o Scryfall trocou por `jsonl_download_uri` (arquivo .jsonl.gz): vai falhar na próxima atualização.
 
 ## Como simular

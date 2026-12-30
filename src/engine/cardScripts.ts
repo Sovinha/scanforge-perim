@@ -25,6 +25,7 @@ import {
   type CopyChanges,
   type PermFilter,
   type ScriptAmount,
+  type ScriptOp,
   type ScriptCondition,
   type ScriptCounter,
   type ScriptMode,
@@ -56,7 +57,7 @@ export type TriggerEvent =
       by?: 'YOU' | 'OPPONENT';
       spell?: boolean;
     }
-  | { on: 'HITS_PLAYER'; what: Watch; batch?: boolean; anyDamage?: boolean }
+  | { on: 'HITS_PLAYER'; what: Watch; batch?: boolean; anyDamage?: boolean; /** Planeswalkers too. */ walkers?: boolean }
   | { on: 'YOU_ATTACK'; min: number }
   | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge' }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
@@ -64,6 +65,12 @@ export type TriggerEvent =
   | { on: 'SACRIFICES'; filter: PermFilter; who?: 'OPPONENT' | 'ANY' }
   | { on: 'CYCLED'; self: boolean }
   | { on: 'YARD_LEFT'; filter: CardFilter }
+  /** A card put into a graveyard; `elsewhere`: from anywhere other than the battlefield. */
+  | { on: 'YARD_ENTERED'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter: CardFilter; batch?: boolean; elsewhere?: boolean }
+  | { on: 'PLAYS_LAND' }
+  | { on: 'SEARCHES'; who: 'YOU' | 'OPPONENT' | 'ANY' }
+  /** The last named counter of the source is gone, or it never had one. */
+  | { on: 'EMPTIED' }
   | { on: 'SCRIES'; kind?: 'SCRY' | 'SURVEIL' }
   | { on: 'LEVELED'; level: number }
   /** "Whenever the Ring tempts you". */
@@ -104,6 +111,10 @@ export interface CardScripts {
   emblems: CardEmblem[];
   /** "As this enters, choose a creature type." */
   choosesType?: boolean;
+  /** "As this enters, choose a basic land type." */
+  choosesLandType?: boolean;
+  /** "As this enters, choose a card name." */
+  choosesName?: boolean;
   /** "You may have ~ enter as a copy of any creature on the battlefield". */
   entersAsCopy?: { filter: PermFilter; as: CopyChanges };
   /** "This enters tapped." */
@@ -201,6 +212,18 @@ export function parseEvent(raw: string): ReadEvent | null {
     const filter = parseCardFilter(m[1].trim());
     return filter && { events: [{ on: 'YARD_LEFT', filter }] };
   }
+  if ((m = text.match(/^(an?|one or more) (.*?)cards? (?:is|are) put into (your|an opponent's|a) graveyard from anywhere( other than)?$/i))) {
+    const filter = parseCardFilter(m[2].trim());
+    const batch = /^one or more/i.test(m[1]) || undefined;
+    return filter && { events: [{ on: 'YARD_ENTERED', who: /^your$/i.test(m[3]) ? 'YOU' : /opponent/i.test(m[3]) ? 'OPPONENT' : 'ANY', filter, batch, ...(m[4] ? { elsewhere: true } : {}) }], player: 'EVENT' };
+  }
+  if ((m = text.match(/^another creature dies, or a creature card is put into a graveyard from anywhere other than, or a creature card leaves your graveyard$/i))) {
+    const filter: CardFilter = { types: ['creature'], subtypes: [] };
+    return { events: [{ on: 'DIES', what: { filter: { ...filter, other: true } as PermFilter } }, { on: 'YARD_ENTERED', who: 'ANY', filter, elsewhere: true }, { on: 'YARD_LEFT', filter }] };
+  }
+  if ((m = text.match(/^(an opponent|a player) searches their library$/i))) return { events: [{ on: 'SEARCHES', who: /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY' }], player: 'EVENT' };
+  if (/^~ has no \w+ counters on it$/i.test(text) && !/[+-]\d/.test(text)) return { events: [{ on: 'EMPTIED' }], subject: { ref: 'SELF' } };
+  if (/^you play another land$/i.test(text)) return { events: [{ on: 'PLAYS_LAND' }] };
   if (/^end of combat(?: on your turn)?$/i.test(text)) return { events: [{ on: 'END_COMBAT', whose: /your/i.test(text) ? 'YOU' : 'EACH' }], player: 'EVENT' };
   if (/^the ring tempts you$/i.test(text)) return { events: [{ on: 'TEMPTED' }] };
   if ((m = text.match(/^~ becomes level (\d)$/i))) return { events: [{ on: 'LEVELED', level: Number(m[1]) }] };
@@ -322,8 +345,10 @@ export function parseEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^(.+?) becomes blocked$/i))) return read(m[1], (what) => [{ on: 'BLOCKED', what }], 'EVENT');
   if ((m = text.match(/^(.+?) becomes the target of a spell or ability$/i))) return read(m[1], (what) => [{ on: 'TARGETED', what }], 'EVENT');
   if ((m = text.match(/^(.+?) (?:is|are) dealt damage$/i))) return read(m[1], (what) => [{ on: 'DAMAGED', what, batch }]);
-  if ((m = text.match(/^(.+?) deals? (combat )?damage to (?:a player|an opponent|one of your opponents)$/i))) {
-    return read(m[1], (what) => [{ on: 'HITS_PLAYER', what, batch, ...(m![2] ? {} : { anyDamage: true }) }], 'EVENT');
+  if ((m = text.match(/^(.+?) deals? (combat )?damage to (?:a player|an opponent|one of your opponents|a player or planeswalker)$/i))) {
+    const walkers = /planeswalker$/i.test(text);
+    if (walkers && !m[2]) return null;
+    return read(m[1], (what) => [{ on: 'HITS_PLAYER', what, batch, ...(m![2] ? {} : { anyDamage: true }), ...(walkers ? { walkers } : {}) }], 'EVENT');
   }
   if ((m = text.match(/^(.+?) (enters?|dies?|leaves?|attacks?(?: a player| you)?|blocks?)( you control)?$/i))) {
     if (/ you$/i.test(m[2])) return null;
@@ -335,6 +360,12 @@ export function parseEvent(raw: string): ReadEvent | null {
 
 /** "Afterlife 2", "Exalted"... as the ability they stand for. */
 const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
+  [/^mentor$/i, () => 'Whenever ~ attacks, put a +1/+1 counter on target attacking creature with lesser power.'],
+  [/^training$/i, () => 'Whenever ~ attacks, if you control another attacking creature with greater power, put a +1/+1 counter on ~.'],
+  [/^evolve$/i, () => 'Whenever another creature you control enters, if it outgrows ~, put a +1/+1 counter on ~.'],
+  [/^riot$/i, () => "When ~ enters, you may put a +1/+1 counter on ~. If you don't, ~ gains haste."],
+  [/^firebending (\d+)$/i, (n) => `Whenever ~ attacks, add ${'{R}'.repeat(Number(n))}.`],
+  [/^offspring (?:\{[^}]+\})+$/i, () => "When ~ enters, if it was kicked, create a token that's a copy of ~, except it's 1/1."],
   [/^exalted$/i, () => 'Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.'],
   [/^afterlife (\d+)$/i, (n) => `When ~ dies, create ${n} 1/1 white and black Spirit creature tokens with flying.`],
   [/^annihilator (\d+)$/i, (n) => `Whenever ~ attacks, defending player sacrifices ${n} permanents.`],
@@ -365,7 +396,7 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
 
 /** Keywords (with or without a number or cost) other parts of the game already deal with, or that change nothing here. */
 const OTHER_KEYWORDS =
-  /^(?:(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|ravenous|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
+  /^(?:(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|ravenous|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|offspring|web-slinging|saddle|umbra armor|start your engines!|max speed|teamwork)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
 
 const KEYWORD_LINE = new RegExp(`^${KW}(?:(?:, |; )${KW})*$`, 'i');
 
@@ -401,19 +432,22 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
   const untapped = /^when ~ enters untapped, /i.test(text);
   if (untapped) text = text.replace(/ untapped, /i, ', ');
   for (const at of text.matchAll(/, /g)) {
-    const read = parseEvent(text.slice(0, at.index));
-    if (!read) continue;
+    const whole = text.slice(0, at.index);
+    const during = whole.match(/^(.+?) while (~ is .+)$/i);
+    const meanwhile = during && readCondition(during[2]);
+    const read = parseEvent(during ? during[1] : whole);
+    if (!read || (during && !meanwhile)) continue;
     // The X paid for a permanent is still known when it enters (CR 107.3m), and only then.
     const knowsX = hasX && read.events.every((e) => e.on === 'ENTERS') && /^when ~ enters/i.test(text);
     const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX } : {}) };
     let effect = text.slice((at.index ?? 0) + 2);
-    let condition: ScriptCondition | undefined = untapped ? { is: 'SOURCE_TAPPED', not: true } : undefined;
+    let condition: ScriptCondition | undefined = untapped ? { is: 'SOURCE_TAPPED', not: true } : (meanwhile ?? undefined);
     if (/^if /i.test(effect)) {
       // Intervening "if" (CR 603.4): also checked when the event happens.
       for (const cut of effect.matchAll(/, /g)) {
         const found = readCondition(effect.slice(3, cut.index), opts);
         if (!found) continue;
-        condition = found;
+        condition = condition ? { is: 'ALL', of: [condition, found] } : found;
         effect = effect.slice((cut.index ?? 0) + 2);
         break;
       }
@@ -485,8 +519,11 @@ function readSpell(lines: string[], hasX: boolean): ScriptMode[] | null {
   const opts = { isSpell: true, hasX };
   const body = lines.filter((l) => !isKeywordLine(l) && !SPELL_ASIDE.test(l) && !RAW_TRIGGER.test(l));
   // A cost the table doesn't charge would make the spell too cheap.
-  if (lines.some((l) => (/^as an additional cost/i.test(l) && !parseCastCost(l.match(EXTRA_COST)?.[1] ?? '?')) || /^cast this spell only/i.test(l)) || body.length === 0) return null;
-  const at = body.findIndex((l) => /^choose (?!a creature type\. )/i.test(l));
+  if (lines.some((l) => (/^as an additional cost/i.test(l) && !(/ you may /i.test(l) && parseAbilityCost(l.match(EXTRA_COST)?.[1].replace(/^you may /i, '') ?? '?')) && !parseCastCost(l.match(EXTRA_COST)?.[1] ?? '?')) || /^cast this spell only/i.test(l)) || body.length === 0) return null;
+  // A spell or a permanent: on this table those are two ways of casting it.
+  const either = body.length === 1 && body[0].match(/^return target spell or (nonland permanent an opponent controls) to its owner's hand\.$/i);
+  if (either) return parseModes(`Choose one —\n• Return target ${either[1]} to its owner's hand.\n• Return target spell to its owner's hand.`, opts);
+  const at = body.findIndex((l) => /^choose (?!a creature type\. |creature or land\. |two target |target )/i.test(l));
   if (at < 0) {
     const text = body.join(' ');
     const script = parseAbilityScript(text, opts);
@@ -537,7 +574,31 @@ function readEmblem(out: CardScripts, text: string, id: string): AbilityScript |
 }
 
 /** The trigger behind an id, on the card or on an emblem it gave. */
+/** Ward and Madness belong to whatever has them, so their abilities are written from the cost alone. */
+export const WARD_ID = 'ward:';
+export const MADNESS_ID = 'madness:';
+const COST_TRIGGERS = new Map<string, CardTrigger | null>();
+
+function costTrigger(id: string): CardTrigger | undefined {
+  let found = COST_TRIGGERS.get(id);
+  if (found === undefined) {
+    const ward = id.startsWith(WARD_ID);
+    const cost = parseAbilityCost(id.slice(ward ? WARD_ID.length : MADNESS_ID.length));
+    const ops: ScriptOp[] = !cost
+      ? []
+      : ward
+        ? [{ op: 'MAY', who: 'EVENT', cost, then: [], else: [{ op: 'COUNTER_SPELL', filter: '', abilities: true }], text: id }]
+        : [{ op: 'MAY', cost, then: [{ op: 'CAST_DISCARDED' }], else: [], text: id }];
+    found = cost ? { id, line: '', events: [], script: { ops, targets: [] } } : null;
+    COST_TRIGGERS.set(id, found);
+  }
+  return found ?? undefined;
+}
+
+export const madnessCost = (card: CardDef): string | undefined => getDynamicCardRecord(card.id)?.oracleText?.match(/^Madness ((?:\{[^}X]+\})+)/im)?.[1];
+
 export const findTrigger = (card: CardDef, id: string | undefined): CardTrigger | undefined => {
+  if (id?.startsWith(WARD_ID) || id?.startsWith(MADNESS_ID)) return costTrigger(id);
   const scripts = getCardScripts(card);
   return scripts.triggers.find((t) => t.id === id) ?? scripts.emblems.find((e) => e.trigger?.id === id)?.trigger;
 };
@@ -550,6 +611,11 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   const [front, ...others] = oracle.split('\n//\n');
   const printed = front.replace(/\n(?=•)/g, '\u0001').split('\n').map((l) => l.replace(/\u0001/g, '\n')).filter((l) => l.trim());
   const lines = printed.map((l) => nameSourceAsTilde(card, stripReminder(l)));
+  lines.forEach((l, i) => {
+    // Giving Riot is an ability of its own on this table.
+    const riot = l.match(/^(.+? creature)s you control have riot\.$/i);
+    if (riot) lines[i] = `Whenever a ${riot[1].toLowerCase()} you control enters, you may put a +1/+1 counter on it. If you don't, it gains haste.`;
+  });
   linkExile(lines);
   linkExploit(lines);
   const wraps = /\baura\b/.test(type) ? lines.find((l) => /^enchant /i.test(l)) : undefined;
@@ -567,8 +633,11 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     const costs = extra && parseCastCost(extra[1]);
     if (costs && costs.length > 1) out.castCostOptions = costs;
     else if (costs) out.castCost = costs[0];
-    const kick = line.match(/^kicker(?: |—)(.+?)\.?$/i);
-    const kicker = kick && parseAbilityCost(kick[1]);
+    const kick = line.match(/^(?:kicker|offspring)(?: |—)(.+?)\.?$/i);
+    // An extra cost you may leave out is a kicker with another name.
+    const optional = line.match(/^as an additional cost to cast this spell, you may (.+?)\.?$/i);
+    const team = line.match(/^teamwork (\d+)$/i);
+    const kicker = kick ? parseAbilityCost(kick[1]) : optional ? parseAbilityCost(optional[1]) : team ? { ...parseAbilityCost('pay 1 life')!, life: 0, tapPower: Number(team[1]) } : null;
     if (kicker) out.kicker = kicker;
   }
   const isSpell = /\b(?:instant|sorcery)\b/.test(type);
@@ -604,7 +673,9 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
         out.triggers.push(trigger);
         return done();
       }
-      if (!isSpell) out.unread.push(line);
+      // Going back to the library is a rule of the table itself (see `noteChanges`).
+      const goesBack = /^when ~ is put into a graveyard from anywhere, (?:its owner shuffles|shuffle it)/i.test(line);
+      if (!isSpell && !goesBack) out.unread.push(line);
       return keep.push(printed[i]);
     }
     if (isSpell) {
@@ -669,6 +740,14 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     const quick = flash && parseCardFilter(flash[1].trim());
     if (quick) {
       out.flashFor.push(quick);
+      return keep.push(printed[i]);
+    }
+    if (/^as ~ enters(?: the battlefield)?, choose a basic land type\./i.test(line)) {
+      out.choosesLandType = true;
+      return keep.push(printed[i]);
+    }
+    if (/^as ~ enters(?: the battlefield)?, choose a (?:nonland )?card name\.?$/i.test(line)) {
+      out.choosesName = true;
       return keep.push(printed[i]);
     }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/i.test(line)) {

@@ -134,6 +134,7 @@ import {
   getEquipmentEquipCost,
   canCastSpellAtTarget,
   spellReachesOwnSide,
+  getEscapeCost,
   getFlashbackCost,
   getLoyaltyAbilityTargets,
   getLoyaltyTextPt,
@@ -207,7 +208,6 @@ import {
   getStationThreshold,
   getTransformActivationCost,
   isRoomCard,
-  parseEscapeCost,
   parseRoomUnlockCost,
   parseUnearthCost,
 } from '@/engine/mtgAdvancedMechanics';
@@ -247,7 +247,8 @@ import { XValuePicker } from '@/components/duel/XValuePicker';
 import { ManaText } from '@/components/duel/ManaText';
 import { TowerEffectsPanel, TowerRulesReveal } from '@/components/duel/TowerEffectsPanel';
 import { getAbilityDisplay, getManaAbilityLabel, getRulesLines } from '@/engine/abilityText';
-import { PhaseTrack, TurnBanner } from './DuelHud';
+import { PhaseTrack, TurnBanner, TurnClock } from './DuelHud';
+import { DEFAULT_TURN_LIMIT, TURN_LIMITS, arenaActForSlowPlayer, playerClock } from '@/engine/turnClock';
 import { useBattlefieldMotion } from './useBattlefieldMotion';
 import { AbilityActionMenu, type AbilityPromptAction } from '@/components/duel/AbilityActionMenu';
 import {
@@ -338,6 +339,8 @@ type PendingX = { max: number; card: CardDef } & (
   | { kind: 'ABILITY'; permId: string; zone?: { index: number }; ability: ParsedActivatedAbility }
   | { kind: 'LOYALTY'; permId: string; ability: PlaneswalkerAbilityOption }
 );
+
+const TURN_LIMIT_KEY = 'scanforge-turn-seconds';
 
 type PendingTarget =
   | {
@@ -692,6 +695,13 @@ export function DuelBoard() {
   } | null>(null);
 
   const [autoPrefs, setAutoPrefs] = useState<AutomationPrefs>(DEFAULT_AUTOMATION_PREFS);
+  const [turnLimit, setTurnLimit] = useState<number>(DEFAULT_TURN_LIMIT);
+  useEffect(() => {
+    const saved = Number(localStorage.getItem(TURN_LIMIT_KEY) ?? DEFAULT_TURN_LIMIT);
+    if ((TURN_LIMITS as readonly number[]).includes(saved)) setTurnLimit(saved);
+  }, []);
+  /** Time the rival has already used in this turn. */
+  const rivalSpentRef = useRef({ key: '', ms: 0 });
   const [shaking, setShaking] = useState(false);
   const [activeFxHighlight, setActiveFxHighlight] = useState<{
     seatId?: SeatId;
@@ -1707,14 +1717,20 @@ export function DuelBoard() {
             : 940;
 
     const timer = window.setTimeout(() => {
+      const began = performance.now();
+      const turnKey = `${arena.turn}:${arena.activeSeatId}`;
+      const spent = rivalSpentRef.current.key === turnKey ? rivalSpentRef.current.ms : 0;
+      // The rival plays by the same clock: out of time, it finishes the fight it started and passes.
+      const late = turnLimit > 0 && spent > turnLimit * 1000 && arena.phase.startsWith('MAIN');
       const step = arenaExecuteSingleAiStep(
         arena,
-        aiStage,
+        late ? 'END_TURN' : aiStage,
         aiCasts,
         autoPrefs.speed,
         autoPrefs.holdPriority,
         llmTurnGuidanceRef.current
       );
+      rivalSpentRef.current = { key: turnKey, ms: spent + delay + performance.now() - began };
       if (step.actionLabel) {
         setAiSpotlight({
           cardId: step.spotlightCardId,
@@ -1738,6 +1754,7 @@ export function DuelBoard() {
     isPlayerBlocking,
     autoPrefs.speed,
     autoPrefs.holdPriority,
+    turnLimit,
   ]);
 
   // Interrupt Auto-Pass automatically if opponent declares a lethal attack!
@@ -1862,6 +1879,37 @@ export function DuelBoard() {
     setAiStage('LAND');
     setAiCasts(0);
     setArena(arenaEndTurn(arena));
+  };
+
+  const clock =
+    arena && !isLesson && !isRevealingRules && !showModal
+      ? playerClock(arena, turnLimit, (isPlayerBlocking && arena.stack.length === 0) || canRespondToEnemyStack || (autoPrefs.holdPriority && arena.stack.length > 0))
+      : null;
+  const handleTimeOver = () => {
+    if (!arena || arena.winnerTeam) return;
+    setPendingTarget(null);
+    setPendingModalSpell(null);
+    setPendingX(null);
+    setHandSheet(null);
+    setPendingManaPicker(null);
+    setAbilityPrompt(null);
+    setPendingPlaneswalker(null);
+    setPendingEquip(null);
+    setChoiceHidden(false);
+    if (isPlayerBlocking && arena.stack.length === 0 && !isChoosing) {
+      handleConfirmPlayerBlocks();
+      return;
+    }
+    const next = arenaActForSlowPlayer(arena);
+    if (next === arena) return;
+    setSelectedAttackers([]);
+    setPlaneswalkerAttacks({});
+    if (arena.activeSeatId === 'PLAYER' && next.activeSeatId !== 'PLAYER') {
+      setAiStage('LAND');
+      setAiCasts(0);
+      setDropNotice('O tempo do seu turno acabou.');
+    }
+    setArena(next);
   };
 
   const handleSkipAiTurn = () => {
@@ -4743,12 +4791,14 @@ export function DuelBoard() {
 
           {/* Automation and speed, tucked behind one button */}
           <div className="absolute right-0 top-0 z-[46] p-1.5 board:p-2.5">
+            <div className="flex items-center justify-end gap-1.5 short:flex-col-reverse short:items-end">
+            <TurnClock waitKey={clock?.key ?? null} seconds={clock?.seconds ?? 0} running={Boolean(clock?.running)} onExpire={handleTimeOver} />
             <button
               type="button"
               aria-expanded={showAutomation}
               title="Automação e velocidade"
               onClick={() => setShowAutomation((v) => !v)}
-              className={`ml-auto flex h-9 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-bold ${
+              className={`flex h-9 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-[11px] font-bold ${
                 showAutomation
                   ? 'border-[#d6a954] bg-[#1a1408] text-[#f0cb7f]'
                   : 'border-white/12 bg-black/65 text-slate-200 hover:border-[#d6a954]'
@@ -4763,8 +4813,9 @@ export function DuelBoard() {
                     ? 'Turbo'
                     : autoPrefs.speed}
             </button>
+            </div>
             {showAutomation && (
-              <div className="mt-1.5 w-56 rounded-xl border border-white/15 bg-well/97 p-2 shadow-2xl">
+              <div className="ml-auto mt-1.5 w-56 rounded-xl border border-white/15 bg-well/97 p-2 shadow-2xl">
             <div className="flex flex-col gap-1.5">
               <button
                 type="button"
@@ -4849,6 +4900,26 @@ export function DuelBoard() {
                     </button>
                   )
                 )}
+              </div>
+
+              <p className="mt-1 font-display text-[11px] font-semibold text-slate-400">Tempo por turno</p>
+              <div className="flex items-center gap-0.5 rounded-md bg-black/45 p-0.5">
+                {TURN_LIMITS.map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    aria-pressed={turnLimit === sec}
+                    onClick={() => {
+                      setTurnLimit(sec);
+                      localStorage.setItem(TURN_LIMIT_KEY, String(sec));
+                    }}
+                    className={`flex-1 rounded px-1.5 py-1.5 font-mono text-[11px] font-bold transition ${
+                      turnLimit === sec ? 'bg-[#d6a954] text-[#0a0d13]' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {sec === 0 ? 'Livre' : `${sec / 60} min`}
+                  </button>
+                ))}
               </div>
             </div>
               </div>
@@ -5495,7 +5566,7 @@ export function DuelBoard() {
                           !arena.winnerTeam;
                         const fbCost = isOwnGy ? getFlashbackCost(arena, 'PLAYER', c) : null;
                         const ueCost = isOwnGy ? parseUnearthCost(c) : null;
-                        const escInfo = isOwnGy ? parseEscapeCost(c) : null;
+                        const escInfo = isOwnGy ? getEscapeCost(arena, 'PLAYER', c) : null;
                         return (
                           <div key={`${gid}-${i}`} className="flex flex-col gap-1">
                             <RealMtgCard card={c} size="small" />

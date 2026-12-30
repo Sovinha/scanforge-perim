@@ -1,6 +1,6 @@
-import { readCondition } from './abilityScript';
+import { parseAlternativeCost, readCondition } from './abilityScript';
 import { getUnsupportedAbilities } from './activatedAbilities';
-import { EXTRA_LANDS, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { AIM_TOLL, EXTRA_LANDS, HAND_MANA, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, nameSourceAsTilde, stripReminder } from './cardScripts';
@@ -19,15 +19,24 @@ import type { CardDef } from './types';
 
 /** Keywords the reader accepts as such but nothing on the table runs. */
 const UNPLAYED_KEYWORD =
-  /^(?:(?:morph|megamorph|disguise|foretell|plot|bestow|madness|buyback|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending)\b.*|assist|rebound|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|ascend|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|mentor|training|myriad|evolve|dethrone|riot|unleash|hideaway.*|double agenda)$/i;
+  /^(?:(?:morph|megamorph|disguise|foretell|bestow|buyback|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending x)\b.*|assist|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|myriad|dethrone|unleash|hideaway.*|double agenda)$/i;
 
 /** Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. */
 const PLAYED_LINE: RegExp[] = [
   /^this spell can't be countered/i,
   /^as ~ enters(?: the battlefield)?, (?:choose a creature type|you may pay \d+ life\. if you don't, it enters(?: the battlefield)? tapped)\.?$/i,
+  /^as ~ enters(?: the battlefield)?, choose a basic land type\. then you may pay \d+ life\. if you don't, it enters tapped\.?$/i,
+  /^~ is the chosen type\.?$/i,
+  /^a deck can have (?:any number of|up to \w+) cards named /i,
+  /^as ~ enters(?: the battlefield)?, choose a (?:nonland )?card name\.?$/i,
+  AIM_TOLL,
+  YARD_CAST,
   /^~ enters(?: the battlefield)? tapped\.?$/i,
   /^~ enters(?: the battlefield)? tapped unless (?:you control \w+ or (?:fewer|more) (?:other|basic) lands|you have two or more opponents|you control a basic land)\.?$/i,
   /^you have no maximum hand size\.?$/i,
+  /^~ enters with a charge counter on it for each time it was kicked\.?$/i,
+  /^as long as you have one or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead\.?$/i,
+  /^when ~ is put into a graveyard from anywhere, (?:its owner shuffles (?:their graveyard|it) into their library|shuffle it into its owner's library)\.?$/i,
   /^your opponents can't gain life\.?$/i,
   /^if you control a commander, you may cast this spell without paying its mana cost\.?$/i,
   /^(?:~ )?can't be blocked by creatures with power 2 or less\.?$/i,
@@ -50,7 +59,6 @@ const PLAYED_LINE: RegExp[] = [
 const OLD_CARD_GAPS: Record<string, RegExp> = {
   'vendilion-clique-scout': /look at target player's hand/i,
   'murktide-regent-perim': /leaves your graveyard/i,
-  'gravecrawler-ghoul': /from your graveyard/i,
   'god-eternal-kefnet': /reveal the first card/i,
   'nicol-bolas-dragon-god': /all loyalty abilities/i,
   'goldspan-dragon': /two mana|becomes the target/i,
@@ -114,7 +122,9 @@ function played(card: CardDef, line: string, raw: string): boolean {
     attachedPlayed(card, line) ||
     EXTRA_LANDS.test(`${raw}\n`) ||
     readOwnDiscount(card, raw) !== null ||
-    (/^as an additional cost to cast this spell/i.test(line) && Boolean(getCardScripts(card).castCost ?? getCardScripts(card).castCostOptions)) ||
+    (/^as an additional cost to cast this spell/i.test(line) && Boolean(getCardScripts(card).kicker ?? getCardScripts(card).castCost ?? getCardScripts(card).castCostOptions)) ||
+    (/^the first .* costs \{\d+\} less to cast\.?$/i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.first)) ||
+    (/ rather than pay (?:this spell's|its) mana cost\.?$/i.test(line) && parseAlternativeCost(line) !== null) ||
     (/\bspells?\b.* cost \{\d+\} (?:more|less) to cast\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
   );
 }
@@ -148,7 +158,9 @@ function readUnplayed(card: CardDef): string[] {
     return translated.find((l) => l.en === line)?.pt ?? line;
   };
   const gap = OLD_CARD_GAPS[card.id];
-  const activated = getUnsupportedAbilities(card).map((a) => a.text.split('\n')[0].trim());
+  const activated = getUnsupportedAbilities(card)
+    .filter((a) => !HAND_MANA.test(`${a.cost}: ${a.text}`))
+    .map((a) => a.text.split('\n')[0].trim());
   if (!record) {
     return blocks.flatMap((raw, i) => {
       const line = stripReminder(raw);

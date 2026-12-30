@@ -2,6 +2,7 @@
  * Plays whole matches between random decks made of real cards, looking for crashes, endless loops,
  * questions left open, cards that vanish or multiply, and tables the rules do not allow.
  *   npx tsx scripts/fuzz-duels.ts <cards.json> [games] [first seed] [STANDARD | COMMANDER | COMMANDER_4]
+ * A turn longer than TURN seconds (20) stops the match and is reported.
  * With DECKS=<decks.json> it plays those lists instead: [{ name, commander?, main: [[card, copies]] }].
  */
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -22,6 +23,9 @@ import { withSeed } from '../src/engine/__tests__/helpers/duelTrace';
 const [file, games = '40', firstSeed = '1', mode = 'STANDARD'] = process.argv.slice(2);
 const COMMANDER = mode !== 'STANDARD';
 const BUDGET_MS = Number(process.env.BUDGET ?? 50) * 1000;
+/** No turn may take longer than this, in seconds: a table that slow is a problem even when the rules are right. */
+const TURN_MS = Number(process.env.TURN ?? 20) * 1000;
+let turnStarted = 0;
 type Raw = Parameters<typeof compileScryfallCard>[0] & { edhrec_rank?: number; layout?: string };
 const raws = (JSON.parse(readFileSync(file, 'utf8')) as Raw[]).filter((r) => !COMMANDER || (r.edhrec_rank ?? 1e9) <= 9000);
 interface FixedDeck { name: string; commander?: string; main: Array<[string, number]> }
@@ -169,6 +173,7 @@ function settle(start: ArenaDuelState): ArenaDuelState {
   let s = start;
   for (let i = 0; i < 1500; i += 1) {
     if (s.winnerTeam) return s;
+    if (Date.now() - turnStarted > TURN_MS) throw new Error(`turno acima de ${TURN_MS / 1000} s: ${s.stack.at(-1)?.description.slice(0, 80) ?? s.phase} (pilha ${s.stack.length})`);
     const rev = s.pendingHandReveal;
     if (rev) {
       const n = rev.options?.length ?? (rev.cards ?? s.seats[rev.targetSeatId].hand).length;
@@ -351,6 +356,7 @@ for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
     try {
       for (let t = 0; t < (COMMANDER ? 110 : 60) && !s.winnerTeam; t += 1) {
         const t0 = Date.now();
+        turnStarted = t0;
         s = s.activeSeatId === 'PLAYER' ? playerTurn(s) : rivalTurn(s);
         turns += 1;
         if (Date.now() - t0 > slowest) [slowest, slowSeed] = [Date.now() - t0, seed];

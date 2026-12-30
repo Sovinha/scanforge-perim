@@ -23,6 +23,7 @@ const TO_PT: Record<NonNullable<PendingHandReveal['to']>, string> = {
   GRAVEYARD: 'pôr no cemitério',
   PLAY_TURN: 'exilar e poder jogar neste turno',
   PLAY_NEXT_TURN: 'exilar e poder jogar até o fim do seu próximo turno',
+  PLAY_YARD: 'poder conjurar do cemitério neste turno',
 };
 const FROM_PT: Record<NonNullable<PendingHandReveal['zone']>, string> = {
   LIBRARY: 'do seu grimório',

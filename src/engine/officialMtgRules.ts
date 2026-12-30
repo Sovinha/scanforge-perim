@@ -153,6 +153,13 @@ export interface CommanderValidationResult {
   violations: string[];
 }
 
+/** "A deck can have any number of / up to nine cards named X" takes the place of the format's limit. */
+export function copyLimit(cardId: string, usual: number): number {
+  const m = getDynamicCardRecord(cardId)?.oracleText?.match(/A deck can have (any number of|up to (\w+)) cards named/i);
+  if (!m) return usual;
+  return m[2] ? ({ seven: 7, nine: 9 }[m[2].toLowerCase()] ?? usual) : 99;
+}
+
 /**
  * Validates a Commander deck against official MTG Rule 903 (2026):
  * - 903.3: Legal Legendary Creature Commander
@@ -197,7 +204,7 @@ export function validateCommanderDeckOfficial(
     }
 
     // Rule 903.5b: Singleton
-    if (!BASIC_LAND_IDS.has(cid) && qty > 1) {
+    if (!BASIC_LAND_IDS.has(cid) && qty > copyLimit(cid, 1)) {
       violations.push(
         `${card.name}: em Commander só pode 1 cópia (o deck tem ${qty}).`
       );

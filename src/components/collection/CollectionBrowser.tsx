@@ -30,6 +30,7 @@ import {
 } from '@/engine/collectionAlbum';
 import { fetchOfficialCards } from '@/engine/cardLookup';
 import { isBasicLandId } from '@/engine/collection';
+import { copyLimit } from '@/engine/formats';
 import { playSfx } from '@/engine/sfx';
 import type { ManaColor } from '@/engine/types';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
@@ -255,7 +256,7 @@ export function CollectionBrowser() {
       return;
     }
     const isCommander = /commander/i.test(activeDeck.format);
-    const maxCopies = isBasicLandId(cardId) ? 60 : isCommander ? 1 : 4;
+    const maxCopies = isBasicLandId(cardId) ? 60 : copyLimit(cardId, isCommander ? 1 : 4);
     const inDeck = activeDeck.entries.find((e) => e.cardId === cardId)?.qty ?? 0;
     const inSide = (activeDeck.sideboard ?? []).find((r) => r.cardId === cardId)?.qty ?? 0;
     if (inDeck + inSide >= maxCopies || (isCommander && activeDeck.commanderCardId === cardId)) {

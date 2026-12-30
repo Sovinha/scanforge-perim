@@ -91,6 +91,7 @@ import {
   arenaUseHandPlay,
   entersWithoutTarget,
   getHandPlayCostCard,
+  getEscapeCost,
   getHandPlays,
   hasFlashSpeedForSeat,
   type ArenaTarget,
@@ -108,7 +109,7 @@ import {
 import { getCardScripts } from './cardScripts';
 import { bestPick, pickScore } from './scriptRunner';
 import { isPlaneswalkerCard } from './officialMtgRules';
-import { parseEscapeCost, parseUnearthCost } from './mtgAdvancedMechanics';
+import { parseUnearthCost } from './mtgAdvancedMechanics';
 import { yardLands } from './tableRules';
 import type { CardDef, ManaColor } from './types';
 
@@ -861,7 +862,10 @@ export function arenaExecuteSingleAiStep(
         if (/fights/.test(t)) return bigThreat && myCreatures.length > 0 ? 50 : -1;
         if (/destroy|exile target|damage|prevent all damage/.test(t) && delta < 0) return bigThreat ? 60 : -1;
         if (/from your graveyard/.test(t)) return -1;
-        return delta >= 0 ? 10 + delta : 5;
+        if (delta < 0) return 5;
+        // With loyalty to spare, a card or a creature is worth more than another point of it.
+        if (loyaltyNow >= 8) return /create|draw/.test(t) ? 20 : 10;
+        return 10 + delta;
       };
       const chosenAbility = affordableAbilities
         .map((ab) => ({ ab, score: scoreAbility(ab.costDelta, ab.description) }))
@@ -1494,7 +1498,8 @@ function planWithManaFilters(
             const next: Step = {
               pool,
               sources: step.sources.filter((s) => s !== feeder && s.permId !== f.permId),
-              filters: step.filters.filter((x) => x !== f),
+              // A filter land tapped for {C} to feed another one is spent too.
+              filters: step.filters.filter((x) => x !== f && x.permId !== feeder?.permId),
               done: [
                 ...step.done,
                 ...(feeder ? [{ permId: feeder.permId, color: pay }] : []),
@@ -1924,7 +1929,7 @@ export function arenaCastFromGraveyardSmart(
       ? getFlashbackCost(state, seatId, card)
       : kind === 'UNEARTH'
         ? parseUnearthCost(card)
-        : parseEscapeCost(card)?.manaCost;
+        : getEscapeCost(state, seatId, card)?.manaCost;
   if (!printed) return state;
   const cost = withX(printed, xValue);
   let tapped = state;
@@ -1932,7 +1937,7 @@ export function arenaCastFromGraveyardSmart(
     tapped = tapAllManaForXSpell(state, seatId);
   } else {
     const costCard =
-      kind === 'FLASHBACK' ? { ...card, manaCost: cost } : makeCostStub(kind === 'ESCAPE' ? `${NO_ABILITY_TAX}escape` : 'gy_unearth', cost);
+      kind !== 'UNEARTH' ? { ...card, manaCost: cost } : makeCostStub('gy_unearth', cost);
     const plan = planSmartAutoTap(state, seatId, costCard);
     if (!plan.canAfford) return state;
     for (const step of plan.tapChoices) {
@@ -2041,6 +2046,7 @@ export function getHandPlayBlock(
   play: HandPlay
 ): string | undefined {
   const { card } = play;
+  if (play.kind === 'MANA') return state.winnerTeam ? 'O duelo acabou.' : undefined;
   if (play.ability) {
     return (
       zoneAbilityBlock(state, seatId, handId, play.ability) ??
@@ -2053,7 +2059,7 @@ export function getHandPlayBlock(
   if (!anytime && state.stack.length > 0) return 'Espere a pilha resolver.';
   if (play.kind !== 'CYCLING') {
     if (!getSpellScript(card) && isPureCounterspell(card) && !findCounterTarget(state, seatId, card)) return 'Precisa de uma mágica do rival para anular.';
-    if (play.kind === 'KICKER' || play.kind === 'COST') {
+    if (play.kind === 'KICKER' || play.castCost) {
       const blocked = castCostBlock(state, seatId, card, play.castCost ?? getCardScripts(card).kicker);
       if (blocked) return blocked;
     }
@@ -2448,12 +2454,15 @@ const RESPONSE_MARGIN = 1;
  * clearly better than letting the stack resolve and doing the same afterwards.
  * Returns the same state when nobody wants to respond.
  */
+/** Above this many waiting effects the rival lets them resolve: playing them all out for every idea takes too long. */
+const STACK_LOOKAHEAD = 10;
+
 export function arenaAiRespondToStack(state: ArenaDuelState): ArenaDuelState {
   const top = state.stack[state.stack.length - 1];
   if (!top || state.winnerTeam || state.pendingScry || state.pendingHandReveal) return state;
   const countered = arenaCheckAiStackResponses(state);
   if (countered !== state) return countered;
-  if (state.difficulty < 2 || top.countered) return state;
+  if (state.difficulty < 2 || top.countered || state.stack.length > STACK_LOOKAHEAD) return state;
 
   const topTeam = state.seats[top.controller]?.teamId;
   let ignored: ArenaDuelState | undefined;
@@ -2543,6 +2552,8 @@ export function arenaAiRespondToStack(state: ArenaDuelState): ArenaDuelState {
 
 /** One beat of the stack: a rival's response when there is a good one, otherwise the top resolves. */
 export function arenaStepStack(state: ArenaDuelState): ArenaDuelState {
+  // Nothing below resolves while somebody still has a question to answer.
+  if (state.pendingHandReveal || state.pendingScry) return state;
   const responded = arenaAiRespondToStack(state);
   return responded === state ? arenaResolveTopOfStack(state) : responded;
 }

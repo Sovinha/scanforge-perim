@@ -11,6 +11,7 @@ import {
   parsePermFilter,
   readAmount,
   readCondition,
+  titleCase,
   type PermFilter,
   type ScriptAmount,
   type ScriptCondition,
@@ -61,6 +62,8 @@ function readBonus(raw: string): Omit<StaticAbility, 'filter' | 'condition'> | n
       out.toughness = toughness;
     } else if ((m = text.match(new RegExp(`^(?:has|have) (${KW_LIST})(?=$|,? and (?:can't|attacks?|gets?) |, )`, 'i')))) out.keywords.push(...keywordsOf(m[1]));
     else if ((m = text.match(/^can't be blocked(?=$| and |, )/i))) out.keywords.push("Can't Be Blocked");
+    else if ((m = text.match(/^can't be blocked by (?:creatures with power (\d+) or (less|greater)|(more than one creature))(?=$| and |, )/i))) out.keywords.push(m[3] ? "Can't Be Blocked By More Than One" : `Can't Be Blocked By Power ${m[1]} Or ${/less/i.test(m[2]) ? 'Less' : 'Greater'}`);
+    else if ((m = text.match(/^can't be blocked except by creatures with (flying|haste|defender)(?=$| and |, )/i))) out.keywords.push(`Can't Be Blocked Except By ${titleCase(m[1])}`);
     else if ((m = text.match(/^can't attack or block(?=$| and |, )/i))) out.cantAttack = out.cantBlock = true;
     else if ((m = text.match(/^can't attack(?=$| and |, )/i))) out.cantAttack = true;
     else if ((m = text.match(/^can't block(?=$| and |, )/i))) out.cantBlock = true;
@@ -76,6 +79,10 @@ const PLAIN_WORD = 'Other|Attacking|Blocking|Tapped|Untapped|Legendary|White|Blu
 
 const ABILITY_WORD = /^[A-Z][\w']*(?: [\w']+){0,3} — (?=[A-Z~])/;
 
+/** Marks a static ability leaves on a permanent, next to its keywords. */
+export const IS_CREATURE = 'Is A Creature';
+export const ALL_COLORS = 'All Colors';
+
 export function readStaticLine(raw: string): StaticAbility[] | null {
   let text = raw
     .trim()
@@ -84,9 +91,26 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
     .replace(/ also (?=gets? )/i, ' ')
     .replace(/protection from (\w+) and from (\w+)/i, 'protection from $1, protection from $2')
     .replace(/^(.+) during your turn$/i, 'During your turn, $1');
+  // "Other creatures you control have 'Ward—Pay 2 life.'" is a keyword in quotes.
+  text = text.replace(/"(ward—pay \d+ life)\.?"/i, '$1');
+  if (/^creatures with power less than ~'s power can't block (?:it|~)$/i.test(text)) return [{ power: 0, toughness: 0, keywords: ["Can't Be Blocked By Lesser Power"] }];
+  const byColor = text.match(new RegExp(`^each creature you control has (.+)$`, 'i'))?.[1].split(/, (?:and )?/).map((part) => part.match(new RegExp(`^(${KW_LIST}) if it's (white|blue|black|red|green)$`, 'i')));
+  if (byColor?.every(Boolean)) {
+    return byColor.map((part) => ({ power: 0, toughness: 0, keywords: keywordsOf(part![1]), filter: { types: ['creature'], subtypes: [], controller: 'YOU', colors: [COLORS[part![2].toLowerCase()] as 'W'] } }));
+  }
   if (/["“”:•]/.test(text) || /\. /.test(text) || /until |this turn|\btarget\b/i.test(text)) return null;
   let condition: ScriptCondition | undefined;
   let m: RegExpMatchArray | null;
+
+  // A planeswalker that fights on your turn.
+  if ((m = text.match(new RegExp(`^during your turn, as long as ~ has one or more loyalty counters on (?:him|her|it), (?:he|she|it)'s an? (\\d+)/(\\d+) (?:[A-Z][a-z]+ )*creature(?: and has (${KW_LIST}))?$`, 'i')))) {
+    const loyal: ScriptCondition = { is: 'COMPARE', amount: { of: 'COUNTERS', times: 1, counter: 'loyalty', ref: { ref: 'SELF' } }, min: 1 };
+    return [{ power: Number(m[1]), toughness: Number(m[2]), sets: { power: true, toughness: true }, keywords: [IS_CREATURE, ...(m[3] ? keywordsOf(m[3]) : [])], condition: { is: 'ALL', of: [{ is: 'YOUR_TURN' }, loyal] } }];
+  }
+  if ((m = text.match(/^(?:each (.+? you control)|all (.+?)) (?:is|are) all colors$/i))) {
+    const filter = parsePermFilter(m[1] ?? m[2]);
+    return filter && [{ power: 0, toughness: 0, keywords: [ALL_COLORS], filter }];
+  }
 
   if ((m = text.match(/^during your turn, (.+)$/i))) {
     condition = { is: 'YOUR_TURN' };
