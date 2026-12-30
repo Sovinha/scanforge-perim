@@ -1,6 +1,7 @@
-// Entrelaçar (Entwine), Esquadrão (Squad) e Dragar (Dredge) com cartas reais.
+// Entrelaçar (Entwine), Esquadrão (Squad), Dragar (Dredge), Despertar (Awaken), Encore e Blitz com cartas reais.
 import assert from 'node:assert/strict';
 import * as duel from '../arenaDuel';
+import { getZoneAbilities } from '../activatedAbilities';
 import { arenaUseHandPlaySmart, getHandPlayBlock } from '../arenaAutomation';
 import type { ArenaDuelState } from '../arenaDuel';
 import { CARDS_BY_ID } from '../catalog';
@@ -22,7 +23,7 @@ const draw = (s: ArenaDuelState) => play(s, 'Divination');
 
 const tests: Array<[string, () => void]> = [
   ['Nenhuma destas cartas tem texto por fazer', () => {
-    for (const name of ['One Dozen Eyes', 'Solar Tide', 'Barbed Lightning', "Kaya's Guile", 'Tooth and Nail', 'Galadhrim Brigade', 'Ruthless Radrat', 'Thrill-Kill Disciple', 'Sicarian Infiltrator', 'Stinkweed Imp', 'Life from the Loam', 'Dakmor Salvage']) {
+    for (const name of ['One Dozen Eyes', 'Solar Tide', 'Barbed Lightning', "Kaya's Guile", 'Tooth and Nail', 'Galadhrim Brigade', 'Ruthless Radrat', 'Thrill-Kill Disciple', 'Sicarian Infiltrator', 'Stinkweed Imp', 'Life from the Loam', 'Dakmor Salvage', 'Clutch of Currents', 'Coastal Discovery', 'Planar Outburst', 'Briarblade Adept', 'Belonging', 'Night Clubber', 'Workshop Warchief']) {
       assert.deepEqual(getUnplayedText(CARDS_BY_ID.get(id(name))!), [], name);
     }
   }],
@@ -127,6 +128,42 @@ const tests: Array<[string, () => void]> = [
     const start = { ...table([], [], DECK, DECK), activeSeatId: 'AI_1' as const, phase: 'MAIN_2' as const };
     const s = resolve(duel.arenaEndTurn(start));
     assert.equal(s.seats.PLAYER.deck.length, 29);
+  }],
+  ['Despertar: compra as cartas e o terreno vira criatura 4/4 que continua terreno', () => {
+    const s = settle(use(hand(table([on('t', 'forest')], [], DECK), 'Coastal Discovery'), 'AWAKEN'));
+    assert.equal(s.seats.PLAYER.hand.length, 2);
+    const land = get(s, 't')!;
+    assert.ok(duel.isPermanentCurrentlyCreature(s, land));
+    assert.equal(duel.arenaGetEffectiveStats(s, land).power, 4);
+    assert.ok(duel.arenaCanAttack(land, s), 'tem ímpeto');
+    assert.ok(duel.arenaCanTapMana(s, land), 'ainda dá mana');
+    assert.ok(s.seats.PLAYER.graveyard.includes(id('Coastal Discovery')));
+    const plain = settle(play(table([on('t', 'forest')], [], DECK), 'Coastal Discovery'));
+    assert.equal(duel.isPermanentCurrentlyCreature(plain, get(plain, 't')!), false);
+  }],
+  ['Encore: uma cópia por oponente, com ímpeto, sacrificada no fim do turno', () => {
+    const start = table([], [], yard('Belonging'), DECK);
+    const [ability] = getZoneAbilities(CARDS_BY_ID.get(id('Belonging'))!);
+    const s = settle(duel.arenaActivateZoneAbility(start, 'PLAYER', 0, ability));
+    const copies = (x: ArenaDuelState) => x.seats.PLAYER.battlefield.filter((p) => p.cardId === id('Belonging'));
+    assert.equal(copies(s).length, 1);
+    assert.ok(copies(s)[0].isToken && duel.arenaHasKeyword(copies(s)[0], 'haste'));
+    assert.equal(count(s, 'PLAYER', isToken), 4, 'a cópia entra e cria três fichas');
+    assert.deepEqual([s.seats.PLAYER.graveyard.length, s.seats.PLAYER.exile.length], [0, 1]);
+    const after = settle(duel.arenaEndTurn({ ...s, phase: 'MAIN_2' }));
+    assert.equal(copies(after).length, 0);
+    assert.equal(count(after, 'PLAYER', isToken), 3);
+  }],
+  ['Blitz: ímpeto, sacrifício no fim do turno e uma carta ao morrer', () => {
+    const s = settle(use(hand(table([], [], DECK, DECK), 'Workshop Warchief'), 'BLITZ'));
+    const [rhino] = s.seats.PLAYER.battlefield;
+    assert.ok(duel.arenaCanAttack(rhino, s));
+    const after = settle(duel.arenaEndTurn({ ...s, phase: 'MAIN_2' }));
+    assert.ok(after.seats.PLAYER.graveyard.includes(id('Workshop Warchief')));
+    assert.equal(after.seats.PLAYER.hand.length, 1);
+    assert.equal(count(after, 'PLAYER', isToken), 1, 'o próprio gatilho dela também acontece');
+    const plain = settle(duel.arenaEndTurn({ ...settle(play(table([], [], DECK, DECK), 'Workshop Warchief')), phase: 'MAIN_2' }));
+    assert.equal(count(plain, 'PLAYER'), 1);
   }],
 ];
 

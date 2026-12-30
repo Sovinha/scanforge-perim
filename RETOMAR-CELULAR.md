@@ -60,8 +60,13 @@ Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `
 
 ## Tarefa 4: ensinar os efeitos que faltam
 `CARTAS-FALTANDO.md` só cobre decks de torneio e Commander. Os boosters trazem qualquer carta, então escolher pela regra que conserta mais cartas de uma vez. Contagem de 30/12 (cartas com a regra faltando / cartas em que só falta isso), aproximada:
-- Entwine 23/23, Backup 25/20, Encore 26/18, Myriad 19/16, Prototype 21/15, Squad 16/15, Assist 15/14, Awaken 14/14, Dredge 14/13, Reconfigure 21/12, Cumulative upkeep 17/12, Umbra armor 15/12, Cipher 12/12, Specialize 17/11, Sneak 27/10, Blitz 19/10, Emerge 14/10, Banding 13/10.
+- Backup 25/20, Myriad 19/16, Prototype 21/15, Assist 15/14, Reconfigure 21/12, Cumulative upkeep 17/12, Umbra armor 15/12, Cipher 12/12, Specialize 17/11, Sneak 27/10, Emerge 14/10, Banding 13/10.
 - Várias cartas, mas com mais de uma coisa faltando: Kicker 43, Mutate 34, Saddle 32, Level up 25, Soulbond 24, Spree 21.
+
+**Feitas em 30/12/2026** (teste `extraCosts.test.ts`): Entwine, Squad, Dredge, Awaken, Encore e Blitz. Aproximações:
+- Dragar é perguntado na compra do turno e nas cartas lidas pelo texto; em efeitos de cartas antigas escritas à mão, a compra é a normal.
+- Encore com 3 ou mais jogadores: cada cópia tem de atacar, mas o dono escolhe quem.
+- O computador não usa Blitz nem faz conta de Encore com antecedência. Blitz com custo que não é só mana (Tenacious Underdog, Sabin) ainda falta.
 
 Myriad não faz nada no 1 contra 1 pela regra oficial. Para as frases comuns: `rules-coverage.ts` e depois `rules-gaps.ts`. Quando o dono relatar uma carta, ela passa na frente.
 

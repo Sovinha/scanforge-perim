@@ -40,7 +40,10 @@ export const FORETOLD_SUFFIX = '~ft';
 /** A modal spell cast for its entwine cost: every mode at once. */
 export const ENTWINE_SUFFIX = '~etw';
 
-const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw)$/;
+/** A spell cast for its awaken cost: it also turns a land into a creature. */
+export const AWAKEN_SUFFIX = '~awk';
+
+const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw|awk)$/;
 
 /** An ability given in quotes, read as a card with that text alone (see grants.ts). */
 const GRANT_PREFIX = 'gv!';

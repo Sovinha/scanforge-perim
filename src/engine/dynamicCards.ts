@@ -1,6 +1,6 @@
 import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
-import { isGrant, textOfGrant, ADVENTURE_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
+import { isGrant, textOfGrant, ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import { creatureManaRule, landColors } from './scryfallCard';
@@ -485,6 +485,17 @@ function makeVariant(cardId: string, frontId: string, front: DynamicMtgCardRecor
       card: { ...printed, id: cardId, manaCost: mana ? `${printed.manaCost}${cost}` : printed.manaCost, keywords: printed.keywords.filter((k) => !/entwine/i.test(k)), rulesId: 'VANILLA_KEYWORDS' },
       oracleText: extra + all,
       textPt: mana && front.textPt ? strip(front.textPt).replace(/^Escolha (?:uma?|dois|duas)\b/m, 'Escolha todos') : undefined,
+    };
+  }
+  if (suffix === AWAKEN_SUFFIX) {
+    const [, n, cost] = front.oracleText.match(/^awaken (\d+)—((?:\{[^}]+\})+)/im) ?? [];
+    if (!cost) return undefined;
+    const strip = (text: string) => text.split('\n').filter((l) => !/^(?:awaken|despertar)\b/i.test(l)).join('\n');
+    return {
+      ...same,
+      card: { ...printed, id: cardId, manaCost: cost, keywords: printed.keywords.filter((k) => !/awaken/i.test(k)), rulesId: 'VANILLA_KEYWORDS' },
+      oracleText: `${strip(front.oracleText)}\nPut ${n} +1/+1 counters on target land you control and it becomes a 0/0 Elemental creature with haste. It's still a land.`,
+      textPt: front.textPt ? `${strip(front.textPt)}\nColoque ${n} marcadores +1/+1 no terreno alvo que você controla e ele se torna uma criatura Elemental 0/0 com ímpeto. Ele ainda é um terreno.` : undefined,
     };
   }
   if (suffix === FORETOLD_SUFFIX) {

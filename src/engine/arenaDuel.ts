@@ -66,7 +66,7 @@ import { deathKeeper, entersAs, entersSilently, extraTriggers, isSpellSafe, name
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
-import { getAdventureHalf, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack } from './adventure';
+import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack } from './adventure';
 import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, printedCardId } from './cardFaces';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
@@ -86,6 +86,7 @@ import {
 import { isCardBannedInFormat } from './banlist';
 import { isCardComplete } from './cardIntake';
 import { getCardRulesText } from './cardRules';
+import { HAS } from './grants';
 import { reachedText } from './stationText';
 import {
   buildLegalNpcDeckForFormat,
@@ -1239,7 +1240,7 @@ export interface StackItem {
   /** Cast from hand with Rebound: exiled as it resolves and cast again next turn (CR 702.88). */
   rebounds?: boolean;
   /** Alternative way this card was cast from hand: Evoke or Dash. */
-  castAs?: 'EVOKE' | 'DASH' | 'WARP' | 'IMPENDING' | 'ESCAPE';
+  castAs?: 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'ESCAPE';
   /** Place in the graveyard of the card discarded to cast it. */
   discardedAt?: number;
   /** Creatures tapped for Convoke. */
@@ -8830,6 +8831,11 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
       perm.summoningSickness = false;
       perm.permanentKeywords = ['Haste'];
       perm.leavesAtEndStep = 'HAND';
+    }
+    if (item.castAs === 'BLITZ') {
+      perm.summoningSickness = false;
+      perm.permanentKeywords = ['Haste', `${HAS}When this creature dies, draw a card.`];
+      perm.leavesAtEndStep = 'SACRIFICE';
     }
     if (item.castAs === 'ESCAPE') perm.escaped = true;
     if (item.castAs === 'WARP') perm.leavesAtEndStep = 'WARP';
@@ -18173,7 +18179,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18266,6 +18272,10 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       card,
     });
   }
+  const blitz = card.type === 'CREATURE' ? text.match(/(?:^|\n)Blitz ((?:\{[^}]+\})+)/)?.[1] : undefined;
+  if (blitz) {
+    plays.push({ kind: 'BLITZ', label: 'Blitz', cost: blitz, note: 'Entra com ímpeto e é sacrificada no fim do turno. Quando morre, você compra uma carta.', card });
+  }
   const warp = card.type === 'CREATURE' ? text.match(/(?:^|\n)Warp ((?:\{[^}]+\})+)/)?.[1] : undefined;
   if (warp) {
     plays.push({ kind: 'WARP', label: 'Dobra', cost: warp, note: 'Entra agora e vai para o exílio no fim do turno. Depois você pode conjurá-la do exílio pelo custo normal.', card });
@@ -18329,6 +18339,8 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       card,
     });
   }
+  const awake = getAwakened(card);
+  if (awake) plays.push({ kind: 'AWAKEN', label: 'Despertar', cost: awake.manaCost, note: 'Faz o efeito e também transforma um terreno seu em criatura com marcadores +1/+1 e ímpeto.', card: awake });
   const all = getEntwined(card);
   if (all) {
     const extra = getCardScripts(all).castCost;
@@ -18655,7 +18667,7 @@ export function arenaUseHandPlay(
     };
   }
 
-  const castId = play.kind === 'ADVENTURE' || play.kind === 'OVERLOAD' || play.kind === 'ENTWINE' || play.kind === 'BESTOW' || play.kind === 'FACE_DOWN' || play.kind === 'LAND' ? `${play.card.id}#${state.nextInstanceSeq}` : handId;
+  const castId = play.kind === 'ADVENTURE' || play.kind === 'OVERLOAD' || play.kind === 'ENTWINE' || play.kind === 'AWAKEN' || play.kind === 'BESTOW' || play.kind === 'FACE_DOWN' || play.kind === 'LAND' ? `${play.card.id}#${state.nextInstanceSeq}` : handId;
   const staged: ArenaDuelState = {
     ...state,
     seats: {
@@ -18680,7 +18692,7 @@ export function arenaUseHandPlay(
   const next: ArenaDuelState = {
     ...cast,
     stack: cast.stack.map((s) =>
-      s.id === stackId && (play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'WARP' || play.kind === 'IMPENDING') ? { ...s, castAs: play.kind } : s
+      s.id === stackId && (play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'BLITZ' || play.kind === 'WARP' || play.kind === 'IMPENDING') ? { ...s, castAs: play.kind } : s
     ),
     log: play.kind === 'ADVENTURE' || play.kind === 'COST' ? cast.log : [...cast.log, `🃏 ${seat.name} usou ${play.label} em ${play.card.name}.`],
   };

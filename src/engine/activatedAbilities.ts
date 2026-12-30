@@ -617,6 +617,10 @@ const ZONE_KEYWORDS: Array<[RegExp, (m: RegExpMatchArray) => { cost: string; tex
     (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Create a token that's a copy of ~, except it's a white Zombie in addition to its other types. Activate only as a sorcery.", label: 'Embalsamar' }),
   ],
   [
+    /^encore ((?:\{[^}]+\})+)/i,
+    (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "For each opponent, create a token that's a copy of ~, except it has haste. Those tokens attack this turn if able. Sacrifice those tokens at the beginning of the next end step. Activate only as a sorcery.", label: 'Bis' }),
+  ],
+  [
     /^eternalize(?: |—)(.+?)\.?$/i,
     (m) => ({ cost: `${m[1]}, Exile this card from your graveyard`, text: "Create a token that's a copy of ~, except it's a 4/4 black Zombie in addition to its other types. Activate only as a sorcery.", label: 'Eternizar' }),
   ],
