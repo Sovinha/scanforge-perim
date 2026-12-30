@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import tableCards from './tableCards.json';
 import keywordCards from './keywordCards.json';
+import duelCards from './duelCards.json';
 import * as duel from '../../arenaDuel';
 import type { ArenaDuelState, ArenaPermanent, ArenaSeatState, ArenaTarget, SeatId } from '../../arenaDuel';
 import { CARDS_BY_ID } from '../../catalog';
@@ -11,7 +12,7 @@ import { refreshStatics } from '../../statics';
 import { LOTS, perm, scene } from './duelTrace';
 
 export const IDS = new Map<string, string>();
-for (const card of [...tableCards, ...keywordCards] as unknown as ScryfallCardRaw[]) {
+for (const card of [...tableCards, ...keywordCards, ...duelCards] as unknown as ScryfallCardRaw[]) {
   const rec = compileScryfallCard(card)!;
   registerDynamicCards([rec], false);
   IDS.set(card.name, rec.card.id);

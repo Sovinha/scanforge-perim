@@ -1,6 +1,7 @@
 import type { CardDef } from './types';
 import { getCardRulesText } from './cardRules';
 import { getDynamicCardRecord } from './dynamicCards';
+import { readStation } from './stationText';
 
 export type ArenaTokenKind =
   | 'SOLDIER'
@@ -278,15 +279,18 @@ export function parseNinjutsuCost(card: CardDef): string | null {
 /**
  * 2025–2026 Subtype Helpers (Station for Spacecraft/Planet, Room, Case).
  */
-export function getStationThreshold(card: CardDef): number | null {
-  const { oracle, typeLine } = getOracleAndType(card);
-  const hasStation =
-    typeLine.includes('spacecraft') ||
-    typeLine.includes('planet') ||
-    /\bstation\b/i.test(oracle);
-  if (!hasStation) return null;
-  const m = oracle.match(/(\d+)\+\s*[—–|-]/);
-  return m ? Math.max(1, Number.parseInt(m[1], 10) || 8) : 8;
+const stationOf = (card: CardDef) => readStation(getOracleAndType(card).oracle, card.power !== undefined);
+
+/** Whether creatures can charge this card, creature or not. */
+export const hasStation = (card: CardDef): boolean => stationOf(card) !== null;
+
+/** Charge counters that make it a creature; null when it never becomes one (planets, some ships). */
+export const getStationCreatureAt = (card: CardDef): number | null => stationOf(card)?.creatureAt ?? null;
+
+/** The next number worth reaching, for "4/8 cargas"; the last one when all were reached. */
+export function getStationGoal(card: CardDef, charge: number): number {
+  const steps = (stationOf(card)?.levels ?? []).map((l) => l.at);
+  return steps.find((at) => at > charge) ?? steps.at(-1) ?? 0;
 }
 
 export function isRoomCard(card: CardDef): boolean {

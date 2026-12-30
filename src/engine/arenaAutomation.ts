@@ -2473,7 +2473,7 @@ const STACK_LOOKAHEAD = 10;
 export function arenaAiRespondToStack(state: ArenaDuelState): ArenaDuelState {
   const top = state.stack[state.stack.length - 1];
   if (!top || state.winnerTeam || state.pendingScry || state.pendingHandReveal) return state;
-  const countered = arenaCheckAiStackResponses(state);
+  const countered = arenaCheckAiStackResponses(state, arenaPushSpellToStackSmart);
   if (countered !== state) return countered;
   if (state.difficulty < 2 || top.countered || state.stack.length > STACK_LOOKAHEAD) return state;
 

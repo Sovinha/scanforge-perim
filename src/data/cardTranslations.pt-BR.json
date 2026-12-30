@@ -3,7 +3,7 @@
   "description": "Curated PT-BR display-name translations keyed by canonical Scryfall card ID. Never contains effect text or generic fallbacks.",
   "byScryfallId": {
     "bd8fa327-dd41-4737-8f19-2cf5eb1f7cdd": {
-      "name": "Black Lotus (Relíquia de Perim)"
+      "name": "Black Lotus"
     },
     "c9f8b8fb-1cd8-450e-a1fe-892e7a323479": {
       "name": "Thalia, Guardiã de Thraben"
@@ -30,7 +30,7 @@
       "name": "Bando Vendilion"
     },
     "20c4aae1-7665-4df7-bd51-a1d95bf8a17d": {
-      "name": "Regente da Maré Turva"
+      "name": "Regente Marturvo"
     },
     "2520ab23-a068-4462-b261-2754409b4108": {
       "name": "Confidente Sombrio"
@@ -42,25 +42,25 @@
       "name": "Falcão Noturno Vampiro"
     },
     "d67be074-cdd4-41d9-ac89-0a0456c4e4b2": {
-      "name": "Sheoldred do Apocalipse"
+      "name": "Sheoldred, o Apocalipse"
     },
     "6987d609-ba0f-42bf-9b61-bdfb943c03b5": {
-      "name": "Rastejador de Tumba"
+      "name": "Rastejador de Túmulo"
     },
     "d6bfa227-4309-40ed-952c-279595eab17e": {
       "name": "Lança Veloz do Monastério"
     },
     "79c21c1f-eaa4-454d-a1c7-b41466d0a428": {
-      "name": "Espigão de Lava"
+      "name": "Espículo de Lava"
     },
     "183ef738-0559-49ca-85b4-e6836521f203": {
-      "name": "Eidolon da Grande Festa"
+      "name": "Eidolon da Grande Festança"
     },
     "932d0fb9-382d-464a-9427-b91fa2398cdb": {
-      "name": "Encarnação da Fúria"
+      "name": "Fúria"
     },
     "2105a0d9-ea2e-4ffc-be08-424b5617205d": {
-      "name": "Raio em Cadeia"
+      "name": "Relâmpago em Cadeia"
     },
     "492c2f9a-51e7-4e0f-9899-23bf43ea988b": {
       "name": "Aves do Paraíso"
@@ -69,70 +69,70 @@
       "name": "Crescimento Exuberante"
     },
     "e41cf82d-3213-47ce-a015-6e51a8b07e4f": {
-      "name": "Fera em Busca"
+      "name": "Fera das Demandas"
     },
     "276f5cee-a501-4658-bd4d-7a044bf1ccbc": {
-      "name": "Behemoth Cratera-Casco"
+      "name": "Behemoth Craterópode"
     },
     "8c504c23-1e9a-411b-9cfe-4180d0c744f6": {
       "name": "Lodo Necrófago"
     },
     "f43748ea-1d65-4ee8-9c66-221412a284c0": {
-      "name": "Juiz Celeste Azorius"
+      "name": "Árbitro-Mor Agostinho IV"
     },
     "5d6b5054-2224-4f68-9d82-3ed17c5dacc4": {
-      "name": "Decreto do Senado Celeste"
+      "name": "Veto de Dovin"
     },
     "6350b216-4a11-4e33-89ac-ffaf6315ab7d": {
       "name": "Revelação da Esfinge"
     },
     "b8ca900d-767d-4461-aba3-107dd17d8326": {
-      "name": "Cavaleiro do Sindicato Dourado"
+      "name": "Teysa, Herdeira de Orzhov"
     },
     "81cfc3c5-6d69-443e-a506-76b94178979b": {
-      "name": "Anjo do Cofre Orzhov"
+      "name": "Anjo do Pacto de Morte"
     },
     "5f873c0b-e779-4f09-8e9c-94a1765eb5da": {
-      "name": "Lâmina Risada Rakdos"
+      "name": "Rakdos Estridente"
     },
     "a0dab027-a475-481b-b012-b6a76e21e494": {
-      "name": "Comando das Chamas Sombrias"
+      "name": "Comando de Kolaghan"
     },
     "cee0459b-9aac-4d2f-abe4-4d5fedde7eb8": {
-      "name": "Titã das Cinzas Rakdos"
+      "name": "Croxa, Titã da Fome da Morte"
     },
     "1e10e2b4-9639-41ae-8b8e-253224d3d513": {
-      "name": "Espiral de Evolução Simic"
+      "name": "Espiral de Crescimento"
     },
     "52e5d3fe-46bc-4014-9819-5aa7c7e64838": {
-      "name": "Krasis Hidroide Simic"
+      "name": "Krasis Hidroide"
     },
     "b2f23d6f-f2c8-4022-9f46-ba7fda00ef99": {
-      "name": "Leviatã Biomante"
+      "name": "Koma, Serpente Cósmica"
     },
     "e0d8c9f6-cbbd-4694-b100-01cfb81036cc": {
       "name": "Amuleto Boros"
     },
     "bc6ffc1c-575b-4116-83c9-d13b29886c35": {
-      "name": "Vanguarda Solar Boros"
+      "name": "Aurelia, Líder de Guerra"
     },
     "4101e3fe-b0e7-4f0f-b9ac-9b61a4d628b3": {
-      "name": "Hélice de Raios Boros"
+      "name": "Hélice de Raios"
     },
     "7601fbf2-916f-44b2-837a-201fd8304613": {
       "name": "Supervisor de Aço"
     },
     "78a6ec6a-b59d-4c39-a0fa-7e1d2a8a0df3": {
-      "name": "Executor Myr de Perim"
+      "name": "Impositor Myr"
     },
     "5d275f04-cc60-4e3f-95cc-3d02bc916b82": {
-      "name": "Motor Espiral de Vorme"
+      "name": "Máquina a Vorme Espiralado"
     },
     "11e8d2fd-b132-4807-9410-8edeffa519ed": {
-      "name": "Frasco de Éter do Scanner"
+      "name": "Frasco do Éter"
     },
     "4d960186-4559-4af0-bd22-63baa15f8939": {
-      "name": "Cripta de Mana (Relíquia)"
+      "name": "Mana Crypt"
     },
     "c5408607-af8f-48fe-bc40-32828d1976de": {
       "name": "Nicol Bolas, Dragão-deus"
@@ -153,25 +153,25 @@
       "name": "Tezzeret, Mestre da Ponte"
     },
     "c1af9881-e35b-4be2-8716-ea7c6664e22c": {
-      "name": "Domri, Anarca de Bolas"
+      "name": "Domri, Anarquista de Nicol Bolas"
     },
     "bd6ff745-919b-4688-9e9e-ab7835b3b891": {
       "name": "Dovin, Mão do Controle"
     },
     "5e14060f-9167-4e28-a053-77689e066e30": {
-      "name": "Deus-Eterno Kefnet"
+      "name": "Eterno-deus Kefnet"
     },
     "142b0860-8a82-4830-a4ff-2bbfc102437e": {
-      "name": "Deusa-Eterna Bontu"
+      "name": "Eterna-deusa Bontu"
     },
     "9bbfad2d-a3b5-4119-aea4-0793b7a9da88": {
       "name": "Invasão da Horda Medonha"
     },
     "457bc402-4c31-465c-95e1-694f686e257e": {
-      "name": "Açougueiro da Horda Medonha"
+      "name": "Carniceiro da Horda Medonha"
     },
     "c41b9ba2-0006-4d8e-b600-efe81ff5e0cc": {
-      "name": "Duplo de Centelha"
+      "name": "Duplicata de Centelha"
     },
     "09ac862f-0a51-44dd-b86f-9412b8218b13": {
       "name": "Planície"

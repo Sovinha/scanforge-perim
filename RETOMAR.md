@@ -69,7 +69,7 @@ Medida: das 33.443 cartas válidas do Magic, as que funcionam por inteiro subira
 
 ## O que falta
 - A lista completa, com o trecho que falta em cada carta, está em `CARTAS-FALTANDO.md`.
-- Mais jogadas ainda com lacuna: Emrakul (Promised End), Superior Spider-Man, Devourer of Destiny (mão inicial), Life from the Loam (Dragar), Animate Dead, Moraug, Tamiyo (Field Researcher), Conduit of Worlds, iniciativa, Mox Diamond, Cabal Therapy, Unir (Splice), Vínculo de alma (Soulbond), Velocidade, Estação.
+- Mais jogadas ainda com lacuna: Emrakul (Promised End), Superior Spider-Man, Devourer of Destiny (mão inicial), Life from the Loam (Dragar), Animate Dead, Moraug, Tamiyo (Field Researcher), Conduit of Worlds, iniciativa, Mox Diamond, Cabal Therapy, Unir (Splice), Vínculo de alma (Soulbond), Velocidade.
 - Pithing Needle e Disruptor Flute: a lista de nomes traz só cartas à vista (campo, cemitério, exílio e comandantes).
 - Replicar com custo que não é mana (Reiterating Bolt, Exterminate!, Psionic Ritual) e em permanentes (Hatchery Sliver, Changing Loyalty).
 - O computador ainda não usa custo alternativo, Planejar nem Iminente; e, se não pode pagar a Salvaguarda, não tenta outro alvo.

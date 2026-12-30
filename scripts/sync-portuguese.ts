@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { NEW_TYPES } from './portugueseGlossary';
+import { polishPortuguese } from './portuguesePolish';
 import { PortugueseMemory, noReminder, type Pair } from './portugueseMemory';
 
 interface Face {
@@ -110,7 +111,7 @@ function translate(shard: number): Record<string, PortugueseEntry> {
       auto = true;
       return memory.text(f.oracle_text!, f.name, name).map((l, k) => l ?? lines[k]).join('\n');
     });
-    out[card.name] = auto ? [names.join(' // '), texts.join('\n//\n'), 1] : [names.join(' // '), texts.join('\n//\n')];
+    out[card.name] = auto ? [names.join(' // '), polishPortuguese(card.name, texts.join('\n//\n')), 1] : [names.join(' // '), texts.join('\n//\n')];
   }
   return out;
 }

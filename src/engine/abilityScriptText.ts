@@ -166,6 +166,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de oponentes';
     case 'DEVOTION':
       return 'a sua devoção';
+    case 'DEVOURED':
+      return 'o número de criaturas que ela devorou';
     case 'COLORS_SPENT':
       return 'o número de cores de mana gastas para conjurá-la';
     case 'MANA_SPENT':
@@ -838,6 +840,10 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Terreno extra', 'você pode baixar mais um terreno neste turno'];
     case 'FOG':
       return ['Prevenir combate', 'previne todo o dano de combate neste turno'];
+    case 'DEVOUR':
+      return ['Devorar', 'ao entrar, você pode sacrificar criaturas para entrar com marcadores +1/+1'];
+    case 'AS_UNBLOCKED':
+      return ['Ignorar bloqueio', 'pode causar o dano de combate como se não tivesse sido bloqueada'];
     case 'ENTER_COPY':
       return ['Entrar como cópia', 'entra como cópia de uma permanente do campo'];
     case 'BECOME_COPY':

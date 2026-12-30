@@ -1438,7 +1438,8 @@ function runOfficialMtgRulesTests() {
         imageArtCrop: '',
         setCode: 'EOE',
         collectorNumber: '10',
-        oracleText: 'Station\n3+ | Flying',
+        oracleText:
+          "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 3+.)\n3+ | Flying",
         typeLine: 'Artifact — Spacecraft',
       },
     ],
@@ -2830,7 +2831,7 @@ function runOfficialMtgRulesTests() {
   };
   cryptState = arenaPassTurn(cryptState);
   assert.ok(
-    cryptState.log.some((l) => l.includes('Cripta de Mana') && l.includes('cara ou coroa')),
+    cryptState.log.some((l) => l.includes('Mana Crypt') && l.includes('cara ou coroa')),
     'Cripta de Mana deve disparar jogada de moeda na manutenção'
   );
   assert.ok(

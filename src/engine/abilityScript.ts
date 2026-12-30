@@ -140,6 +140,8 @@ export type AmountKind =
   | 'DOMAIN'
   /** What was paid for this permanent: different colors, and mana in all. */
   | 'COLORS_SPENT'
+  /** What this permanent ate as it entered (Devour). */
+  | 'DEVOURED'
   | 'MANA_SPENT'
   /** Mana spent on the spell the trigger is about. */
   | 'SPELL_MANA'
@@ -315,6 +317,10 @@ export type ScriptOp =
   | { op: 'BECOME_COPY'; who: ScriptRef; of: ScriptRef | { yard: CardFilter }; as: CopyChanges }
   /** "You may have ~ enter as a copy of ...": see `entersAsCopy` in cardScripts.ts. */
   | { op: 'ENTER_COPY'; filter: PermFilter; as: CopyChanges }
+  /** Devour, before the permanent counts as entered. `eaten`: what was chosen so far. */
+  | { op: 'DEVOUR'; filter: PermFilter; times: number | 'EACH'; eaten: string[] }
+  /** Its controller decides whether this blocked creature hits what it attacked instead of the blockers. */
+  | { op: 'AS_UNBLOCKED' }
   | { op: 'COUNTERS'; amount: ScriptAmount; counter: ScriptCounter; on: ScriptRef }
   | { op: 'REMOVE_COUNTERS'; amount: ScriptAmount | 'ALL'; counter: ScriptCounter; on: ScriptRef }
   | { op: 'DOUBLE_COUNTERS'; /** Of every kind. */ all?: boolean; on: ScriptRef }
@@ -875,6 +881,7 @@ function parseCount(raw: string, ctx: Context): ScriptAmount | null {
   if (/^other attacking creatures? that shares a creature type with it$/i.test(text)) return { of: 'ATTACKING_KIN', times: 1, ref: ctx.last ?? { ref: 'SELF' } };
   if (/^basic land types? among lands you control$/i.test(text)) return { of: 'DOMAIN', times: 1 };
   if (/^colors? of mana spent to cast (?:it|~|this spell)$/i.test(text)) return { of: 'COLORS_SPENT', times: 1 };
+  if (/^creatures? (?:it|~) devoured$/i.test(text)) return { of: 'DEVOURED', times: 1 };
   if (/^colors? among permanents you control$/i.test(text)) return { of: 'COLORS', times: 1 };
   if (/^other spells? cast this turn$/i.test(text)) return { of: 'TABLE_SPELLS', times: 1, plus: -1 };
   if (/^creatures? blocking (?:it|~)(?: beyond the first)?$/i.test(text)) return { of: 'BLOCKERS', times: 1, ref: { ref: 'SELF' }, ...(/beyond/i.test(text) ? { beyond: 1 } : {}) };
@@ -1428,6 +1435,12 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     return ops?.[0].op === 'COUNTER_SPELL' ? [{ ...ops[0], to: 'HAND', bounce: true }] : undo();
   }
   if (/^the ring tempts you$/i.test(text)) return [{ op: 'TEMPT' }];
+  const mineToo = text.match(/^(.+? deals? \d+ damage) to you and each (creature you control)$/i);
+  if (mineToo) {
+    const [me, them] = [parseSimple(`${mineToo[1]} to you`, ctx), parseSimple(`${mineToo[1]} to each ${mineToo[2]}`, ctx)];
+    return me && them ? [...me, ...them] : undo();
+  }
+  if (/^~ may hit past its blockers$/i.test(text)) return [{ op: 'AS_UNBLOCKED' }];
   const die = text.match(/^(?:you )?roll a d(\d+)$/i);
   if (die) return [{ op: 'ROLL', sides: Number(die[1]) }];
   const safe = text.match(/^(until your next turn, )?(?:you gain protection from everything|your life total can't change(?: and you gain protection from everything)?)( until your next turn| until end of turn)?$/i);
@@ -2308,6 +2321,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     return { is: 'COMPARE', amount: { of: 'OPPONENT_HAND', times: 1 }, ...(/more/i.test(m[2] ?? '') ? { min: n } : m[2] ? { max: n } : { min: n, max: n }) };
   }
   if (/^~ is attacking$/i.test(text)) return { is: 'SOURCE_ATTACKING' };
+  if (/^(?:~|it) devoured a creature$/i.test(text)) return { is: 'COMPARE', amount: { of: 'DEVOURED', times: 1 }, min: 1 };
   if (/^~ is on the battlefield$/i.test(text)) return { is: 'SOURCE_HERE' };
   if (/^you're the monarch$/i.test(text)) return { is: 'MONARCH' };
   if (/^no spells were cast last turn$/i.test(text)) return { is: 'NO_SPELLS_LAST_TURN' };
@@ -3516,11 +3530,15 @@ export const setOwnTextReader = (reader: typeof readsOwnText): void => {
   readsOwnText = reader;
 };
 
+/** "Create a token. It has flying and "..." When it leaves the battlefield, ...": all of it belongs to the token. */
+const TOKEN_AFTERWARDS = /( creature token)\. It has ([\w ,]+? and )?["“]([^"“”]+)["”] When it leaves the battlefield, it ([^"“”]+\.)/i;
+
 export function parseAbilityScript(raw: string, opts: ReadOptions = {}): AbilityScript | null {
   // Taking a reminder out may leave a gap before the punctuation.
   const text = raw
     .trim()
     .replace(/ ([.,])/g, '$1')
+    .replace(TOKEN_AFTERWARDS, '$1 with $2"$3\nWhen this token leaves the battlefield, it $4"')
     .replace(/\b(search your library for up to x [^.,]+), where x is ([^.]+?), (put [^.]+)/i, '$1, $3, where x is $2')
     .replace(/\bdraw half x cards, rounded (up|down)/gi, 'draw cards equal to half X, rounded $1')
     .replace(/\bcreate ([A-Z][\w' -]+), a legendary (\d+\/\d+ [^.]*?creature token)/g, 'create a legendary $2 named $1')

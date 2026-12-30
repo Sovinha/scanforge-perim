@@ -22,7 +22,7 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
-**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Ordem: Tarefa 1, 2B, 0, 4 e 2.
+**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Tarefas 0, 1 e 2B feitas. Falta: 4 e 2.
 
 ## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.
@@ -37,46 +37,23 @@ Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo le
 - Se cada edição ainda enche o booster. Se faltar carta, dizer quais edições antes de afrouxar a regra.
 - Rodar `npx tsx scripts/sync-album-totals.ts`: `albumTotals.json` ainda conta pela regra antiga, então o total do álbum está maior do que o que dá para obter.
 
-## Tarefa 1: corrigir Station (achado num duelo real)
-O K't'inga-Class Battle Cruiser (`4+ | Flying`) tinha 4 cargas e foi bloqueado por fichas sem voar nem alcance. Dois defeitos confirmados:
-
-1. **O que a carta ganha em cada nível não funciona.** A linha `N+ | ...` não é aplicada: com 4 cargas, `arenaHasKeyword(nave, 'flying')` responde falso. Vale para palavras-chave e para habilidades. Cada nível só deve valer com cargas suficientes.
-2. **Vira criatura na hora errada em 17 de 60 cartas.** `getStationThreshold` (`src/engine/mtgAdvancedMechanics.ts`) pega o primeiro `N+ |` do texto, e `isPermanentCurrentlyCreature` (`src/engine/arenaDuel.ts`) usa esse número. O certo é o número de "It's an artifact creature at N+"; sem essa frase, a carta nunca vira criatura, mas ainda pode ser carregada.
-
-Cedo demais (motor → oficial): Lumen-Class Frigate 2 → 12; Inspirit, Flagship Vessel 1 → 8; D-7 Battle Cruiser 3 → 8; Exploration Broodship 3 → 8 (está num dos decks); Hearthhull, the Worldseed 2 → 8; Entropic Battlecruiser 1 → 8; Synthesizer Labship 2 → 9; Dawnsire, Sunstar Dreadnought 10 → 20; Uthros Research Craft 3 → 12.
-
-Nunca deveriam virar criatura: The Eternity Elevator, Deep Space 9, Transwarp Hub, Kavaron, Susur Secundi, Adagia, Evendo, Uthros, Titanic Godcore.
-
-Cuidados:
-- `getStationThreshold` também decide se a carta pode ser carregada e aparece no registro ("4/4 cargas"). Separar "tem Station" de "vira criatura com N".
-- O teste atual (`officialMtgRules.test.ts`, carta `sf_test-station`) usa `Station\n3+ | Flying`, sem a frase "creature at". Trocar por texto oficial completo.
-- 7 das 60 cartas não mostram aviso de incompletas: The Eternity Elevator, Transwarp Hub, Kavaron, Susur Secundi, Adagia, Evendo e Uthros, Titanic Godcore. Conferir se a habilidade delas pode ser usada **sem** as cargas; isso ainda não foi testado.
-
-Pronto quando houver testes com cartas reais para: voar só a partir do nível, ficha sem voar nem alcance não bloqueia, carta com dois níveis vira criatura no número certo, e planeta nunca vira criatura.
+## Tarefa 1: Station (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
+`src/engine/stationText.ts` separa o texto por nível; cada nível só vale com as cargas dele. A nave vira criatura no número da frase "artifact creature at N+"; sem a frase impressa, vale o último nível de quem tem poder e resistência. Planetas nunca viram criatura. Teste: `station.test.ts`.
+- As habilidades de nível que ficavam caladas (Transwarp Hub, planetas, Eternity Elevator) funcionam e só aparecem com as cargas.
+- Falta: o computador ainda não usa Estacionar.
 
 ## Tarefa 2: ajustes pequenos do mesmo duelo
 - O registro usa "Trigger CAST" também para entrar em campo e atacar. Mostrar o tipo certo.
 - Texto em português do K't'inga: "uma ou Klingons alvo e/ou Guerreiros que você controla ganham voar" deveria ser "um ou dois Klingons e/ou Guerreiros alvo que você controla ganham voar". Corrigir a frase geral ("one or two target ..."), não só a carta.
 - Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: perguntar ao dono antes de mudar.
 
-## Tarefa 2B: falhas do segundo duelo (contra Kangee, 30/12/2026)
-Conferido no código do commit 150ed9e: nenhuma destas está resolvida. Fazer logo depois da Tarefa 1, na ordem abaixo.
-
-1. **Dano como se não tivesse sido bloqueada** (Tornado Elemental e mais 15 cartas): "You may have this creature assign its combat damage as though it weren't blocked." No duelo, uma ficha 1/1 segurou os 8 de dano. O dano sai em `resolveCombatDamage` (`src/engine/arenaDuel.ts`).
-   - É escolha do controlador: todo o dano no jogador ou planeswalker atacado, ou o normal nos bloqueadores. Os bloqueadores causam o dano deles do mesmo jeito.
-   - Não é atropelar: vai o dano inteiro.
-   - As 16: Tornado Elemental, Thorn Elemental, Rhox, Lone Wolf, Wolf Pack, Pride of Lions, Deathcoil Wurm, Spinebiter, Indomitable Might, Siege Behemoth, Ruxa, Proud Wildbonder, Imaryll, Wolverine (Claws Out), Garruk (Savage Herald), Invasion of Ikoria. Nem todas têm a frase igual: ler o texto de cada uma.
-2. **Devorar (Devour)**, 27 cartas. Mycoloth entrou com o jogador tendo uma ficha de Cão e o jogo não ofereceu o sacrifício; sem marcadores, ele nunca cria Saprófitas. Ao entrar, escolher quantas criaturas sacrificar; entra já com N marcadores +1/+1 por criatura. O computador também precisa decidir.
-3. **Splintering Wind**: a habilidade `{2}{G}` inteira não é lida e o botão não aparece. Precisa de: 1 de dano na criatura alvo; ficha verde 1/1 Splinter com voar e "Cumulative upkeep {G}"; e, quando a ficha sai do campo, 1 de dano em você e em cada criatura que você controla. A manutenção cumulativa já é lida em `cardScripts.ts` para cartas; falta a ficha receber essa habilidade e o gatilho de saída.
-4. **Dovin's Veto com custo e nome errados** (`supreme-decree-azorius`). O registro mostra o rival gerando {W}{W}{W}{W}{U} (5) para conjurá-la. O oficial é {W}{U}; `cards.expanded.json` diz {1}{W}{U} e `cardCanonical` diz {W}{U}. A causa dos 5 ainda não foi investigada: ver se o computador vira terrenos demais ao responder na pilha, pois isso pode afetar outras cartas. O nome "Decreto do Senado Celeste" não é o oficial; usar o nome oficial em português e procurar outras cartas de `cards.expanded.json` com nome ou custo diferente do canônico.
-5. **Texto**:
-   - Ficha com parênteses vazios: "Ficha Phyrexian Golem 3/3 ()". `localizeTokenKeywords` tira "artifact", mas quem escreve o registro olha a lista antes do filtro.
-   - Splintering Wind em português: "Verde 1/1 Splinter ficha de criatura" deveria ser "Crie uma ficha de criatura verde 1/1 do tipo ...".
-   - Mighty Emergence: falta "nela" no fim ("pode colocar dois marcadores +1/+1 nela").
-   - Tipos sem traduzir nas fichas: "Ally branca", "Soldier branca".
-   - No registro, a morte aparece antes do dano que a causou (Anjo de Serra e Elemental do Tornado).
-
-Cada item precisa de teste com a carta real. Os itens 1 a 3 estão prontos quando o aviso "Ainda não funciona por completo" sumir **e** o efeito acontecer na partida.
+## Tarefa 2B: falhas do duelo contra Kangee (FEITA em 30/12/2026, mesma branch)
+Teste: `duelReports.test.ts`.
+1. **Dano como se não tivesse sido bloqueada**: a pergunta aparece quando a criatura é bloqueada, antes do dano. Fora: Ruxa (criaturas "sem habilidades"), Outmaneuver, Predatory Focus e Gurzigost.
+2. **Devorar**: escolha ao entrar, antes dos gatilhos; também artefatos, terrenos e Comidas. Fora: a ficha do Dragon Broodmother e contar Goblins devorados (Voracious Dragon).
+3. **Splintering Wind**: botão, ficha com manutenção cumulativa e dano quando ela sai.
+4. **Dovin's Veto**: o custo cobrado era o certo. O computador virava as Planícies uma a uma até chegar à Ilha, e isso valia para toda anulação dele. Agora paga só o que precisa. 31 nomes de cartas antigas passaram ao nome da base em português (sem impressão em português, fica o nome da base, às vezes em inglês) e 14 custos do arquivo foram igualados ao oficial.
+5. **Texto**: parênteses vazios, dano antes da morte no registro, fichas em português (`scripts/portuguesePolish.ts`, usado também na próxima sincronização).
 
 ## Tarefa 3: aviso de combo infinito (ADIADA: não fazer agora)
 Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `comboWatch.ts`, `ComboAlert.tsx` e o teste `creatureWalkers.test.ts`. Juntar dá conflito em 6 arquivos: `scripts/fuzz-duels.ts` e, em `src/engine`, `abilityScript.ts`, `arenaDuel.ts`, `cardScripts.ts`, `scriptRunner.ts` e `staticText.ts`. A correção do ataque de planeswalkers já existe aqui por outro caminho: manter a daqui e trazer o combo. Usar os testes de lá para ver se falta mais alguma coisa.

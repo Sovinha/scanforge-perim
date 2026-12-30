@@ -172,12 +172,12 @@
   },
   {
     "id": "murktide-regent-perim",
-    "name": "Regente da Maré Turva",
+    "name": "Regente Marturvo",
     "colors": [
       "U"
     ],
-    "manaCost": "{4}{U}{U}",
-    "cmc": 6,
+    "manaCost": "{5}{U}{U}",
+    "cmc": 7,
     "type": "CREATURE",
     "power": 6,
     "toughness": 6,
@@ -252,7 +252,7 @@
   },
   {
     "id": "sheoldred-apocalypse",
-    "name": "Sheoldred do Apocalipse",
+    "name": "Sheoldred, o Apocalipse",
     "colors": [
       "B"
     ],
@@ -272,7 +272,7 @@
   },
   {
     "id": "gravecrawler-ghoul",
-    "name": "Rastejador de Tumba",
+    "name": "Rastejador de Túmulo",
     "colors": [
       "B"
     ],
@@ -313,7 +313,7 @@
   },
   {
     "id": "lava-spike",
-    "name": "Espigão de Lava",
+    "name": "Espículo de Lava",
     "colors": [
       "R"
     ],
@@ -331,7 +331,7 @@
   },
   {
     "id": "eidolon-great-revel",
-    "name": "Eidolon da Grande Festa",
+    "name": "Eidolon da Grande Festança",
     "colors": [
       "R"
     ],
@@ -351,7 +351,7 @@
   },
   {
     "id": "fury-incarnation",
-    "name": "Encarnação da Fúria",
+    "name": "Fúria",
     "colors": [
       "R"
     ],
@@ -372,7 +372,7 @@
   },
   {
     "id": "chain-lightning",
-    "name": "Raio em Cadeia",
+    "name": "Relâmpago em Cadeia",
     "colors": [
       "R"
     ],
@@ -429,7 +429,7 @@
   },
   {
     "id": "questing-beast-perim",
-    "name": "Fera em Busca",
+    "name": "Fera das Demandas",
     "colors": [
       "G"
     ],
@@ -451,12 +451,12 @@
   },
   {
     "id": "craterhoof-behemoth",
-    "name": "Behemoth Cratera-Casco",
+    "name": "Behemoth Craterópode",
     "colors": [
       "G"
     ],
-    "manaCost": "{5}{G}{G}",
-    "cmc": 7,
+    "manaCost": "{5}{G}{G}{G}",
+    "cmc": 8,
     "type": "CREATURE",
     "power": 7,
     "toughness": 7,
@@ -490,13 +490,13 @@
   },
   {
     "id": "azorius-sky-judge",
-    "name": "Juiz Celeste Azorius",
+    "name": "Árbitro-Mor Agostinho IV",
     "colors": [
       "W",
       "U"
     ],
-    "manaCost": "{1}{W}{U}",
-    "cmc": 3,
+    "manaCost": "{2}{W}{U}",
+    "cmc": 4,
     "type": "CREATURE",
     "power": 3,
     "toughness": 3,
@@ -512,13 +512,13 @@
   },
   {
     "id": "supreme-decree-azorius",
-    "name": "Decreto do Senado Celeste",
+    "name": "Veto de Dovin",
     "colors": [
       "W",
       "U"
     ],
-    "manaCost": "{1}{W}{U}",
-    "cmc": 3,
+    "manaCost": "{W}{U}",
+    "cmc": 2,
     "type": "INSTANT",
     "keywords": [
       "Counter",
@@ -537,8 +537,8 @@
       "W",
       "U"
     ],
-    "manaCost": "{2}{W}{U}",
-    "cmc": 4,
+    "manaCost": "{X}{W}{U}{U}",
+    "cmc": 3,
     "type": "INSTANT",
     "keywords": [
       "Draw",
@@ -552,7 +552,7 @@
   },
   {
     "id": "orzhov-pontiff-knight",
-    "name": "Cavaleiro do Sindicato Dourado",
+    "name": "Teysa, Herdeira de Orzhov",
     "colors": [
       "W",
       "B"
@@ -593,13 +593,13 @@
   },
   {
     "id": "orzhov-vault-angel",
-    "name": "Anjo do Cofre Orzhov",
+    "name": "Anjo do Pacto de Morte",
     "colors": [
       "W",
       "B"
     ],
-    "manaCost": "{3}{W}{B}",
-    "cmc": 5,
+    "manaCost": "{3}{W}{B}{B}",
+    "cmc": 6,
     "type": "CREATURE",
     "power": 4,
     "toughness": 5,
@@ -615,13 +615,13 @@
   },
   {
     "id": "rakdos-cackler-blade",
-    "name": "Lâmina Risada Rakdos",
+    "name": "Rakdos Estridente",
     "colors": [
       "B",
       "R"
     ],
-    "manaCost": "{B}{R}",
-    "cmc": 2,
+    "manaCost": "{B/R}",
+    "cmc": 1,
     "type": "CREATURE",
     "power": 3,
     "toughness": 2,
@@ -637,7 +637,7 @@
   },
   {
     "id": "kolaghan-command-echo",
-    "name": "Comando das Chamas Sombrias",
+    "name": "Comando de Kolaghan",
     "colors": [
       "B",
       "R"
@@ -657,13 +657,13 @@
   },
   {
     "id": "kroxa-flame-titan",
-    "name": "Titã das Cinzas Rakdos",
+    "name": "Croxa, Titã da Fome da Morte",
     "colors": [
       "B",
       "R"
     ],
-    "manaCost": "{2}{B}{R}",
-    "cmc": 4,
+    "manaCost": "{B}{R}",
+    "cmc": 2,
     "type": "CREATURE",
     "power": 5,
     "toughness": 4,
@@ -679,7 +679,7 @@
   },
   {
     "id": "simic-growth-spiral",
-    "name": "Espiral de Evolução Simic",
+    "name": "Espiral de Crescimento",
     "colors": [
       "G",
       "U"
@@ -699,13 +699,13 @@
   },
   {
     "id": "simic-hydroid-krasis",
-    "name": "Krasis Hidroide Simic",
+    "name": "Krasis Hidroide",
     "colors": [
       "G",
       "U"
     ],
-    "manaCost": "{2}{G}{U}",
-    "cmc": 4,
+    "manaCost": "{X}{G}{U}",
+    "cmc": 2,
     "type": "CREATURE",
     "power": 4,
     "toughness": 4,
@@ -721,13 +721,13 @@
   },
   {
     "id": "simic-bio-leviathan",
-    "name": "Leviatã Biomante",
+    "name": "Koma, Serpente Cósmica",
     "colors": [
       "G",
       "U"
     ],
-    "manaCost": "{3}{G}{U}",
-    "cmc": 5,
+    "manaCost": "{3}{G}{G}{U}{U}",
+    "cmc": 7,
     "type": "CREATURE",
     "power": 5,
     "toughness": 6,
@@ -763,13 +763,13 @@
   },
   {
     "id": "boros-aurelia-vanguard",
-    "name": "Vanguarda Solar Boros",
+    "name": "Aurelia, Líder de Guerra",
     "colors": [
       "R",
       "W"
     ],
-    "manaCost": "{2}{R}{W}",
-    "cmc": 4,
+    "manaCost": "{2}{R}{R}{W}{W}",
+    "cmc": 6,
     "type": "CREATURE",
     "power": 4,
     "toughness": 4,
@@ -786,7 +786,7 @@
   },
   {
     "id": "boros-lightning-helix",
-    "name": "Hélice de Raios Boros",
+    "name": "Hélice de Raios",
     "colors": [
       "R",
       "W"
@@ -826,12 +826,12 @@
   },
   {
     "id": "myr-enforcer-perim",
-    "name": "Executor Myr de Perim",
+    "name": "Impositor Myr",
     "colors": [
       "C"
     ],
-    "manaCost": "{4}",
-    "cmc": 4,
+    "manaCost": "{7}",
+    "cmc": 7,
     "type": "CREATURE",
     "power": 4,
     "toughness": 4,
@@ -847,7 +847,7 @@
   },
   {
     "id": "wurmcoil-engine-perim",
-    "name": "Motor Espiral de Vorme",
+    "name": "Máquina a Vorme Espiralado",
     "colors": [
       "C"
     ],
@@ -869,7 +869,7 @@
   },
   {
     "id": "aether-vial-scanner",
-    "name": "Frasco de Éter do Scanner",
+    "name": "Frasco do Éter",
     "colors": [
       "C"
     ],
@@ -888,7 +888,7 @@
   },
   {
     "id": "mana-crypt-relic",
-    "name": "Cripta de Mana (Relíquia)",
+    "name": "Mana Crypt",
     "colors": [
       "C"
     ],
@@ -1351,7 +1351,7 @@
   },
   {
     "id": "domri-anarch-of-bolas",
-    "name": "Domri, Anarca de Bolas",
+    "name": "Domri, Anarquista de Nicol Bolas",
     "colors": [
       "R",
       "G"
@@ -1378,8 +1378,8 @@
       "W",
       "U"
     ],
-    "manaCost": "{2}{W}{U}",
-    "cmc": 4,
+    "manaCost": "{2}{W/U}",
+    "cmc": 3,
     "type": "CREATURE",
     "power": 2,
     "toughness": 4,
@@ -1395,7 +1395,7 @@
   },
   {
     "id": "god-eternal-kefnet",
-    "name": "Deus-Eterno Kefnet",
+    "name": "Eterno-deus Kefnet",
     "colors": [
       "U"
     ],
@@ -1415,7 +1415,7 @@
   },
   {
     "id": "god-eternal-bontu",
-    "name": "Deusa-Eterna Bontu",
+    "name": "Eterna-deusa Bontu",
     "colors": [
       "B"
     ],
@@ -1453,7 +1453,7 @@
   },
   {
     "id": "dreadhorde-butcher",
-    "name": "Açougueiro da Horda Medonha",
+    "name": "Carniceiro da Horda Medonha",
     "colors": [
       "B",
       "R"
@@ -1474,7 +1474,7 @@
   },
   {
     "id": "spark-double",
-    "name": "Duplo de Centelha",
+    "name": "Duplicata de Centelha",
     "colors": [
       "U"
     ],
@@ -1546,8 +1546,8 @@
     "colors": [
       "B"
     ],
-    "manaCost": "{1}{B}",
-    "cmc": 2,
+    "manaCost": "{B}",
+    "cmc": 1,
     "type": "SORCERY",
     "keywords": [],
     "rulesId": "DESTROY_TARGET_CREATURE",

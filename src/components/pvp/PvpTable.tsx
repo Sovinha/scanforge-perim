@@ -72,7 +72,7 @@ import {
 import { yardLands } from '@/engine/tableRules';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { extractCardId } from '@/engine/duelTypes';
-import { getActivatableTokenSpec, getStationThreshold, getTransformActivationCost, isRoomCard, parseRoomUnlockCost } from '@/engine/mtgAdvancedMechanics';
+import { getActivatableTokenSpec, getTransformActivationCost, hasStation, isRoomCard, parseRoomUnlockCost } from '@/engine/mtgAdvancedMechanics';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { handCastBlock, type PvpRoomView } from '@/engine/pvpPlay';
 import { playSfx } from '@/engine/sfx';
@@ -335,7 +335,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       const affords = (cost: string) => arenaCanAffordWithAutoTap(state, 'PLAYER', makeCostStub(`pvp_${card.id}`, cost));
       const turn = perm.isTransformed ? null : getTransformActivationCost(card);
       if (turn && affords(turn)) simple('transform', 'Transformar', 'transform', turn);
-      if (getStationThreshold(card) !== null && me.battlefield.some((p) => p.instanceId !== permId && !p.tapped && isPermanentCurrentlyCreature(state, p))) {
+      if (hasStation(card) && me.battlefield.some((p) => p.instanceId !== permId && !p.tapped && isPermanentCurrentlyCreature(state, p))) {
         simple('station', 'Estacionar', 'station', undefined, 'Vira uma criatura sua para carregar esta nave.');
       }
       const door = isRoomCard(card) && !perm.isRoomUnlocked ? parseRoomUnlockCost(card) : null;

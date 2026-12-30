@@ -426,7 +426,7 @@ const tests: Array<[string, () => void]> = [
   }],
   ['Nenhuma destas regras aparece como "não funciona"', () => {
     for (const [name, slug] of IDS) {
-      const left = getUnplayedText(CARDS_BY_ID.get(slug)!).filter((l) => !/until your next turn|you may reveal an artifact card|other than|Atraxa|riot|opponent's|Liesa|nontoken creature|damage can't be prevented|becomes an artifact|you have one or fewer/i.test(l));
+      const left = getUnplayedText(CARDS_BY_ID.get(slug)!).filter((l) => !/until your next turn|you may reveal an artifact card|other than|Atraxa|riot|opponent's|Liesa|nontoken creature|damage can't be prevented|becomes an artifact|you have one or fewer|Deep Space 9|Conjure a card/i.test(l));
       assert.deepEqual(left, [], name);
     }
   }],

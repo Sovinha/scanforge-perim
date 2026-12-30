@@ -97,6 +97,7 @@ import {
   arenaActivateLoyalty,
   arenaActivateToken,
   arenaActivateTowerModifier,
+  arenaAsksBeforeDamage,
   arenaAssignBlockers,
   arenaAutoTapAll,
   hasFlashSpeedForSeat,
@@ -210,7 +211,7 @@ import {
 } from '@/engine/oracleEffects';
 import {
   getActivatableTokenSpec,
-  getStationThreshold,
+  hasStation,
   getTransformActivationCost,
   isRoomCard,
   parseRoomUnlockCost,
@@ -1652,7 +1653,8 @@ export function DuelBoard() {
       state,
       arenaChooseSmartBlockers(state, state.combat.defenderSeatId)
     );
-    return autoPrefs.resolveAll && !autoPrefs.holdPriority
+    // A question that has to be answered before the damage waits for the stack like any other.
+    return autoPrefs.resolveAll && !autoPrefs.holdPriority && !arenaAsksBeforeDamage(blocked, 'PLAYER')
       ? arenaSmartAutoStep(arenaResolveCombat(blocked), autoPrefs)
       : blocked;
   };
@@ -2915,7 +2917,7 @@ export function DuelBoard() {
         !isEnemy &&
         isHumanSeat &&
         isPlayerMain &&
-        getStationThreshold(card) !== null &&
+        hasStation(card) &&
         seat.battlefield.some(
           (p) =>
             p.instanceId !== perm.instanceId &&

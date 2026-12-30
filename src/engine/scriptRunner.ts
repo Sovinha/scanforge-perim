@@ -39,6 +39,7 @@ import type { CardDef, ManaColor } from './types';
 import {
   abilityTurnKey,
   hurtPlayer,
+  AS_UNBLOCKED,
   addCounterToPermanent,
   applyAllCastTriggers,
   applyEtbTriggers,
@@ -660,6 +661,8 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
           const cost = p.isToken ? '' : (getArenaPermanentCardDef(p)?.manaCost ?? '');
           return sum + (cost.match(/\{[^}]+\}/g) ?? []).filter((s) => value.colors?.some((c) => s.includes(c))).length;
         }, 0);
+      case 'DEVOURED':
+        return findPerm(state, run.permId)?.perm.devoured ?? run.source?.perm.devoured ?? 0;
       case 'COLORS_SPENT':
         return new Set((run.mana ?? run.source?.perm.cast?.mana ?? []).filter((c) => c !== 'C')).size;
       case 'MANA_SPENT':
@@ -1514,6 +1517,58 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       say(`${list(who)} virou cópia de ${cardOf(modelId)?.name}${op.as.until ? ' até o fim do turno' : ''}.`);
       return { state: enforceLegendRuleSba(next, seatId) };
+    }
+    case 'AS_UNBLOCKED': {
+      const self = findPerm(next, run.permId);
+      const rivals = next.combat.blockers.filter((b) => b.attackerId === run.permId).flatMap((b) => findPerm(next, b.blockerId)?.perm ?? []);
+      if (!self || rivals.length === 0) return { state: next };
+      if (run.answer === undefined && canAsk(next, seatId)) {
+        return { state: next, ask: { title: `Onde ${nameOf(self.perm)} causa o dano?`, options: [{ label: 'Em quem ela atacou, como se não tivesse sido bloqueada' }, { label: 'Nas criaturas que a bloquearam' }] } };
+      }
+      const { power } = arenaGetEffectiveStats(next, self.perm);
+      const { defenderSeatId } = next.combat;
+      const lethal = defenderSeatId !== null && next.seats[defenderSeatId].life <= power;
+      // Killing something good is worth more than the damage, unless the damage wins.
+      const prize = rivals.some((p) => !p.isToken && arenaGetEffectiveStats(next, p).power >= 4 && arenaGetEffectiveStats(next, p).toughness <= power);
+      const through = run.answer !== undefined ? run.answer === 0 : lethal || !prize;
+      edit(self.sid, run.permId, (p) => ({ ...p, tempKeywords: [...(p.tempKeywords ?? []).filter((k) => k !== AS_UNBLOCKED), ...(through ? [AS_UNBLOCKED] : [])] }));
+      if (through) say('vai causar o dano como se não tivesse sido bloqueada.');
+      return { state: next };
+    }
+    case 'DEVOUR': {
+      const self = findPerm(next, run.permId);
+      if (!self) return { state: next };
+      const pool = next.seats[self.sid].battlefield
+        .filter((p) => p.instanceId !== run.permId && !op.eaten.includes(p.instanceId) && matchesPermFilter(next, self.sid, p, op.filter, run.permId))
+        .sort((a, b) => permanentValue(next, a) - permanentValue(next, b));
+      let eaten = op.eaten;
+      if (run.answer !== undefined && pool[run.answer]) return { state: next, more: [{ ...op, eaten: [...eaten, pool[run.answer].instanceId] }] };
+      if (run.answer === undefined && pool.length > 0 && canAsk(next, seatId)) {
+        const each = op.times === 'EACH' ? 'um marcador +1/+1 por criatura devorada, para cada uma' : `${op.times} marcador(es) +1/+1 cada`;
+        return {
+          state: next,
+          ask: { title: `Devorar: sacrificar o quê? (${each}${eaten.length > 0 ? `; já escolhidas: ${eaten.length}` : ''})`, options: [...pool.map((p) => ({ label: optionName(next, p), cardId: extractCardId(p.cardId) })), { label: eaten.length > 0 ? 'Pronto' : 'Não devorar nada' }] },
+        };
+      }
+      // The computer eats what is smaller than the counters it gives; nobody eats for a player who can't answer.
+      if (run.answer === undefined && !asksSeat(next, seatId)) {
+        const gain = op.times === 'EACH' ? 2 : op.times;
+        eaten = pool
+          .filter((p) => {
+            const { power, toughness } = arenaGetEffectiveStats(next, p);
+            return isPermanentCurrentlyCreature(next, p) && !p.isCommander && power + toughness < 2 * gain;
+          })
+          .map((p) => p.instanceId);
+      }
+      const n = eaten.length * (op.times === 'EACH' ? eaten.length : op.times);
+      edit(self.sid, run.permId, (p) => ({ ...p, devoured: eaten.length }));
+      if (n > 0) {
+        next = addCounterToPermanent(next, self.sid, run.permId, { plusOne: n });
+        say(`devorou ${eaten.length} e entrou com ${n} marcador(es) +1/+1.`);
+      }
+      for (const id of eaten) next = killArenaCreature(next, self.sid, id, 'sacrifício', false, true, true);
+      const grown = findPerm(next, run.permId);
+      return { state: grown ? applyEtbTriggers(next, grown.sid, grown.perm, card) : next };
     }
     case 'ENTER_COPY': {
       const self = findPerm(next, run.permId);
@@ -2518,6 +2573,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const struck = (sid: SeatId, how: Partial<ScriptEvent>): void => {
         if (dealer) next = noteEvent(next, { seatId: dealer.sid, perm: lastKnown(next, dealer.sid, dealer.perm), otherSeatId: sid, on: 'HITS_PLAYER', ...how });
       };
+      const began = next.log.length;
       for (const { sid, perm } of hits) {
         if (op.exileIfDies) edit(sid, perm.instanceId, (p) => ({ ...p, exileIfDiesOn: abilityTurnKey(next) }));
         const { state: open, amount: hurt, sure } = incoming(next, source, { seatId: sid, perm }, n, false, op.sure);
@@ -2535,7 +2591,12 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         if (left > 0) struck(sid, { amount: left });
         if (left > 0) next = noteEvent(next, { on: 'BURNS', seatId: source.seatId, otherSeatId: sid, amount: left });
       }
-      if (hits.length > 0) say(`${n} de dano em ${list(hits)}.`);
+      if (hits.length > 0) {
+        // The damage is told before the deaths it caused.
+        const line = `⚡ ${card.name}: ${n} de dano em ${list(hits)}.`;
+        const died = next.log.findIndex((l, i) => i >= began && l.startsWith('☠️'));
+        next = { ...next, log: died < 0 ? [...next.log, line] : [...next.log.slice(0, died), line, ...next.log.slice(died)] };
+      }
       if (dealer && arenaHasKeyword(dealer.perm, 'lifelink') && total > 0) next = applyHpDelta(next, dealer.sid, total, reason);
       return done(total);
     }

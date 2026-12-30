@@ -14,7 +14,6 @@ import { getUnplayedText } from '../unplayedText';
 
 const RAWS = intakeCards as unknown as ScryfallCardRaw[];
 const RECORDS = RAWS.map((raw) => compileScryfallCard(raw)!);
-const GAPS = ['Mycoloth', 'Tornado Elemental'];
 const FORMATS: MtgFormatId[] = ['STANDARD', 'MODERN', 'LEGACY', 'PAUPER', 'COMMANDER'];
 const incomplete = (ids: Iterable<string>) => [...new Set(ids)].filter((id) => !isCardComplete(CARDS_BY_ID.get(id)!));
 const withCards = <T>(run: () => T): T => {
@@ -37,11 +36,11 @@ globalThis.fetch = (async (url: string, init?: { body: string }) => {
 
 const tests: Array<[string, () => void | Promise<void>]> = [
   ['A regra é a mesma do aviso na tela', () => withCards(() => {
-    for (const name of GAPS) {
-      const { card } = RECORDS.find((r) => r.exactName === name)!;
-      assert.ok(getUnplayedText(card).length > 0, name);
-      assert.equal(career.isCareerCardPlayable(card.id, null), false, name);
-    }
+    const gaps = RECORDS.filter(({ card }) => getUnplayedText(card).length > 0);
+    assert.ok(gaps.length > 10, 'o teste precisa de cartas com lacuna: trocar as que o motor já aprendeu');
+    for (const { card } of gaps) assert.equal(career.isCareerCardPlayable(card.id, null), false, card.name);
+    // O motor aprendeu esta: ela volta sozinha, sem lista de nomes.
+    assert.ok(career.isCareerCardPlayable(RECORDS.find((r) => r.exactName === 'Mycoloth')!.card.id, null));
     for (const { card } of RECORDS) if (isCardComplete(card)) assert.deepEqual(getUnplayedText(card), [], card.name);
     assert.ok(isCardComplete(CARDS_BY_ID.get('lightning-bolt')!));
   })],

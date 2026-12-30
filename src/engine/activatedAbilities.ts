@@ -1,4 +1,5 @@
 import { grantedCards } from './grants';
+import { readStation, STATION_LEVEL } from './stationText';
 import { creatureManaRule } from './scryfallCard';
 import { CARDS_BY_ID } from './catalog';
 import type { CardDef, ManaColor } from './types';
@@ -429,7 +430,11 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       .filter(Boolean);
 
     let idx = 0;
-    for (const printed of lines) {
+    const stations = readStation(oracle) !== null;
+    let stage = 0;
+    for (const whole of lines) {
+      if (stations) stage = Number(whole.match(STATION_LEVEL)?.[1] ?? stage);
+      const printed = stage > 0 ? whole.replace(STATION_LEVEL, '') : whole;
       const gained = chapterAbility(printed);
       const line = gained?.line ?? printed;
       if (isPlaneswalkerLoyaltyLine(line) || isEquipLine(line)) continue;
@@ -442,7 +447,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       const costPart = line.slice(0, colonIdx).trim();
       const effectPart = line.slice(colonIdx + 1).replace(/\u0001/g, '\n').trim();
       // Mana from tapping is dealt with by the lands and mana rocks; "Sacrifice a creature: Add {C}{C}" is an ability like any other.
-      const freeMana = isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && !/\{T\}/.test(costPart);
+      const freeMana = isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && (stage > 0 || !/\{T\}/.test(costPart));
       // "{T}: Add {G} for each Elf you control" and mana with strings attached: nobody runs them on a creature yet.
       if (card.type === 'CREATURE' && costPart === '{T}' && isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && !creatureManaRule(`{T}: ${effectPart.replace(/\.?$/, '.')}`)) {
         unsupported.push({ cost: costPart, text: effectPart });
@@ -459,7 +464,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         continue;
       }
       const { text: effect, discount } = splitDiscount(nameSourceAsTilde(card, effectPart));
-      // Its own button on the table (see getTransformActivationCost and getStationThreshold).
+      // Its own button on the table (see getTransformActivationCost).
       if (/^transform ~|\btransformed\b/i.test(effect) && (!getDynamicCardRecord(card.id)?.back || /^vorinclex/i.test(card.name))) continue;
 
       const looksLikeCost = /^(?:\{|sacrifice |pay |discard |tap |remove |exile |put |return )/i.test(plainCost);
@@ -501,7 +506,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         requiresTap: cost.tap,
         requiresSacrificeSelf: cost.sacrificeSelf || cost.exileSelf,
         lifeCost: cost.life,
-        ...(gained ? { chapter: gained.at } : {}),
+        ...(gained ? { chapter: gained.at } : stage > 0 ? { chapter: stage } : {}),
         effectKind: classified?.effectKind ?? 'SCRIPT',
         targetMode: classified?.targetMode ?? (script?.target ? 'SCRIPT_TARGET' : 'NONE'),
         amount: classified?.amount ?? 1,

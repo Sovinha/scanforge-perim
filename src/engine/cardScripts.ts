@@ -5,6 +5,8 @@ import { faceUpCost } from './activatedAbilities';
 import { CARDS_BY_ID } from './catalog';
 import { grantedMana } from './grants';
 import { getDynamicCardRecord } from './dynamicCards';
+import { readStation, STATION_LEVEL } from './stationText';
+import { readZonePermit } from './zonePlay';
 import {
   KW,
   KW_LIST,
@@ -142,6 +144,8 @@ export interface CardScripts {
   /** "As this enters, choose a card name." */
   choosesName?: boolean;
   /** "You may have ~ enter as a copy of any creature on the battlefield". */
+  /** Devour: what it may eat as it enters, and the counters for each (`EACH`: as many as it ate). */
+  devour?: { filter: PermFilter; times: number | 'EACH' };
   entersAsCopy?: { filter: PermFilter; as: CopyChanges };
   /** "This enters tapped." */
   entersTapped?: boolean;
@@ -538,6 +542,7 @@ const toPay = (cost: string): string => (cost.startsWith('{') ? `pay ${cost}` : 
 export function keywordRuns(card: CardDef, word: string): boolean {
   const scripts = getCardScripts(card);
   if (/^bloodthirst \d+$/i.test(word)) return true;
+  if (/^devour\b/i.test(word)) return scripts.devour !== undefined;
   if (/^buyback\b/i.test(word)) return Boolean(scripts.buyback && scripts.spell);
   if (/^casualty \d+$/i.test(word)) return Boolean(scripts.kicker && scripts.spell);
   if (/^(?:retrace|jump-start)$/i.test(word)) return scripts.spell !== null;
@@ -567,13 +572,27 @@ export const isKeywordLine = (line: string): boolean => {
   return KEYWORD_LINE.test(plain) || plain.split(/, |; /).every((part) => new RegExp(`^${KW}$`, 'i').test(part) || OTHER_KEYWORDS.test(part) || KEYWORD_TEXT.some(([rx]) => rx.test(part)));
 };
 
+/** The choice is made when it becomes blocked: the damage comes right after (CR 510.1c). */
+const PAST_BLOCKERS = 'Whenever ~ becomes blocked, ~ may hit past its blockers.';
+const HITS_PAST = /^you may have (?:~|this creature) assign (?:its|his|her) combat damage as though (?:it|he|she) weren't blocked\.?$/i;
+const TEAM_HITS_PAST = /^(as long as ~ is attacking, )?for each ((?:non-?\w+ )?creature) you control, you may have that creature assign its combat damage as though it weren't blocked\.$/i;
+const WEARER_HITS_PAST = /^enchanted creature's controller may have it assign its combat damage as though it weren't blocked\.$/i;
+const QUOTED_PAST = '"You may have this creature assign its combat damage as though it weren\'t blocked."';
+function hitsPast(line: string): string {
+  if (HITS_PAST.test(line)) return PAST_BLOCKERS;
+  if (WEARER_HITS_PAST.test(line)) return `Enchanted creature has ${QUOTED_PAST}`;
+  const team = line.match(TEAM_HITS_PAST);
+  return team ? `${team[1] ? `${team[1]}${team[2]}` : team[2][0].toUpperCase() + team[2].slice(1)}s you control have ${QUOTED_PAST}` : line;
+}
+const DEVOUR = /^devour (?:(artifact|land|food) )?(\d+|x, where x is the number of creatures devoured this way)$/i;
+
 const RAW_TRIGGER = /^(?:[^."]{2,40} — )?((?:when|whenever|at) .+)$/is;
 
 const BACK_AS_ENCHANTMENT = /if it was a creature, return it to the battlefield under its owner's control\. it's an enchantment\.?$/i;
 
 /** One line "When/Whenever/At ..., [if ...,] effect". */
 export function parseTriggerLine(raw: string, id: string, hasX = false): CardTrigger | null {
-  const m = raw.trim().match(RAW_TRIGGER);
+  const m = (HITS_PAST.test(raw.trim()) ? PAST_BLOCKERS : raw.trim()).match(RAW_TRIGGER);
   if (!m) return null;
   // Two sentences that only make sense together; the return itself checks what it was.
   let text = m[1].replace(BACK_AS_ENCHANTMENT, 'return ~ as an enchantment');
@@ -840,6 +859,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   const printed = front.replace(/\n(?=•)/g, '\u0001').split('\n').map((l) => l.replace(/\u0001/g, '\n')).filter((l) => l.trim());
   const lines = printed.map((l) => nameSourceAsTilde(card, stripReminder(l)));
   lines.forEach((l, i) => {
+    lines[i] = l = hitsPast(l);
     // Giving Riot is an ability of its own on this table.
     const riot = l.match(/^(.+? creature)s you control have riot\.$/i);
     if (riot) lines[i] = `Whenever a ${riot[1].toLowerCase()} you control enters, you may put a +1/+1 counter on it. If you don't, it gains haste.`;
@@ -895,6 +915,25 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   };
   if (isSpell) out.spell = readSpell(lines.flatMap((l) => l.split('\n')).filter(Boolean), /\{X\}/i.test(card.manaCost) || Boolean(out.castCost?.lifeX));
 
+  /** Station: what comes after "N+ |" works only with N charge counters. */
+  const stations = readStation(oracle) !== null;
+  let stage = 0;
+  const readStationLine = (text: string, id: string, at: number): boolean => {
+    const reached: ScriptCondition = { is: 'COMPARE', amount: { of: 'COUNTERS', times: 1, counter: 'charge', ref: { ref: 'SELF' } }, min: at };
+    if (RAW_TRIGGER.test(text)) {
+      const trigger = parseTriggerLine(text, id);
+      if (trigger) out.triggers.push({ ...trigger, condition: trigger.condition ? { is: 'ALL', of: [reached, trigger.condition] } : reached });
+      return trigger !== null;
+    }
+    // Buttons read the level themselves (see parseCardActivatedAbilities) and say there when they can't run.
+    if (/^[^."]+: /.test(text)) return true;
+    // Read from the levels reached (see `textInPlay` in arenaDuel.ts).
+    if (/^you may play an additional land on each of your turns\.$/i.test(text) || readZonePermit(text)) return true;
+    if (!isKeywordLine(text)) return readStatic(text, reached);
+    const words = text.replace(/\.$/, '').split(/, |; /).map((w) => w.toLowerCase());
+    return words.every((w) => readStatic(`~ has ${w}`, reached));
+  };
+
   /** Class cards: what is printed below "Level N" works only from that level on. */
   let level = 1;
   const isClass = /\bclass\b/.test(type);
@@ -903,6 +942,11 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     if (isClass) level = Number(line.match(/^(?:\{[^}]+\})+: Level (\d)/)?.[1] ?? level);
     if (!line) return /^when /i.test(printed[i]) ? done() : keep.push(printed[i]);
     const id = `${card.id}_t${i}`;
+    if (stations) stage = Number(printed[i].match(STATION_LEVEL)?.[1] ?? stage);
+    if (stage > 0) {
+      if (!readStationLine(line.replace(STATION_LEVEL, ''), id, stage)) out.unread.push(line);
+      return done();
+    }
     const bonus = isSpell ? null : readManaBonus(line);
     if (bonus) {
       out.manaBonus.push(bonus);
@@ -954,6 +998,13 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       for (const roman of chapter[1].split(', ')) out.chapters.push({ at: ROMAN[roman] ?? 0, script });
       if (!script) out.unread.push(line);
       return keep.push(printed[i]);
+    }
+    const eats = line.match(DEVOUR);
+    if (eats) {
+      const what = parsePermFilter(eats[1] ? (/food/i.test(eats[1]) ? 'Food' : eats[1].toLowerCase()) : 'creature');
+      if (what) out.devour = { filter: { ...what, other: true }, times: /^\d/.test(eats[2]) ? Number(eats[2]) : 'EACH' };
+      else out.unread.push(line);
+      return done();
     }
     const parts = line.replace(/\.$/, '').split(/, |; /);
     if (isKeywordLine(line)) {
@@ -1058,6 +1109,8 @@ export const hasSpellScript = (card: CardDef): boolean => getCardScripts(card).s
 /** What the older readers still have to look at: the printed text without the lines run from here. */
 export function getUnscriptedText(card: CardDef, full: string): string {
   if (!getDynamicCardRecord(card.id)) return full;
+  // What a level gives never reaches the older readers: they don't count counters.
+  if (readStation(full)) return getCardScripts(card).rest;
   const scripts = getCardScripts(card);
   return scripts.triggers.length + scripts.entersWith.length > 0 || scripts.entersTapped || scripts.entersPrepared || scripts.entersAsCopy ? scripts.rest : full;
 }

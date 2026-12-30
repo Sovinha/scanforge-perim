@@ -331,7 +331,7 @@
   },
   {
     "id": "black-lotus-relic",
-    "name": "Black Lotus (Relíquia de Perim)",
+    "name": "Black Lotus",
     "colors": ["C"],
     "manaCost": "{0}",
     "cmc": 0,
