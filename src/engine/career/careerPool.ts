@@ -1,5 +1,6 @@
 import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
 import { isCardSupportedForCareer } from '../cardAudit';
+import { isCardComplete } from '../cardIntake';
 import { getCanonicalSetCode } from '../cardCanonical';
 import { isBasicLandId } from '../collection';
 import { isCardLegalInFormat, type MtgFormatId } from '../formats';
@@ -29,12 +30,17 @@ export function getCareerCardPool(formatId: MtgFormatId): CardDef[] {
   );
 }
 
+/** Cards that may still be handed out (or put in a rival's deck): the table runs their whole text. */
+export function getCareerNewCardPool(formatId: MtgFormatId): CardDef[] {
+  return getCareerCardPool(formatId).filter(isCardComplete);
+}
+
 /**
  * Pool used to roll career boosters: only legal, non-basic-land cards.
  * (Basic lands are unlimited and never need to be pulled.)
  */
 export function getCareerBoosterPool(formatId: MtgFormatId): CardDef[] {
-  const legal = getCareerCardPool(formatId);
+  const legal = getCareerNewCardPool(formatId);
   const nonLands = legal.filter((card) => !isBasicLandId(card.id));
   return nonLands.length > 0 ? nonLands : legal;
 }

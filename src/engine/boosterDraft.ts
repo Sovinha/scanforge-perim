@@ -1,4 +1,5 @@
 import type { DuelDifficulty } from './arenaDuel';
+import { isCardComplete } from './cardIntake';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { LIMITED_SET_CODE_BY_ID } from './limitedPool';
 import {
@@ -314,7 +315,7 @@ function getDraftablePool(): {
   basicLands: CardDef[];
   allPlayable: CardDef[];
 } {
-  const allPlayable = ALL_CARDS.filter((c) => isOfficialMtgCard(c.id));
+  const allPlayable = ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && isCardComplete(c));
   const basicLands = allPlayable.filter((c) => BASIC_LAND_IDS.has(c.id));
   const nonBasicLands = allPlayable.filter(
     (c) => c.type === 'LAND' && !BASIC_LAND_IDS.has(c.id)

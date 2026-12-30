@@ -19,6 +19,7 @@ import { isBasicLandId } from '@/engine/collection';
 import { hydrateDynamicCardsFromStorage } from '@/engine/dynamicCards';
 import { rollScan } from '@/engine/scanner';
 import { isOfficialMtgCard } from '@/engine/scryfallArt';
+import { completeOrStandIn, isCardComplete } from '@/engine/cardIntake';
 import { MTG_FORMATS_BY_ID, getPlayableArchetype } from '@/engine/formats';
 import { setSfxEnabled } from '@/engine/sfx';
 import {
@@ -93,7 +94,7 @@ function buildInitialScans(): ScanInstance[] {
 
 function generateBlackMarketOffers(day: number): BlackMarketOffer[] {
   const nonLands = ALL_CARDS.filter(
-    (c) => isOfficialMtgCard(c.id) && c.type !== 'LAND'
+    (c) => isOfficialMtgCard(c.id) && c.type !== 'LAND' && isCardComplete(c)
   );
   const biomes: BiomeType[] = ['FOREST', 'SWAMP', 'SKY_CITADEL', 'MAGMA_PEAKS'];
   const offers: BlackMarketOffer[] = [];
@@ -794,6 +795,7 @@ export const useGameStore = create<GameState>()(
         const prizePool = ALL_CARDS.filter(
           (c) =>
             isOfficialMtgCard(c.id) &&
+            isCardComplete(c) &&
             (cup.guaranteedRelicOrMythic
               ? c.tierCap === 'RELIC' || c.tierCap === 'MYTHIC'
               : c.tierCap === 'RARE' || c.tierCap === 'MYTHIC')
@@ -832,7 +834,7 @@ export const useGameStore = create<GameState>()(
 
       markSecret6StarCleared: () => {
         const relics = ALL_CARDS.filter(
-          (c) => isOfficialMtgCard(c.id) && c.tierCap === 'RELIC'
+          (c) => isOfficialMtgCard(c.id) && c.tierCap === 'RELIC' && isCardComplete(c)
         );
         const picked =
           relics[Math.floor(Math.random() * relics.length)] ?? ALL_CARDS[0];
@@ -975,6 +977,7 @@ export const useGameStore = create<GameState>()(
         if (!card) {
           return { ok: false, error: `Carta "${cardId}" não encontrada.` };
         }
+        if (!isCardComplete(card)) return { ok: false, error: 'Esta carta ainda não funciona por inteiro.' };
 
         const effectiveGoldPrice =
           card.goldPrice > 0 ? card.goldPrice : convertBrlToGold(card.realBrlRef);
@@ -1008,6 +1011,8 @@ export const useGameStore = create<GameState>()(
 
         const card = CARDS_BY_ID.get(offer.cardId);
         if (!card) return { ok: false, error: 'Carta inválida.' };
+        // Offers saved before the rule: the next rotation no longer brings them.
+        if (!isCardComplete(card)) return { ok: false, error: 'Esta carta ainda não funciona por inteiro. Atualize o mercado.' };
 
         const newScan = rollScan(card, offer.biome);
         set((state) => ({
@@ -1039,7 +1044,7 @@ export const useGameStore = create<GameState>()(
         }
 
         const isPlayableBoosterCard = (c: CardDef) => {
-          if (!isOfficialMtgCard(c.id)) return false;
+          if (!isOfficialMtgCard(c.id) || !isCardComplete(c)) return false;
           if (c.type === 'LAND') return false;
           if (c.id.startsWith('token-') || c.regionTag === 'TOKEN') return false;
           const lowName = c.name.toLowerCase();
@@ -1411,7 +1416,7 @@ export const useGameStore = create<GameState>()(
         if (firstTime) {
           const rewardCard = CARDS_BY_ID.get(chapter.rewardCardId);
           if (rewardCard) {
-            const rolled = rollScan(rewardCard, 'RAVNICA');
+            const rolled = rollScan(completeOrStandIn(rewardCard), 'RAVNICA');
             rewardScan = chapter.rewardPrismatic
               ? { ...rolled, quality: 'PRISMATIC' }
               : {

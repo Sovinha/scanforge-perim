@@ -154,6 +154,8 @@ export function getCareerTowerFloor(floor: number): CareerTowerFloor {
       colors: [...colors] as ColorKey[],
       signature: SIGNATURE[n],
       taste: 14,
+      // Fifty decks: with 22 cards, two guardians of the same style would bring the same one.
+      monoMinimum: 23,
       portrait,
     },
     difficulty: Math.min(6, 1 + Math.floor((n - 1) / 9)) as DuelDifficulty,

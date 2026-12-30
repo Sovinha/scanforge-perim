@@ -1,5 +1,6 @@
 import { isCardBannedInFormat, isOfficiallyLegal } from './banlist';
 import { isCardGloballySupported } from './cardAudit';
+import { isCardComplete } from './cardIntake';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { bodyValue, fillDeckPlan, fitToPower, scalePlan, type DeckPlan } from './career/careerDeckPlan';
 import { commanderFit } from './commanderThemes';
@@ -322,17 +323,23 @@ function pickNpcCommander(own: ReadonlyArray<CardDef>, usable: ReadonlyArray<Car
  * The rival's list as it may be played in the format: only official, legal cards the duel can run,
  * the exact deck size, at most three colours and lands that pay for every one of them.
  * A list that already follows all of that is returned untouched; otherwise its own cards stay
- * first and the rest is filled with cards of the same colours.
+ * first and the rest is filled with cards of the same colours. `keepOwn` is for the player's own list:
+ * its cards stay even when the table doesn't run their whole text; only the filling follows the rule.
  */
 export function buildLegalNpcDeckForFormat(
   rawCardIds: string[],
   formatId: MtgFormatId,
   preferredCommanderId?: string,
-  targetSize = getMinDeckSize(formatId)
+  targetSize = getMinDeckSize(formatId),
+  keepOwn = false
 ): { deckCardIds: string[]; commanderCardId?: string } {
   const format = MTG_FORMATS_BY_ID.get(formatId) ?? MTG_FORMATS[0];
   const isCommander = formatId === 'COMMANDER';
-  const canPlay = (card: CardDef) => isCardLegalInFormat(card.id, formatId) && isCardGloballySupported(card);
+  const owned = new Set(keepOwn ? rawCardIds : []);
+  const canPlay = (card: CardDef) =>
+    isCardLegalInFormat(card.id, formatId) && isCardGloballySupported(card) && (owned.has(card.id) || isCardComplete(card));
+  const preferred = preferredCommanderId ? CARDS_BY_ID.get(preferredCommanderId) : undefined;
+  const leads = Boolean(preferred && isLegalCommanderCard(preferred.id) && (keepOwn || isCardComplete(preferred)));
   const rawCards = rawCardIds.map((id) => CARDS_BY_ID.get(id)).filter((c): c is CardDef => Boolean(c));
 
   const legal: CardDef[] = [];
@@ -349,7 +356,7 @@ export function buildLegalNpcDeckForFormat(
   const own = legal.filter((c) => c.type !== 'LAND');
   const commanderCardId = !isCommander
     ? undefined
-    : preferredCommanderId && isLegalCommanderCard(preferredCommanderId) && legal.length >= targetSize
+    : leads && legal.length >= targetSize
       ? preferredCommanderId
       : pickNpcCommander(own, usable, planned, preferredCommanderId);
   const commander = commanderCardId ? CARDS_BY_ID.get(commanderCardId) : undefined;
@@ -440,7 +447,7 @@ export function filterDeckIdsForFormat(
   formatId: MtgFormatId,
   commanderCardId?: string
 ): string[] {
-  return buildLegalNpcDeckForFormat(cardIds, formatId, commanderCardId).deckCardIds;
+  return buildLegalNpcDeckForFormat(cardIds, formatId, commanderCardId, undefined, true).deckCardIds;
 }
 
 export function getNpcFormatId(npcId: string): MtgFormatId {

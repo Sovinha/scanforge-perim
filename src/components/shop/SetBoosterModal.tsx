@@ -56,6 +56,8 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
   const gold = useGameStore((s) => s.gold);
   const boosterTokens = useGameStore((s) => s.boosterTokens);
   const spendGold = useGameStore((s) => s.spendGold);
+  const addGold = useGameStore((s) => s.addGold);
+  const addBoosterTokens = useGameStore((s) => s.addBoosterTokens);
   const consumeBoosterToken = useGameStore((s) => s.consumeBoosterToken);
   const addScans = useGameStore((s) => s.addScans);
 
@@ -142,7 +144,10 @@ export function SetBoosterModal({ onClose }: SetBoosterModalProps) {
       setAddedPlayableCount(newScans.length);
       playSfx('SCAN_SUCCESS');
     } catch {
-      setErrorMsg('Falha ao abrir o booster. Tente novamente.');
+      // Paid before opening: nothing came out, so it goes back.
+      if (useToken) addBoosterTokens(1);
+      else addGold(packCost);
+      setErrorMsg('Falha ao abrir o booster. Nada foi cobrado. Tente de novo ou escolha outra edição.');
     } finally {
       setOpening(false);
     }

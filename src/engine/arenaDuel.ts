@@ -82,7 +82,7 @@ import {
   type RulesMode,
 } from './officialMtgRules';
 import { isCardBannedInFormat } from './banlist';
-import { isCardGloballySupported } from './cardAudit';
+import { isCardComplete } from './cardIntake';
 import {
   buildLegalNpcDeckForFormat,
   type MtgFormatId,
@@ -1671,8 +1671,8 @@ function expandArchetype(deckId: string): string[] {
   for (const e of arch.entries) {
     if (!isOfficialMtgCard(e.cardId)) continue;
     const card = CARDS_BY_ID.get(extractCardId(e.cardId));
-    // Global quarantine: quarantined/unsupported cards never enter NPC/Story decks.
-    if (!card || !isCardGloballySupported(card)) continue;
+    // Cards the table doesn't run whole never enter NPC/Story decks.
+    if (!card || !isCardComplete(card)) continue;
     for (let i = 0; i < e.qty; i += 1) out.push(e.cardId);
   }
   return out.length > 0

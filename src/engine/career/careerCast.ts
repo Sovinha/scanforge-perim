@@ -5,7 +5,7 @@ import { getCareerNow, getCareerClock, getCareerFestival, getCareerHardness } fr
 import { pushCareerEmail } from './careerInbox';
 import { getCareerSellableCopies } from './careerMarket';
 import type { CareerOpponentDef } from './careerOpponents';
-import { getCareerCardPool } from './careerPool';
+import { getCareerCardPool, getCareerNewCardPool } from './careerPool';
 import { getCareerLeague, progressCareerMissions } from './careerProgress';
 import { getCareerSeason } from './careerRanking';
 import { getCareerSeasonDeck } from './careerRoster';
@@ -224,7 +224,7 @@ export const CAREER_HEART_REWARDS: ReadonlyArray<string> = [
 
 /** The card a best friend gives away: a strong one of their colour that still fits the collection. */
 function getFarewellCard(save: CareerSave, member: CareerCastMember): CardDef | undefined {
-  const open = getCareerCardPool(save.formatId).filter(
+  const open = getCareerNewCardPool(save.formatId).filter(
     (c) => c.type !== 'LAND' && (save.collection[c.id] ?? 0) < getMaxCopiesForCard(c.id, save.formatId)
   );
   const own = open.filter((c) => c.colors.includes(member.likes));

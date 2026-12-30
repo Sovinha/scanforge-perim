@@ -1,10 +1,9 @@
 'use client';
 
 import { isStandardSet } from '../banlist';
-import { classifyCardSupport, isCardSupportedForCareer } from '../cardAudit';
+import { isCardComplete } from '../cardIntake';
 import { CARDS_BY_ID } from '../catalog';
 import {
-  getDynamicCardRecord,
   registerDynamicCards,
   resolveDynamicAliasCard,
   unregisterDynamicCards,
@@ -38,9 +37,12 @@ export interface EditionBoosterRequest {
   guaranteeMythic?: boolean;
 }
 
-/** Extra candidates resolved up front so a rejected card rarely needs a second trip. */
-const PREFETCH_PER_RARITY = 3;
-const MAX_RESOLVE_ROUNDS = 5;
+/**
+ * Extra candidates resolved up front so a rejected card rarely needs a second trip. Doubles at each
+ * trip, so even an edition where most cards are rejected is read to its end.
+ */
+const PREFETCH_PER_RARITY = 4;
+const MAX_RESOLVE_ROUNDS = 8;
 
 const keyOf = (name: string) => name.trim().toLowerCase();
 
@@ -49,7 +51,7 @@ const asked = new Map<string, DynamicMtgCardRecord | null>();
 const ASK_AT_ONCE = 90;
 
 /** Rules and pictures of these cards. Null when the server did not answer. */
-async function askCards(names: string[]): Promise<Array<DynamicMtgCardRecord | null> | null> {
+export async function askCards(names: string[]): Promise<Array<DynamicMtgCardRecord | null> | null> {
   const missing = [...new Set(names)].filter((name) => !asked.has(keyOf(name)));
   if (asked.size > 3000) asked.clear();
   for (let i = 0; i < missing.length; i += ASK_AT_ONCE) {
@@ -89,11 +91,7 @@ export async function warmEditionCards(setCode: string): Promise<void> {
 /** Whether a booster may hold this card. Null: any format. */
 export function isCareerCardPlayable(cardId: string, formatId: MtgFormatId | null): boolean {
   const card = CARDS_BY_ID.get(cardId);
-  if (!card || (formatId && !isCardLegalInFormat(cardId, formatId))) return false;
-  // Downloaded cards have no local manifest entry to audit, so only rules coverage counts.
-  return getDynamicCardRecord(cardId)
-    ? classifyCardSupport(card).status !== 'UNSUPPORTED'
-    : isCardSupportedForCareer(card);
+  return Boolean(card && (!formatId || isCardLegalInFormat(cardId, formatId)) && isCardComplete(card));
 }
 
 /**
@@ -220,7 +218,7 @@ async function rollEditionPack(
 
     for (const rarity of usedRarities) {
       queues[rarity]
-        .slice(next[rarity], next[rarity] + PREFETCH_PER_RARITY)
+        .slice(next[rarity], next[rarity] + PREFETCH_PER_RARITY * 2 ** round)
         .forEach((card) => lookup(card) === undefined && missing.add(card.name));
     }
     if (!(await resolveNames([...missing]))) {

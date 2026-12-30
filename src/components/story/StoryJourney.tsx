@@ -1,6 +1,7 @@
 'use client';
 
 import { BookOpen, Check, Lock, MessageSquareText, Swords } from 'lucide-react';
+import { completeOrStandIn } from '@/engine/cardIntake';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import Link from 'next/link';
@@ -153,7 +154,8 @@ export function StoryBriefing({
   const open = isStoryChapterUnlocked(chapter, done);
   const complete = done.includes(chapter.id);
   const previous = era.chapters.find((c) => c.id === chapter.unlockRequirementId);
-  const reward = CARDS_BY_ID.get(chapter.rewardCardId);
+  const prize = CARDS_BY_ID.get(chapter.rewardCardId);
+  const reward = prize && completeOrStandIn(prize);
   const booster = getStoryChapterEditionName(chapter.id);
   return (
     <div className="space-y-4">

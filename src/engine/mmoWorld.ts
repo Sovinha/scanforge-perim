@@ -1,3 +1,4 @@
+import { isCardComplete } from './cardIntake';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { ManaColor } from './types';
 
@@ -27,7 +28,7 @@ function mmoIsBrowser(): boolean {
 
 function mmoPickMonoCards(color: MmoStarterColor, count: number): string[] {
   const pool = ALL_CARDS.filter((c: any) => {
-    if (!c || typeof c.id !== 'string') return false;
+    if (!c || typeof c.id !== 'string' || !isCardComplete(c)) return false;
     if (c.type_line && /land/i.test(String(c.type_line))) return false;
     const colors = c.colors;
     if (Array.isArray(colors)) {
@@ -432,7 +433,7 @@ export function openMmoBooster(
   }
   const color: ManaColor | 'ALL' = regionColor ?? 'ALL';
   const all = ALL_CARDS.filter((c: any) => {
-    if (!c || typeof c.id !== 'string') return false;
+    if (!c || typeof c.id !== 'string' || !isCardComplete(c)) return false;
     if (c.type === 'LAND') return false;
     if (c.id.startsWith('token-') || c.regionTag === 'TOKEN') return false;
     const lowName = String(c.name ?? '').toLowerCase();

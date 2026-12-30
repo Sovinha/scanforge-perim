@@ -7,7 +7,10 @@ import {
   type SetIndexEntry,
 } from './fullCatalog';
 import { isCardIdQuarantined } from './cardAudit';
-import { registerDynamicCards } from './dynamicCards';
+import { isCardComplete } from './cardIntake';
+import { askCards } from './career/careerRemoteBooster';
+import { CARDS_BY_ID } from './catalog';
+import { registerDynamicCards, resolveDynamicAliasCard, unregisterDynamicCards, type DynamicMtgCardRecord } from './dynamicCards';
 
 export interface BoosterSlotCard extends CatalogCardView {
   slot: 'COMMON' | 'UNCOMMON' | 'RARE' | 'MYTHIC' | 'LAND' | 'FOIL';
@@ -59,6 +62,86 @@ function pickUniqueMany<T extends { id: string }>(
   return picked;
 }
 
+/** Extra candidates asked for together with the pack; doubles at each trip. */
+const SPARES = 4;
+
+/**
+ * Finds the cards of a pack drawn from the whole edition. The ones the table doesn't run whole give
+ * way to others of the same rarity, then of any rarity; a small edition repeats what it has.
+ */
+async function completePack(pack: BoosterSlotCard[], edition: CatalogCardView[]): Promise<void> {
+  const keyOf = (name: string) => name.trim().toLowerCase();
+  /** Card id of each name already checked; null when it can't be handed out. */
+  const known = new Map<string, string | null>();
+  const downloaded = new Map<string, DynamicMtgCardRecord>();
+  const judge = (name: string, cardId: string | undefined) => {
+    const card = cardId ? CARDS_BY_ID.get(cardId) : undefined;
+    known.set(keyOf(name), card && isCardComplete(card) ? card.id : null);
+  };
+  const shuffled = [...edition];
+  for (let i = shuffled.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  const candidatesFor = (slot: BoosterSlotCard) => [
+    ...shuffled.filter((c) => c.rarity === slot.rarity),
+    ...shuffled.filter((c) => c.rarity !== slot.rarity),
+  ];
+
+  let wanted = new Set(pack.map((c) => c.name));
+  for (let spares = SPARES; ; spares *= 2) {
+    const ask: string[] = [];
+    for (const name of wanted) {
+      const local = edition.find((c) => c.name === name)?.localCardId;
+      const id = local && CARDS_BY_ID.has(local) ? local : resolveDynamicAliasCard(name)?.id;
+      if (id) judge(name, id);
+      else ask.push(name);
+    }
+    const records = await askCards(ask);
+    if (!records) {
+      unregisterDynamicCards([...downloaded.keys()]);
+      throw new Error('Falha ao resolver as cartas da edicao via Scryfall (offline?).');
+    }
+    const fresh = records.filter((r): r is DynamicMtgCardRecord => Boolean(r));
+    // A card already kept from before is not this pack's to remove.
+    for (const record of fresh) if (!CARDS_BY_ID.has(record.card.id)) downloaded.set(record.card.id, record);
+    registerDynamicCards(fresh, false);
+    ask.forEach((name, i) => {
+      const record = records[i];
+      judge(name, record?.card.id);
+    });
+
+    wanted = new Set();
+    for (const [i, slot] of pack.entries()) {
+      if (known.get(keyOf(slot.name))) continue;
+      const others = candidatesFor(slot);
+      const used = new Set(pack.map((c) => keyOf(c.name)));
+      const next = others.find((c) => !used.has(keyOf(c.name)) && known.get(keyOf(c.name)) !== null);
+      const swap = next ?? others.find((c) => known.get(keyOf(c.name)));
+      if (!swap) {
+        unregisterDynamicCards([...downloaded.keys()]);
+        throw new Error('Esta edicao ainda nao tem cartas que funcionem por inteiro.');
+      }
+      pack[i] = { ...swap, slot: slot.slot, foil: slot.foil };
+      if (known.has(keyOf(swap.name))) continue;
+      wanted.add(swap.name);
+      others.filter((c) => !known.has(keyOf(c.name))).slice(0, spares).forEach((c) => wanted.add(c.name));
+    }
+    if (wanted.size === 0) break;
+  }
+
+  for (const slot of pack) {
+    const id = known.get(keyOf(slot.name))!;
+    slot.id = id;
+    slot.localCardId = id;
+    slot.playableInEngine = true;
+  }
+  // Only what the player receives stays in the catalog.
+  const received = [...new Set(pack.map((c) => c.id))].flatMap((id) => downloaded.get(id) ?? []);
+  unregisterDynamicCards([...downloaded.keys()]);
+  registerDynamicCards(received, true);
+}
+
 /**
  * Simulates opening a real Magic: The Gathering booster pack (14–15 cards) for
  * ANY expansion in `SETS_INDEX` (1,070 sets, 1993–2026):
@@ -92,7 +175,8 @@ export async function openVirtualSetBooster(
     (c) =>
       c.playableInEngine &&
       Boolean(c.localCardId) &&
-      !isCardIdQuarantined(c.localCardId!)
+      !isCardIdQuarantined(c.localCardId!) &&
+      isCardComplete(CARDS_BY_ID.get(c.localCardId!)!)
   );
   // Edition fidelity: NO global fallback. Editions with a small local pool
   // roll from the full Scryfall catalog and resolve each card remotely.
@@ -171,35 +255,8 @@ export async function openVirtualSetBooster(
     });
   }
 
-  let source: OpenedSetBooster['source'] = localOk ? result.source : 'SCRYFALL';
-  if (!localOk) {
-    const names = Array.from(new Set(pack.map((c) => c.name)));
-    try {
-      const res = await fetch('/api/scryfall-resolve', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ names }),
-      });
-      if (!res.ok) throw new Error('resolve ' + res.status);
-      const json = (await res.json()) as { resolved?: Parameters<typeof registerDynamicCards>[0] };
-      const resolved = json.resolved ?? [];
-      if (resolved.length === 0) throw new Error('empty');
-      registerDynamicCards(resolved, true);
-      const byName = new Map(resolved.map((r) => [r.exactName.toLowerCase(), r.card.id]));
-      for (const entry of pack) {
-        const id = byName.get(entry.name.toLowerCase());
-        if (id) {
-          entry.id = id;
-          entry.localCardId = id;
-          entry.playableInEngine = true;
-        }
-      }
-    } catch (err) {
-      throw new Error(
-        'Falha ao resolver as cartas da edicao via Scryfall (offline?).',
-      );
-    }
-  }
+  const source: OpenedSetBooster['source'] = localOk ? result.source : 'SCRYFALL';
+  if (!localOk) await completePack(pack, result.cards);
 
   return {
     set: setEntry,

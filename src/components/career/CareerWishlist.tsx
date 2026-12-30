@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Heart, Search, X } from 'lucide-react';
 import { getCardPower } from '@/engine/deckRating';
-import { CAREER_WISH_MAX, getCareerCardPool, getCareerCardPrice, getCareerWishes, getMaxCopiesForCard, toggleCareerWish, type CareerSave } from '@/engine/career';
+import { CAREER_WISH_MAX, getCareerNewCardPool, getCareerCardPrice, getCareerWishes, getMaxCopiesForCard, toggleCareerWish, type CareerSave } from '@/engine/career';
 import type { CardDef } from '@/engine/types';
 import { CardArt } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
@@ -17,7 +17,7 @@ function WishSearch({ save, onSave, onClose }: { save: CareerSave; onSave: (next
   const [query, setQuery] = useState('');
   const pool = useMemo(
     () =>
-      getCareerCardPool(save.formatId)
+      getCareerNewCardPool(save.formatId)
         .filter((c) => c.type !== 'LAND' && (save.collection[c.id] ?? 0) < getMaxCopiesForCard(c.id, save.formatId))
         .map((card) => ({ card, name: plain(card.name), power: getCardPower(card) }))
         .sort((a, b) => b.power - a.power || a.name.localeCompare(b.name)),

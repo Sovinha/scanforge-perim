@@ -31,6 +31,7 @@ import {
   REGIONS_BY_ID,
   resolveAdaptiveRivalNpc,
 } from '@/engine/catalog';
+import { isCardComplete } from '@/engine/cardIntake';
 import { calculateScanRisk, rollScan } from '@/engine/scanner';
 import { MTG_FORMATS_BY_ID, getNpcFormatId } from '@/engine/formats';
 import {
@@ -494,7 +495,7 @@ export function OverworldCanvas() {
           playSfx('SCAN_SUCCESS');
           const roll = Math.random();
           const officialPool = ALL_CARDS.filter((c) =>
-            isOfficialMtgCard(c.id)
+            isOfficialMtgCard(c.id) && isCardComplete(c)
           );
           const regionalPool = officialPool.filter(
             (c) => c.regionTag === region.id

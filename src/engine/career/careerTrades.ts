@@ -4,7 +4,7 @@ import { getMaxCopiesForCard } from './careerBoosters';
 import { getCareerFestival, getCareerNow } from './careerCalendar';
 import { addCareerBond, CAREER_CAST, CAREER_PARTNER_HEARTS, getCareerHearts, type CareerCastMember } from './careerCast';
 import { getCareerSellableCopies } from './careerMarket';
-import { getCareerCardPool } from './careerPool';
+import { getCareerCardPool, getCareerNewCardPool } from './careerPool';
 import { progressCareerMissions } from './careerProgress';
 import { careerRandom } from './careerRng';
 import type { CareerSave } from './careerTypes';
@@ -43,7 +43,7 @@ function hash(text: string, seed: number): number {
 
 /** One featured card for the whole week and three everyday trades that change each day. */
 export function getCareerTrades(save: CareerSave): CareerTrade[] {
-  const pool = getCareerCardPool(save.formatId).filter((c) => c.type !== 'LAND').sort((a, b) => a.id.localeCompare(b.id));
+  const pool = getCareerNewCardPool(save.formatId).filter((c) => c.type !== 'LAND').sort((a, b) => a.id.localeCompare(b.id));
   if (pool.length === 0) return [];
   const day = save.daily?.dayKey ?? '';
   const fair = getCareerFestival(save.weekKey).id === 'TRADES';

@@ -24,8 +24,12 @@ import type { CardDef } from './types';
 const UNPLAYED_KEYWORD =
   /^(?:(?:morph|megamorph|disguise|foretell|bestow|buyback|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending x)\b.*|assist|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|myriad|dethrone|unleash|hideaway.*|double agenda)$/i;
 
-/** Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. */
-const PLAYED_LINE: RegExp[] = [
+/**
+ * Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. Read on first use:
+ * arenaDuel.ts itself reaches this file (through cardIntake.ts) before its own patterns exist.
+ */
+let playedLines: RegExp[] | undefined;
+const getPlayedLines = (): RegExp[] => (playedLines ??= [
   /^this spell can't be countered/i,
   /^as ~ enters(?: the battlefield)?, (?:choose a creature type|choose a player|choose an opponent|you may pay \d+ life\. if you don't, it enters(?: the battlefield)? tapped)\.?$/i,
   /^as ~ enters(?: the battlefield)?, choose a basic land type\. then you may pay \d+ life\. if you don't, it enters tapped\.?$/i,
@@ -60,7 +64,7 @@ const PLAYED_LINE: RegExp[] = [
   /^(?:partner|companion|choose a background|friends forever|doctor's companion)\b/i,
   /^you may cast .*spells as though they had flash\.?$/i,
   /^equip abilities you activate[^.]*cost \{\d+\}(?: less)?/i,
-];
+]);
 
 /**
  * Lines of the older cards (their effects are written by hand, not read from the text) that the table
@@ -130,7 +134,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;
   if (isKeywordLine(line)) return !line.replace(/\.$/, '').split(/, |; /).some((word) => UNPLAYED_KEYWORD.test(word.trim()) && !keywordRuns(card, word.trim()));
   return (
-    PLAYED_LINE.some((rx) => rx.test(line)) ||
+    getPlayedLines().some((rx) => rx.test(line)) ||
     readZonePermit(line) !== null ||
     (/^escape—/i.test(line) && parseEscapeCost(card) !== null) ||
     (/^flashback—/i.test(line) && getCardScripts(card).spell !== null && readFlashback(line) !== null) ||

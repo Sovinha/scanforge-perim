@@ -4,7 +4,8 @@ import type { CardDef, CardTierCap } from '../types';
 import { getMaxCopiesForCard, getRecycleGoldForCard } from './careerBoosters';
 import { isBasicLandId } from '../collection';
 import { bookCareerGold } from './careerSeason';
-import { getCareerCardPool } from './careerPool';
+import { isCardComplete } from '../cardIntake';
+import { getCareerNewCardPool } from './careerPool';
 import { careerRandom } from './careerRng';
 import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
 import { getCareerEditions, getEditionBoosterProfile } from './careerEditions';
@@ -120,7 +121,7 @@ export function stockCareerMarket(save: CareerSave): CareerSave {
   const sameWeek = market?.key === key;
   const sameDay = market?.daily?.key === day;
   if (sameWeek && sameDay) return save;
-  const pool = getCareerCardPool(save.formatId).filter((c) => c.type !== 'LAND').sort((a, b) => a.id.localeCompare(b.id));
+  const pool = getCareerNewCardPool(save.formatId).filter((c) => c.type !== 'LAND').sort((a, b) => a.id.localeCompare(b.id));
   const today = sameDay ? market.daily : undefined;
   const shelves = sameWeek ? market.offers : drawOffers(save, pool, today?.cardId);
   const daily = today ?? drawDaily(save, pool, day, shelves);
@@ -133,7 +134,8 @@ export function stockCareerMarket(save: CareerSave): CareerSave {
 
 const toOffer = (offerId: string, { cardId, price, stock, takenBy }: CareerMarketStock, fullPrice?: number): CareerMarketOffer[] => {
   const card = CARDS_BY_ID.get(cardId);
-  return card ? [{ offerId, cardId, name: card.name, rarity: card.tierCap, price, stock, takenBy, fullPrice }] : [];
+  // A shelf stocked before the rule changed doesn't sell what the table can't run.
+  return card && isCardComplete(card) ? [{ offerId, cardId, name: card.name, rarity: card.tierCap, price, stock, takenBy, fullPrice }] : [];
 };
 
 export function getCareerMarketOffers(save: CareerSave): CareerMarketOffer[] {
@@ -170,7 +172,7 @@ export function toggleCareerWish(save: CareerSave, cardId: string): CareerSave {
   const list = save.wishlist ?? [];
   if (list.includes(cardId)) return { ...save, wishlist: list.filter((id) => id !== cardId) };
   if (list.length >= CAREER_WISH_MAX || isFull(save, cardId)) return save;
-  const card = getCareerCardPool(save.formatId).find((c) => c.id === cardId);
+  const card = getCareerNewCardPool(save.formatId).find((c) => c.id === cardId);
   return card && card.type !== 'LAND' ? { ...save, wishlist: [...list, cardId] } : save;
 }
 

@@ -2,7 +2,7 @@
 // style-based decks. Pure engine code — no DOM/network.
 import { bodyValue, fillDeckPlan, fitToPower, getCardRole, planSize, type DeckPlan } from './careerDeckPlan';
 import { getCardPower, getDeckShape, rateCardList, splitBasicLands, type ColorKey, type DeckRating } from '../deckRating';
-import { getCareerCardPool } from './careerPool';
+import { getCareerNewCardPool } from './careerPool';
 import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
 import type { StoryCharacterDef } from '../storyCampaign';
 import type { AiProfile, CardDef, ManaColor } from '../types';
@@ -24,6 +24,8 @@ export interface CareerOpponentDef {
   commander?: string;
   /** How far personal taste moves the choice of cards (5 when absent). */
   taste?: number;
+  /** With fewer cards than this, a deck of one colour takes a second one (20 when absent). */
+  monoMinimum?: number;
 }
 
 export const OPPONENT_STYLES = [
@@ -170,13 +172,13 @@ export function buildCareerOpponentDeck(
   const maxCopies = MTG_FORMATS_BY_ID.get(formatId)?.maxCopies ?? 4;
   const plan = STYLE_PLANS[opponent.style] ?? STYLE_PLANS.Midrange;
   const SPELLS = planSize(plan);
-  const spells = getCareerCardPool(formatId).filter((c) => c.type !== 'LAND');
+  const spells = getCareerNewCardPool(formatId).filter((c) => c.type !== 'LAND');
   const poolFor = (colors: ReadonlyArray<ManaColor>) =>
     spells.filter((c) => c.colors.every((col) => col === 'C' || colors.includes(col)));
 
   const signature = new Set(opponent.signature);
   let colors: ManaColor[] = [...(opponent.colors?.length ? opponent.colors : (STYLE_COLORS[opponent.style] ?? ['R']))];
-  if (colors.length === 1 && poolFor(colors).length < 20) colors = [...colors, PARTNER_COLOR[colors[0]]];
+  if (colors.length === 1 && poolFor(colors).length < (opponent.monoMinimum ?? 20)) colors = [...colors, PARTNER_COLOR[colors[0]]];
   for (const extra of ['G', 'W', 'B', 'R', 'U'] as const) {
     if (poolFor(colors).length * maxCopies >= SPELLS) break;
     if (!colors.includes(extra)) colors.push(extra);
@@ -243,7 +245,7 @@ export function getCareerAiProfile(style: string): AiProfile {
 /** The strongest card of the deck: what the player should be ready for. */
 export function getCareerOpponentAce(opponent: CareerOpponentDef, formatId: MtgFormatId): CardDef | undefined {
   const cards = new Set(buildCareerOpponentDeck(opponent, formatId));
-  return getCareerCardPool(formatId)
+  return getCareerNewCardPool(formatId)
     .filter((c) => c.type !== 'LAND' && cards.has(c.id))
     .sort((a, b) => getCardPower(b) - getCardPower(a) || b.cmc - a.cmc || a.id.localeCompare(b.id))[0];
 }

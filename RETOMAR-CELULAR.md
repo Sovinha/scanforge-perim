@@ -24,13 +24,18 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 ## Prioridade do dono do projeto (30/12/2026)
 **Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Ordem: Tarefa 1, 2B, 0, 4 e 2.
 
-## Tarefa 0: não entregar carta incompleta (só quando o dono pedir esta tarefa)
-O booster da carreira já troca cartas que o motor não joga por outras da mesma raridade, mas o critério é frouxo: `isCareerCardPlayable` (`src/engine/career/careerRemoteBooster.ts`) só recusa `UNSUPPORTED`. Vento Estilhaçador, Mycoloth e Tornado Elemental chegaram ao deck do jogador assim.
-- Para cartas baixadas, exigir também `getUnplayedText(card).length === 0` (`src/engine/unplayedText.ts`, o mesmo leitor do aviso na tela).
-- Procurar os outros caminhos por onde uma carta **nova** chega: deck inicial, mercado, leilão, trocas, prêmios, booster fora da carreira, e decks e comandantes dos adversários. Usar uma regra só para todos.
-- Não tirar nada da coleção nem dos decks que o jogador já tem.
-- Conferir se cada edição ainda enche o booster (`tooFew`, trocas da mesma raridade). Se faltar carta, dizer quais edições antes de afrouxar a regra.
-- A carta volta sozinha aos boosters quando o motor aprende o efeito: não criar lista fixa de nomes.
+## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
+Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.
+- Vale para: boosters da carreira e avulsos, deck inicial, mercado, mercado negro, leilão, trocas, olheiro, presente de amigo, lista de desejos, prêmios (copa, história, santuário, mapa), draft, decks prontos e emprestados, decks e comandantes dos rivais.
+- Coleção e decks do jogador não mudam. Importar uma lista ou montar o deck à mão continua livre, com o aviso na tela.
+- Prêmio da história que ainda tem lacuna vira a carta completa mais parecida da mesma raridade (hoje: Spark Double e Nicol Bolas).
+- Booster avulso que falha devolve o Gold ou o ticket.
+- 10 cartas antigas do site saíram dos sorteios (ex.: Goldspan Dragon, Bonecrusher Giant, Chain Lightning). Sem a última, dois guardiões vermelhos da Torre no Pauper ficavam com o mesmo deck: agora levam uma segunda cor.
+- Teste: `src/engine/__tests__/cardIntake.test.ts`.
+
+**Conferir no PC** (depende de saber quais cartas saem em cada edição):
+- Se cada edição ainda enche o booster. Se faltar carta, dizer quais edições antes de afrouxar a regra.
+- Rodar `npx tsx scripts/sync-album-totals.ts`: `albumTotals.json` ainda conta pela regra antiga, então o total do álbum está maior do que o que dá para obter.
 
 ## Tarefa 1: corrigir Station (achado num duelo real)
 O K't'inga-Class Battle Cruiser (`4+ | Flying`) tinha 4 cargas e foi bloqueado por fichas sem voar nem alcance. Dois defeitos confirmados:

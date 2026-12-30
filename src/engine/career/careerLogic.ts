@@ -1,3 +1,4 @@
+import { isCardComplete } from '../cardIntake';
 import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
 import { extractCardId } from '../duelTypes';
 import {
@@ -50,7 +51,7 @@ import {
 } from './careerProgress';
 import { refreshCareerAuction } from './careerAuction';
 import { stockCareerMarket } from './careerMarket';
-import { getCardSetCode, getCareerCardPool } from './careerPool';
+import { getCardSetCode, getCareerNewCardPool } from './careerPool';
 import { isStandardSet } from '../banlist';
 import { CAREER_MYTHIC_PITY } from './careerShop';
 import {
@@ -183,7 +184,7 @@ export function buildCareerStarterDeck(
   archetype: CareerBasicDeckId
 ): StarterDeckResult {
   const format = MTG_FORMATS_BY_ID.get(formatId) ?? MTG_FORMATS[0];
-  const legal = getCareerCardPool(formatId);
+  const legal = getCareerNewCardPool(formatId);
   // In Standard the starter shows only cards printed in the sets on sale, so it fits the album.
   const pool = formatId === 'STANDARD' ? legal.filter((c) => c.type === 'LAND' || isStandardSet(getCardSetCode(c.id) ?? '')) : legal;
   const preferred = PREFERRED_COLORS[archetype];
@@ -193,7 +194,7 @@ export function buildCareerStarterDeck(
 
   if (format.hasCommanderZone) {
     const legalCommanders = ALL_CARDS.filter(
-      (c) => isLegalCommanderCard(c.id) && isCardLegalInFormat(c.id, formatId)
+      (c) => isLegalCommanderCard(c.id) && isCardLegalInFormat(c.id, formatId) && isCardComplete(c)
     );
     commander =
       legalCommanders.find((c) => c.id === STARTER_COMMANDERS[archetype]) ??

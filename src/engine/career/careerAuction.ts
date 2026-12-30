@@ -7,7 +7,7 @@ import { CAREER_WEEKDAYS, getCareerDate, getCareerNextWeekday } from './careerCa
 import { creditCareerEdition, getCareerEdition, getCareerEditions, getEditionBoosterProfile } from './careerEditions';
 import { getCareerCardPrice, getCareerUpgradeFinder } from './careerMarket';
 import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME } from './careerNemesis';
-import { getCareerCardPool } from './careerPool';
+import { getCareerNewCardPool } from './careerPool';
 import { getAlbumTotal, getCareerAlbum } from './careerProgress';
 import { careerRandom } from './careerRng';
 import { bookCareerGold } from './careerSeason';
@@ -103,7 +103,7 @@ function drawEditions(save: CareerSave, seed: number): SetIndexEntry[] {
 }
 
 function drawCards(save: CareerSave, seed: number): CardDef[] {
-  const open = getCareerCardPool(save.formatId)
+  const open = getCareerNewCardPool(save.formatId)
     .filter((c) => c.type !== 'LAND' && (save.collection[c.id] ?? 0) < getMaxCopiesForCard(c.id, save.formatId))
     .sort((a, b) => getCareerCardPrice(b) - getCareerCardPrice(a) || a.id.localeCompare(b.id));
   // Commons go by the shelf; the room is for rares, unless the format has none.

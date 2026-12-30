@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Package, RotateCcw, Swords, Layers, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Trophy } from 'lucide-react';
+import { isCardComplete } from '@/engine/cardIntake';
 import { ALL_CARDS, SEED_NPCS } from '@/engine/catalog';
 import { isCardLegalInFormat, isLegalCommanderCard, type MtgFormatId } from '@/engine/formats';
 import { rollScan } from '@/engine/scanner';
@@ -41,7 +42,8 @@ function buildFormatMonoStarters(fmt: MtgFormatId) {
         !c.name.toLowerCase().startsWith('ficha ') &&
         c.colors.includes(mc.color) &&
         c.colors.length === 1 &&
-        isCardLegalInFormat(c.id, fmt)
+        isCardLegalInFormat(c.id, fmt) &&
+        isCardComplete(c)
     );
     const legalColorless = ALL_CARDS.filter(
       (c) =>
@@ -51,7 +53,8 @@ function buildFormatMonoStarters(fmt: MtgFormatId) {
         !c.name.toLowerCase().startsWith('ficha ') &&
         c.colors.length === 1 &&
         c.colors[0] === 'C' &&
-        isCardLegalInFormat(c.id, fmt)
+        isCardLegalInFormat(c.id, fmt) &&
+        isCardComplete(c)
     );
     const cmd = isCmd
       ? legalNonLands.find((c) => isLegalCommanderCard(c.id))
@@ -310,7 +313,7 @@ export function TibiaPerimMap() {
       SHRINE_POS.forEach((s, i) => {
         if (!collected.includes(i) && Math.hypot(s.x - p.px, s.y - p.py) < 0.7) {
           const nc = [...collected, i]; setCollected(nc); try { localStorage.setItem('scanforge-tibia-shrines-v1', JSON.stringify(nc)); } catch {}
-          const rares = ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && (c.tierCap === 'RARE' || c.tierCap === 'MYTHIC'));
+          const rares = ALL_CARDS.filter((c) => isOfficialMtgCard(c.id) && isCardComplete(c) && (c.tierCap === 'RARE' || c.tierCap === 'MYTHIC'));
           const found = rares[Math.floor(Math.random() * rares.length)];
           addScan(rollScan(found, 'SKY_CITADEL')); setToast(`Santuário de mana: ${found.name} entrou na sua coleção`); setTimeout(() => setToast(null), 2500);
         }
