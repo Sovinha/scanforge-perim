@@ -35,7 +35,7 @@ const found = new Set<string>();
 const kept: Raw[] = [];
 const gaps: Array<{ name: string; text: string; decks: number; copies: number; formats: string }> = [];
 for (const raw of JSON.parse(readFileSync(cardsFile, 'utf8')) as Raw[]) {
-  if (['art_series', 'token', 'double_faced_token', 'emblem'].includes(raw.layout ?? '')) continue;
+  if (['art_series', 'token', 'double_faced_token', 'emblem', 'front_card'].includes(raw.layout ?? '')) continue;
   const key = [plain(raw.name)].find((k) => uses.has(k) && !found.has(k));
   const rec = key ? compileScryfallCard(raw) : null;
   if (!key || !rec) continue;
