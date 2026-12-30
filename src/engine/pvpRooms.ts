@@ -679,6 +679,8 @@ export interface PvpAction extends RawDeck {
   modeIndex?: unknown;
   xValue?: unknown;
   /** Position and name of another way of using a card (Adventure, Evoke, Cycling...). */
+  /** Which door of a Room to unlock. */
+  door?: unknown;
   playIndex?: unknown;
   playLabel?: unknown;
   /** Which way a card in the graveyard is cast. */
@@ -786,11 +788,12 @@ function play(room: PvpRoom, slot: Slot, body: PvpAction): ArenaDuelState | stri
       return main ? did(arenaLevelUpClassSmart(s, me, permId), 'Falta mana para subir de nível.') : 'Só no seu turno, fora do combate.';
     case 'use_token':
       return did(arenaActivateToken(s, me, permId), 'Esta ficha não pode ser usada agora.');
+    case 'unlock':
+      return main ? did(arenaUnlockRoom(s, me, permId, int(body.door, 2)), 'Falta mana para destrancar esta porta.') : 'Só no seu turno, fora do combate.';
     case 'transform':
-    case 'station':
-    case 'unlock': {
+    case 'station': {
       if (!main) return 'Só no seu turno, fora do combate.';
-      const run = body.action === 'transform' ? arenaTransformPermanent : body.action === 'station' ? arenaStationPermanent : arenaUnlockRoom;
+      const run = body.action === 'transform' ? arenaTransformPermanent : arenaStationPermanent;
       return did(run(s, me, permId), 'Não dá para fazer isso agora.');
     }
     case 'attack': {

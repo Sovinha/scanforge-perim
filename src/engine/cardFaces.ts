@@ -43,7 +43,17 @@ export const ENTWINE_SUFFIX = '~etw';
 /** A spell cast for its awaken cost: it also turns a land into a creature. */
 export const AWAKEN_SUFFIX = '~awk';
 
-const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw|awk)$/;
+/**
+ * A Room on the stack or on the battlefield: the number says which doors are open (1 the left one, 2 the
+ * right one, 3 both, 0 none). Only what is behind an open door counts (CR 709.5).
+ */
+export const roomId = (cardId: string, doors: number): string => `${frontCardId(cardId.split('#')[0])}~r${doors}`;
+export const openDoors = (cardId: string): number | undefined => {
+  const m = cardId.split('#')[0].match(/~r([0-3])$/);
+  return m ? Number(m[1]) : undefined;
+};
+
+const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw|awk|r[0-3])$/;
 
 /** An ability given in quotes, read as a card with that text alone (see grants.ts). */
 const GRANT_PREFIX = 'gv!';

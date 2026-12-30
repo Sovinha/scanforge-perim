@@ -1,6 +1,6 @@
 import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
-import { isGrant, textOfGrant, ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
+import { isGrant, openDoors, textOfGrant, ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import { creatureManaRule, landColors } from './scryfallCard';
@@ -465,6 +465,17 @@ function makeVariant(cardId: string, frontId: string, front: DynamicMtgCardRecor
     if (!hasSpellHalf(front.typeLine) || !costs[1]) return undefined;
     const card: CardDef = { ...printed, id: cardId, name: name[1], manaCost: costs[1], cmc: manaValue(costs[1]), colors: costColors(costs[1], printed.colors), type: typeOf(types[1]), power: undefined, toughness: undefined, keywords: [], rulesId: 'ADVENTURE_HALF' };
     return { ...same, card, exactName: name[1], typeLine: types[1], oracleText: two ?? '', textPt: twoPt };
+  }
+  const doors = openDoors(cardId);
+  if (doors !== undefined) {
+    if (!types.every((t) => /\bRoom\b/.test(t)) || !costs[1]) return undefined;
+    const open = [0, 1].filter((i) => doors & (i + 1));
+    const cost = open.map((i) => costs[i]).join('');
+    // Each door knows its own "when you unlock this door".
+    const behind = (halves: Array<string | undefined>) => open.map((i) => (i === 1 ? halves[1]?.replace(/\bunlock this door\b/gi, 'unlock the second door') : halves[0]) ?? '').join('\n');
+    const names = printed.name.includes(' // ') ? printed.name.split(' // ') : name;
+    const card: CardDef = { ...printed, id: cardId, name: open.length === 1 ? names[open[0]] : names.join(' // '), manaCost: cost, cmc: manaValue(cost), colors: costColors(cost, open.length > 0 ? printed.colors : ['C']) };
+    return { ...same, card, exactName: open.length === 1 ? name[open[0]] : front.exactName, typeLine: types[0], oracleText: behind([one, two]), textPt: twoPt ? behind([onePt, twoPt]) : undefined };
   }
   if (suffix === FUSE_SUFFIX) {
     if (!/^fuse\b/im.test(two ?? '')) return undefined;

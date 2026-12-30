@@ -49,7 +49,9 @@ import {
   getTopPlay,
   getFlashbackCost,
   getYardCard,
+  doorCost,
   getHandPlays,
+  lockedDoors,
   getLoyaltyAbilityTargets,
   getLoyaltyTextPt,
   getPlaneswalkerAbilities,
@@ -72,7 +74,7 @@ import {
 import { yardLands } from '@/engine/tableRules';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { extractCardId } from '@/engine/duelTypes';
-import { getActivatableTokenSpec, getTransformActivationCost, hasStation, isRoomCard, parseRoomUnlockCost } from '@/engine/mtgAdvancedMechanics';
+import { getActivatableTokenSpec, getTransformActivationCost, hasStation } from '@/engine/mtgAdvancedMechanics';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { handCastBlock, type PvpRoomView } from '@/engine/pvpPlay';
 import { playSfx } from '@/engine/sfx';
@@ -338,8 +340,9 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       if (hasStation(card) && me.battlefield.some((p) => p.instanceId !== permId && !p.tapped && isPermanentCurrentlyCreature(state, p))) {
         simple('station', 'Estacionar', 'station', undefined, 'Vira uma criatura sua para carregar esta nave.');
       }
-      const door = isRoomCard(card) && !perm.isRoomUnlocked ? parseRoomUnlockCost(card) : null;
-      if (door && affords(door)) simple('unlock', 'Destrancar a outra sala', 'unlock', door);
+      for (const { door, name, cost } of lockedDoors(perm.cardId)) {
+        if (arenaCanAffordWithAutoTap(state, 'PLAYER', doorCost(cost))) out.push({ id: `unlock_${door}`, title: `Destrancar ${name}`, cost, run: () => act({ action: 'unlock', permId, door }) });
+      }
     }
     for (const ab of permanentAbilities(card, perm)) {
       if (ab.script?.ops[0]?.op === 'LEVEL') continue;

@@ -198,6 +198,10 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'a resistência daquele card';
     case 'MOVED_MV':
       return 'o valor de mana daquele card';
+    case 'DOORS':
+      return 'o número de portas destrancadas entre as suas Salas';
+    case 'DOOR_NAMES':
+      return 'o número de nomes diferentes entre as portas destrancadas das suas Salas';
     case 'COUNTERED_MV':
       return 'o valor de mana da mágica anulada';
     case 'DIFFERENT_NAMES':

@@ -36,6 +36,7 @@ import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { isTokenCard, tokenImage } from '@/engine/tokenCatalog';
 import type { CardDef, ManaColor } from '@/engine/types';
 import { LoyaltyBadge, LoyaltyCost, isUltimateCost } from './LoyaltyUi';
+import { openDoors } from '@/engine/cardFaces';
 import { ManaText } from './ManaText';
 import { useTokenArts, useTokenCatalog } from './TokenArts';
 import { MtgManaIcon } from './MtgManaIcon';
@@ -410,7 +411,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
               tagText = `🛸 ${chargeCounters}/${getStationGoal(card, chargeCounters)}`;
               tagTone = 'border border-cyan-300/80 bg-cyan-950/92 text-cyan-100';
             } else if (isRoomCard(card)) {
-              tagText = perm.isRoomUnlocked ? '🚪 Sala Aberta' : '🚪 Sala (1/2)';
+              tagText = openDoors(perm.cardId) === 3 ? '🚪 Sala aberta' : openDoors(perm.cardId) === 0 ? '🚪 Sala trancada' : '🚪 Sala (1/2)';
               tagTone = 'border border-violet-300/80 bg-violet-950/92 text-violet-100';
             } else if (subtype === 'AURA') {
               tagText = '✨ Aura';

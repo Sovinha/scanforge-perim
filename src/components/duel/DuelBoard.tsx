@@ -103,7 +103,9 @@ import {
   hasFlashSpeedForSeat,
   arenaChooseTriggerTarget,
   entersWithoutTarget,
+  doorCost,
   getHandPlays,
+  lockedDoors,
   getTriggerTargetChoice,
   arenaBeginCombat,
   castCostBlock,
@@ -213,8 +215,6 @@ import {
   getActivatableTokenSpec,
   hasStation,
   getTransformActivationCost,
-  isRoomCard,
-  parseRoomUnlockCost,
   parseUnearthCost,
 } from '@/engine/mtgAdvancedMechanics';
 import { extractCardId, type DuelPhase } from '@/engine/duelTypes';
@@ -2925,14 +2925,10 @@ export function DuelBoard() {
             getArenaPermanentCardDef(p)?.type === 'CREATURE'
         );
 
-      const roomUnlockCostStr =
-        !isEnemy && isHumanSeat && isPlayerMain && isRoomCard(card) && !perm.isRoomUnlocked
-          ? parseRoomUnlockCost(card)
-          : null;
-      const canUnlockRoomNow = Boolean(
-        roomUnlockCostStr &&
-          arenaCanAffordWithAutoTap(arena, 'PLAYER', makeCostStub(`${NO_ABILITY_TAX}room_${card.id}`, roomUnlockCostStr))
-      );
+      const doorsToOpen =
+        !isEnemy && isHumanSeat && isPlayerMain
+          ? lockedDoors(perm.cardId).filter((d) => arenaCanAffordWithAutoTap(arena, 'PLAYER', doorCost(d.cost)))
+          : [];
 
       const usableAbilities =
         !isEnemy &&
@@ -3042,12 +3038,12 @@ export function DuelBoard() {
           run: act(() => arenaStationPermanent(arena, 'PLAYER', perm.instanceId)),
         });
       }
-      if (canUnlockRoomNow) {
+      for (const { door, name, cost } of doorsToOpen) {
         activations.push({
-          id: 'room',
-          cost: roomUnlockCostStr ?? undefined,
-          title: 'Destrancar a outra sala',
-          run: act(() => arenaUnlockRoom(arena, 'PLAYER', perm.instanceId)),
+          id: `room_${door}`,
+          cost,
+          title: `Destrancar ${name}`,
+          run: act(() => arenaUnlockRoom(arena, 'PLAYER', perm.instanceId, door)),
         });
       }
       const ownAbilities =
@@ -3164,9 +3160,9 @@ export function DuelBoard() {
                         text: `🛸 Station`,
                         tone: 'bg-gradient-to-r from-cyan-500 to-sky-500 text-white',
                       }
-                    : canUnlockRoomNow
+                    : doorsToOpen.length > 0
                       ? {
-                          text: `${roomUnlockCostStr}: Destrancar`,
+                          text: `${doorsToOpen[0].cost}: Destrancar`,
                           tone: 'bg-gradient-to-r from-violet-500 to-fuchsia-500 text-white',
                         }
               : canFirebreathe

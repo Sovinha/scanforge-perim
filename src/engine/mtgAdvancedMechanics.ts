@@ -295,14 +295,7 @@ export function getStationGoal(card: CardDef, charge: number): number {
 
 export function isRoomCard(card: CardDef): boolean {
   const { typeLine } = getOracleAndType(card);
-  return typeLine.includes('room');
-}
-
-export function parseRoomUnlockCost(card: CardDef): string {
-  const { oracle } = getOracleAndType(card);
-  const m = oracle.match(/((?:\{[0-9WUBRGC]\})+)\s*:\s*unlock/i);
-  if (m) return m[1].toUpperCase();
-  return card.manaCost || '{2}';
+  return /\broom\b/.test(typeLine);
 }
 
 export function isCaseCard(card: CardDef): boolean {

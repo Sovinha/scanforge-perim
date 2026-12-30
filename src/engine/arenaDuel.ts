@@ -68,7 +68,7 @@ import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zone
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
 import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack } from './adventure';
-import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, printedCardId } from './cardFaces';
+import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, openDoors, printedCardId, roomId } from './cardFaces';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
   CombatEvent,
@@ -148,7 +148,6 @@ import {
   parseEscapeCost,
   parseFlashbackCost,
   parseNinjutsuCost,
-  parseRoomUnlockCost,
   parseUnearthCost,
   type ArenaTokenKind,
 } from './mtgAdvancedMechanics';
@@ -1015,7 +1014,8 @@ export interface ArenaPermanent {
   seen?: { tapped: boolean; plusOne: number };
   isCrewedThisTurn?: boolean;
   isTransformed?: boolean;
-  isRoomUnlocked?: boolean;
+  /** Doors of a Room already announced as unlocked. */
+  doorsSeen?: number;
   isCaseSolved?: boolean;
   attachedToPermId?: string;
   loyaltyActivatedTurn?: number;
@@ -8028,6 +8028,12 @@ export function arenaPushSpellToStack(
   if (idx < 0) return state;
   const card = CARDS_BY_ID.get(extractCardId(cardInstanceId));
   if (!card || card.type === 'LAND') return state;
+  if (isRoomCard(card) && openDoors(card.id) === undefined && CARDS_BY_ID.has(card.id)) {
+    // A Room is cast one door at a time (CR 709.5b): this is the left one, the other is a play of its own.
+    const left = `${roomId(card.id, 1)}#${state.nextInstanceSeq}`;
+    const cast = arenaPushSpellToStack({ ...state, seats: { ...state.seats, [seatId]: { ...seat, hand: seat.hand.map((id, i) => (i === idx ? left : id)) } } }, seatId, left, target, chosenModeIndex, xValueOverride, alternativeCost, kicker, chosenCost, replicated);
+    return cast.stack.length > state.stack.length ? cast : { ...state, log: cast.log };
+  }
   // CR 118.6: a card with no mana cost can't be cast by paying it (Ancestral Vision is suspended instead).
   if (!card.manaCost && !alternativeCost) return state;
 
@@ -8328,6 +8334,14 @@ function noteEntries(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelSt
       }
       const perm = next.seats[sid].battlefield.find((p) => p.instanceId === instanceId);
       if (perm) next = noteEvent(next, { on: 'ENTERS', seatId: sid, perm: lastKnown(next, sid, perm) });
+    }
+    for (const { instanceId, cardId, doorsSeen = 0 } of next.seats[sid].battlefield) {
+      const open = openDoors(cardId) ?? 0;
+      if (open === doorsSeen) continue;
+      next = setPermanent(next, sid, instanceId, (p) => ({ ...p, doorsSeen: open }));
+      const perm = next.seats[sid].battlefield.find((p) => p.instanceId === instanceId)!;
+      for (const amount of [1, 2]) if (open & amount & ~doorsSeen) next = noteEvent(next, { on: 'UNLOCKED', seatId: sid, perm: lastKnown(next, sid, perm), amount });
+      if (open === 3) next = noteEvent(next, { on: 'UNLOCKED', seatId: sid, perm: lastKnown(next, sid, perm), amount: 3 });
     }
   }
   return next;
@@ -8751,6 +8765,8 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
   let card = CARDS_BY_ID.get(item.cardId);
   if (!seat || !card) return next;
   // Bestowed onto something that is gone: it resolves as the creature it also is (CR 702.103e).
+  // Cast some other way (from the exile, without paying): the left door.
+  if (isRoomCard(card) && openDoors(card.id) === undefined) card = CARDS_BY_ID.get(roomId(card.id, 1)) ?? card;
   if (!item.countered && isBestowed(card.id) && !(item.target && canCastSpellAtTarget(next, seatId, card, item.target))) card = CARDS_BY_ID.get(frontCardId(card.id))!;
 
   // If this spell was countered while on the stack, send directly to graveyard!
@@ -16312,8 +16328,10 @@ export function putCardOntoBattlefield(
   cardId: string,
   extra: Partial<ArenaPermanent> = {}
 ): ArenaDuelState {
-  const card = CARDS_BY_ID.get(extractCardId(cardId));
+  let card = CARDS_BY_ID.get(extractCardId(cardId));
   if (!card) return state;
+  // Put there without being cast, a Room has both doors locked.
+  if (isRoomCard(card) && openDoors(card.id) === undefined) card = CARDS_BY_ID.get(roomId(card.id, 0)) ?? card;
   const haste = getPrintedKeywords(card).some((k) => k.toLowerCase() === 'haste');
   const perm: ArenaPermanent = {
     instanceId: `ap_put_${seatId.toLowerCase()}_${state.nextInstanceSeq}`,
@@ -18018,38 +18036,34 @@ function resolveStation(state: ArenaDuelState, item: StackItem): ArenaDuelState 
   };
 }
 
-export function arenaUnlockRoom(
-  state: ArenaDuelState,
-  seatId: SeatId,
-  roomPermId: string
-): ArenaDuelState {
-  if (state.winnerTeam || state.activeSeatId !== seatId) return state;
-  if (state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2' || state.stack.length > 0) {
-    return state;
-  }
-  const seat = state.seats[seatId];
-  const perm = seat.battlefield.find((p) => p.instanceId === roomPermId);
-  if (!perm || perm.isRoomUnlocked) return state;
-  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
-  if (!card || !isRoomCard(card)) return state;
-  const unlockCost = parseRoomUnlockCost(card);
-  const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`room_${card.id}`, unlockCost), state);
-  if (!paid) return state;
+/** The doors of a Room still locked, with what each one costs. */
+export function lockedDoors(cardId: string): Array<{ door: 1 | 2; name: string; cost: string }> {
+  const id = extractCardId(cardId);
+  const card = CARDS_BY_ID.get(id);
+  if (!card || !isRoomCard(card)) return [];
+  // A duel saved before doors were told apart has the left one open.
+  const open = openDoors(id) ?? 1;
+  return ([1, 2] as const).flatMap((door) => {
+    const half = open & door ? undefined : CARDS_BY_ID.get(roomId(id, door));
+    return half ? [{ door, name: half.name, cost: half.manaCost }] : [];
+  });
+}
 
-  return {
-    ...state,
-    seats: {
-      ...state.seats,
-      [seatId]: {
-        ...seat,
-        manaPool: paid,
-        battlefield: seat.battlefield.map((p) =>
-          p.instanceId === roomPermId ? { ...p, isRoomUnlocked: true } : p
-        ),
-      },
-    },
-    log: [...state.log, `🚪 [Sala · 116.2m] ${seat.name} destrancou a outra metade de ${card.name} (${unlockCost})!`],
-  };
+/** What unlocking costs, as a cost no ability tax applies to. */
+export const doorCost = (cost: string): CardDef => makeCostStub(`${NO_ABILITY_TAX}room`, cost);
+
+/** Unlocks a door (CR 116.2m): a special action of your main phase with the stack empty. */
+export function arenaUnlockRoom(state: ArenaDuelState, seatId: SeatId, roomPermId: string, door?: number): ArenaDuelState {
+  if (state.winnerTeam || state.activeSeatId !== seatId) return state;
+  if ((state.phase !== 'MAIN_1' && state.phase !== 'MAIN_2') || state.stack.length > 0) return state;
+  const perm = state.seats[seatId].battlefield.find((p) => p.instanceId === roomPermId);
+  const locked = perm && lockedDoors(perm.cardId).find((d) => !door || d.door === door);
+  const paid = locked && coverCost(state, seatId, doorCost(locked.cost));
+  if (!perm || !locked || !paid) return state;
+  const id = extractCardId(perm.cardId);
+  const was = openDoors(id) ?? 1;
+  const next = setPermanent(paid, seatId, roomPermId, (p) => ({ ...p, cardId: roomId(id, was | locked.door), ...(openDoors(id) === undefined ? { doorsSeen: 1 } : {}) }));
+  return orderNewTriggers(state, { ...next, log: [...next.log, `🚪 ${next.seats[seatId].name} destrancou ${locked.name} (${locked.cost}).`] });
 }
 
 /**
@@ -18233,6 +18247,8 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
   }
   const fused = getFused(card);
   if (fused) plays.push({ kind: 'ADVENTURE', label: 'Fundir as duas metades', cost: fused.manaCost, note: says(fused), card: fused });
+  const right = isRoomCard(card) ? CARDS_BY_ID.get(roomId(card.id, 2)) : undefined;
+  if (right) plays.push({ kind: 'ADVENTURE', label: `Outra porta: ${right.name}`, cost: right.manaCost, note: says(right), card: right });
   const behind = getPlayableBack(card);
   if (behind) {
     plays.push(

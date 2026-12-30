@@ -98,7 +98,9 @@ export type TriggerEvent =
   | { on: 'SCRIES'; kind?: 'SCRY' | 'SURVEIL' }
   | { on: 'LEVELED'; level: number }
   /** "Whenever the Ring tempts you". */
-  | { on: 'TEMPTED' };
+  | { on: 'TEMPTED' }
+  /** A door of this Room, or every door of any Room of yours (`fully`). */
+  | { on: 'UNLOCKED'; door?: number; fully?: boolean };
 
 export type CastFrom = 'HAND' | 'GRAVEYARD' | 'EXILE' | 'COMMAND' | 'LIBRARY';
 
@@ -214,7 +216,7 @@ function shortNames(card: CardDef, name: string, text: string): string[] {
   );
 }
 
-const THIS = /\bthis (?:creature|artifact|enchantment|vehicle|equipment|land|permanent|token|aura|case|spacecraft|planeswalker|saga|class|battle|siege|mount)\b/gi;
+const THIS = /\bthis (?:creature|artifact|enchantment|vehicle|equipment|land|permanent|token|aura|case|spacecraft|planeswalker|saga|class|battle|siege|mount|room)\b/gi;
 
 function namesAs(names: string[], text: string, mark: string): string {
   let out = text;
@@ -340,6 +342,12 @@ export function parseEvent(raw: string): ReadEvent | null {
     return { events: [{ on: 'CAST', who: /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY', mvCounters: 'charge' }], player: 'EVENT' };
   }
   if (/^day becomes night or night becomes day$/i.test(text)) return { events: [{ on: 'DAY_CHANGED' }] };
+  if ((m = text.match(/^you unlock (this|the second) door$/i))) return { events: [{ on: 'UNLOCKED', door: /this/i.test(m[1]) ? 1 : 2 }], subject: { ref: 'SELF' } };
+  if (/^you fully unlock a room$/i.test(text)) return { events: [{ on: 'UNLOCKED', fully: true }] };
+  if (/^an enchantment you control enters and whenever you fully unlock a room$/i.test(text)) {
+    const what = watch('an enchantment you control');
+    return what && { events: [{ on: 'ENTERS', what }, { on: 'UNLOCKED', fully: true }] };
+  }
   if (/^you commit a crime$/i.test(text)) return { events: [{ on: 'CRIME' }] };
   if (/^you proliferate$/i.test(text)) return { events: [{ on: 'PROLIFERATES' }] };
   if (/^~ becomes monstrous$/i.test(text)) return { events: [{ on: 'MONSTROUS', what: { self: true } }], subject: { ref: 'SELF' } };

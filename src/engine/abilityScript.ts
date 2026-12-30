@@ -169,6 +169,9 @@ export type AmountKind =
   /** Mana value of the card this effect revealed. */
   | 'CARD_MV'
   | 'COUNTERED_MV'
+  /** Unlocked doors among Rooms you control, and how many different names they have. */
+  | 'DOORS'
+  | 'DOOR_NAMES'
   /** The card this same effect just returned, exiled or made someone discard. */
   | 'MOVED_POWER'
   | 'MOVED_TOUGHNESS'
@@ -426,6 +429,8 @@ export type ScriptOp =
       random?: boolean;
       /** Shares a basic land type with what this effect already put into play. */
       like?: boolean;
+      /** No permanent of yours that fits the filter has its name. */
+      newName?: boolean;
       who?: ScriptPlayers;
       keywords?: string[];
     }
@@ -875,6 +880,8 @@ const restore = (ctx: Context, from: Context): null => {
 function parseCount(raw: string, ctx: Context): ScriptAmount | null {
   const text = raw.trim();
   if (/^cards? in your hand$/i.test(text)) return { of: 'HAND', times: 1 };
+  if (/^unlocked doors among rooms you control$/i.test(text)) return { of: 'DOORS', times: 1 };
+  if (/^different names among unlocked doors of rooms you control$/i.test(text)) return { of: 'DOOR_NAMES', times: 1 };
   if (/^cards? in your library$/i.test(text)) return { of: 'LIBRARY', times: 1 };
   if (/^cards? in (?:that player's|their) hand$/i.test(text)) return { of: 'OPPONENT_HAND', times: 1 };
   if (/^cards? in target (?:opponent|player)'s hand$/i.test(text)) return parsePlayers(text.replace(/^cards? in |'s hand$/gi, ''), ctx) && { of: 'OPPONENT_HAND', times: 1 };
@@ -1317,6 +1324,9 @@ function parseSearch(text: string, ctx: Context): ScriptOp[] | null {
     const to = /hand/i.test(m[4]) ? 'HAND' : /graveyard/i.test(m[4]) ? 'GRAVEYARD' : /tapped/i.test(m[4]) ? 'BATTLEFIELD_TAPPED' : 'BATTLEFIELD';
     if (to.startsWith('BATTLEFIELD')) ctx.last = { ref: 'CREATED' };
     return [{ op: 'MOVE_CARD', from: 'LIBRARY', to, filter, amount, optional: true, ...(who ? { who } : {}) }];
+  }
+  if (/^search your library for a room card that doesn't have the same name as a room you control, reveal it, put it into your hand(?:, then shuffle)?$/i.test(clean)) {
+    return [{ op: 'MOVE_CARD', from: 'LIBRARY', to: 'HAND', filter: { types: [], subtypes: ['Room'] }, amount: 1, optional: true, newName: true }];
   }
   clean = clean.replace(/^(search your library and\/or graveyard .+)\. if you search your library this way, shuffle$/i, '$1');
   clean = clean.replace(/^(search your library and\/or graveyard for a card named .+?) and (put it )/i, '$1, $2');
@@ -1950,6 +1960,10 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     ctx.last = { ref: 'CREATED' };
     return [{ op: 'MANIFEST', amount, who, ...(of ? { of } : {}), ...(m[5] ? { hand: true } : {}), ...(/^cloak/i.test(m[2]) ? { cloak: true } : {}) }];
   }
+  if ((m = text.match(/^(turn that creature face up) or (put an? \+1\/\+1 counter on it)$/i))) {
+    const modes = [m[1], m[2].replace(/\bit$/i, 'that creature')].map((label) => ({ label, ops: parseSentence(label, ctx) }));
+    return modes.every((x) => x.ops) ? [{ op: 'CHOOSE', modes: modes.map(({ label, ops }) => ({ label, script: { ops: ops!, targets: [] } })) }] : undo();
+  }
   if ((m = text.match(/^turn (.+?) face (up|down)$/i))) {
     const on = parseRef(m[1], ctx);
     return on ? [{ op: /up/i.test(m[2]) ? 'TURN_UP' : 'TURN_DOWN', on }] : undo();
@@ -2226,6 +2240,10 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     return { is: 'COMPARE', amount: { of: /hand/i.test(m[2]) ? 'FULLEST_HAND' : 'FULLEST_YARD', times: 1 }, min: num(m[1]) };
   }
   if ((m = text.match(new RegExp(`^there are (${NUM}) or more (?:different )?mana values among cards in your graveyard$`, 'i')))) return { is: 'COMPARE', amount: { of: 'YARD_MVS', times: 1 }, min: num(m[1]) };
+  if ((m = text.match(new RegExp(`^there are (${NUM}) or more ((?:different names among )?unlocked doors .+)$`, 'i')))) {
+    const amount = parseCount(m[2], ctx);
+    return amount ? { is: 'COMPARE', amount, min: num(m[1]) } : null;
+  }
   if (/^this is the first time this ability has resolved this turn$/i.test(text)) return { is: 'RESOLVED', times: 1 };
   if (/^~ (?:is|isn't) monstrous$/i.test(text)) return { is: 'MONSTROUS', ...(/isn't/i.test(text) ? { not: true } : {}) };
   if ((m = text.match(/^this spell (was|wasn't) cast from your hand$/i)) && ctx.isSpell) return { is: 'FROM_HAND', ...(/n't/i.test(m[1]) ? { not: true } : {}) };
@@ -2767,7 +2785,7 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
     },
   ],
   [
-    /^mill (\w+) cards, then return (a|an) (.+?) card milled this way to your hand(?:\.|$)/i,
+    /^mill (\w+) cards, then return (a|an|up to (?:one|two|three)) (.+?) cards? (?:milled this way|from among them) to your hand(?:\.|$)/i,
     (m, ctx) => parseDig(`Mill ${m[1]} cards. You may put ${m[2]} ${m[3]} card from among the milled cards into your hand`, ctx)?.ops ?? null,
   ],
   [

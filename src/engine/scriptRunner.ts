@@ -1,5 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
-import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, frontCardId, frontFaceId, grantId, isBackFace, isFaceDown, printedCardId } from './cardFaces';
+import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, frontCardId, frontFaceId, grantId, isBackFace, isFaceDown, openDoors, printedCardId, roomId } from './cardFaces';
 import { extractCardId } from './duelTypes';
 import { isPlaneswalkerCard } from './officialMtgRules';
 import { localizeTokenKeywords } from './cardRules';
@@ -234,6 +234,10 @@ const COUNTER_PT: Record<ScriptCounter, string> = {
   loyalty: 'de lealdade',
   shield: 'de escudo',
 };
+
+/** The names of the unlocked doors among this player's Rooms. */
+const openNames = (state: ArenaDuelState, seatId: SeatId): string[] =>
+  state.seats[seatId].battlefield.flatMap((p) => [1, 2].filter((door) => (openDoors(p.cardId) ?? 0) & door).flatMap((door) => cardOf(roomId(extractCardId(p.cardId), door))?.name ?? []));
 
 const markMove = (state: ArenaDuelState, run: ScriptRun, zone?: NonNullable<ScriptRun['movedTo']>['zone']): ScriptRun => ({
   ...run,
@@ -601,6 +605,10 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
         const counted = itself && !value.theirs && (!value.that || of === run.seatId) && (!filter || matchesCardFilter(run.cardId, filter)) ? 1 : 0;
         return yards.filter((id) => !filter || matchesCardFilter(id, filter)).length - counted;
       }
+      case 'DOORS':
+        return openNames(state, run.seatId).length;
+      case 'DOOR_NAMES':
+        return new Set(openNames(state, run.seatId)).size;
       case 'EXPERIENCE':
         return seat.experience ?? 0;
       case 'YOUR_TURNS':
@@ -2558,6 +2566,10 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         if (spent >= 0) cards = cards.filter((_, i) => i !== spent);
         const itself = run.permId === '' && op.from !== 'LIBRARY' ? cards.map((id) => extractCardId(id)).lastIndexOf(run.cardId) : -1;
         if (itself >= 0) cards = cards.filter((_, i) => i !== itself);
+        if (op.newName) {
+          const mine = new Set(next.seats[seatId].battlefield.filter((p) => matchesPermFilter(next, seatId, p, { types: [], subtypes: op.filter.subtypes })).map((p) => frontCardId(extractCardId(p.cardId))));
+          cards = cards.filter((id) => !mine.has(extractCardId(id)));
+        }
         const first = op.like ? findPerm(next, run.created[run.created.length - 1])?.perm : undefined;
         if (op.like) {
           const types = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].filter((t) => first && matchesPermFilter(next, seatId, first, { types: [], subtypes: [t] }));
@@ -3746,6 +3758,8 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
       return event.seatId === me && event.perm?.perm.instanceId !== holder.instanceId;
     case 'SCRIES':
       return event.seatId === me && (!spec.kind || spec.kind === event.scry);
+    case 'UNLOCKED':
+      return spec.fully ? event.seatId === me && event.amount === 3 : event.perm?.perm.instanceId === holder.instanceId && event.amount === spec.door;
     case 'TEMPTED':
       return event.seatId === me;
     case 'LEVELED':

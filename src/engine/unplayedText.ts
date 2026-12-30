@@ -6,7 +6,7 @@ import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
 import { getDynamicCardRecord } from './dynamicCards';
-import { BACK_SUFFIX, frontCardId, isBackFace, isVariant } from './cardFaces';
+import { BACK_SUFFIX, frontCardId, isBackFace, isVariant, openDoors, roomId } from './cardFaces';
 import { CARDS_BY_ID } from './catalog';
 import { printedLines } from './printedLinePt';
 import { readAttachedLine, readStaticLine } from './staticText';
@@ -167,7 +167,9 @@ const CACHE = new Map<string, string[]>();
 export function getUnplayedText(card: CardDef): string[] {
   const cached = CACHE.get(card.id);
   if (cached) return cached;
-  const out = readUnplayed(card);
+  // Both doors of a Room are part of the card.
+  const rooms = openDoors(card.id) === undefined && /\bRoom\b/.test(getDynamicCardRecord(card.id)?.typeLine ?? '') ? CARDS_BY_ID.get(roomId(card.id, 3)) : undefined;
+  const out = rooms ? readUnplayed(rooms).map((l) => l.replace(/\bunlock the second door\b/g, 'unlock this door')) : readUnplayed(card);
   // The other half or side is part of the card: what it can't do is missing from this one.
   if (!isVariant(card.id) && !isBackFace(card.id) && getDynamicCardRecord(card.id)) {
     const other = getAdventureHalf(card) ?? CARDS_BY_ID.get(card.id + BACK_SUFFIX);
@@ -176,11 +178,6 @@ export function getUnplayedText(card: CardDef): string[] {
       const lost = (other.type === 'INSTANT' || other.type === 'SORCERY') && !scripts.spell;
       out.push(...(lost ? [getCardRulesText(other) ?? ''] : getUnplayedText(other)).filter((l) => l && !out.includes(l)));
     }
-  }
-  // A Room's second door opens, but nothing written behind it runs.
-  if (/\bRoom\b/.test(getDynamicCardRecord(card.id)?.typeLine ?? '')) {
-    const behind = (getCardRulesText(card) ?? '').split('\n//\n').slice(1).flatMap((half) => half.split('\n')).map(stripReminder).filter((l) => l.trim() && !out.includes(l));
-    out.push(...behind.map((l) => printedLines(card).find((p) => p.en === l)?.pt ?? l).filter((l) => !out.includes(l)));
   }
   CACHE.set(card.id, out);
   return out;

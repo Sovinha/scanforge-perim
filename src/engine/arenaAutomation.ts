@@ -96,7 +96,9 @@ import {
   entersWithoutTarget,
   getHandPlayCostCard,
   getEscapeCost,
+  arenaUnlockRoom,
   getHandPlays,
+  lockedDoors,
   hasFlashSpeedForSeat,
   type ArenaTarget,
   type HandPlay,
@@ -1065,6 +1067,10 @@ export function arenaExecuteSingleAiStep(
       if (nextLvl?.canAfford) {
         preCombatState = arenaLevelUpClassSmart(preCombatState, seatId, perm.instanceId);
       }
+    }
+    // What is left of the mana opens a door.
+    for (const perm of preCombatState.seats[seatId].battlefield) {
+      if (preCombatState.stack.length === 0 && lockedDoors(perm.cardId).length > 0) preCombatState = [2, 1].reduce((s, door) => (s.stack.length > 0 ? s : arenaUnlockRoom(s, seatId, perm.instanceId, door)), preCombatState);
     }
     if (preCombatState.stack.length === 0) {
       const vehicle = preCombatState.seats[seatId].battlefield.find((perm) =>
