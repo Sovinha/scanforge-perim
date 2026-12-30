@@ -21,6 +21,7 @@ function sourcesOf(state: ArenaDuelState): Source[] {
     const seat = state.seats[seatId];
     if (seat.eliminated) continue;
     for (const perm of seat.battlefield) {
+      if (perm.silenced) continue;
       const card = getArenaPermanentCardDef(perm);
       const abilities = card ? getCardScripts(card).statics : [];
       if (card && abilities.length > 0) out.push({ seatId, permId: perm.instanceId, cardId: card.id, abilities });

@@ -574,7 +574,8 @@ const keptAbility = (id: string | undefined): ParsedActivatedAbility | undefined
 };
 
 /** The abilities a permanent can use now, with the one it kept when it became a copy. */
-export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string }; counters?: { charge: number } }): ParsedActivatedAbility[] {
+export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string }; counters?: { charge: number }; silenced?: unknown }): ParsedActivatedAbility[] {
+  if (perm.silenced) return [];
   const all = parseCardActivatedAbilities(card);
   const own = all.some((a) => a.chapter) ? all.filter((a) => (a.chapter ?? 0) <= (perm.counters?.charge ?? 0)) : all;
   const kept = keptAbility(perm.copying?.keeps);

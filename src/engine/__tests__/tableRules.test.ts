@@ -62,7 +62,7 @@ const hand = (s: ArenaDuelState, ...names: string[]): ArenaDuelState => ({ ...s,
 const tests: Array<[string, () => void]> = [
   ['Nenhuma destas regras aparece como "não funciona"', () => {
     for (const [name, slug] of IDS) {
-      const left = getUnplayedText(CARDS_BY_ID.get(slug)!).filter((l) => !/until your next turn|you may reveal an artifact card|other than|Atraxa|riot|opponent's|Liesa|nontoken creature|damage can't be prevented|becomes an artifact|^Replicate|you have one or fewer/i.test(l));
+      const left = getUnplayedText(CARDS_BY_ID.get(slug)!).filter((l) => !/until your next turn|you may reveal an artifact card|other than|Atraxa|riot|opponent's|Liesa|nontoken creature|damage can't be prevented|becomes an artifact|you have one or fewer/i.test(l));
       assert.deepEqual(left, [], name);
     }
   }],
@@ -321,7 +321,198 @@ const tests: Array<[string, () => void]> = [
     assert.equal(play(table([cup(1)]), 'shock', face('AI_1')).seats.AI_1.life, play(table([]), LION).seats.AI_1.life);
     assert.ok(play(table([cup(2)]), 'shock', face('AI_1')).seats.AI_1.life < play(table([cup(1)]), 'shock', face('AI_1')).seats.AI_1.life);
   }],
+  ['Weapons Manufacturing: a ficha Munitions não é criatura e causa 2 de dano ao sair', () => {
+    const s = play(table([on('w', 'Weapons Manufacturing')]), 'sol-ring');
+    const made = s.seats.PLAYER.battlefield.filter((p) => p.isToken);
+    assert.equal(made.length, 1);
+    assert.ok(!duel.isPermanentCurrentlyCreature(s, made[0]));
+    assert.ok(!s.log.some((l) => /alvo válido|ainda não é executado/.test(l)), s.log.at(-1));
+    const gone = resolve(fireScriptEvents(duel.destroyPermanent({ ...s, seats: { ...s.seats, AI_1: { ...s.seats.AI_1, battlefield: [] } } }, 'PLAYER', made[0].instanceId, 'teste')));
+    assert.equal(gone.seats.PLAYER.battlefield.filter((p) => p.isToken).length, 0);
+    assert.equal(s.seats.AI_1.life + s.seats.PLAYER.life - gone.seats.AI_1.life - gone.seats.PLAYER.life, 2);
+  }],
+  ['Wondrous Wasp: vira a criatura, que fica sem habilidades enquanto a Vespa estiver no campo', () => {
+    const base = table([], [on('f', 'serra-angel')]);
+    let s = duel.arenaResolveTopOfStack(cast(base, 'The Wondrous Wasp'));
+    const ask = duel.getTriggerTargetChoice(s, 'PLAYER')!;
+    assert.ok(ask.optional);
+    s = resolve(duel.arenaChooseTriggerTarget(s, ask.itemId, at('AI_1', 'f')));
+    const angel = get(s, 'f')!;
+    assert.ok(angel.tapped);
+    assert.ok(!duel.arenaHasKeyword(angel, 'flying'));
+    assert.ok(!duel.getEffectiveArenaKeywords(angel).includes('Flying'));
+    const wasp = s.seats.PLAYER.battlefield[0];
+    const later = duel.runStateBasedActions(duel.arenaPassTurn(s));
+    assert.ok(!duel.arenaHasKeyword(get(later, 'f')!, 'flying'), 'não acaba com o turno');
+    const back = duel.runStateBasedActions(duel.destroyPermanent(s, 'PLAYER', wasp.instanceId, 'teste'));
+    assert.ok(duel.arenaHasKeyword(get(back, 'f')!, 'flying'));
+  }],
+  ['Quem perde todas as habilidades não dispara gatilho nem usa habilidade', () => {
+    const quiet = { silenced: [{ while: 'TURN', keywords: [] }] };
+    const s = play(table([on('w', 'Weapons Manufacturing', 'PLAYER', quiet)]), 'sol-ring');
+    assert.ok(!s.seats.PLAYER.battlefield.some((p) => p.isToken));
+    assert.equal(duel.arenaCanTapMana(s, on('r', 'sol-ring', 'PLAYER', quiet)), false);
+  }],
+  ['Thor: exila do cemitério e deixa jogar até o fim do próximo turno', () => {
+    const s = play(table([], [], { graveyard: ['forest', 'shock'], hand: [] }), 'Thor, God of Thunder');
+    assert.deepEqual(s.seats.PLAYER.graveyard, ['forest']);
+    assert.equal(s.seats.PLAYER.hand.length, 1);
+    assert.ok(s.seats.PLAYER.hand[0].startsWith('shock#impulse_keep2_'));
+    const none = play(table([], [], { graveyard: ['forest'], hand: [] }), 'Thor, God of Thunder');
+    assert.equal(none.seats.PLAYER.hand.length, 0);
+  }],
+  ['O Anel: cada tentação dá mais um poder ao Portador', () => {
+    let s = table([perm('a', LION, 'PLAYER')], [on('x', 'serra-angel'), perm('z', LION, 'AI_1')]);
+    s = play(s, 'One Ring to Rule Them All');
+    assert.equal(s.seats.PLAYER.ring?.bearerId, 'a');
+    assert.equal(s.seats.AI_1.graveyard.length, 2, 'cada jogador tritura o poder do Portador');
+    assert.ok(duel.isRingBearer(s, get(s, 'a')!));
+    assert.ok(!duel.arenaCanBlock(get(s, 'x')!, get(s, 'a')!, s), 'poder maior não bloqueia');
+    assert.ok(duel.arenaCanBlock(get(s, 'z')!, get(s, 'a')!, s));
+    assert.ok(duel.matchesPermFilter(s, 'PLAYER', get(s, 'a')!, { types: [], subtypes: [], legendary: true }));
+    s = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, hand: [] } } };
+    for (let i = 0; i < 3; i += 1) {
+      s = play(s, 'In the Darkness Bind Them');
+      assert.ok(s.pendingHandReveal, 'pergunta quem é o Portador');
+      s = resolve(duel.arenaResolveHandReveal(s, 0));
+    }
+    assert.equal(s.seats.PLAYER.ring?.level, 4);
+    assert.equal(s.seats.PLAYER.emblems?.length, 3);
+  }],
+  ['O Portador no nível 4: compra e descarta ao atacar, e cada oponente perde 3', () => {
+    let s = table([perm('a', LION, 'PLAYER')], [], { hand: [] });
+    for (let i = 0; i < 4; i += 1) s = play({ ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: s.seats.PLAYER.battlefield.filter((p) => p.instanceId === 'a') } } }, 'One Ring to Rule Them All');
+    const yard = s.seats.PLAYER.graveyard.length;
+    const life = s.seats.AI_1.life;
+    let f = resolve(duel.arenaDeclareAttackers({ ...s, phase: 'COMBAT_DECLARE_ATTACKERS' }, ['a'], 'AI_1'));
+    for (let i = 0; i < 6 && f.pendingHandReveal; i += 1) f = resolve(duel.arenaResolveHandReveal(f, 0));
+    assert.equal(f.seats.PLAYER.graveyard.length, yard + 1);
+    f = resolve(duel.arenaResolveCombat(f));
+    assert.equal(f.seats.AI_1.life, life - 2 - 3);
+  }],
+  ['One Ring to Rule Them All: só as não lendárias morrem, e cada um perde pelo próprio cemitério', () => {
+    const at2 = { counters: { ...perm('x', LION, 'PLAYER').counters, charge: 1 } };
+    const base = table([perm('a', LION, 'PLAYER'), perm('b', LION, 'PLAYER'), on('s', 'One Ring to Rule Them All', 'PLAYER', at2)], [perm('z', LION, 'AI_1')]);
+    const ring = { ...base, activeSeatId: 'AI_1' as SeatId, seats: { ...base.seats, PLAYER: { ...base.seats.PLAYER, ring: { level: 1, bearerId: 'a' } } } };
+    const s = resolve(duel.arenaPassTurn(ring));
+    assert.ok(get(s, 'a'), 'o Portador é lendário');
+    assert.ok(!get(s, 'b') && !get(s, 'z'));
+    const life = s.seats.AI_1.life;
+    const last = resolve(duel.arenaPassTurn({ ...s, activeSeatId: 'AI_1' }));
+    assert.equal(last.seats.AI_1.life, life - 1);
+    assert.ok(!get(last, 's'), 'a saga acabou');
+  }],
+  ['Nas Trevas Amarrá-los IV: toma uma criatura do oponente até o fim do turno', () => {
+    const at4 = { counters: { ...perm('x', LION, 'PLAYER').counters, charge: 3 } };
+    let s: ArenaDuelState = { ...table([on('s', 'In the Darkness Bind Them', 'PLAYER', at4)], [perm('z', LION, 'AI_1', { tapped: true })]), activeSeatId: 'AI_1' };
+    s = resolve(duel.arenaPassTurn(s));
+    const taken = s.seats.PLAYER.battlefield.find((p) => p.instanceId === 'z');
+    assert.ok(taken && !taken.tapped && duel.arenaHasKeyword(taken, 'haste'));
+    const end = duel.arenaPassTurn(s);
+    assert.ok(end.seats.AI_1.battlefield.some((p) => p.instanceId === 'z'), 'volta no fim do turno');
+    assert.equal(end.seats.PLAYER.ring?.bearerId, undefined);
+  }],
+  ['Kyoshi II: o terreno vira criatura, também é Ilha, e volta virado quando morre', () => {
+    const at2 = { counters: { ...perm('x', LION, 'PLAYER').counters, charge: 1 } };
+    const base = table([on('s', 'The Legend of Kyoshi // Avatar Kyoshi', 'PLAYER', at2), perm('l', 'forest', 'PLAYER')], [], { hand: ['shock', 'shock'], deck: ['swamp', 'swamp', 'swamp'] });
+    const s = resolve(duel.arenaPassTurn({ ...base, activeSeatId: 'AI_1' }));
+    const land = get(s, 'l')!;
+    assert.deepEqual(duel.arenaGetEffectiveStats(s, land), { power: 3, toughness: 3 });
+    assert.ok(duel.isPermanentCurrentlyCreature(s, land) && duel.arenaHasKeyword(land, 'haste'));
+    assert.deepEqual([...duel.manaColorsOf(s, land)].sort(), ['G', 'U']);
+    assert.ok(duel.matchesPermFilter(s, 'PLAYER', land, { types: [], subtypes: ['Island'] }));
+    for (const exile of [false, true]) {
+      const dead = duel.destroyPermanent(s, 'PLAYER', 'l', 'teste', exile);
+      const back = dead.seats.PLAYER.battlefield.find((p) => p.cardId.startsWith('forest'));
+      assert.ok(back?.tapped && !duel.isPermanentCurrentlyCreature(dead, back));
+      assert.ok(!dead.seats.PLAYER.graveyard.includes('forest') && !dead.seats.PLAYER.exile.includes('forest'));
+    }
+  }],
+  ['Boas-vindas ao...: o artefato vira Muralha enquanto eu tiver a saga', () => {
+    const s = play(table([], [perm('r', 'sol-ring', 'AI_1')]), 'Welcome to . . . // Jurassic Park');
+    const wall = get(s, 'r')!;
+    assert.ok(duel.isPermanentCurrentlyCreature(s, wall) && duel.arenaHasKeyword(wall, 'defender'));
+    assert.deepEqual(duel.arenaGetEffectiveStats(s, wall), { power: 0, toughness: 4 });
+    assert.ok(duel.matchesPermFilter(s, 'PLAYER', wall, { types: [], subtypes: ['Wall'] }));
+    const gone = duel.runStateBasedActions(duel.destroyPermanent(s, 'PLAYER', s.seats.PLAYER.battlefield[0].instanceId, 'teste'));
+    assert.ok(!duel.isPermanentCurrentlyCreature(gone, get(gone, 'r')!) && !duel.arenaHasKeyword(get(gone, 'r')!, 'defender'));
+  }],
 ];
+
+tests.push(
+  ['Tempestade e Replicar copiam mágicas com alvo', () => {
+    const allAtRival = (start: ArenaDuelState): ArenaDuelState => {
+      let s = start;
+      for (let i = 0; i < 20 && s.stack.length > 0; i += 1) {
+        const ask = duel.getTriggerTargetChoice(s, 'PLAYER');
+        s = ask ? duel.arenaChooseTriggerTarget(s, ask.itemId, face('AI_1')) : duel.arenaResolveTopOfStack(s);
+      }
+      return s;
+    };
+    const one = play(play(table([], []), 'shock', face('AI_1')), 'shock', face('PLAYER'), 'AI_1');
+    const storm = allAtRival(cast(one, 'Grapeshot', face('AI_1')));
+    assert.equal(one.seats.AI_1.life - storm.seats.AI_1.life, 3, 'a mágica e uma cópia por mágica anterior, de qualquer jogador');
+    const base = hand(table([], []), 'Pyromatics');
+    const twice = duel.getHandPlays(base, 'PLAYER', base.seats.PLAYER.hand[0]).find((p) => p.times === 2)!;
+    const s = allAtRival(duel.arenaUseHandPlay(base, 'PLAYER', base.seats.PLAYER.hand[0], twice, face('AI_1')));
+    assert.equal(base.seats.AI_1.life - s.seats.AI_1.life, 3, 'a mágica e duas cópias');
+  }],
+  ['Replicar: Consign to Memory copia uma vez por custo pago e anula só o que o texto diz', () => {
+    const consign = CARDS_BY_ID.get(id('Consign to Memory'))!;
+    const base = hand(table([], []), 'Consign to Memory');
+    const plays = duel.getHandPlays(base, 'PLAYER', base.seats.PLAYER.hand[0]).filter((p) => p.kind === 'REPLICATE');
+    assert.deepEqual(plays.slice(0, 2).map((p) => [p.cost, p.times]), [['{U}{1}', 1], ['{U}{1}{1}', 2]]);
+    // Uma mágica com cor não serve; duas incolores servem, uma para a mágica e outra para a cópia.
+    const spell = (key: string, slug: string) => ({ id: key, kind: 'SPELL' as const, controller: 'AI_1' as SeatId, cardId: slug, cardName: slug, description: slug });
+    const colored = { ...base, stack: [spell('r', 'shock')] };
+    assert.equal(duel.canCastSpellAtTarget(colored, 'PLAYER', consign), false);
+    const two = { ...base, stack: [spell('a', 'sol-ring'), spell('b', 'sol-ring')] };
+    const cast2 = duel.arenaUseHandPlay(two, 'PLAYER', two.seats.PLAYER.hand[0], plays[0]);
+    assert.equal(cast2.stack.length, 4, 'a mágica e o gatilho da cópia');
+    const done = resolve(cast2);
+    assert.equal(done.seats.AI_1.battlefield.length, 0, 'as duas foram anuladas');
+    assert.equal(done.seats.PLAYER.graveyard.length, 1, 'a cópia não vai a lugar nenhum');
+    // Gatilho serve, habilidade ativada não.
+    const skill = (type: 'TRIGGER' | 'ACTIVATED') => ({ ...base, stack: [{ ...spell('h', 'serra-angel'), kind: 'ABILITY' as const, ability: { type } as never }] });
+    assert.equal(duel.canCastSpellAtTarget(skill('TRIGGER'), 'PLAYER', consign), true);
+    assert.equal(duel.canCastSpellAtTarget(skill('ACTIVATED'), 'PLAYER', consign), false);
+  }],
+  ['Cartas antigas miram em qualquer lado, como manda o texto', () => {
+    const base = table([on('m', LION)], [on('f', LION, 'AI_1')]);
+    for (const name of ['lightning-bolt', 'shock', 'murder', 'path-to-exile', 'cut-down', 'fatal-push', 'bitter-triumph', 'boros-lightning-helix', 'abrade', 'vindicate-decree']) {
+      const s = play(base, name, at('PLAYER', 'm'));
+      assert.equal(get(s, 'm'), undefined, name);
+      assert.ok(get(s, 'f'), `${name} não muda de alvo`);
+    }
+    for (const name of ['lightning-bolt', 'shock', 'chain-lightning', 'lava-spike', 'boros-charm-flare']) {
+      const s = play(base, name, face('PLAYER'));
+      assert.ok(s.seats.PLAYER.life < base.seats.PLAYER.life, name);
+      assert.equal(s.seats.AI_1.life, base.seats.AI_1.life, name);
+    }
+    const swords = play(base, 'swords-to-plowshares', at('PLAYER', 'm'));
+    assert.equal(swords.seats.PLAYER.life, base.seats.PLAYER.life + 2, 'ganha vida igual ao poder da própria criatura');
+    const calm = play(base, 'pacifism', at('PLAYER', 'm'));
+    assert.ok(calm.seats.PLAYER.battlefield.some((p) => p.attachedToPermId === 'm'));
+    const seen = resolve(cast(hand(base, 'murder', 'shock'), 'thoughtseize-echo', face('PLAYER')));
+    assert.equal(seen.pendingHandReveal?.targetSeatId, 'PLAYER');
+  }],
+  ['Quem só pode mirar no rival continua assim, e o Manto barra até o dono', () => {
+    const own = CARDS_BY_ID.get('duress')!;
+    const base = table([on('m', LION), on('c', LION, 'PLAYER', { tempKeywords: ['Shroud'] }), on('h', LION, 'PLAYER', { tempKeywords: ['Hexproof'] })], [on('f', LION, 'AI_1')]);
+    assert.equal(duel.canCastSpellAtTarget(base, 'PLAYER', own, face('PLAYER')), false);
+    assert.equal(duel.canCastSpellAtTarget(base, 'PLAYER', CARDS_BY_ID.get('rabid-bite')!, at('PLAYER', 'm')), false);
+    const murder = CARDS_BY_ID.get('murder')!;
+    assert.equal(duel.canCastSpellAtTarget(base, 'PLAYER', murder, at('PLAYER', 'c')), false);
+    assert.equal(duel.canCastSpellAtTarget(base, 'PLAYER', murder, at('PLAYER', 'h')), true);
+  }],
+  ['O computador não gasta remoção na própria criatura', () => {
+    let s = table([], [on('f', LION, 'AI_1')]);
+    s = { ...s, activeSeatId: 'AI_1', phase: 'MAIN_1', seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: [] }, AI_1: { ...s.seats.AI_1, hand: ['murder#z1', 'swords-to-plowshares#z2'] } } };
+    const done = duel.arenaRunAiSeatTurn(s);
+    assert.ok(get(done, 'f'));
+    assert.ok(done.seats.AI_1.hand.includes('murder#z1') && done.seats.AI_1.hand.includes('swords-to-plowshares#z2'));
+  }]
+);
 
 let failed = 0;
 for (const [name, run] of tests) {

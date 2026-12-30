@@ -133,6 +133,7 @@ import {
   arenaCanTapMana,
   getEquipmentEquipCost,
   canCastSpellAtTarget,
+  spellReachesOwnSide,
   getFlashbackCost,
   getLoyaltyAbilityTargets,
   getLoyaltyTextPt,
@@ -2053,8 +2054,8 @@ export function DuelBoard() {
       chosenModeIndex: modeIndex,
       xValue,
       allowFace: req === 'ENEMY_CREATURE_OR_FACE' || req === 'ENEMY_PLAYER' || faces.some((t) => t.seatId !== 'PLAYER'),
-      allowOwnFace: faces.some((t) => t.seatId === 'PLAYER'),
-      allowFriendlyCreature: req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE' || req === 'SCRIPT',
+      allowOwnFace: faces.some((t) => t.seatId === 'PLAYER') || canCastSpellAtTarget(arena, 'PLAYER', card, { seatId: 'PLAYER', face: true }, modeIndex),
+      allowFriendlyCreature: spellReachesOwnSide(card, req) || req === 'FRIENDLY_CREATURE' || req === 'ANY_CREATURE' || req === 'SCRIPT',
     });
   };
 
@@ -4104,7 +4105,8 @@ export function DuelBoard() {
                       >
                         <RealMtgCard card={card} size="normal" />
                         <span className="absolute inset-x-1 top-6 rounded bg-indigo-700 px-1 py-0.5 text-center text-[11px] font-bold text-white">
-                          No exílio
+                          <span className="board:hidden short:inline">EXÍLIO</span>
+                          <span className="hidden board:inline short:hidden">No exílio</span>
                         </span>
                       </button>
                     );
@@ -4135,7 +4137,8 @@ export function DuelBoard() {
                       >
                         <RealMtgCard card={card} size="normal" />
                         <span className="absolute inset-x-1 top-6 rounded bg-emerald-800 px-1 py-0.5 text-center text-[11px] font-bold text-white">
-                          No cemitério
+                          <span className="board:hidden short:inline">CEM</span>
+                          <span className="hidden board:inline short:hidden">No cemitério</span>
                         </span>
                       </button>
                     );
@@ -4889,7 +4892,7 @@ export function DuelBoard() {
                               : pendingSpellTargetKind === 'ENEMY_ENCHANTMENT'
                                 ? ' — encantamento alvo'
                                 : pendingSpellTargetKind === 'ENEMY_PLAYER'
-                                  ? ' — escolha o oponente'
+                                  ? ' — escolha o jogador'
                                   : pendingSpellTargetKind === 'ENEMY_CREATURE'
                                     ? ' — escolha a criatura'
                                     : ''

@@ -120,6 +120,8 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-29', title: 'Fichas com a arte oficial', text: 'As fichas criadas no duelo usam as imagens do catálogo oficial. No deckbuilder, você escolhe a arte de cada ficha do seu deck.', href: '/deckbuilder', linkLabel: 'Escolher as fichas' },
+  { date: '2026-12-29', title: 'Mais cartas de torneio funcionando', text: 'O Anel agora tenta você, as sagas fazem todos os capítulos, e Sobrecarga, Dobra, Replicar e Tempestade seguem a regra oficial. Raio, Choque e outras cartas antigas podem mirar em qualquer lado da mesa.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-29', title: 'Todas as cartas em português', text: 'O texto de qualquer carta aparece em português, e o nome também quando ela saiu no idioma. Dá para buscar pelos dois nomes.', href: '/deckbuilder', linkLabel: 'Buscar uma carta' },
   { date: '2026-12-29', title: 'Commander mais fiel às regras', text: 'Comandantes com X, com lampejo ou roubados seguem a regra oficial. Convocar, rajada, infectar e fração de segundo passaram a funcionar.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-29', title: 'A carta avisa', text: 'A ficha de cada carta mostra o que ainda não funciona no jogo. Descontos de custo, terrenos extras por turno e criaturas difíceis de bloquear agora seguem o texto impresso.', href: '/deckbuilder', linkLabel: 'Abrir o deckbuilder' },

@@ -50,6 +50,11 @@ assert.equal(tokenImage(red, { [goblin.id]: catalog.kinds[0].arts[0][0] }), toke
 const star = catalog.kinds.find((k) => k.name === 'Ooze' && k.size === '*/*' && k.colors === 'G')!;
 assert.equal(tokenImage(token('Ooze', ['G'], 5, 5), { [star.id]: star.arts[0][0] }), tokenArtUrl(star.arts[0][0]), 'ficha X/X');
 
+// A "b" after the id is the back of the card; an id that merely ends in "b" is not.
+const plainB = '0'.repeat(8) + '-0000-0000-0000-' + '0'.repeat(11) + 'b';
+assert.match(tokenArtUrl(plainB), /\/front\//);
+assert.match(tokenArtUrl(`${plainB}b`), /\/back\/.*0b\.jpg$/);
+
 // Choices travel in saves and between players: only well-formed ones stay.
 assert.deepEqual(cleanTokenChoices({ [goblin.id]: other, x: other, abcdef01: 'https://evil.example/a.jpg', abcdef02: 3 }), { [goblin.id]: other });
 for (const bad of [null, 'x', [], { a: 1 }]) assert.equal(cleanTokenChoices(bad), undefined);

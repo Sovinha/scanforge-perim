@@ -103,6 +103,7 @@ const landEntry = (line: string): boolean => {
 
 function played(card: CardDef, line: string, raw: string): boolean {
   if (/^overload /i.test(line)) return getOverloaded(card) !== undefined;
+  if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;
   if (isKeywordLine(line)) return !line.replace(/\.$/, '').split(/, |; /).some((word) => UNPLAYED_KEYWORD.test(word.trim()));
   return (

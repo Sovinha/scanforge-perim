@@ -28,8 +28,9 @@ export type TokenChoices = Record<string, string>;
 const ART_ID = /^([0-9a-f])([0-9a-f])[0-9a-f]{6}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}b?$/;
 export const MAX_TOKEN_CHOICES = 60;
 
+/** An id is 36 characters long and may itself end in "b"; only a 37th one means the back of the card. */
 export const tokenArtUrl = (artId: string, version: 'normal' | 'small' | 'art_crop' = 'normal'): string =>
-  `https://cards.scryfall.io/${version}/${artId.endsWith('b') ? 'back' : 'front'}/${artId[0]}/${artId[1]}/${artId.slice(0, 36)}.jpg`;
+  `https://cards.scryfall.io/${version}/${artId.length > 36 ? 'back' : 'front'}/${artId[0]}/${artId[1]}/${artId.slice(0, 36)}.jpg`;
 
 /** Keeps only well-formed choices: they travel in saves and between players. */
 export function cleanTokenChoices(raw: unknown): TokenChoices | undefined {

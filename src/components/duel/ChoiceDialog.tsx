@@ -21,6 +21,8 @@ const TO_PT: Record<NonNullable<PendingHandReveal['to']>, string> = {
   LIBRARY_TOP: 'pôr no topo do grimório',
   LIBRARY_SHUFFLE: 'embaralhar no grimório',
   GRAVEYARD: 'pôr no cemitério',
+  PLAY_TURN: 'exilar e poder jogar neste turno',
+  PLAY_NEXT_TURN: 'exilar e poder jogar até o fim do seu próximo turno',
 };
 const FROM_PT: Record<NonNullable<PendingHandReveal['zone']>, string> = {
   LIBRARY: 'do seu grimório',

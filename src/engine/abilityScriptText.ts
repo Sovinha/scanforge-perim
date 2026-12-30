@@ -114,11 +114,13 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
     case 'OPPONENT_HAND':
       return 'o número de cartas na mão do oponente';
     case 'GRAVEYARD':
-      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : value.theirs ? 'nos cemitérios dos oponentes' : 'no seu cemitério'}`;
+      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : value.theirs ? 'nos cemitérios dos oponentes' : value.that ? 'no cemitério daquele jogador' : 'no seu cemitério'}`;
     case 'GRAVEYARD_TYPES':
       return `o número de tipos de carta ${value.all ? 'em todos os cemitérios' : 'no seu cemitério'}`;
     case 'SOURCE_POWER':
       return 'o poder desta criatura';
+    case 'BEARER_POWER':
+      return 'o poder do seu Portador do Anel';
     case 'X':
       return 'o valor pago em X';
     case 'EVENT':
@@ -175,6 +177,10 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return `o número de nomes diferentes entre ${those}`;
     case 'COLORS':
       return 'o número de cores entre os seus permanentes';
+    case 'TABLE_SPELLS':
+      return 'o número de outras mágicas conjuradas neste turno';
+    case 'REPLICATED':
+      return 'o número de vezes que você pagou o custo de replicar';
     case 'SPELLS_CAST':
       return 'o número de mágicas que você conjurou neste turno';
     case 'CARDS_DRAWN':
@@ -389,6 +395,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       const sized = size === undefined ? { n: '', tail: '' } : amount(size);
       const stats = size === undefined ? `${power}/${toughness}` : `${sized.n}/${sized.n}`;
       const kind = localizeTokenSubtype(subtype);
+      if (op.token.noncreature) return [`Criar ${n} ${kind}`, `cria ${n} ficha${n === '1' ? '' : 's'} de artefato ${kind} com "${op.token.text}"${tail}`];
       const kws = keywords.length > 0 ? ` com ${localizeTokenKeywords(keywords).join(' e ')}` : '';
       const own = op.token.text ? ` com "${op.token.text}"` : '';
       const state = op.attacking ? ' virada(s) e atacando' : op.tapped ? ' virada(s)' : '';
@@ -437,9 +444,15 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       const stats = `${amount(op.power).n}/${amount(op.toughness).n}`;
       return [`Virar ${stats}`, `${on(op.on)} tem base ${stats} até o fim do turno${amount(op.power).tail}`];
     }
+    case 'ADD_TYPE':
+      return ['Ganhar tipo', `${on(op.on)} também é ${op.types.map((t) => localizeTokenSubtype(t)).join(' e ')}`];
+    case 'COMES_BACK':
+      return ['Voltar ao campo', `quando ${on(op.on)} morrer ou for exilado, volta ao campo virado`];
+    case 'TEMPT':
+      return ['O Anel tenta você', 'o Anel tenta você'];
     case 'LOSE_KEYWORDS': {
       const what = op.keywords === 'ALL' ? 'todas as habilidades' : localizeTokenKeywords(op.keywords).join(' e ');
-      return ['Perder habilidades', `${on(op.on)} perde ${what} até o fim do turno`];
+      return ['Perder habilidades', `${on(op.on)} perde ${what} ${op.until ? 'enquanto esta carta estiver no campo' : 'até o fim do turno'}`];
     }
     case 'RESTRICT': {
       const what: Record<string, string> = {
@@ -557,6 +570,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
         LIBRARY_TOP: 'para o topo do grimório',
         LIBRARY_SHUFFLE: 'embaralhada no grimório',
         GRAVEYARD: 'para o cemitério',
+        PLAY_TURN: 'para o exílio, podendo jogá-la neste turno',
+        PLAY_NEXT_TURN: 'para o exílio, podendo jogá-la até o fim do seu próximo turno',
       }[op.to];
       const from = {
         LIBRARY: 'procura no grimório',
@@ -587,7 +602,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'ANIMATE': {
       const kws = op.keywords.length > 0 ? ` com ${localizeTokenKeywords(op.keywords).join(' e ')}` : '';
       const stats = op.power === undefined ? '' : ` ${amount(op.power).n}/${amount(op.toughness ?? op.power).n}`;
-      return [`Virar criatura${stats}`, `${on(op.on ?? { ref: 'SELF' })} é uma criatura${stats}${kws}${op.forever ? '' : ' até o fim do turno'}`];
+      return [`Virar criatura${stats}`, `${on(op.on ?? { ref: 'SELF' })} é uma criatura${stats}${kws}${op.hold ? ' enquanto você controlar esta carta' : op.forever ? '' : ' até o fim do turno'}`];
     }
     case 'ADAPT':
       return [`Adaptar ${amount(op.amount).n}`, `se não tiver marcadores +1/+1, recebe ${amount(op.amount).n}`];

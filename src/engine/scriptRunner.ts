@@ -14,6 +14,7 @@ import { nameSourceAsTilde } from './cardScripts';
 import type {
   AbilityCost,
   AbilityScript,
+  AbilitySort,
   CardFilter,
   CopyChanges,
   Color,
@@ -278,6 +279,7 @@ export function legalPicks(state: ArenaDuelState, from: TargetSource, wanted: Sc
     ])
     .filter(
       (t) =>
+        (wanted.rival === undefined || t.seatId === getEnemySeatIds(state, from.seatId)[wanted.rival]) &&
         !taken.some((x) => x && x.permanentId === t.permanentId && x.seatId === t.seatId) && isLegalPick(state, from, wanted, t)
     );
 }
@@ -470,13 +472,19 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
           ? state.seatOrder.flatMap((sid) => state.seats[sid].graveyard)
           : value.theirs
             ? enemies.flatMap((sid) => state.seats[sid].graveyard)
-            : seat.graveyard;
+            : value.that
+              ? state.seats[of].graveyard
+              : seat.graveyard;
         return yards.filter((id) => !filter || matchesCardFilter(id, filter)).length;
       }
       case 'GRAVEYARD_TYPES':
         return ['artifact', 'battle', 'creature', 'enchantment', 'instant', 'land', 'planeswalker', 'sorcery'].filter((t) =>
           (value.all ? state.seatOrder.flatMap((sid) => state.seats[sid].graveyard) : seat.graveyard).some((id) => matchesCardFilter(id, { types: [t], subtypes: [] }))
         ).length;
+      case 'BEARER_POWER': {
+        const bearer = seat.battlefield.find((p) => p.instanceId === seat.ring?.bearerId);
+        return bearer ? arenaGetEffectiveStats(state, bearer).power : 0;
+      }
       case 'SOURCE_POWER':
         return knownOf(state, run, { ref: 'SELF' })[0]?.power ?? 0;
       case 'X':
@@ -524,6 +532,10 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
         ).length;
       case 'COLORS':
         return new Set(seat.battlefield.flatMap(colorsOf)).size;
+      case 'TABLE_SPELLS':
+        return Object.values(flags.spellsCastBySeat ?? {}).reduce((sum: number, n) => sum + (n ?? 0), 0);
+      case 'REPLICATED':
+        return state.stack.find((s) => s.id === run.event?.stackId)?.replicated ?? 0;
       case 'SPELLS_CAST':
         return flags.spellsCastBySeat?.[run.seatId] ?? 0;
       case 'CARDS_DRAWN':
@@ -780,6 +792,19 @@ export function returnBorrowed(state: ArenaDuelState, endOfTurn: boolean): Arena
     const until = perm.controlUntil;
     if (!until || !perm.owner) continue;
     if (until === 'TURN' ? endOfTurn : !findPerm(next, until.while)) next = changeControl(next, perm.instanceId, perm.owner);
+  }
+  for (const { sid, perm } of everyPerm(next)) {
+    const { silenced, shaped } = perm;
+    const quiet = silenced?.filter((x) => (x.while === 'TURN' ? !endOfTurn : findPerm(next, x.while)));
+    if (silenced && quiet!.length < silenced.length) next = setPermanent(next, sid, perm.instanceId, (p) => ({ ...p, silenced: quiet!.length > 0 ? quiet : undefined }));
+    if (shaped && findPerm(next, shaped.while)?.sid !== shaped.seatId) {
+      next = setPermanent(next, sid, perm.instanceId, (p) => ({ ...p, ...shaped.before, shaped: undefined, permanentKeywords: p.permanentKeywords?.filter((k) => !shaped.keywords.includes(k)) }));
+    }
+  }
+  // Whoever leaves or changes sides is no longer the Ring-bearer.
+  for (const sid of next.seatOrder) {
+    const { ring, battlefield } = next.seats[sid];
+    if (ring?.bearerId && !battlefield.some((p) => p.instanceId === ring.bearerId)) next = editSeat(next, sid, { ring: { level: ring.level } });
   }
   return next;
 }
@@ -1130,6 +1155,16 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         if (count === 0) continue;
         const known = new Set(next.seats[sid].battlefield.map((p) => p.instanceId));
         const { keywords, artifact, subtype, colors, enchantment } = op.token;
+        if (op.token.noncreature) {
+          const thing = ensureTextToken(textTokenId({ name: subtype, colors: colors ?? [], power: 0, toughness: 0, keywords, artifact, text: op.token.text ?? '', noncreature: true }))!;
+          const made = count * arenaTokenMultiplier(next, sid);
+          for (let i = 0; i < made; i += 1) {
+            const token: ArenaPermanent = { ...emblemPerm(sid, `tok_thing_${next.nextInstanceSeq}`, thing.id), tapped: Boolean(op.tapped), isToken: true, tokenName: subtype, tokenSubtype: subtype, tokenKeywords: ['Artifact'], tokenColors: colors ?? [] };
+            next = { ...editSeat(next, sid, { battlefield: [...next.seats[sid].battlefield, token] }), nextInstanceSeq: next.nextInstanceSeq + 1 };
+          }
+          say(`${next.seats[sid].name} criou ${made} ficha(s) de ${localizeTokenSubtype(subtype)}.`);
+          continue;
+        }
         next = executeOracleActions(
           next,
           sid,
@@ -1373,11 +1408,19 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     }
     case 'LOSE_KEYWORDS': {
       const found = perms(op.on);
-      for (const { sid, perm } of found) {
-        const lost = op.keywords === 'ALL' ? getEffectiveArenaKeywords(perm) : op.keywords;
-        edit(sid, perm.instanceId, (p) => ({ ...p, tempSuppressedKeywords: [...new Set([...(p.tempSuppressedKeywords ?? []), ...lost])] }));
+      if (op.keywords === 'ALL') {
+        // It never starts when the source is already gone.
+        if (op.until && !findPerm(next, run.permId)) return { state: next };
+        for (const { sid, perm } of found) {
+          edit(sid, perm.instanceId, (p) => ({ ...p, silenced: [...(p.silenced ?? []), { while: op.until ? run.permId : 'TURN', keywords: getEffectiveArenaKeywords(p) }] }));
+        }
+        if (found.length > 0) say(`${list(found)} perde todas as habilidades ${op.until ? `enquanto ${card.name} estiver no campo` : 'até o fim do turno'}.`);
+        return { state: next };
       }
-      if (found.length > 0) say(`${list(found)} perde ${op.keywords === 'ALL' ? 'as habilidades' : localizeTokenKeywords(op.keywords).join(', ')} até o fim do turno.`);
+      for (const { sid, perm } of found) {
+        edit(sid, perm.instanceId, (p) => ({ ...p, tempSuppressedKeywords: [...new Set([...(p.tempSuppressedKeywords ?? []), ...op.keywords])] }));
+      }
+      if (found.length > 0) say(`${list(found)} perde ${localizeTokenKeywords(op.keywords).join(', ')} até o fim do turno.`);
       return { state: next };
     }
     case 'RESTRICT': {
@@ -1400,7 +1443,59 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       if (found.length > 0) say(`${list(found)} ${what[op.what] ?? op.what}.`);
       return { state: next };
     }
+    case 'ADD_TYPE': {
+      const found = perms(op.on);
+      for (const { sid, perm } of found) edit(sid, perm.instanceId, (p) => ({ ...p, addedTypes: [...new Set([...(p.addedTypes ?? []), ...op.types])] }));
+      if (found.length > 0) say(`${list(found)} também é ${op.types.map((t) => localizeTokenSubtype(t)).join(' e ')}.`);
+      return { state: next };
+    }
+    case 'COMES_BACK':
+      for (const { sid, perm } of perms(op.on)) edit(sid, perm.instanceId, (p) => ({ ...p, comesBackTo: seatId }));
+      return { state: next };
+    case 'TEMPT': {
+      const pool = next.seats[seatId].battlefield.filter((p) => isPermanentCurrentlyCreature(next, p));
+      const before = next.seats[seatId].ring;
+      if (run.answer === undefined && pool.length > 1 && canAsk(next, seatId)) {
+        return {
+          state: next,
+          ask: {
+            title: 'O Anel tenta você: quem será o Portador do Anel?',
+            options: pool.map((p) => ({ label: `${optionName(next, p)}${p.instanceId === before?.bearerId ? ' (Portador atual)' : ''}`, cardId: extractCardId(p.cardId) })),
+          },
+        };
+      }
+      const bearer = pool[run.answer ?? -1] ?? [...pool].sort((a, b) => permanentValue(next, b) - permanentValue(next, a))[0];
+      const level = Math.min(RING_LEVELS.length, (before?.level ?? 0) + 1);
+      const gained = level > (before?.level ?? 0) ? RING_LEVELS[level - 1] : undefined;
+      next = editSeat(next, seatId, {
+        ring: { level, ...(bearer ? { bearerId: bearer.instanceId } : {}) },
+        ...(gained?.text ? { emblems: [...(next.seats[seatId].emblems ?? []), { id: `${EMBLEM_KEY}ring${level}_${seatId}`, cardId: RING_CARD, text: gained.text }] } : {}),
+      });
+      say(`💍 o Anel tentou ${next.seats[seatId].name}${bearer ? `: ${nameOf(bearer)} é o Portador do Anel` : ''}.${gained ? ` O Portador agora ${gained.pt}.` : ''}`);
+      return { state: noteEvent(next, { on: 'TEMPTED', seatId }) };
+    }
     case 'ANIMATE':
+      if (op.hold) {
+        const source = findPerm(next, run.permId);
+        if (!source || source.sid !== seatId) return { state: next };
+        const [power, toughness] = [amount(op.power ?? 0), amount(op.toughness ?? 0)];
+        for (const { sid, perm } of perms(op.on ?? { ref: 'SELF' })) {
+          edit(sid, perm.instanceId, (p) => {
+            const own = p.permanentKeywords ?? [];
+            const keywords = op.keywords.filter((k) => !own.includes(k));
+            return {
+              ...p,
+              shaped: { while: run.permId, seatId, types: op.hold!.types, keywords, before: { isCreatureForever: p.isCreatureForever, basePower: p.basePower, baseToughness: p.baseToughness } },
+              isCreatureForever: true,
+              basePower: power,
+              baseToughness: toughness,
+              permanentKeywords: [...own, ...keywords],
+            };
+          });
+          say(`${nameOf(perm)} é uma ${localizeTokenSubtype(op.hold.types[0])} ${power}/${toughness} enquanto ${next.seats[seatId].name} controlar ${card.name}.`);
+        }
+        return { state: next };
+      }
       for (const { sid, perm } of perms(op.on ?? { ref: 'SELF' })) {
         const def = getArenaPermanentCardDef(perm);
         const vehicle = def?.keywords.some((k) => /vehicle/i.test(k)) || /vehicle/i.test(String((def as { subtype?: string })?.subtype ?? ''));
@@ -1779,6 +1874,8 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     case 'BLINK':
       for (const { sid, perm } of perms(op.on)) {
         const owner = perm.owner ?? sid;
+        // It is already coming back by itself.
+        if (perm.comesBackTo) edit(sid, perm.instanceId, (p) => ({ ...p, comesBackTo: undefined }));
         next = destroyPermanent(next, sid, perm.instanceId, card.name, true);
         if (perm.isToken) continue;
         const cardId = frontFaceId(extractCardId(leavingCardId(perm)));
@@ -1928,7 +2025,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
 
     // ── The stack ───────────────────────────────────────────────────────────────────────────
     case 'COUNTER_SPELL': {
-      const hit = findCounterable(next, seatId, op.filter, op.abilities ?? false, run.event?.stackId);
+      const hit = findCounterable(next, seatId, op.filter, op.abilities ?? false, run.event?.stackId, op.sort);
       if (!hit) {
         say('não havia o que anular.');
         return { state: next };
@@ -2478,7 +2575,7 @@ function copyPermanent(
 }
 
 /** Topmost thing on the stack a "counter target ..." may take. */
-export function findCounterable(state: ArenaDuelState, seatId: SeatId, filter: string, abilities: boolean | 'ONLY', stackId?: string): StackItem | undefined {
+export function findCounterable(state: ArenaDuelState, seatId: SeatId, filter: string, abilities: boolean | 'ONLY', stackId?: string, sort?: AbilitySort): StackItem | undefined {
   if (stackId) return state.stack.find((s) => s.id === stackId && !s.countered);
   const team = state.seats[seatId].teamId;
   const cap = filter.match(/mv<=(\d+)/)?.[1];
@@ -2486,7 +2583,7 @@ export function findCounterable(state: ArenaDuelState, seatId: SeatId, filter: s
   const words = filter.replace(/ ?mv<?=\d+/, '').split(/,|\bor\b|\band\b/).map((w) => w.trim()).filter(Boolean);
   const legal = [...state.stack].reverse().filter((s) => {
     if (s.countered || state.seats[s.controller].teamId === team) return false;
-    if (s.kind === 'ABILITY') return Boolean(abilities);
+    if (s.kind === 'ABILITY') return Boolean(abilities) && (!sort || (sort === 'TRIGGERED') === (s.ability?.type === 'TRIGGER' || s.ability?.type === 'CHAPTER'));
     if (abilities === 'ONLY') return false;
     const def = CARDS_BY_ID.get(s.cardId);
     if (!def || (cap && def.cmc > Number(cap)) || (exact && def.cmc !== Number(exact))) return false;
@@ -2614,6 +2711,8 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
       return event.seatId === me && matchesCardFilter(event.cardId ?? '', spec.filter);
     case 'SCRIES':
       return event.seatId === me && (!spec.kind || spec.kind === event.scry);
+    case 'TEMPTED':
+      return event.seatId === me;
     case 'LEVELED':
       return event.cardId === holder.instanceId && event.amount === spec.level;
     default: {
@@ -2638,6 +2737,17 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
 }
 
 const EMBLEM_KEY = 'emblem_';
+
+/** What the Ring gives its bearer each time it tempts (CR 701.54c). The first line is run by the blocking and type rules. */
+const RING_LEVELS: Array<{ text?: string; pt: string }> = [
+  { pt: 'é lendário e não pode ser bloqueado por criaturas com poder maior' },
+  { text: 'Whenever your Ring-bearer attacks, draw a card, then discard a card.', pt: 'também compra uma carta e descarta uma carta ao atacar' },
+  { text: 'Whenever your Ring-bearer becomes blocked by a creature, sacrifice it at end of combat.', pt: 'também faz ser sacrificada, no fim do combate, a criatura que o bloquear' },
+  { text: 'Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life.', pt: 'também faz cada oponente perder 3 de vida ao causar dano de combate a um jogador' },
+];
+/** The Ring is written like a token with abilities, so a saved duel finds it again. */
+export const RING_CARD = textTokenId({ name: 'O Anel', colors: [], power: 0, toughness: 0, keywords: [], artifact: true, noncreature: true, text: RING_LEVELS.flatMap((l) => l.text ?? []).join('\n') });
+ensureTextToken(RING_CARD);
 
 /** Emblems aren't permanents, but their abilities are looked for the same way. */
 const emblemPerm = (seatId: SeatId, id: string, cardId: string): ArenaPermanent => ({
@@ -2718,11 +2828,11 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
     ...[...gone.values()].map((k) => ({ sid: k.seatId, perm: k.perm, left: k })),
   ];
   for (const { sid, perm, left } of holders) {
-    if (next.seats[sid].eliminated) continue;
+    if (next.seats[sid].eliminated || perm.silenced) continue;
     const card = cardOf(perm.cardId);
     if (!card) continue;
     const emblem = perm.instanceId.startsWith(EMBLEM_KEY) ? next.seats[sid].emblems?.find((e) => e.id === perm.instanceId) : undefined;
-    const own = emblem ? getCardScripts(card).emblems.flatMap((e) => (e.text === emblem.text && e.trigger ? [e.trigger] : [])) : getCardScripts(card).triggers;
+    const own = emblem ? getCardScripts(card).emblems.flatMap((e) => (e.text === emblem.text && e.trigger ? [e.trigger] : [])).concat(getCardScripts(card).triggers.filter((t) => perm.cardId === RING_CARD && t.line === emblem.text)) : getCardScripts(card).triggers;
     for (const trigger of own) {
       const seen = new Set<string>();
       for (const event of events) {

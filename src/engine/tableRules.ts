@@ -188,7 +188,7 @@ function heldBy(seatId: SeatId, battlefield: ArenaPermanent[]): Live[] {
   const out: Live[] = [];
   for (const perm of battlefield) {
     const card = getArenaPermanentCardDef(perm);
-    if (!card) continue;
+    if (!card || perm.silenced) continue;
     for (const rule of getTableRules(card)) out.push({ seatId, perm, rule });
   }
   HELD.set(battlefield, out);

@@ -53,6 +53,7 @@ import {
   getPlaneswalkerAbilities,
   arenaLevelUpClass,
   canCastSpellAtTarget,
+  spellReachesOwnSide,
   getSpellAim,
   getArenaPermanentCardDef,
   arenaEndTurn,
@@ -678,6 +679,9 @@ export function arenaExecuteSingleAiStep(
           }
           // An Aura that helps isn't given to a rival, nor one that harms kept at home.
           if (getSpellAim(c) && !chooseAiSpellTarget(working, seatId, c, seatId, undefined)) return false;
+          // Nor a removal spell when only our own creatures could take it.
+          const kind = getArenaSpellTargetKind(c, { rulesMode: working.rulesMode });
+          if (kind !== 'ENEMY_CREATURE_OR_FACE' && spellReachesOwnSide(c, kind) && !chooseAiSpellTarget(working, seatId, c, getEnemySeatIds(working, seatId)[0], undefined)) return false;
           // "When this enters, ... target" with nothing to aim at is a wasted card.
           if (c.type !== 'CREATURE' && entersWithoutTarget(working, seatId, c)) return false;
           // Non-suicidal AI: never pay 3 life for Bitter Triumph if life <= 3!
@@ -792,7 +796,8 @@ export function arenaExecuteSingleAiStep(
             ? { seatId: bestEnemyTarget.seatId, permanentId: bestEnemyTarget.perm.instanceId }
             : chooseAiSpellTarget(working, seatId, card, primaryTargetSeat, bestEnemyTarget) ??
               { seatId: primaryTargetSeat };
-          const kick = getHandPlays(working, seatId, castable).find((p) => p.kind === 'KICKER');
+          // Reinforced when there is mana for it; replicated as many times as it can pay.
+          const kick = getHandPlays(working, seatId, castable).findLast((p) => p.kind === 'KICKER' || (p.kind === 'REPLICATE' && !getHandPlayBlock(working, seatId, castable!, p)));
           const kicked =
             kick && !getHandPlayBlock(working, seatId, castable, kick)
               ? arenaUseHandPlaySmart(working, seatId, castable, kick, plan ? chosenTarget : undefined, plan?.modeIndex)

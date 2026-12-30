@@ -65,7 +65,9 @@ export type TriggerEvent =
   | { on: 'CYCLED'; self: boolean }
   | { on: 'YARD_LEFT'; filter: CardFilter }
   | { on: 'SCRIES'; kind?: 'SCRY' | 'SURVEIL' }
-  | { on: 'LEVELED'; level: number };
+  | { on: 'LEVELED'; level: number }
+  /** "Whenever the Ring tempts you". */
+  | { on: 'TEMPTED' };
 
 export interface CardTrigger {
   id: string;
@@ -120,6 +122,8 @@ export interface CardScripts {
   castCostOptions?: AbilityCost[];
   /** The optional kicker cost. */
   kicker?: AbilityCost;
+  /** The mana of "Replicate {1}", when the spell itself was understood. */
+  replicate?: string;
   /** Text for the older readers: the lines nothing above took care of. */
   rest: string;
   /** Lines that look like abilities and that no reader here understands. */
@@ -154,6 +158,7 @@ interface ReadEvent {
 function watch(raw: string): Watch | null {
   const text = raw.trim();
   if (text === '~') return { self: true };
+  if (/^your ring-bearer$/i.test(text)) return { filter: parsePermFilter(text)! };
   if (/^(?:enchanted|equipped) (?:creature|permanent|land|artifact)$/i.test(text)) return { attached: true };
   if (/^~ or (?:enchanted|equipped) creature$/i.test(text)) return { attached: true, orSelf: true };
   const both = text.match(/^~ or another (.+)$/i);
@@ -197,6 +202,7 @@ export function parseEvent(raw: string): ReadEvent | null {
     return filter && { events: [{ on: 'YARD_LEFT', filter }] };
   }
   if (/^end of combat(?: on your turn)?$/i.test(text)) return { events: [{ on: 'END_COMBAT', whose: /your/i.test(text) ? 'YOU' : 'EACH' }], player: 'EVENT' };
+  if (/^the ring tempts you$/i.test(text)) return { events: [{ on: 'TEMPTED' }] };
   if ((m = text.match(/^~ becomes level (\d)$/i))) return { events: [{ on: 'LEVELED', level: Number(m[1]) }] };
   if ((m = text.match(/^you (scry|surveil|scry or surveil)$/i))) {
     return { events: [{ on: 'SCRIES', ...(/ or /i.test(m[1]) ? {} : { kind: m[1].toUpperCase() as 'SCRY' | 'SURVEIL' }) }] };
@@ -348,7 +354,7 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^living weapon$/i, () => 'When ~ enters, create a 0/0 black Phyrexian Germ creature token, then attach ~ to it.'],
   [/^for mirrodin!$/i, () => 'When ~ enters, create a 2/2 red Rebel creature token, then attach ~ to it.'],
   [/^job select$/i, () => 'When ~ enters, create a 1/1 colorless Hero creature token, then attach ~ to it.'],
-  [/^storm$/i, () => 'When you cast this spell, copy it for each other spell you\'ve cast this turn.'],
+  [/^storm$/i, () => 'When you cast this spell, copy it for each other spell cast this turn.'],
   [/^modular (?:\d+|—sunburst)$/i, () => 'When ~ dies, you may put X +1/+1 counters on target artifact creature, where X is the number of +1/+1 counters on ~.'],
   [/^graft \d+$/i, () => 'Whenever another creature enters, you may remove a +1/+1 counter from ~. If you do, put a +1/+1 counter on that creature.'],
   [/^ravenous$/i, () => 'When ~ enters, if its X is 5 or more, draw a card.'],
@@ -603,9 +609,12 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     }
     if (isSpell) {
       line.replace(/\.$/, '').split(/, |; /).forEach((part, j) => {
-        if (!/^(?:storm|cascade)$/i.test(part)) return;
-        const trigger = parseTriggerLine(KEYWORD_TEXT.find(([rx]) => rx.test(part))![1](''), `${id}_${j}`);
+        const again = out.spell ? part.match(/^replicate ((?:\{[^}]+\})+)$/i)?.[1] : undefined;
+        if (!again && !/^(?:storm|cascade)$/i.test(part)) return;
+        const text = again ? 'When you cast this spell, copy it for each time you paid its replicate cost.' : KEYWORD_TEXT.find(([rx]) => rx.test(part))![1]('');
+        const trigger = parseTriggerLine(text, `${id}_${j}`);
         if (trigger) out.triggers.push(trigger);
+        if (trigger && again) out.replicate = again;
       });
       return keep.push(printed[i]);
     }
