@@ -557,6 +557,9 @@ export default function DeckbuilderPage() {
           onSearchEnter={() => void runScryfallSearch()}
           emptyText={onlyMine ? 'Você ainda não abriu cartas deste formato. Toque em "Todas as cartas" para montar à vontade.' : 'Nenhuma carta deste formato por aqui.'}
           warningOf={(id) => problems.get(id)}
+          extraIds={sideboard.flatMap((r) => r.cardId ?? [])}
+          tokenArts={activeDeck.tokenArts}
+          onTokenArts={(tokenArts) => saveDeck({ ...activeDeck, tokenArts })}
           toolbar={
             <div role="group" aria-label="Cartas na lista" className="flex rounded-lg bg-panel-2 p-0.5 ring-1 ring-white/10">
               {(

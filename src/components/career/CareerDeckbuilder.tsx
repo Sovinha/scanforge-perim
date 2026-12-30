@@ -79,6 +79,8 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
     notify(message);
   };
 
+  // The career editor only names the commander, it does not pass it as a card.
+  const extraIds = useMemo(() => (save.deck.commanderCardId ? [save.deck.commanderCardId] : []), [save.deck.commanderCardId]);
   const commander = save.deck.commanderCardId ? CARDS_BY_ID.get(save.deck.commanderCardId) : undefined;
 
   return (
@@ -93,6 +95,9 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
       onAutoLands={() => replace(rebalanceBasicLands(entries, target), 'Terrenos acertados pelas cores do deck.')}
       emptyText="Sua coleção está vazia. Abra boosters para conseguir cartas."
       warningOf={(id) => problems.get(id)}
+      extraIds={extraIds}
+      tokenArts={save.deck.tokenArts}
+      onTokenArts={(tokenArts) => onSave({ ...save, deck: { ...save.deck, tokenArts } })}
       deckTitle={
         <>
           <h1 className="font-display text-lg font-bold text-[#fbeecb]">Deck da carreira</h1>

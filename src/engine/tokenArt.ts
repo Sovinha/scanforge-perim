@@ -102,6 +102,7 @@ const TOKEN_ID_SUBTYPE: Record<string, string> = {
   'token-lander': 'Lander',
   'token-illusion': 'Illusion',
   'token-zombie-army': 'Zombie Army',
+  'token-orc-army': 'Orc Army',
 };
 
 const PT_SUBTYPE_TO_EN: Record<string, string> = {

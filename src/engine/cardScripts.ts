@@ -9,6 +9,7 @@ import {
   NUM,
   NUMBERS,
   parseAbilityCost,
+  chapterAbility,
   parseAbilityScript,
   parseCardFilter,
   parseCastCost,
@@ -57,9 +58,9 @@ export type TriggerEvent =
     }
   | { on: 'HITS_PLAYER'; what: Watch; batch?: boolean; anyDamage?: boolean }
   | { on: 'YOU_ATTACK'; min: number }
-  | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; turn?: 'YOURS' | 'OTHERS' }
+  | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge' }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
-  | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean }
+  | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean }
   | { on: 'SACRIFICES'; filter: PermFilter; who?: 'OPPONENT' | 'ANY' }
   | { on: 'CYCLED'; self: boolean }
   | { on: 'YARD_LEFT'; filter: CardFilter }
@@ -226,6 +227,9 @@ export function parseEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^you attack(?: with (\w+) or more creatures)?$/i))) {
     return { events: [{ on: 'YOU_ATTACK', min: m[1] ? (NUMBERS[m[1].toLowerCase()] ?? 1) : 1 }], player: 'EVENT' };
   }
+  if ((m = text.match(/^(you|an opponent|a player) casts? a spell with mana value equal to the number of charge counters on ~$/i))) {
+    return { events: [{ on: 'CAST', who: /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY', mvCounters: 'charge' }], player: 'EVENT' };
+  }
   if (/^you cast (?:~|this spell)$/i.test(text)) return { events: [{ on: 'CAST', who: 'YOU', self: true }] };
   if ((m = text.match(/^you cast (?:a|an) ((?:instant or sorcery |creature |aura )?)spell that targets (.+)$/i)) && !m[1].trim()) {
     const what = watch(m[2]);
@@ -246,11 +250,11 @@ export function parseEvent(raw: string): ReadEvent | null {
     if (filter === null) return null;
     return { events: [{ on: 'CAST', who, ...(filter ? { filter } : {}), ...(turn ? { turn } : {}) }], player: 'EVENT' };
   }
-  if ((m = text.match(/^(you|an opponent|a player) (draws?|discards?) (a card|one or more cards|(?:your|their) (\w+) card each turn)$/i))) {
+  if ((m = text.match(/^(you|an opponent|a player) (draws?|discards?) (a card|one or more cards|(?:your|their) (\w+) card (?:each|in a) turn)( except the first one they draw in each of their draw steps)?$/i))) {
     const who = /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY';
     if (m[4] && (!NTH[m[4].toLowerCase()] || /discard/i.test(m[2]))) return null;
     return {
-      events: [{ on: /draw/i.test(m[2]) ? 'DRAWS' : 'DISCARDS', who, ...(m[4] ? { nth: NTH[m[4].toLowerCase()] } : {}), ...(/one or more/i.test(m[3]) ? { batch: true } : {}) }],
+      events: [{ on: /draw/i.test(m[2]) ? 'DRAWS' : 'DISCARDS', who, ...(m[4] ? { nth: NTH[m[4].toLowerCase()] } : {}), ...(/one or more/i.test(m[3]) ? { batch: true } : {}), ...(m[5] ? { extra: true } : {}) }],
       player: 'EVENT',
     };
   }
@@ -349,6 +353,7 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^graft \d+$/i, () => 'Whenever another creature enters, you may remove a +1/+1 counter from ~. If you do, put a +1/+1 counter on that creature.'],
   [/^ravenous$/i, () => 'When ~ enters, if its X is 5 or more, draw a card.'],
   [/^cascade$/i, () => 'When you cast this spell, cascade.'],
+  [/^mobilize (\d+)$/i, (n) => `Whenever ~ attacks, create ${n} 1/1 red Warrior creature tokens that are tapped and attacking. Sacrifice them at the beginning of the next end step.`],
   [/^exploit$/i, () => 'When ~ enters, you may sacrifice a creature.'],
 ];
 
@@ -412,6 +417,13 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
     if (script) return { id, line: raw, events: read.events, script, ...(condition ? { condition } : {}), ...(limit ? { limit } : {}) };
   }
   return null;
+}
+
+/** A chapter that gives the Saga an ability the table can run. */
+function gainsAbility(card: CardDef, line: string): boolean {
+  const [, effect] = chapterAbility(line)?.line.match(/^(?:\{[^}]+\}(?:, )?)+: (.+)$/) ?? [];
+  if (!effect) return false;
+  return /^add \{[WUBRGC]\}\.$/i.test(effect) ? card.type === 'LAND' : parseAbilityScript(effect) !== null;
 }
 
 const ROMAN: Record<string, number> = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
@@ -611,7 +623,8 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     }
     const chapter = /\bsaga\b/.test(type) ? line.match(/^((?:[IV]+)(?:, [IV]+)*) — (.+)$/s) : null;
     if (chapter) {
-      const script = parseAbilityScript(chapter[2]);
+      // What the Saga gains is in its abilities (see permanentAbilities); the chapter itself has nothing else to do.
+      const script = gainsAbility(card, line) ? makeScript([], []) : parseAbilityScript(chapter[2]);
       for (const roman of chapter[1].split(', ')) out.chapters.push({ at: ROMAN[roman] ?? 0, script });
       if (!script) out.unread.push(line);
       return keep.push(printed[i]);

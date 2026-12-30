@@ -6,6 +6,7 @@ import { getCardRulesText } from './cardRules';
 import { getDynamicCardOracleText, getDynamicCardRecord } from './dynamicCards';
 import {
   parseAbilityCost,
+  chapterAbility,
   makeScript,
   parseAbilityScript,
   splitLimits,
@@ -45,6 +46,8 @@ export type ActivatedTargetMode =
   | 'SCRIPT_TARGET';
 
 export interface ParsedActivatedAbility {
+  /** Gained from this chapter of the Saga on. */
+  chapter?: number;
   id: string;
   costText: string;
   effectText: string;
@@ -379,7 +382,9 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       .filter(Boolean);
 
     let idx = 0;
-    for (const line of lines) {
+    for (const printed of lines) {
+      const gained = chapterAbility(printed);
+      const line = gained?.line ?? printed;
       if (isPlaneswalkerLoyaltyLine(line) || isEquipLine(line)) continue;
       // Ignore triggered abilities ("When...", "Whenever...", "At the beginning...")
       if (/^(when|whenever|at the beginning|if )/i.test(line)) continue;
@@ -448,6 +453,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         requiresTap: cost.tap,
         requiresSacrificeSelf: cost.sacrificeSelf || cost.exileSelf,
         lifeCost: cost.life,
+        ...(gained ? { chapter: gained.at } : {}),
         effectKind: classified?.effectKind ?? 'SCRIPT',
         targetMode: classified?.targetMode ?? (script?.target ? 'SCRIPT_TARGET' : 'NONE'),
         amount: classified?.amount ?? 1,
@@ -568,8 +574,9 @@ const keptAbility = (id: string | undefined): ParsedActivatedAbility | undefined
 };
 
 /** The abilities a permanent can use now, with the one it kept when it became a copy. */
-export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string } }): ParsedActivatedAbility[] {
-  const own = parseCardActivatedAbilities(card);
+export function permanentAbilities(card: CardDef, perm: { copying?: { keeps?: string }; counters?: { charge: number } }): ParsedActivatedAbility[] {
+  const all = parseCardActivatedAbilities(card);
+  const own = all.some((a) => a.chapter) ? all.filter((a) => (a.chapter ?? 0) <= (perm.counters?.charge ?? 0)) : all;
   const kept = keptAbility(perm.copying?.keeps);
   return kept && !own.some((a) => a.id === kept.id) ? [...own, kept] : own;
 }

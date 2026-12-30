@@ -2,8 +2,9 @@
  * Plays whole matches between random decks made of real cards, looking for crashes, endless loops,
  * questions left open, cards that vanish or multiply, and tables the rules do not allow.
  *   npx tsx scripts/fuzz-duels.ts <cards.json> [games] [first seed] [STANDARD | COMMANDER | COMMANDER_4]
+ * With DECKS=<decks.json> it plays those lists instead: [{ name, commander?, main: [[card, copies]] }].
  */
-import { readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { withPortuguese } from '../src/engine/cardsPt';
 import { compileScryfallCard } from '../src/engine/scryfallCard';
 import { registerDynamicCards, type DynamicMtgCardRecord } from '../src/engine/dynamicCards';
@@ -21,8 +22,33 @@ import { withSeed } from '../src/engine/__tests__/helpers/duelTrace';
 const [file, games = '40', firstSeed = '1', mode = 'STANDARD'] = process.argv.slice(2);
 const COMMANDER = mode !== 'STANDARD';
 const BUDGET_MS = Number(process.env.BUDGET ?? 50) * 1000;
-type Raw = Parameters<typeof compileScryfallCard>[0] & { edhrec_rank?: number };
+type Raw = Parameters<typeof compileScryfallCard>[0] & { edhrec_rank?: number; layout?: string };
 const raws = (JSON.parse(readFileSync(file, 'utf8')) as Raw[]).filter((r) => !COMMANDER || (r.edhrec_rank ?? 1e9) <= 9000);
+interface FixedDeck { name: string; commander?: string; main: Array<[string, number]> }
+const fixed: FixedDeck[] = process.env.DECKS ? JSON.parse(readFileSync(process.env.DECKS, 'utf8')) : [];
+const idOf = new Map<string, string>();
+const won = new Map<string, [number, number]>();
+function learnFixed(): void {
+  const wanted = new Set(fixed.flatMap((d) => [...d.main.map(([n]) => n), ...(d.commander ? [d.commander] : [])]).map(plain));
+  for (const raw of JSON.parse(readFileSync(file, 'utf8')) as Raw[]) {
+    if (raw.layout === 'art_series') continue;
+    const name = [plain(raw.name), plain(raw.name.split(' // ')[0])].find((n) => wanted.has(n));
+    const rec = name && !idOf.has(name) ? compileScryfallCard(withPortuguese(raw)) : null;
+    if (!rec) continue;
+    registerDynamicCards([rec], false);
+    getCardScripts(rec.card);
+    const land = Object.values(LAND).find((l) => l === name);
+    idOf.set(name!, land ?? rec.card.id);
+  }
+  const lost = [...wanted].filter((n) => !idOf.has(n));
+  if (lost.length > 0) console.log(`cartas não encontradas: ${lost.join(', ')}`);
+}
+const plain = (n: string) => n.split(/ ?\/+ ?/)[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const built = (d: FixedDeck) => ({
+  name: d.name,
+  commander: d.commander ? idOf.get(plain(d.commander)) : undefined,
+  deck: d.main.flatMap(([n, qty]) => Array.from({ length: qty }, () => idOf.get(plain(n)) ?? 'wastes')),
+});
 const leaders = raws.filter((r) => /Legendary.*Creature/.test(r.type_line ?? ''));
 const say = console.warn;
 console.warn = () => undefined;
@@ -281,17 +307,20 @@ function rivalTurn(start: ArenaDuelState): ArenaDuelState {
   throw new Error(`turno do rival não termina (${stage})`);
 }
 
+if (fixed.length > 0) learnFixed();
 const started = Date.now();
 let played = 0;
 let finished = 0;
 let turns = 0;
 let slowest = 0;
+let slowSeed = 0;
 const open: string[] = [];
 const failures = new Map<string, { n: number; seed: number; at: string; trail: string[] }>();
 for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
   const seed = Number(firstSeed) + g;
   withSeed(seed, () => {
-    const drawn = COMMANDER ? [...Array.from({ length: 2600 }, () => pick(raws)), ...Array.from({ length: 12 }, () => pick(leaders))] : Array.from({ length: 500 }, () => pick(raws));
+    const table = fixed.length > 0 ? [...fixed].sort(() => Math.random() - 0.5).map(built) : [];
+    const drawn = table.length > 0 ? [] : COMMANDER ? [...Array.from({ length: 2600 }, () => pick(raws)), ...Array.from({ length: 12 }, () => pick(leaders))] : Array.from({ length: 500 }, () => pick(raws));
     const pool = drawn.flatMap((raw): DynamicMtgCardRecord[] => {
       const rec = compileScryfallCard(withPortuguese(raw));
       return rec ? [rec] : [];
@@ -300,14 +329,17 @@ for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
     const known = pool.filter(({ card }) => CARDS_BY_ID.has(card.id));
     known.forEach(({ card }) => getCardScripts(card));
     trail = [];
-    const mine = COMMANDER ? commanderDeck(known) : { commander: undefined, deck: deckOf(known) };
+    const names: Record<string, string> = { PLAYER: table[0]?.name };
+    const mine = table[0] ?? (COMMANDER ? commanderDeck(known) : { commander: undefined, deck: deckOf(known) });
     let s = duel.createArenaDuel({
       format: mode === 'COMMANDER_4' ? 'FFA4' : '1V1', difficulty: (2 + (seed % 3)) as 2 | 3 | 4, rulesMode: 'OFFICIAL_MTG', startingLifeMode: COMMANDER ? 'COMMANDER_40' : 'STANDARD',
       playerDeckCardIds: mine.deck, playerCommanderId: mine.commander, primaryOpponent: SEED_NPCS[0], activeLocation: null, requireCoinFlip: false,
     });
     s = { ...s, activeSeatId: 'PLAYER', phase: 'MAIN_1', mulligan: { ...s.mulligan, status: 'DONE' } };
     for (const sid of s.seatOrder.filter((x) => x !== 'PLAYER')) {
-      const { commander = null, deck } = COMMANDER ? commanderDeck(known) : { deck: deckOf(known) };
+      const own = table[s.seatOrder.indexOf(sid)];
+      names[sid] = own?.name;
+      const { commander = null, deck } = own ? own : COMMANDER ? commanderDeck(known) : { deck: deckOf(known) };
       const rival = deck.map((id, i) => `${id}#${sid}${i}`).sort(() => Math.random() - 0.5);
       s = { ...s, seats: { ...s.seats, [sid]: { ...s.seats[sid], hand: rival.slice(0, 7), deck: rival.slice(7), battlefield: [], commanderCardId: commander, commanderInZone: Boolean(commander), commanderTax: 0 } } };
     }
@@ -321,7 +353,7 @@ for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
         const t0 = Date.now();
         s = s.activeSeatId === 'PLAYER' ? playerTurn(s) : rivalTurn(s);
         turns += 1;
-        slowest = Math.max(slowest, Date.now() - t0);
+        if (Date.now() - t0 > slowest) [slowest, slowSeed] = [Date.now() - t0, seed];
         last = `turno ${s.turn}`;
         JSON.stringify(s.stack);
         if (s.winnerTeam) break;
@@ -343,6 +375,14 @@ for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
         const nan = s.seatOrder.flatMap((sid) => s.seats[sid].battlefield).find((p) => !Number.isFinite(duel.arenaGetEffectiveStats(s, p).power) || Object.values(p.counters).some((c) => c !== undefined && !Number.isFinite(c)));
         if (nan) throw new Error(`números inválidos em ${nan.cardId}`);
       }
+      if (table.length > 0) {
+        for (const sid of s.seatOrder) {
+          const [w, n] = won.get(names[sid]) ?? [0, 0];
+          won.set(names[sid], [w + (s.winnerTeam === s.seats[sid].teamId ? 1 : 0), n + 1]);
+        }
+        note(`fim ${names.PLAYER}`);
+      }
+      if (process.env.LOG) appendFileSync(process.env.LOG, `\n### semente ${seed}: ${s.seatOrder.map((x) => `${x} ${names[x] ?? ''}`).join(' x ')} -> ${s.winnerTeam ?? 'aberto'} turno ${s.turn}\n${s.log.join('\n')}\n`);
       if (s.winnerTeam) finished += 1;
       else {
         // Sixty turns without a winner: say what the table looked like, to tell a slow game from a stuck one.
@@ -359,8 +399,9 @@ for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
   });
 }
 console.warn = say;
+if (won.size > 0) console.log([...won].sort((a, b) => b[1][0] / b[1][1] - a[1][0] / a[1][1]).map(([n, [w, t]]) => `${n} ${w}/${t}`).join(' | '));
 console.log([...used].map(([k, n]) => `${k} ${n}`).join(', '));
-console.log(`${played} partidas, ${turns} turnos, ${finished} com vencedor, turno mais lento ${slowest} ms, ${Math.round((Date.now() - started) / 1000)} s`);
+console.log(`${played} partidas, ${turns} turnos, ${finished} com vencedor, turno mais lento ${slowest} ms (semente ${slowSeed}), ${Math.round((Date.now() - started) / 1000)} s`);
 for (const { n, seed, at, trail: t } of [...failures.values()].sort((a, b) => b.n - a.n).slice(0, 25)) console.log(`✘ ${n}x (semente ${seed}) ${at}\n    ${t.join('\n    ')}`);
 if (process.env.SHOW && shown) { console.log(shown.log.slice(-60).join("\n")); console.log(JSON.stringify(shown.stack), shown.phase, shown.seatOrder.map((x) => shown!.seats[x].battlefield.map((p) => duel.getArenaPermanentCardDef(p)?.name ?? p.cardId).join("; ")).join("\n")); };
 for (const line of open) console.log(`… sem vencedor: ${line}`);

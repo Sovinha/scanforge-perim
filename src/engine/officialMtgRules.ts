@@ -60,19 +60,17 @@ export function isPlaneswalkerCardId(cardId: string): boolean {
 export function isPlaneswalkerCard(card: CardDef | undefined): boolean {
   if (!card) return false;
   const dyn = getDynamicCardRecord(card.id);
-  const tl = (dyn?.typeLine ?? '').toLowerCase();
-  return (
-    PLANESWALKER_CARD_IDS.has(card.id) ||
-    tl.includes('planeswalker') ||
-    card.keywords.some((k) => k.toLowerCase() === 'planeswalker')
-  );
+  if (PLANESWALKER_CARD_IDS.has(card.id)) return true;
+  // A creature with a planeswalker on its other side is a creature until it is turned over.
+  if (dyn?.typeLine) return /planeswalker/i.test(dyn.typeLine.split('//')[0]);
+  return card.keywords.some((k) => k.toLowerCase() === 'planeswalker');
 }
 
 export function isLegendaryCardId(cardId: string): boolean {
   const id = extractCardId(cardId);
   if (ALL_LEGENDARY_CARD_IDS.has(id)) return true;
   const dyn = getDynamicCardRecord(id);
-  if (dyn?.typeLine && dyn.typeLine.toLowerCase().includes('legendary')) {
+  if (dyn?.typeLine && dyn.typeLine.split('//')[0].toLowerCase().includes('legendary')) {
     return true;
   }
   return false;

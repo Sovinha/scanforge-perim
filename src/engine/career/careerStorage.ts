@@ -1,3 +1,4 @@
+import { cleanTokenChoices } from '../tokenCatalog';
 import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
 import type { ArenaFormat } from '../arenaDuel';
 import {
@@ -214,6 +215,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
         formatId === 'COMMANDER' && typeof input.deck.commanderCardId === 'string'
           ? input.deck.commanderCardId
           : undefined,
+      tokenArts: cleanTokenChoices(input.deck.tokenArts),
     },
     streak: numberOr(input.streak, 0),
     bestStreak: numberOr(input.bestStreak, 0),

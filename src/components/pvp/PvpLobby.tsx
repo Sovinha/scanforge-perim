@@ -111,6 +111,7 @@ export function PvpLobby({
       deckCardIds,
       sideboardCardIds,
       commanderCardId: deck?.commanderCardId,
+      tokenArts: deck?.tokenArts,
       cardNames: Object.fromEntries(imported.map((id) => [id, getDynamicCardRecord(id)?.exactName])),
       ...payload,
     });

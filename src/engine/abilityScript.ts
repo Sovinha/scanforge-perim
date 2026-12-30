@@ -83,6 +83,8 @@ export interface CardFilter {
   historic?: boolean;
   /** {X} in its mana cost. */
   withX?: boolean;
+  /** Printed mana cost is one of these. */
+  costs?: string[];
   /** Of the creature type chosen for the source. */
   chosen?: boolean;
 }
@@ -256,8 +258,8 @@ export type ScriptOp =
   /** Gives up permanents of their choice: sacrificed, or returned to hand. */
   | { op: 'EDICT'; who: ScriptPlayers; filter: PermFilter; amount: ScriptAmount; to?: 'HAND' }
   | { op: 'SCRY' | 'SURVEIL'; amount: ScriptAmount }
-  | { op: 'IMPULSE'; amount: ScriptAmount; until?: 'NEXT_TURN' }
-  | { op: 'LOOK'; amount: ScriptAmount; rest: 'BOTTOM' | 'GRAVEYARD'; take?: number; filter?: CardFilter; to?: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'; all?: boolean }
+  | { op: 'IMPULSE'; amount: ScriptAmount; until?: 'NEXT_TURN'; /** From these players' libraries; lands can't be played. */ from?: ScriptPlayers }
+  | { op: 'LOOK'; amount: ScriptAmount; rest: 'BOTTOM' | 'GRAVEYARD'; take?: number; filter?: CardFilter; to?: 'HAND' | 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'; all?: boolean; /** One card for each card type. */ perType?: boolean }
   | {
       op: 'MOVE_CARD';
       from: ScriptZone;
@@ -280,7 +282,7 @@ export type ScriptOp =
   | { op: 'SHUFFLE'; who: ScriptPlayers }
   | { op: 'WHEEL'; who: ScriptPlayers; into: 'LIBRARY' | 'GRAVEYARD'; draw: ScriptAmount }
   | { op: 'ANIMATE'; power?: ScriptAmount; toughness?: ScriptAmount; keywords: string[]; on?: ScriptRef; forever?: boolean }
-  | { op: 'ADAPT' | 'MONSTROSITY' | 'BOLSTER' | 'AMASS' | 'DISCOVER' | 'CASCADE'; amount: ScriptAmount }
+  | { op: 'ADAPT' | 'MONSTROSITY' | 'BOLSTER' | 'AMASS' | 'DISCOVER' | 'CASCADE'; amount: ScriptAmount; orcs?: boolean }
   | { op: 'EXTRA_TURN'; who?: ScriptPlayers }
   | { op: 'PROLIFERATE' | 'POPULATE' | 'EXTRA_COMBAT' | 'FOG' | 'WIN' | 'EXTRA_LAND' }
   | { op: 'EXPLORE' | 'CONNIVE'; on: ScriptRef; amount?: ScriptAmount }
@@ -539,6 +541,14 @@ export function parsePermFilter(raw: string): PermFilter | null {
 }
 
 /** "basic land", "creature", "Forest or Plains", "instant or sorcery"; '' = any card. */
+const CHAPTERS = ['', 'I', 'II', 'III', 'IV', 'V', 'VI'];
+
+/** 'II — This Saga gains "{2}, {T}: ..."': the ability, and the chapter that gives it. */
+export function chapterAbility(line: string): { at: number; line: string } | null {
+  const m = line.match(/^([IV]+) — (?:~|this saga) gains "(.+)"$/i);
+  return m && { at: CHAPTERS.indexOf(m[1].toUpperCase()), line: m[2].replace(/(^|\s)'(.+)'/g, '$1"$2"') };
+}
+
 export function parseCardFilter(raw: string): CardFilter | null {
   const filter: CardFilter = { types: [], subtypes: [] };
   let text = raw.trim();
@@ -556,6 +566,7 @@ export function parseCardFilter(raw: string): CardFilter | null {
   cut(/(?:^| )with power (\d+) or less$/i, (m) => (filter.maxPower = Number(m[1])));
   cut(/(?:^| )with power (\d+) or greater$/i, (m) => (filter.minPower = Number(m[1])));
   if (/^land with a basic land type$/i.test(text.replace(/ cards?(?= with)/i, ''))) return { ...filter, subtypes: ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'] };
+  cut(/ with mana cost (\{\w+\}(?: or \{\w+\})*)$/i, (m) => (filter.costs = m[1].split(' or ')));
   cut(/ with \{X\} in (?:its|their) mana costs?$/i, () => (filter.withX = true));
   text = text.replace(/ ?\bcards?$/i, '').trim();
   cut(/^multicolored ?/i, () => (filter.multicolored = true));
@@ -956,7 +967,7 @@ function parseSearch(text: string, ctx: Context): ScriptOp[] | null {
     clean = `search your library for ${theirs[2].replace(/\b(put|reveal|shuffle)s\b/gi, '$1')}`;
   }
   let m = clean.match(
-    /^search your library for (a|an|up to (?:one|two|three|four|five|six|x)|x) (.*?)cards?( with (?:mana value|power) (?:\d+|x)(?: or (?:less|greater))?| with a basic land type)?,? (?:reveal (?:it|that card|them|those cards), )?(?:and )?put (?:it|that card|them|those cards) (into your hand|onto the battlefield(?: tapped)?|into your graveyard)(?:,? then shuffle| and shuffle)$/i
+    /^search your library for (a|an|up to (?:one|two|three|four|five|six|x)|x) (.*?)cards?( with (?:mana value|power) (?:\d+|x)(?: or (?:less|greater))?| with mana cost \{\w+\}(?: or \{\w+\})*| with a basic land type)?,? (?:reveal (?:it|that card|them|those cards), )?(?:and )?put (?:it|that card|them|those cards) (into your hand|onto the battlefield(?: tapped)?|into your graveyard)(?:,? then shuffle| and shuffle)$/i
   );
   if (m) {
     const filter = parseCardFilter(`${m[2].trim()}${m[3] ?? ''}`);
@@ -1537,7 +1548,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   }
   if ((m = text.match(/^(adapt|monstrosity|bolster|discover|amass(?: zombies| orcs)?) (\d+|x)$/i))) {
     const amount = amountOf(m[2], ctx);
-    return one(amount !== null ? { op: m[1].split(' ')[0].toUpperCase() as 'ADAPT', amount } : null);
+    return one(amount === null ? null : /orcs/i.test(m[1]) ? { op: 'AMASS', amount, orcs: true } : { op: m[1].split(' ')[0].toUpperCase() as 'ADAPT', amount });
   }
   if ((m = text.match(/^(.+?) (explore|connive)s?(?: (\d+))?$/i))) {
     const on = parseRef(m[1], ctx);
@@ -2035,6 +2046,20 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
     (m, ctx) => {
       const who = parsePlayers(m[1], ctx);
       return who && [{ op: 'TAKE_FROM_HAND', who, filter: { types: [], subtypes: [] }, to: 'NOWHERE' }];
+    },
+  ],
+  [
+    /^(create a treasure token and )?exile the top card of that player's library\. until end of turn, you may cast that card(?:\.|$)/i,
+    (m, ctx) => {
+      const from = parsePlayers('that player', ctx);
+      return from && [...(m[1] ? [{ op: 'ARTIFACT_TOKEN' as const, amount: 1, kind: 'TREASURE' as const }] : []), { op: 'IMPULSE', amount: 1, from }];
+    },
+  ],
+  [
+    /^reveal the top (\w+) cards of your library\. for each card type, you may put a card of that type from among the revealed cards into your hand\. put the rest on the bottom of your library in a random order(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = amountOf(m[1], ctx);
+      return amount === null ? null : [{ op: 'LOOK', amount, rest: 'BOTTOM', to: 'HAND', perType: true }];
     },
   ],
   [

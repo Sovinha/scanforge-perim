@@ -14,6 +14,7 @@ import { ArenaPermanentTile } from '@/components/duel/ArenaPermanentTile';
 import { HandPlaySheet, type HandPlayOption } from '@/components/duel/HandPlaySheet';
 import { MulliganOverlay } from '@/components/duel/MulliganOverlay';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
+import { TokenArtsProvider, tokenArtsOf } from '@/components/duel/TokenArts';
 import { SideboardModal } from '@/components/duel/SideboardModal';
 import { XValuePicker } from '@/components/duel/XValuePicker';
 import { GameButton } from '@/components/ui/GameControls';
@@ -63,7 +64,9 @@ import {
   type ArenaPermanent,
   type ArenaTarget,
   type SpellModeChoice,
+  canPlayYardLand,
 } from '@/engine/arenaDuel';
+import { yardLands } from '@/engine/tableRules';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { extractCardId } from '@/engine/duelTypes';
 import { getActivatableTokenSpec, getStationThreshold, getTransformActivationCost, isRoomCard, parseRoomUnlockCost } from '@/engine/mtgAdvancedMechanics';
@@ -636,6 +639,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const iconButton = 'flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-black/60 text-slate-200 hover:border-[#c99a45] hover:text-[#f2cf84]';
 
   return (
+    <TokenArtsProvider state={state}>
     <div ref={stageRef} className="pvp-table">
       <SeatGround battlefield={them.battlefield} mine={false} />
       <SeatGround battlefield={me.battlefield} mine />
@@ -666,7 +670,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       <div className="pb-1">{seatStrip(true)}</div>
 
       {/* Hand */}
-      <div className="duel-hand" style={{ '--n': me.hand.length + (me.adventureReady?.length ?? 0) } as React.CSSProperties}>
+      <div className="duel-hand" style={{ '--n': me.hand.length + (me.adventureReady?.length ?? 0) + yardLands(state, 'PLAYER').length } as React.CSSProperties}>
         {me.hand.map((handId, i) => {
           const card = cardOf(handId);
           if (!card) return null;
@@ -709,6 +713,23 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
               className={`duel-hand-card shrink-0 rounded-[7px] ${ready ? 'is-playable ring-2 ring-[#f2cf84]' : 'opacity-60'}`}
             >
               <RealMtgCard card={card} size="normal" disableHoverZoom />
+            </button>
+          ) : null;
+        })}
+        {yardLands(state, 'PLAYER').map((cardId, i) => {
+          const card = cardOf(cardId);
+          const ready = canAct && canPlayYardLand(state, 'PLAYER', cardId);
+          return card ? (
+            <button
+              key={`yard_${cardId}`}
+              type="button"
+              aria-label={`Jogar ${card.name} do cemitério`}
+              onClick={() => (ready ? act({ action: 'play_yard_land', cardId }) : setSheet({ kind: 'READ', card, owner: 'Seu cemitério' }))}
+              style={{ '--fan': (me.hand.length + 1) / 2 + (me.adventureReady?.length ?? 0) + i } as React.CSSProperties}
+              className={`duel-hand-card shrink-0 rounded-[7px] ${ready ? 'is-playable ring-2 ring-[#f2cf84]' : 'opacity-60'}`}
+            >
+              <RealMtgCard card={card} size="normal" disableHoverZoom />
+              <span className="absolute inset-x-1 top-6 rounded bg-emerald-800 px-1 py-0.5 text-center text-[11px] font-bold text-white">No cemitério</span>
             </button>
           ) : null;
         })}
@@ -787,7 +808,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       {choice && !choiceHidden && <ChoiceDialog key={state.pendingHandReveal?.id ?? state.pendingScry?.id} state={state} busy={busy} onAnswer={(answer) => act({ action: 'answer', ...answer })} onHide={() => setChoiceHidden(true)} onRead={(card) => setSheet({ kind: 'READ', card, owner: 'Escolha' })} />}
       {menu && <AbilityActionMenu cardName={menu.name} actions={menu.actions} permId={menu.permId} onClose={() => setMenu(null)} />}
       {hover && !sheet && !ask && !menu && !room.opening && (
-        <ArenaInspectOverlay narrow card={hover.card} seatName={hover.owner} stats={hover.perm && isPermanentCurrentlyCreature(state, hover.perm) ? arenaGetEffectiveStats(state, hover.perm) : undefined} counters={hover.perm?.counters} isToken={hover.perm?.isToken} />
+        <ArenaInspectOverlay narrow card={hover.card} seatName={hover.owner} stats={hover.perm && isPermanentCurrentlyCreature(state, hover.perm) ? arenaGetEffectiveStats(state, hover.perm) : undefined} counters={hover.perm?.counters} isToken={hover.perm?.isToken} tokenArts={tokenArtsOf(state, hover.perm)} />
       )}
       {sheet?.kind === 'READ' && (
         <ArenaInspectOverlay
@@ -797,6 +818,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
           stats={sheet.perm && isPermanentCurrentlyCreature(state, sheet.perm) ? arenaGetEffectiveStats(state, sheet.perm) : undefined}
           counters={sheet.perm?.counters}
           isToken={sheet.perm?.isToken}
+          tokenArts={tokenArtsOf(state, sheet.perm)}
           onCloseMobile={() => setSheet(null)}
           action={(() => {
             if (!sheet.handId || !me.hand.includes(sheet.handId) || room.opening) return undefined;
@@ -916,6 +938,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       )}
       {room.status === 'FINISHED' && sheet?.kind !== 'LOG' && <Result room={room} won={won} state={state} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
     </div>
+    </TokenArtsProvider>
   );
 }
 

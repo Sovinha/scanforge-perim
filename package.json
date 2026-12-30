@@ -26,6 +26,8 @@
     "test:legends": "tsx src/engine/__tests__/legends.test.ts",
     "test:commander": "tsx src/engine/__tests__/commander.test.ts",
     "test:portuguese": "tsx src/engine/__tests__/portuguese.test.ts",
+    "test:table": "tsx src/engine/__tests__/tableRules.test.ts",
+    "test:tokens": "tsx src/engine/__tests__/tokenCatalog.test.ts",
     "test:printed": "tsx src/engine/__tests__/printedText.test.ts",
     "test:account": "tsx src/engine/__tests__/account.test.ts",
     "test:art": "tsx src/engine/__tests__/artStore.test.ts",

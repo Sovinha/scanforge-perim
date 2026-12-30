@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { UnplayedNotice } from '@/components/ui/UnplayedNotice';
 import { getRulesLines } from '@/engine/abilityText';
 import { resolveCardKeywordEntries } from '@/engine/keywordGlossary';
+import type { TokenChoices } from '@/engine/tokenCatalog';
 import type { CardDef } from '@/engine/types';
 import { KeywordSvgIcon } from '@/components/duel/ArenaPermanentTile';
 import { ManaText } from '@/components/duel/ManaText';
@@ -22,6 +23,7 @@ export interface ArenaInspectOverlayProps {
     charge: number;
   };
   isToken?: boolean;
+  tokenArts?: TokenChoices;
   equippedInfo?: string | null;
   onCloseMobile?: () => void;
   /** Touch screens get a sheet; the pointer version floats beside the table. */
@@ -47,6 +49,7 @@ export function ArenaInspectOverlay({
   hasShieldCounter = false,
   counters,
   isToken = false,
+  tokenArts,
   equippedInfo = null,
   onCloseMobile,
   touch = false,
@@ -120,7 +123,7 @@ export function ArenaInspectOverlay({
         <div className={`relative w-[245px] shrink-0 ${textSide ? 'hidden' : ''}`}>
           <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
           <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_22px_55px_rgba(0,0,0,0.95),0_0_0_1px_rgba(232,195,122,0.25)]">
-            <RealMtgCard card={card} size="normal" showFullRulesInFallback disableHoverZoom />
+            <RealMtgCard card={card} size="normal" showFullRulesInFallback disableHoverZoom tokenArts={tokenArts} />
           </div>
         </div>
 
@@ -231,7 +234,7 @@ export function ArenaInspectOverlay({
               <div className="relative">
                 <div className="absolute -inset-[3px] rounded-[15px] bg-gradient-to-b from-[#e8c37a]/60 via-[#8a6a2f]/30 to-[#1a1408]/70 opacity-80 blur-[1px]" />
                 <div className="relative overflow-hidden rounded-[13px] border-2 border-black shadow-[0_18px_40px_rgba(0,0,0,0.9)]">
-                  <RealMtgCard card={card} size="normal" showFullRulesInFallback disableHoverZoom />
+                  <RealMtgCard card={card} size="normal" showFullRulesInFallback disableHoverZoom tokenArts={tokenArts} />
                 </div>
               </div>
             </div>

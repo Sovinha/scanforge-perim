@@ -42,6 +42,7 @@ export function getCareerPvpEntry(save: CareerSave): Record<string, unknown> {
     formatId: save.formatId,
     deckCardIds: main,
     commanderCardId,
+    tokenArts: save.deck.tokenArts,
     cardNames: Object.fromEntries(imported.map((id) => [id, getDynamicCardRecord(id)?.exactName])),
   };
 }

@@ -506,7 +506,8 @@ const tests: Array<[string, () => void]> = [
     assert.deepEqual(tapManaOfCreature('{T}: Add {G}.'), ['G']);
     assert.deepEqual(tapManaOfCreature('Flying\n{T}: Add one mana of any color.'), ['W', 'U', 'B', 'R', 'G']);
     assert.deepEqual(tapManaOfCreature('{T}: Add {R}, {G}, or {W}.'), ['W', 'R', 'G']);
-    assert.equal(tapManaOfCreature('{T}: Add {G} for each Elf on the battlefield.'), null);
+    assert.deepEqual(tapManaOfCreature('{T}: Add {G} for each Elf on the battlefield.'), ['G']);
+    assert.equal(tapManaOfCreature('{T}: Add {G} for each unknown thing here.'), null);
     assert.equal(tapManaOfCreature('Whenever this creature attacks, add {R}.'), null);
     assert.equal(creatureManaRule('{T}: Add {C}{C}.'), 'TAP_ADD_CC');
     const base = table([on('me', 'radha-heir-to-keld')], [], { manaPool: NO_MANA });

@@ -1,0 +1,395 @@
+/**
+ * Rules a permanent writes for the whole table while it is there: who may cast, what enters tapped,
+ * what is exiled instead of going to a graveyard, damage and counters that grow, lands that make other
+ * mana, abilities that trigger again. Lines are read whole or not at all; the engine asks the
+ * questions exported here.
+ */
+import { NUMBERS, parseCardFilter, parsePermFilter, readAmount, readCondition, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition } from './abilityScript';
+import { CARDS_BY_ID } from './catalog';
+import { getCardRulesText } from './cardRules';
+import { nameSourceAsTilde, stripReminder } from './cardScripts';
+import { extractCardId } from './duelTypes';
+import { getArenaPermanentCardDef, matchesCardFilter, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type SeatId } from './arenaDuel';
+import { amountOf, holds, looseRun, ofChosenType } from './scriptRunner';
+import type { CardDef, ManaColor } from './types';
+
+type Who = 'YOU' | 'OPPONENTS' | 'ALL';
+export type AgainCause = 'ATTACK' | 'ENTERS' | 'DIES' | 'SPELL';
+
+export type TableRule =
+  | { rule: 'NO_CAST'; who: Who; filter?: CardFilter; yourTurn?: boolean; perTurn?: number; sorcery?: boolean }
+  | { rule: 'SAFE_SPELLS'; filter: CardFilter }
+  | { rule: 'NO_ACTIVATE'; filter: PermFilter; yourTurn?: boolean; mana: boolean }
+  | { rule: 'NO_ENTER_TRIGGERS'; filter: PermFilter; who: Who }
+  | { rule: 'ENTERS'; tapped: boolean; filter: PermFilter }
+  | { rule: 'YARD_TO_EXILE'; who: Who; dying?: PermFilter }
+  | { rule: 'NO_LIFE_GAIN' }
+  | { rule: 'LIFE_GAIN'; times: number; plus: number }
+  | { rule: 'LIFE_LOSS'; times: number }
+  | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean }
+  | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
+  | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean }
+  | { rule: 'ONLY_MANA'; filter: PermFilter; adds: ManaColor[] }
+  | { rule: 'YARD_LANDS' }
+  | { rule: 'AGAIN'; filter?: PermFilter; attached?: boolean; cause?: AgainCause; entering?: PermFilter };
+
+const WUBRG: ManaColor[] = ['W', 'U', 'B', 'R', 'G'];
+const BASIC: Record<string, ManaColor> = { plains: 'W', island: 'U', swamp: 'B', mountain: 'R', forest: 'G' };
+export const LAND_NAME: Record<string, string> = { W: 'plains', U: 'island', B: 'swamp', R: 'mountain', G: 'forest' };
+
+/** "Artifacts, creatures, and lands your opponents control": only creature types keep their capital. */
+function permFilter(raw: string): PermFilter | null {
+  const text = raw.trim().replace(/^(?:all|each) /i, '');
+  return parsePermFilter(
+    text.replace(/^(?:Other|Nontoken|Nonbasic|Basic|Legendary|Creatures?|Artifacts?|Enchantments?|Lands?|Permanents?|Planeswalkers?|Tokens?)\b/, (w) => w.toLowerCase())
+  );
+}
+
+const DAMAGE_LINE =
+  /^if an? (?:(\w+) )?source( you control)? would deal (noncombat )?damage to (an opponent or a permanent an opponent controls|a permanent or player|a player or permanent|an opponent), (?:it|that source) deals (double that damage|triple that damage|that much damage plus (.+?))(?: to that (?:permanent or player|player or permanent))? instead$/i;
+
+/** What one printed line changes for the table; null when it is some other kind of line. */
+export function readTableRule(raw: string): TableRule[] | null {
+  const text = raw.trim().replace(/\.$/, '').replace(/^[A-Z][\w']*(?: [\w']+){0,3} — (?=[A-Z~])/, '');
+  let m: RegExpMatchArray | null;
+
+  if ((m = text.match(/^(?:during your turn, )?your opponents can't cast (.*?)spells( during your turn)?( or activate abilities of (.+?))?$/i))) {
+    const yourTurn = Boolean(m[2]) || /^during your turn/i.test(text);
+    const filter = parseCardFilter(m[1]);
+    const locked = m[4] ? permFilter(m[4]) : undefined;
+    if (!filter || !yourTurn || locked === null) return null;
+    return [
+      { rule: 'NO_CAST', who: 'OPPONENTS', filter, yourTurn },
+      ...(locked ? [{ rule: 'NO_ACTIVATE' as const, filter: { ...locked, controller: 'OPPONENT' as const }, yourTurn, mana: true }] : []),
+    ];
+  }
+  if ((m = text.match(/^each (player|opponent) can't cast more than (one|two) (.*?)spells? each turn$/i))) {
+    const filter = parseCardFilter(m[3]);
+    if (!filter || (m[3].trim() && !/^noncreature$/i.test(m[3].trim()))) return null;
+    return [{ rule: 'NO_CAST', who: /player/i.test(m[1]) ? 'ALL' : 'OPPONENTS', filter, perTurn: NUMBERS[m[2].toLowerCase()] }];
+  }
+  if (/^(?:each opponent|your opponents) can cast spells only any time they could cast a sorcery$/i.test(text)) return [{ rule: 'NO_CAST', who: 'OPPONENTS', sorcery: true }];
+  if ((m = text.match(/^(.+?) ?spells( with .+?)? can't be cast$/i))) {
+    const filter = parseCardFilter(`${m[1]}${m[2] ?? ''}`);
+    return filter && [{ rule: 'NO_CAST', who: 'ALL', filter }];
+  }
+  if ((m = text.match(/^(.*?)spells you control can't be countered$/i))) {
+    const filter = parseCardFilter(m[1]);
+    return filter && [{ rule: 'SAFE_SPELLS', filter }];
+  }
+  if ((m = text.match(/^activated abilities of (.+?) can't be activated( unless they're mana abilities)?$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'NO_ACTIVATE', filter, mana: !m[2] }];
+  }
+  if ((m = text.match(/^(.+?) entering(?: the battlefield)? don't cause abilities (of permanents your opponents control )?to trigger$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'NO_ENTER_TRIGGERS', filter, who: m[2] ? 'OPPONENTS' : 'ALL' }];
+  }
+  if ((m = text.match(/^((?!~|it\b|this\b).+?) enter(?: the battlefield)? (tapped|untapped)$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'ENTERS', tapped: /^tapped$/i.test(m[2]), filter }];
+  }
+  if ((m = text.match(/^if a card(?: or token)? would be put into (a|an opponent's) graveyard from anywhere, exile (?:it|that card) instead$/i))) {
+    return [{ rule: 'YARD_TO_EXILE', who: /^a$/i.test(m[1]) ? 'ALL' : 'OPPONENTS' }];
+  }
+  if ((m = text.match(/^if (?:a|an|another) ((?:nontoken )?creature(?: an opponent controls)?) would die, exile it instead$/i))) {
+    const dying = permFilter(m[1]);
+    return dying && [{ rule: 'YARD_TO_EXILE', who: 'ALL', dying }];
+  }
+  if (/^players can't gain life$/i.test(text)) return [{ rule: 'NO_LIFE_GAIN' }];
+  if ((m = text.match(/^if you would gain life, you gain (twice that much life|that much life plus (\d+)) instead$/i))) return [{ rule: 'LIFE_GAIN', times: m[2] ? 1 : 2, plus: Number(m[2] ?? 0) }];
+  if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/i.test(text)) return [{ rule: 'LIFE_LOSS', times: 2 }];
+  if ((m = text.match(DAMAGE_LINE))) {
+    const source = m[1] ? parseCardFilter(m[1]) : undefined;
+    const plus = m[6] ? readAmount(m[6].replace(/^an amount of damage equal to /i, '')) : 0;
+    if (source === null || plus === null) return null;
+    return [{
+      rule: 'DAMAGE',
+      by: m[2] ? 'YOU' : 'ANY',
+      to: /opponent/i.test(m[4]) ? 'OPPONENTS' : 'ANY',
+      times: /^double/i.test(m[5]) ? 2 : /^triple/i.test(m[5]) ? 3 : 1,
+      plus,
+      ...(source ? { source } : {}),
+      ...(m[3] ? { noncombat: true } : {}),
+    }];
+  }
+  if (/^if a source would deal damage to you or a permanent you control, prevent half that damage, rounded up$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'YOU', times: 0.5, plus: 0 }];
+  if ((m = text.match(/^if one or more \+1\/\+1 counters would be put on (?:a|an) (.+?), (?:(that many plus one)|twice that many)(?: \+1\/\+1 counters)? are put on (?:it|that \w+) instead$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'COUNTERS', times: m[2] ? 1 : 2, plus: m[2] ? 1 : 0, only: 'plusOne', filter }];
+  }
+  if (/^if (?:an effect|you) would put one or more counters on (?:a permanent you control|a permanent or player), (?:it puts|put) twice that many(?: of (?:those|each of those kinds of) counters)? on that permanent(?: or player)? instead$/i.test(text)) {
+    return [{ rule: 'COUNTERS', times: 2, plus: 0, filter: { types: [], subtypes: [], controller: 'YOU' } }];
+  }
+  if ((m = text.match(/^(?:as long as (.+?), )?(.+?) (?:has|have) "\{T\}: Add (one mana of any color|\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*)\.?"$/i))) {
+    const filter = permFilter(m[2]);
+    const condition = m[1] ? readCondition(m[1]) : undefined;
+    if (!filter || condition === null || /\b(?:enchanted|equipped|target)\b|^(?:~|it)$/i.test(m[2])) return null;
+    const adds = /any color/i.test(m[3]) ? WUBRG : [...m[3].matchAll(/\{(.)\}/g)].map((x) => x[1].toUpperCase() as ManaColor);
+    return [{ rule: 'MANA', filter, adds, ...(condition ? { condition } : {}) }];
+  }
+  if ((m = text.match(/^nonbasic lands are (Plains|Islands|Swamps|Mountains|Forests)$/i))) {
+    return [{ rule: 'ONLY_MANA', filter: { types: ['land'], subtypes: [], nonbasic: true }, adds: [BASIC[m[1].toLowerCase().replace(/(?<!plain)s$/, '')]] }];
+  }
+  if ((m = text.match(/^each land( you control)? is an? (Plains|Island|Swamp|Mountain|Forest) in addition to its other(?: land)? types$/i))) {
+    return [{ rule: 'MANA', types: true, filter: { types: ['land'], subtypes: [], ...(m[1] ? { controller: 'YOU' as const } : {}) }, adds: [BASIC[m[2].toLowerCase()]] }];
+  }
+  if (/^lands you control are every basic land type in addition to their other(?: land)? types$/i.test(text)) {
+    return [{ rule: 'MANA', types: true, filter: { types: ['land'], subtypes: [], controller: 'YOU' }, adds: WUBRG }];
+  }
+  if (/^you may play lands from your graveyard$/i.test(text)) return [{ rule: 'YARD_LANDS' }];
+  if ((m = text.match(/^if a triggered ability of (.+?) triggers, (?:that ability|it) triggers an additional time$/i))) {
+    if (/^equipped creature$/i.test(m[1])) return [{ rule: 'AGAIN', attached: true }];
+    const filter = permFilter(m[1].replace(/^(?:an?) /i, '').replace(/ or (?:an?|another) /i, ' or ').replace(/ you control (of the chosen type|with .+)$/i, ' $1 you control'));
+    return filter && [{ rule: 'AGAIN', filter: { ...filter, controller: 'YOU' } }];
+  }
+  if ((m = text.match(/^if (?:an?) (.+?) (entering(?: the battlefield)?|attacking|dying) causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i))) {
+    const entering = permFilter(m[1]);
+    if (!entering) return null;
+    const cause: AgainCause = /^enter/i.test(m[2]) ? 'ENTERS' : /^attack/i.test(m[2]) ? 'ATTACK' : 'DIES';
+    return [{ rule: 'AGAIN', cause, entering }];
+  }
+  if (/^if you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i.test(text)) return [{ rule: 'AGAIN', cause: 'SPELL' }];
+  return null;
+}
+
+const RULES = new Map<string, TableRule[]>();
+const NONE: TableRule[] = [];
+
+/** Every rule printed on a card, read once. */
+export function getTableRules(card: CardDef): TableRule[] {
+  const known = RULES.get(card.id);
+  if (known) return known;
+  let level = 1;
+  const out: TableRule[] = [];
+  if (card.type !== 'INSTANT' && card.type !== 'SORCERY') {
+    for (const line of (getCardRulesText(card) ?? '').split('\n//\n')[0].split('\n')) {
+      level = Number(line.match(/^(?:\{[^}]+\})+: Level (\d)/)?.[1] ?? level);
+      const found = readTableRule(nameSourceAsTilde(card, stripReminder(line)));
+      // A Class shows what it does only from that level on: counters are the only such rule there is.
+      if (found) out.push(...(level > 1 ? found.flatMap((r) => (r.rule === 'COUNTERS' ? [{ ...r, level }] : [])) : found));
+    }
+  }
+  RULES.set(card.id, out.length > 0 ? out : NONE);
+  return RULES.get(card.id)!;
+}
+
+interface Live<R extends TableRule = TableRule> {
+  seatId: SeatId;
+  perm: ArenaPermanent;
+  rule: R;
+}
+
+const HELD = new WeakMap<ReadonlyArray<ArenaPermanent>, Live[]>();
+
+function heldBy(seatId: SeatId, battlefield: ArenaPermanent[]): Live[] {
+  const known = HELD.get(battlefield);
+  if (known) return known;
+  const out: Live[] = [];
+  for (const perm of battlefield) {
+    const card = getArenaPermanentCardDef(perm);
+    if (!card) continue;
+    for (const rule of getTableRules(card)) out.push({ seatId, perm, rule });
+  }
+  HELD.set(battlefield, out);
+  return out;
+}
+
+function live<K extends TableRule['rule']>(state: ArenaDuelState, kind: K): Array<Live<Extract<TableRule, { rule: K }>>> {
+  if (state.rulesMode !== 'OFFICIAL_MTG') return [];
+  const out: Live[] = [];
+  for (const sid of state.seatOrder) {
+    if (state.seats[sid].eliminated) continue;
+    for (const one of heldBy(sid, state.seats[sid].battlefield)) if (one.rule.rule === kind) out.push(one);
+  }
+  return out as Array<Live<Extract<TableRule, { rule: K }>>>;
+}
+
+const enemies = (state: ArenaDuelState, a: SeatId, b: SeatId) => state.seats[a].teamId !== state.seats[b].teamId;
+const reaches = (state: ArenaDuelState, who: Who, holder: SeatId, other: SeatId) => who === 'ALL' || (who === 'YOU' ? holder === other : enemies(state, holder, other));
+const nameOf = (perm: ArenaPermanent) => perm.tokenName ?? getArenaPermanentCardDef(perm)?.name ?? 'Uma carta';
+
+/** Why this seat can't cast the card now, in the words shown to the player; null when it can. */
+export function tableCastBlock(state: ArenaDuelState, seatId: SeatId, card: CardDef): string | null {
+  for (const { seatId: holder, perm, rule } of live(state, 'NO_CAST')) {
+    if (!reaches(state, rule.who, holder, seatId)) continue;
+    if (rule.yourTurn && state.activeSeatId !== holder) continue;
+    if (rule.filter && !matchesCardFilter(card.id, ofChosenType(rule.filter, perm))) continue;
+    if (rule.sorcery) {
+      const main = state.activeSeatId === seatId && state.stack.length === 0 && (state.phase === 'MAIN_1' || state.phase === 'MAIN_2');
+      if (!main) return `${nameOf(perm)}: você só conjura no seu turno, fora do combate e com a pilha vazia.`;
+      continue;
+    }
+    if (rule.perTurn) {
+      const all = state.turnFlags.spellsCastBySeat?.[seatId] ?? 0;
+      const cast = rule.filter?.noncreature ? all - (state.turnFlags.creatureSpellsBySeat?.[seatId] ?? 0) : all;
+      if (cast >= rule.perTurn) return `${nameOf(perm)}: ${rule.perTurn === 1 ? 'só uma mágica' : `só ${rule.perTurn} mágicas`}${rule.filter?.noncreature ? ' que não seja criatura' : ''} por turno.`;
+      continue;
+    }
+    return rule.yourTurn ? `${nameOf(perm)}: você não pode conjurar no turno deste oponente.` : `${nameOf(perm)}: esta mágica não pode ser conjurada.`;
+  }
+  return null;
+}
+
+/** "Creature spells you control can't be countered." */
+export const isSpellSafe = (state: ArenaDuelState, controller: SeatId, cardId: string): boolean =>
+  live(state, 'SAFE_SPELLS').some(({ seatId, perm, rule }) => seatId === controller && matchesCardFilter(cardId, ofChosenType(rule.filter, perm)));
+
+/** Why an activated ability of this permanent can't be used; mana abilities follow their own part of the rule. */
+export function tableAbilityBlock(state: ArenaDuelState, perm: ArenaPermanent, mana = false): string | null {
+  for (const { seatId, perm: holder, rule } of live(state, 'NO_ACTIVATE')) {
+    if (mana && !rule.mana) continue;
+    if (rule.yourTurn && state.activeSeatId !== seatId) continue;
+    if (matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)) return `${nameOf(holder)}: esta habilidade não pode ser ativada.`;
+  }
+  // A land that is only a Mountain has nothing else to use.
+  const only = mana ? undefined : onlyType(state, perm);
+  return only ? `${nameOf(only.perm)}: este terreno só faz mana.` : null;
+}
+
+/** Whether `entered` makes the abilities of `holder` trigger. */
+export const entersSilently = (state: ArenaDuelState, holder: SeatId, entered: ArenaPermanent): boolean =>
+  live(state, 'NO_ENTER_TRIGGERS').some(({ seatId, perm, rule }) => reaches(state, rule.who, seatId, holder) && matchesPermFilter(state, seatId, entered, rule.filter, perm.instanceId));
+
+/** Tapped or untapped by a rule of the table as it enters; undefined when none is about it. */
+export function entersAs(state: ArenaDuelState, entering: ArenaPermanent): 'TAPPED' | 'UNTAPPED' | undefined {
+  const found = live(state, 'ENTERS').filter(({ seatId, perm, rule }) => perm.instanceId !== entering.instanceId && matchesPermFilter(state, seatId, entering, { ...rule.filter, tapped: undefined }, perm.instanceId));
+  return found.length === 0 ? undefined : found.some(({ rule }) => rule.tapped) ? 'TAPPED' : 'UNTAPPED';
+}
+
+/** The permanent that exiles what would go to this player's graveyard. */
+export const yardKeeper = (state: ArenaDuelState, owner: SeatId): ArenaPermanent | undefined =>
+  live(state, 'YARD_TO_EXILE').find(({ seatId, rule }) => !rule.dying && reaches(state, rule.who, seatId, owner))?.perm;
+
+/** The same for a permanent about to die. */
+export const deathKeeper = (state: ArenaDuelState, dying: ArenaPermanent): ArenaPermanent | undefined =>
+  yardKeeper(state, dying.owner ?? dying.controller) ??
+  live(state, 'YARD_TO_EXILE').find(({ seatId, perm, rule }) => rule.dying && matchesPermFilter(state, seatId, dying, rule.dying, perm.instanceId))?.perm;
+
+/** Cards that reached a graveyard kept by such a rule since `before` are exiled. */
+export function sweepYards(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelState {
+  if (after.probingTrigger || live(after, 'YARD_TO_EXILE').length === 0) return after;
+  let next = after;
+  for (const sid of after.seatOrder) {
+    const was = before.seats[sid].graveyard;
+    const now = after.seats[sid].graveyard;
+    if (was === now || !yardKeeper(after, sid)) continue;
+    const old = [...was];
+    const kept: string[] = [];
+    const gone: string[] = [];
+    for (const id of now) {
+      const at = old.indexOf(id);
+      if (at < 0) gone.push(extractCardId(id));
+      else {
+        old.splice(at, 1);
+        kept.push(id);
+      }
+    }
+    if (gone.length === 0) continue;
+    const seat = next.seats[sid];
+    next = {
+      ...next,
+      seats: { ...next.seats, [sid]: { ...seat, graveyard: kept, exile: [...seat.exile, ...gone] } },
+      log: [...next.log, `🌫️ ${nameOf(yardKeeper(after, sid)!)}: ${gone.map((id) => CARDS_BY_ID.get(id)?.name ?? 'uma carta').join(', ')} de ${seat.name} vai para o exílio em vez do cemitério.`],
+    };
+  }
+  return next;
+}
+
+/** A gain or loss of life once the table has had its say. */
+export function tableLife(state: ArenaDuelState, seatId: SeatId, delta: number): number {
+  if (delta > 0) {
+    if (live(state, 'NO_LIFE_GAIN').length > 0) return 0;
+    const own = live(state, 'LIFE_GAIN').filter((l) => l.seatId === seatId);
+    const more = own.reduce((n, { rule }) => n + rule.plus, delta);
+    return own.reduce((n, { rule }) => n * rule.times, more);
+  }
+  return live(state, 'LIFE_LOSS').reduce((n, { seatId: holder, rule }) => (state.activeSeatId === holder && enemies(state, holder, seatId) ? n * rule.times : n), delta);
+}
+
+/** Damage a source of `from` deals to `to` (or something of theirs), after what the table adds. */
+export function tableDamage(state: ArenaDuelState, from: SeatId, to: SeatId, amount: number, source?: string, combat = false): number {
+  if (amount <= 0) return amount;
+  const found = live(state, 'DAMAGE').filter(
+    ({ seatId, rule }) =>
+      (rule.by === 'ANY' || seatId === from) &&
+      (rule.to === 'ANY' || (rule.to === 'YOU' ? seatId === to : enemies(state, seatId, to))) &&
+      !(rule.noncombat && combat) &&
+      (!rule.source || (source !== undefined && matchesCardFilter(source, rule.source)))
+  );
+  if (found.length === 0) return amount;
+  // Whoever takes the damage picks the order; adding last hurts them least.
+  let n = amount;
+  for (const { rule } of found) if (rule.times > 1) n *= rule.times;
+  for (const { seatId, perm, rule } of found) n += amountOf(state, looseRun(seatId, extractCardId(perm.cardId), perm.instanceId), rule.plus);
+  for (const { rule } of found) if (rule.times < 1) n = Math.floor(n * rule.times);
+  return n;
+}
+
+/** Counters about to be put on a permanent, after what the table adds. */
+export function tableCounters(state: ArenaDuelState, target: ArenaPermanent, counter: string, amount: number): number {
+  if (amount <= 0) return amount;
+  const found = live(state, 'COUNTERS').filter(
+    ({ seatId, perm, rule }) =>
+      (!rule.only || rule.only === counter) &&
+      (!rule.level || (perm.counters.charge ?? 0) >= rule.level) &&
+      matchesPermFilter(state, seatId, target, rule.filter, perm.instanceId)
+  );
+  // Here the controller of the permanent picks: adding first is worth more.
+  const more = found.reduce((n, { rule }) => n + rule.plus, amount);
+  return found.reduce((n, { rule }) => n * rule.times, more);
+}
+
+const onlyType = (state: ArenaDuelState, perm: ArenaPermanent) => {
+  const found = live(state, 'ONLY_MANA');
+  return found.length === 0 ? undefined : found.find(({ seatId, perm: holder, rule }) => matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId));
+};
+
+/** Colors a permanent can make now, given the ones printed on it. */
+export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: ManaColor[]): ManaColor[] {
+  const only = onlyType(state, perm);
+  if (only) return only.rule.adds;
+  let out = own;
+  for (const { seatId, perm: holder, rule } of live(state, 'MANA')) {
+    if (rule.adds.every((c) => out.includes(c))) continue;
+    if (!matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)) continue;
+    if (rule.condition && !holds(state, looseRun(seatId, extractCardId(holder.cardId), holder.instanceId), rule.condition)) continue;
+    out = [...out, ...rule.adds.filter((c) => !out.includes(c))];
+  }
+  return out;
+}
+
+let asking = false;
+/** Basic land types the table gives this land ("each land is a Forest ..."). */
+export function tableLandTypes(state: ArenaDuelState, perm: ArenaPermanent): string {
+  // Reading the rules asks what kind of permanent this is, which comes back here.
+  if (asking) return '';
+  asking = true;
+  try {
+    const only = onlyType(state, perm);
+    if (only) return only.rule.adds.map((c) => LAND_NAME[c]).join(' ');
+    return live(state, 'MANA')
+      .filter(({ seatId, perm: holder, rule }) => rule.types && matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId))
+      .flatMap(({ rule }) => rule.adds.map((c) => LAND_NAME[c]))
+      .join(' ');
+  } finally {
+    asking = false;
+  }
+}
+
+/** Lands in the graveyard this player may play from there, one of each. */
+export function yardLands(state: ArenaDuelState, seatId: SeatId): string[] {
+  if (!live(state, 'YARD_LANDS').some((l) => l.seatId === seatId)) return [];
+  return [...new Set(state.seats[seatId].graveyard.map((id) => extractCardId(id)))].filter((id) => CARDS_BY_ID.get(id)?.type === 'LAND');
+}
+
+/** How many times more an ability of `holder` triggers because of what is on the table. */
+export function extraTriggers(state: ArenaDuelState, controller: SeatId, holder: ArenaPermanent, cause?: { kind: AgainCause; perm?: ArenaPermanent }): number {
+  return live(state, 'AGAIN').filter(({ seatId, perm, rule }) => {
+    if (seatId !== controller) return false;
+    if (rule.attached) return (perm.equippedToPermId ?? perm.attachedToPermId) === holder.instanceId;
+    if (rule.filter) return matchesPermFilter(state, seatId, holder, rule.filter, perm.instanceId);
+    if (!cause || cause.kind !== rule.cause) return false;
+    return !rule.entering || !cause.perm || matchesPermFilter(state, seatId, cause.perm, rule.entering, perm.instanceId);
+  }).length;
+}

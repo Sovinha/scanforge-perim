@@ -71,6 +71,10 @@ import {
   arenaSpendMugic,
   arenaTapMana,
   getProducibleManaColors,
+  manaColorsOf,
+  manaYield,
+  arenaPlayYardLand,
+  canPlayYardLand,
   getManaFilter,
   coloredManaHurts,
   type ManaFilter,
@@ -104,6 +108,7 @@ import { getCardScripts } from './cardScripts';
 import { bestPick, pickScore } from './scriptRunner';
 import { isPlaneswalkerCard } from './officialMtgRules';
 import { parseEscapeCost, parseUnearthCost } from './mtgAdvancedMechanics';
+import { yardLands } from './tableRules';
 import type { CardDef, ManaColor } from './types';
 
 export type CombatEventType =
@@ -542,11 +547,12 @@ export function arenaExecuteSingleAiStep(
 
   // Stage 1: Play 1 Land
   if (stage === 'LAND') {
-    const land = seat.landsPlayedThisTurn < arenaLandsAllowed(state, seatId) ? chooseLandToPlay(seat) : undefined;
+    const inHand = seat.landsPlayedThisTurn < arenaLandsAllowed(state, seatId) ? chooseLandToPlay(seat) : undefined;
+    const land = inHand ?? yardLands(state, seatId).find((id) => canPlayYardLand(state, seatId, id));
     if (land) {
       const cardId = extractCardId(land);
       const card = CARDS_BY_ID.get(cardId);
-      const next = arenaPlayLand(state, seatId, land);
+      const next = inHand ? arenaPlayLand(state, seatId, inHand) : arenaPlayYardLand(state, seatId, land);
       return {
         nextState: next,
         nextStage: 'CAST',
@@ -1281,24 +1287,27 @@ function getPermanentManaOutput(
   if (perm.isToken && perm.cardId === 'token-land-any') {
     return { colors: ['W', 'U', 'B', 'R', 'G'], amount: 1, isCreature: false };
   }
-  const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  const card = CARDS_BY_ID.get(extractCardId(perm.cardId)) ?? getArenaPermanentCardDef(perm);
   if (!card) return null;
 
   // Never auto-sacrifice Black Lotus during Smart Auto-Tap
   if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return null;
 
   // Signets and filter lands need mana to make mana: the planner looks at them apart.
-  const produced = getProducibleManaColors(card, perm);
+  const produced = manaColorsOf(state, perm);
   // At 1 life the automatic tap never uses mana that deals damage.
   const onlyColorless = getManaFilter(card) || (state.seats[perm.controller].life <= 1 && coloredManaHurts(card));
   const colors = onlyColorless ? produced.filter((c) => c === 'C') : produced;
   if (colors.length === 0) return null;
   const perCharge = /add[^.\n]*\{c\}[^.\n]*for each charge counter/i.test(getFullOracleText(card));
   if (perCharge && !(perm.counters?.charge > 0)) return null;
+  // The least any of its colors gives: a plan never counts on mana that may not come.
+  const least = Math.min(...colors.map((c) => manaYield(state, perm, c).filter((made) => made === c).length));
+  if (least <= 0) return null;
 
   return {
     colors,
-    amount: card.rulesId === 'TAP_ADD_CC' ? 2 : perCharge ? perm.counters.charge : 1,
+    amount: card.rulesId === 'TAP_ADD_CC' ? 2 : perCharge ? perm.counters.charge : least,
     // Springleaf Drum also taps a creature, so it is as precious as a mana creature.
     isCreature: card.type === 'CREATURE' || card.id === 'springleaf-drum',
   };
@@ -1621,7 +1630,8 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
     // A cheaper way of using a card, or a creature back from its Adventure?
     if (
       p.hand.some((h) => getHandPlays(state, 'PLAYER', h).some((play) => !getHandPlayBlock(state, 'PLAYER', h, play))) ||
-      (p.adventureReady ?? []).some((id) => canCastAdventurer(state, 'PLAYER', id))
+      (p.adventureReady ?? []).some((id) => canCastAdventurer(state, 'PLAYER', id)) ||
+      yardLands(state, 'PLAYER').some((id) => canPlayYardLand(state, 'PLAYER', id))
     ) {
       return true;
     }
@@ -2117,6 +2127,15 @@ function chooseAiAdventure(
     if (next.stack.length > state.stack.length) return { next, card: CARDS_BY_ID.get(cardId)! };
   }
   for (const handId of state.seats[seatId].hand) {
+    const card = CARDS_BY_ID.get(extractCardId(handId));
+    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'WARP' || p.kind === 'OVERLOAD');
+    if (card && other && !getHandPlayBlock(state, seatId, handId, other)) {
+      const next = arenaUseHandPlaySmart(state, seatId, handId, other);
+      const cast = next.stack.length > state.stack.length;
+      // Warp when the full price is out of reach; overload when the table is better for it.
+      const worth = other.kind === 'WARP' ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
+      if (cast && worth) return { next, card: other.card };
+    }
     const play = getHandPlays(state, seatId, handId).find((p) => p.kind === 'ADVENTURE');
     if (!play || getHandPlayBlock(state, seatId, handId, play)) continue;
     let target: ArenaTarget | undefined;

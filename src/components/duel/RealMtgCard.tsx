@@ -6,13 +6,11 @@ import {
   getScryfallCardImageUrl,
   markScryfallImageFailed,
 } from '@/engine/scryfallArt';
-import { getTokenArtUrl } from '@/engine/tokenArt';
+import { isTokenCard, tokenImage, type TokenChoices } from '@/engine/tokenCatalog';
 import type { CardDef } from '@/engine/types';
-import {
-  getCachedCardArt,
-  loadCardArtLazy,
-} from '@/components/pixel/cardArtCache';
 import { ManaText } from './ManaText';
+import { MtgManaIcon } from './MtgManaIcon';
+import { useTokenCatalog } from './TokenArts';
 
 const FRAME_BG_BY_COLOR: Record<string, string> = {
   W: 'from-[#f4eed8] via-[#e6dcc0] to-[#c9bc99] text-slate-900',
@@ -38,12 +36,13 @@ export interface RealMtgCardProps {
   className?: string;
   showFullRulesInFallback?: boolean;
   disableHoverZoom?: boolean;
+  /** Which official drawing each token uses (chosen in the deck). */
+  tokenArts?: TokenChoices;
 }
 
 /**
  * Renders the authentic original MTG card image from Scryfall (lightweight, lazy-loaded, HTTP cached).
- * Seamlessly falls back to an authentic vertical MTG-proportioned card with HD procedural art
- * for custom Perim/Rift cards or offline mode.
+ * Without a picture it draws a plain frame with the card's own text.
  */
 export const RealMtgCard = memo(function RealMtgCard({
   card,
@@ -51,40 +50,23 @@ export const RealMtgCard = memo(function RealMtgCard({
   className = '',
   showFullRulesInFallback = false,
   disableHoverZoom = false,
+  tokenArts,
 }: RealMtgCardProps) {
-  const scryfallUrl = getScryfallCardImageUrl(card.id, size) ?? getTokenArtUrl(card);
+  const isToken = isTokenCard(card);
+  const catalog = useTokenCatalog(isToken);
+  const scryfallUrl = isToken ? (catalog && tokenImage(card, tokenArts, size)) : getScryfallCardImageUrl(card.id, size);
   const [useFallback, setUseFallback] = useState<boolean>(!scryfallUrl);
   const [imageLoaded, setImageLoaded] = useState<boolean>(false);
-  const [fallbackArt, setFallbackArt] = useState<string>(
-    () => getCachedCardArt(card.id) ?? ''
-  );
 
   const imgRef = useRef<HTMLImageElement | null>(null);
   useEffect(() => {
-    const url = getScryfallCardImageUrl(card.id, size) ?? getTokenArtUrl(card);
-    setUseFallback(!url);
+    setUseFallback(!scryfallUrl);
     if (imgRef.current && imgRef.current.complete && imgRef.current.naturalWidth > 0) {
       setImageLoaded(true);
     } else {
       setImageLoaded(false);
     }
-  }, [card, card.id, size]);
-
-  useEffect(() => {
-    if (!useFallback) return;
-    const cached = getCachedCardArt(card.id);
-    if (cached) {
-      setFallbackArt(cached);
-      return;
-    }
-    let cancelled = false;
-    void loadCardArtLazy(card).then((dataUrl) => {
-      if (!cancelled && dataUrl) setFallbackArt(dataUrl);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [card, useFallback]);
+  }, [scryfallUrl]);
 
   const hoverAttr = disableHoverZoom ? undefined : card.id;
 
@@ -132,7 +114,7 @@ export const RealMtgCard = memo(function RealMtgCard({
           draggable={false}
           onLoad={() => setImageLoaded(true)}
           onError={() => {
-            markScryfallImageFailed(card.id);
+            if (!isToken) markScryfallImageFailed(card.id);
             setUseFallback(true);
           }}
           className={`relative aspect-[5/7] w-full rounded-[4.8%] object-cover transition-[opacity,transform] duration-200 ease-out ${
@@ -198,19 +180,9 @@ export const RealMtgCard = memo(function RealMtgCard({
 
         {/* Artwork Window */}
         <div className="relative my-[3%] flex-1 overflow-hidden rounded-[2px] border border-black/50 bg-slate-950 shadow-[inset_0_2px_6px_rgba(0,0,0,0.6)]">
-          {fallbackArt ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={fallbackArt}
-              alt={card.name}
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="h-full w-full bg-gradient-to-br from-slate-800 via-slate-900 to-black" />
-          )}
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-slate-800 via-slate-900 to-black">
+            <MtgManaIcon color={colorKey} size="lg" />
+          </div>
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.14)_0%,transparent_40%)]"

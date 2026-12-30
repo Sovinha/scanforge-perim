@@ -537,10 +537,12 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     }
     case 'IMPULSE': {
       const { n, tail } = amount(op.amount);
+      if (op.from) return ['Exilar e conjurar', `exila ${cards(n)} do topo do grimório daquele jogador; você pode conjurar neste turno${tail}`];
       return ['Exilar e jogar', `exila ${cards(n)} do topo do seu grimório; você pode jogar ${op.until ? 'até o fim do seu próximo turno' : 'neste turno'}${tail}`];
     }
     case 'LOOK': {
       const { n, tail } = amount(op.amount);
+      if (op.perType) return [`Revelar ${cards(n)}`, `revela ${cards(n)} do topo do grimório; você pode pôr na mão uma carta de cada tipo e o resto no fundo${tail}`];
       const what = op.filter ? `até ${op.take ?? 1} ${cardText(op.filter)}` : String(op.take ?? 1);
       const to = (op.to ?? 'HAND') === 'HAND' ? 'na mão' : 'no campo';
       return [`Olhar ${cards(n)}`, `olha ${cards(n)} do topo do grimório, põe ${what} ${to} e o resto ${op.rest === 'GRAVEYARD' ? 'no cemitério' : 'no fundo'}${tail}`];

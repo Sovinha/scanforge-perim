@@ -31,10 +31,11 @@ import {
   isVorinclexTransformCard,
 } from '@/engine/mtgAdvancedMechanics';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
-import { getTokenArtUrl } from '@/engine/tokenArt';
+import { isTokenCard, tokenImage } from '@/engine/tokenCatalog';
 import type { CardDef, ManaColor } from '@/engine/types';
 import { LoyaltyBadge, LoyaltyCost, isUltimateCost } from './LoyaltyUi';
 import { ManaText } from './ManaText';
+import { useTokenArts, useTokenCatalog } from './TokenArts';
 import { MtgManaIcon } from './MtgManaIcon';
 
 export function KeywordSvgIcon({
@@ -172,7 +173,10 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const [imgFailed, setImgFailed] = useState(false);
   const [fullCardFailed, setFullCardFailed] = useState(false);
   const [tokenArtFailed, setTokenArtFailed] = useState(false);
-  const isToken = Boolean(perm.isToken || card.id.startsWith('token-'));
+  // The copy of a real card keeps that card's picture.
+  const isToken = isTokenCard(card);
+  const catalog = useTokenCatalog(isToken);
+  const tokenArts = useTokenArts(perm);
   // MTG Arena style: battlefield permanents show their art in a coloured frame; the
   // full card face is one hover away and only stands in when the art is unavailable.
   const fullCardUrl =
@@ -180,9 +184,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       ? getScryfallCardImageUrl(card.id, 'small')
       : null;
   const tokenArtUrl =
-    isToken && !tokenArtFailed
-      ? (getTokenArtUrl(card)?.replace('/normal/', '/art_crop/') ?? null)
-      : null;
+    isToken && catalog && !tokenArtFailed ? tokenImage(card, tokenArts, 'art_crop') : null;
   const faceUrl = fullCardUrl;
   const artUrl =
     !isToken && !imgFailed ? getScryfallCardImageUrl(card.id, 'art_crop') : null;
@@ -198,26 +200,6 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const isAnimated = card.type !== 'CREATURE' && Boolean(stats) && Boolean(perm.isCreatureUntilEndOfTurn || perm.isCreatureForever);
   const isCreature = (card.type === 'CREATURE' && !isNonCreaturePw) || isCrewedVehicle || isAnimated;
   const frameCls = getArenaFrameGradient(card);
-
-  const tokenVisual = (() => {
-    const n = card.name.toLowerCase();
-    if (n.includes('anjo') || n.includes('angel')) {
-      return { bg: 'from-amber-200/35 via-amber-500/20 to-slate-950', emoji: '🪽', accent: 'text-amber-200' };
-    }
-    if (n.includes('zumbi') || n.includes('zombie')) {
-      return { bg: 'from-purple-700/45 via-slate-900 to-black', emoji: '💀', accent: 'text-purple-200' };
-    }
-    if (n.includes('besta') || n.includes('beast')) {
-      return { bg: 'from-emerald-600/45 via-emerald-950 to-black', emoji: '🐾', accent: 'text-emerald-200' };
-    }
-    if (n.includes('vorme') || n.includes('wurm')) {
-      return { bg: 'from-slate-500/45 via-zinc-900 to-black', emoji: '⚙️', accent: 'text-slate-200' };
-    }
-    if (n.includes('soldado') || n.includes('soldier')) {
-      return { bg: 'from-amber-100/30 via-slate-800 to-slate-950', emoji: '🛡️', accent: 'text-amber-100' };
-    }
-    return { bg: 'from-sky-500/35 via-slate-900 to-black', emoji: '✨', accent: 'text-sky-200' };
-  })();
 
   const kwEntries = resolveCardKeywordEntries(card.keywords, {
     hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
@@ -366,19 +348,6 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                 perm.tapped ? 'brightness-[0.64] saturate-[0.75]' : ''
               }`}
             />
-          ) : isToken ? (
-            <div
-              className={`flex h-full w-full flex-col items-center justify-center bg-gradient-to-br ${tokenVisual.bg} px-1 text-center ${
-                perm.tapped ? 'opacity-50' : 'opacity-100'
-              }`}
-            >
-              <span className="text-2xl sm:text-3xl drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
-                {tokenVisual.emoji}
-              </span>
-              <span className={`mt-0.5 font-mono text-[8px] font-black uppercase tracking-widest ${tokenVisual.accent}`}>
-                FICHA
-              </span>
-            </div>
           ) : (
             <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#1b2333] to-well px-1 text-center font-display text-[10px] font-bold text-slate-300">
               {card.name}

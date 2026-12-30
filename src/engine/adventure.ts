@@ -1,8 +1,20 @@
 import { CARDS_BY_ID } from './catalog';
 import { getCanonicalCardData } from './cardCanonical';
-import { ADVENTURE_SUFFIX, isAdventureHalf } from './cardFaces';
+import { ADVENTURE_SUFFIX, isAdventureHalf, isOverloaded, OVERLOAD_SUFFIX } from './cardFaces';
 import { getDynamicCardRecord } from './dynamicCards';
+import { getCardScripts } from './cardScripts';
 import type { CardDef } from './types';
+
+/** The spell as it is when cast for its overload cost; undefined when it has none or the wider text isn't understood. */
+export function getOverloaded(card: CardDef): CardDef | undefined {
+  if (isOverloaded(card.id)) return undefined;
+  const cost = getDynamicCardRecord(card.id)?.oracleText.match(/(?:^|\n)Overload ((?:\{[^}]+\})+)/)?.[1];
+  if (!cost) return undefined;
+  const id = card.id + OVERLOAD_SUFFIX;
+  const known = CARDS_BY_ID.get(id) ?? { ...card, id, manaCost: cost, keywords: card.keywords.filter((k) => !/overload/i.test(k)), rulesId: 'VANILLA_KEYWORDS' };
+  (CARDS_BY_ID as Map<string, CardDef>).set(id, known);
+  return getCardScripts(known).spell ? known : undefined;
+}
 
 /** The Adventure half of a creature card, as the instant or sorcery it is while being cast. */
 export function getAdventureHalf(card: CardDef): CardDef | undefined {

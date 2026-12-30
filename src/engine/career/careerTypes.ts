@@ -307,6 +307,7 @@ export interface CareerDeckState {
   entries: DeckEntry[];
   sideboard: SideboardEntry[];
   commanderCardId?: string;
+  tokenArts?: Record<string, string>;
 }
 
 export interface CareerMarketStock {

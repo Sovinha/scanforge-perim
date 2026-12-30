@@ -153,7 +153,7 @@ check('o que funciona não ganha aviso', () => {
   assert.deepEqual(getUnplayedText(make('Teste Mana', 'Creature — Frog', '{1}{G}', '{T}: Add one mana of any color.', { power: '1', toughness: '1' })), []);
 });
 check('linha passiva que ninguém faz ganha aviso', () => {
-  const line = 'Creatures your opponents control enter tapped.';
+  const line = 'Creatures your opponents control enter with a stun counter on them.';
   assert.deepEqual(getUnplayedText(make('Teste Virado', 'Enchantment', '{W}', line)), [line]);
   assert.deepEqual(getUnplayedText(make('Teste Convocar', 'Creature — Elf', '{6}{G}', 'Convoke\nReach', { power: '5', toughness: '5', keywords: ['Convoke', 'Reach'] })), []);
   assert.deepEqual(getUnplayedText(make('Teste Evoluir', 'Creature — Elf', '{1}{G}', 'Evolve', { power: '1', toughness: '1', keywords: ['Evolve'] })), ['Evolve']);

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 
 /** Plain dialog shell: Escape and backdrop close it, focus starts inside. */
@@ -27,7 +28,8 @@ export function CareerDialog({
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  return (
+  // On the body: inside a sticky panel the page would draw over it.
+  return createPortal(
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/80 sm:items-center sm:p-6" onClick={onClose}>
       <div
         ref={ref}
@@ -53,6 +55,7 @@ export function CareerDialog({
         </header>
         <div className="min-h-0 overflow-y-auto px-5 pb-6">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

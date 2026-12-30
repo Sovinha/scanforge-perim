@@ -1,3 +1,4 @@
+import { cleanTokenChoices, type TokenChoices } from './tokenCatalog';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
@@ -52,6 +53,7 @@ import {
   type SeatId,
 } from './arenaDuel';
 import { getZoneAbilities } from './activatedAbilities';
+import { arenaPlayYardLand, beginWithLeylines } from './arenaDuel';
 import { ALL_CARDS, CARDS_BY_ID, SEED_NPCS } from './catalog';
 import { DATA_DIR, recordPvpResult } from './cloudStore';
 import { extractCardId } from './duelTypes';
@@ -73,6 +75,7 @@ interface PvpPlayer {
   deck: string[];
   sideboard: string[];
   commander: string | null;
+  tokenArts?: TokenChoices;
   /** Strength of the deck, only measured in career rooms. */
   power?: number;
   wins: number;
@@ -221,11 +224,13 @@ interface CheckedDeck {
   deck: string[];
   sideboard: string[];
   commander: string | null;
+  tokenArts?: TokenChoices;
 }
 export interface RawDeck {
   deckCardIds?: unknown;
   sideboardCardIds?: unknown;
   commanderCardId?: unknown;
+  tokenArts?: unknown;
   /** Names of the imported cards, so this server can look them up by itself. */
   cardNames?: unknown;
 }
@@ -271,7 +276,7 @@ async function checkDeck(raw: RawDeck, format: MtgFormatDef): Promise<CheckedDec
   // The copy limit counts main deck and sideboard together.
   const together = sideboard.length > 0 ? getDeckFormatIssue(toEntries([...deck, ...sideboard]), format.id, commander) : null;
   if (together) return { error: `Seu sideboard não vale em ${format.shortLabel}. ${together}` };
-  return { deck, sideboard, commander };
+  return { deck, sideboard, commander, tokenArts: cleanTokenChoices(raw.tokenArts) };
 }
 
 /** Between games cards only move between the two piles, and the main deck keeps its minimum. */
@@ -469,8 +474,8 @@ function startGame(room: PvpRoom): void {
     activeSeatId: first,
     seats: {
       ...duel.seats,
-      PLAYER: { ...duel.seats.PLAYER, name: host.name, isHuman: true },
-      AI_1: { ...duel.seats.AI_1, name: guest.name, isHuman: true },
+      PLAYER: { ...duel.seats.PLAYER, name: host.name, isHuman: true, tokenArts: host.tokenArts },
+      AI_1: { ...duel.seats.AI_1, name: guest.name, isHuman: true, tokenArts: guest.tokenArts },
     },
     log: [`Jogo ${room.currentGame} em ${format.shortLabel}: ${host.name} contra ${guest.name}.`, `${room.players[starts]!.name} ${room.lastLoser ? 'perdeu o jogo anterior e começa' : 'começa, por sorteio'}.`],
   };
@@ -515,6 +520,7 @@ function chooseHand(room: PvpRoom, slot: Slot, action: 'keep' | 'mulligan', bott
   room.state = { ...state, seats: { ...state.seats, [sid]: { ...seat, hand, deck: [...seat.deck, ...bottom] } }, log: log(`manteve ${hand.length} cartas.`) };
   if (room.opening![1].kept && room.opening![2].kept) {
     room.opening = null;
+    for (const sid of room.state.seatOrder) room.state = beginWithLeylines(room.state, sid);
     room.state.log.push(`--- Turno 1 · Vez de ${room.state.seats[room.state.activeSeatId].name} ---`);
   }
   return null;
@@ -721,6 +727,8 @@ function play(room: PvpRoom, slot: Slot, body: PvpAction): ArenaDuelState | stri
       return did(arenaCastCommanderSmart(s, me, x), 'Não dá para conjurar o comandante agora.');
     case 'cast_adventurer':
       return did(arenaCastAdventurerSmart(s, me, String(body.cardId ?? '')), 'Não dá para conjurar esta criatura agora.');
+    case 'play_yard_land':
+      return did(arenaPlayYardLand(s, me, String(body.cardId ?? '')), 'Não dá para jogar este terreno do cemitério agora.');
     case 'play_graveyard': {
       const index = int(body.graveyardIndex, 1000) ?? -1;
       const id = seat.graveyard[index];

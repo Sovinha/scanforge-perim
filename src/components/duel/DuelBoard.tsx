@@ -168,7 +168,9 @@ import {
   getArenaPermanentCardDef,
   getArenaSpellTargetKind,
   getPlaneswalkerAbilities,
-  getProducibleManaColors,
+  manaColorsOf,
+  arenaPlayYardLand,
+  canPlayYardLand,
   getFilterOutputs,
   getManaFilter,
   isEquipmentCard,
@@ -182,6 +184,7 @@ import {
   type PlaneswalkerAbilityOption,
   type SeatId,
 } from '@/engine/arenaDuel';
+import { yardLands } from '@/engine/tableRules';
 import {
   getUnsupportedAbilities,
   makeAbilityCostCard,
@@ -254,6 +257,8 @@ import {
 import { CombatStageFx } from '@/components/duel/CombatStageFx';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { DuelLobby } from '@/components/duel/DuelLobby';
+import { TokenArtsProvider, tokenArtsOf } from '@/components/duel/TokenArts';
+import type { TokenChoices } from '@/engine/tokenCatalog';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { CoinFlipOverlay } from '@/components/duel/CoinFlipOverlay';
 import { MulliganOverlay } from '@/components/duel/MulliganOverlay';
@@ -391,6 +396,7 @@ interface HoveredCardInfo {
     charge: number;
   };
   isToken?: boolean;
+  tokenArts?: TokenChoices;
   equippedInfo?: string | null;
   textSide?: 'left' | 'right';
   /** Set when inspecting a card of the player's hand on a phone: the sheet offers to play it. */
@@ -1354,6 +1360,7 @@ export function DuelBoard() {
       ? createStoryArenaDuel({
           chapter: storyChapter,
           playerDeckCardIds: deckCardIds,
+          playerTokenArts: activeDeck?.tokenArts,
           startingLifeMode: 'STANDARD',
           requireCoinFlip: true,
         })
@@ -1379,6 +1386,7 @@ export function DuelBoard() {
                 ? activeDeck?.commanderCardId
                 : undefined,
           playerDeckCardIds: deckCardIds,
+          playerTokenArts: activeCareer && careerSave ? careerSave.deck.tokenArts : activeDeck?.tokenArts,
           primaryOpponent: effectiveOpponent,
           customAlly: careerMates?.ally,
           customOpponents: careerMates ? [undefined, ...careerMates.rivals] : undefined,
@@ -2364,6 +2372,7 @@ export function DuelBoard() {
         hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
         counters: perm.counters,
         isToken: Boolean(perm.isToken || card.id.startsWith('token-')),
+        tokenArts: tokenArtsOf(arena, perm),
       });
       return;
     }
@@ -2783,6 +2792,7 @@ export function DuelBoard() {
                 hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
                 counters: perm.counters,
                 isToken: Boolean(perm.isToken || card.id.startsWith('token-')),
+                tokenArts: tokenArtsOf(arena, perm),
                 equippedInfo: equippedLabel,
               }
         );
@@ -2884,7 +2894,7 @@ export function DuelBoard() {
         availableMana >= equipCostNow;
 
       function tapForMana() {
-        const producible = getProducibleManaColors(card!);
+        const producible = manaColorsOf(arena!, perm);
         if (producible.length > 1 && getManaFilter(card!)?.outputs.length !== 1) {
           playSfx('CLICK');
           const rect = document.querySelector(`[data-perm-id="${perm.instanceId}"]`)?.getBoundingClientRect();
@@ -3099,7 +3109,7 @@ export function DuelBoard() {
                 ? { text: `⚔️ Equipar {${equipCostNow}}`, tone: 'bg-sky-500 text-white' }
                 : canMana && card.type !== 'LAND'
                   ? {
-                      text: getManaAbilityLabel(card, getProducibleManaColors(card, perm)),
+                      text: getManaAbilityLabel(card, manaColorsOf(arena, perm)),
                       tone: ABILITY_PILL_TONE,
                     }
                   : null;
@@ -3176,6 +3186,7 @@ export function DuelBoard() {
               hasShieldCounter: (perm.counters?.shield ?? 0) > 0,
               counters: perm.counters,
               isToken: Boolean(perm.isToken || card.id.startsWith('token-')),
+              tokenArts: tokenArtsOf(arena, perm),
               equippedInfo: equippedLabel,
             })
           }
@@ -3261,7 +3272,7 @@ export function DuelBoard() {
           ? canCastSpellAtTarget(arena, 'PLAYER', pendingTarget.card, target, pendingTarget.chosenModeIndex)
           : (pendingTarget?.kind === 'LOYALTY' || pendingTarget?.kind === 'TRIGGER') &&
             pendingTarget.targets.some((t) => t.permanentId === perm.instanceId);
-      const info = { card, seatName: arena.seats[perm.controller].name };
+      const info = { card, seatName: arena.seats[perm.controller].name, tokenArts: tokenArtsOf(arena, perm) };
       return (
         <ArenaPermanentTile
           key={perm.instanceId}
@@ -3311,6 +3322,7 @@ export function DuelBoard() {
           onMouseEnter={() =>
             hoverCard({
               card: group.card,
+              tokenArts: tokenArtsOf(arena, group.top),
               seatName: `${seat.name} · ${group.perms.length}× ${group.card.name}`,
             })
           }
@@ -3369,7 +3381,7 @@ export function DuelBoard() {
       const readyAbility = landAbilities.find(canUse);
 
       const tapLand = () => {
-        const producible = getProducibleManaColors(card);
+        const producible = manaColorsOf(arena, topPerm);
         if (producible.length > 1 && getManaFilter(card)?.outputs.length !== 1) {
           playSfx('CLICK');
           const rect = document.querySelector(`[data-perm-id="${topPerm.instanceId}"]`)?.getBoundingClientRect();
@@ -4097,6 +4109,37 @@ export function DuelBoard() {
                       </button>
                     );
                   })}
+                  {yardLands(arena, 'PLAYER').map((cardId, idx) => {
+                    const card = CARDS_BY_ID.get(cardId);
+                    if (!card) return null;
+                    const ready = !isPreGamePending && canPlayYardLand(arena, 'PLAYER', cardId);
+                    return (
+                      <button
+                        key={`yard_${cardId}`}
+                        type="button"
+                        aria-label={`Jogar ${card.name} do cemitério`}
+                        onMouseEnter={() => hoverCard({ card, seatName: 'Seu cemitério' })}
+                        onMouseLeave={() => hoverCard(null)}
+                        onClick={() => {
+                          if (!ready) {
+                            playSfx('SCAN_ALERT');
+                            setDropNotice('No cemitério: jogue no seu turno, se ainda puder baixar um terreno.');
+                            return;
+                          }
+                          playSfx('LAND');
+                          setHoveredCard(null);
+                          applyArenaUpdate(arenaPlayYardLand(arena, 'PLAYER', cardId));
+                        }}
+                        style={{ '--fan': (seat.hand.length + 1) / 2 + (seat.adventureReady?.length ?? 0) + (seat.suspended?.length ?? 0) + idx } as React.CSSProperties}
+                        className={`duel-hand-card is-exiled relative shrink-0 rounded-[7px] ${ready ? 'is-playable ring-2 ring-[#38bdf8]' : ''}`}
+                      >
+                        <RealMtgCard card={card} size="normal" />
+                        <span className="absolute inset-x-1 top-6 rounded bg-emerald-800 px-1 py-0.5 text-center text-[11px] font-bold text-white">
+                          No cemitério
+                        </span>
+                      </button>
+                    );
+                  })}
               </div>
 
             </div>
@@ -4161,6 +4204,7 @@ export function DuelBoard() {
   );
 
   return (
+    <TokenArtsProvider state={arena}>
     <div data-duel-board="true" className={arena ? undefined : 'space-y-2.5'}>
       {/* In-Game Menu Drawer (only during a live match) */}
       {arena && showConfigDrawer && (
@@ -5319,6 +5363,7 @@ export function DuelBoard() {
               hasShieldCounter={hoveredCard.hasShieldCounter}
               counters={hoveredCard.counters}
               isToken={hoveredCard.isToken}
+              tokenArts={hoveredCard.tokenArts}
               equippedInfo={hoveredCard.equippedInfo}
               textSide={hoveredCard.textSide}
               touch={isTouch || Boolean(hoveredCard.pinned)}
@@ -5916,6 +5961,7 @@ export function DuelBoard() {
               startingLifeMode: arena.mtgFormat === 'COMMANDER' ? 'COMMANDER_40' : 'STANDARD',
               playerCommanderId: activeDeck?.commanderCardId,
               playerDeckCardIds: nextMainIds,
+              playerTokenArts: arena.seats.PLAYER?.tokenArts,
               primaryOpponent: arena.primaryOpponent,
               activeLocation: null,
               mode: arena.mode,
@@ -6144,5 +6190,6 @@ export function DuelBoard() {
         </div>
       )}
     </div>
+    </TokenArtsProvider>
   );
 }

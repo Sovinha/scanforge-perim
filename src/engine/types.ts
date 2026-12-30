@@ -111,6 +111,8 @@ export interface DeckArchetype {
   gearId?: string;
   mugicFocus?: 'PUMP' | 'HEAL' | 'PING';
   commanderCardId?: string;
+  /** Official drawing chosen for each token the deck makes (see tokenCatalog). */
+  tokenArts?: Record<string, string>;
 }
 
 export interface NpcDef {

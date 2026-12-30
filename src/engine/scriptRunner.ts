@@ -27,6 +27,7 @@ import type {
   ScriptRef,
   ScriptTarget,
 } from './abilityScript';
+import { entersSilently, extraTriggers, tableDamage } from './tableRules';
 import type { ArenaTokenKind } from './mtgAdvancedMechanics';
 import type { CardDef, ManaColor } from './types';
 import {
@@ -1248,7 +1249,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       return { state: next };
     }
     case 'AMASS':
-      return { state: arenaAmass(next, seatId, amount(op.amount), card.name) };
+      return { state: arenaAmass(next, seatId, amount(op.amount), card.name, op.orcs ? 'Orc' : 'Zombie') };
 
     // ── Counters and stats ──────────────────────────────────────────────────────────────────
     case 'COUNTERS': {
@@ -1535,6 +1536,10 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     case 'SURVEIL':
       return { state: towerScry(next, seatId, amount(op.amount), card.name, op.op) };
     case 'IMPULSE':
+      if (op.from) {
+        for (const sid of players(op.from)) next = impulseExile(next, seatId, sid, amount(op.amount), card.name, true, op.until === 'NEXT_TURN');
+        return { state: next };
+      }
       return { state: impulseExile(next, seatId, seatId, amount(op.amount), card.name, false, op.until === 'NEXT_TURN') };
     case 'LOOK': {
       const seat = next.seats[seatId];
@@ -1542,6 +1547,12 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       if (op.all && looked.length > 0) say(`revelou ${cardNames(looked)}.`);
       if (looked.length === 0) return { state: next };
       next = editSeat(next, seatId, { deck: seat.deck.slice(looked.length) });
+      if (op.perType) {
+        say(`revelou ${cardNames(looked)}.`);
+        return {
+          state: askOwnHandPick(next, { ...pickBase(seatId), action: 'OWN_ZONE', zone: 'LOOKED', to: 'HAND', cards: looked, remaining: looked.length, optional: true, restTo: op.rest, perType: [] }),
+        };
+      }
       const take = op.take ?? 1;
       if (!op.filter && (op.to ?? 'HAND') === 'HAND') {
         return { state: askOwnHandPick(next, { ...pickBase(seatId), action: 'OWN_LOOKED', cards: looked, remaining: Math.min(take, looked.length), restTo: op.rest }) };
@@ -1671,10 +1682,11 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const reason = op.by && dealer ? nameOf(dealer.perm) : card.name;
       for (const { sid, perm } of hits) {
         if (op.exileIfDies) edit(sid, perm.instanceId, (p) => ({ ...p, exileIfDiesOn: abilityTurnKey(next) }));
-        next = dealDamageToPermanent(next, sid, perm.instanceId, n, reason, { deathtouch, defer: true, exileIfDies: op.exileIfDies, withered: dealer && dealsWithered(dealer.perm) ? n : 0 });
+        const hurt = tableDamage(next, dealer?.sid ?? seatId, sid, n, card.id);
+        next = dealDamageToPermanent(next, sid, perm.instanceId, hurt, reason, { deathtouch, defer: true, exileIfDies: op.exileIfDies, withered: dealer && dealsWithered(dealer.perm) ? hurt : 0 });
       }
       for (const sid of faces) {
-        const shielded = shieldPlayer(next, sid, n);
+        const shielded = shieldPlayer(next, sid, tableDamage(next, dealer?.sid ?? seatId, sid, n, card.id));
         const { state: open, left } = shielded;
         next = left <= 0 ? open : dealer && arenaHasKeyword(dealer.perm, 'infect') ? poison(open, sid, left, reason) : applyHpDelta(open, sid, -left, reason);
       }
@@ -2542,6 +2554,8 @@ export interface ScriptEvent {
   amount?: number;
   /** Which one it is this turn (second spell, second card drawn). */
   nth?: number;
+  /** The card everyone draws in their draw step. */
+  drawStep?: boolean;
   alone?: boolean;
   /** How many creatures attacked with it, itself included. */
   together?: number;
@@ -2582,12 +2596,16 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
       if (spec.self || !sideOf(state, me, spec.who, event.seatId)) return false;
       if (spec.turn && (spec.turn === 'YOURS') !== (state.activeSeatId === me)) return false;
       if (spec.nth) return spec.nth === event.nth;
+      if (spec.mvCounters) {
+        const cast = state.stack.find((s) => s.id === event.stackId);
+        return (cardOf(event.cardId ?? '')?.cmc ?? 0) + (cast?.xValue ?? 0) === holder.counters[spec.mvCounters];
+      }
       return !spec.filter || matchesCardFilter(event.cardId ?? '', ofChosenType(spec.filter, holder));
     case 'DRAWS':
     case 'DISCARDS':
     case 'GAINS_LIFE':
     case 'LOSES_LIFE':
-      return sideOf(state, me, spec.who, event.seatId) && (!spec.nth || spec.nth === event.nth);
+      return sideOf(state, me, spec.who, event.seatId) && (!spec.nth || spec.nth === event.nth) && !(spec.extra && event.drawStep);
     case 'SACRIFICES':
       return (spec.who ? sideOf(state, me, spec.who, event.seatId) : event.seatId === me) && Boolean(event.perm) && matchesPermFilter(state, me, event.perm!.perm, spec.filter, holder.instanceId);
     case 'CYCLED':
@@ -2670,6 +2688,14 @@ function noteChanges(state: ArenaDuelState): ArenaDuelState {
   return next;
 }
 
+/** What made an ability trigger, for the permanents that make it trigger again. */
+function causeOf(event: ScriptEvent): Parameters<typeof extraTriggers>[3] {
+  if (event.on === 'ENTERS') return { kind: 'ENTERS', perm: event.perm?.perm };
+  if (event.on === 'DIES') return { kind: 'DIES', perm: event.perm?.perm };
+  if (event.on === 'ATTACKS' || event.on === 'YOU_ATTACK') return { kind: 'ATTACK', perm: event.perm?.perm };
+  return event.on === 'CAST' && event.cardId && matchesCardFilter(event.cardId, { types: ['instant', 'sorcery'], subtypes: [] }) ? { kind: 'SPELL' } : undefined;
+}
+
 /** Puts on the stack every ability that was waiting for what just happened. */
 export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
   const state = noteChanges(before);
@@ -2710,14 +2736,17 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
           seen.add(key);
           amount = events.filter((e) => answers(next, sid, perm, spec, e)).length;
         }
-        next = queueScript(next, sid, perm, left, card, trigger.id, {
+        if (event.on === 'ENTERS' && event.perm && entersSilently(next, sid, event.perm.perm)) continue;
+        const info: ScriptEventInfo = {
           perm: event.perm,
           seatId: event.otherSeatId ?? event.seatId,
           amount,
           cardId: event.cardId,
           stackId: event.stackId,
           ...(event.other ? { other: event.other } : {}),
-        });
+        };
+        next = queueScript(next, sid, perm, left, card, trigger.id, info);
+        for (let n = emblem ? 0 : extraTriggers(next, sid, perm, causeOf(event)); n > 0; n -= 1) next = queueScript(next, sid, perm, left, card, trigger.id, info);
       }
     }
   }

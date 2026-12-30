@@ -13,6 +13,8 @@ import { getCardRulesText } from '@/engine/cardRules';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { RARITY_COLOR, RARITY_LABEL } from '@/components/career/careerUi';
+import type { TokenChoices } from '@/engine/tokenCatalog';
+import { DeckTokens } from './DeckTokens';
 import {
   BASIC_LANDS,
   CARD_TYPE_PT,
@@ -112,6 +114,11 @@ export interface DeckEditorProps {
   rowActions?: (card: CardDef) => ReactNode;
   inspectorExtra?: (card: CardDef) => ReactNode;
   showPower?: boolean;
+  /** Cards outside the main deck that may also make tokens. */
+  extraIds?: string[];
+  tokenArts?: TokenChoices;
+  /** Absent where the deck does not outlive the run (draft): the drawings stay the default. */
+  onTokenArts?: (arts: TokenChoices | undefined) => void;
 }
 
 /** Deck table shared by every mode: cards on the left, the deck on the right. */
@@ -135,6 +142,10 @@ export function DeckEditor(props: DeckEditorProps) {
   const inDeck = useMemo(() => new Map(entries.map((e) => [e.cardId, e.qty])), [entries]);
   const rating = useMemo(() => rateDeck(entries, targetSize), [entries, targetSize]);
   const { shape } = rating;
+  const tokenSources = useMemo(
+    () => [...entries.map((e) => e.cardId), ...(commander ? [commander.id] : []), ...(props.extraIds ?? [])],
+    [entries, commander, props.extraIds]
+  );
 
   const cards = useMemo(
     () =>
@@ -496,6 +507,7 @@ export function DeckEditor(props: DeckEditorProps) {
               <h3 className="mb-1.5 text-[13px] font-semibold text-slate-300">Curva de mana</h3>
               <ManaCurve curve={shape.curve} active={costs} onPick={(cost) => setCosts(toggle(costs, cost))} />
             </div>
+            {props.onTokenArts && <DeckTokens cardIds={tokenSources} choices={props.tokenArts} onChange={props.onTokenArts} />}
             {props.deckExtras}
           </div>
         </aside>

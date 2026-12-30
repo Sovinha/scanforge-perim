@@ -1,3 +1,4 @@
+import { readAmount } from './abilityScript';
 import type { CardBack, DynamicMtgCardRecord } from './dynamicCards';
 import { convertBrlToGold } from './economy';
 import { legalLettersOf } from './legality';
@@ -94,8 +95,14 @@ function mapCardType(typeLine: string): CardType {
 
 /** The colors of a creature's own "{T}: Add {G}" / "{G} or {W}" / "one mana of any color"; null when it has none. */
 export function tapManaOfCreature(oracleText: string): ManaColor[] | null {
-  const lines = oracleText.replace(/ *\([^)]*\)/g, '').match(/^\{T\}: Add (?:\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*|one mana of any color)\.$/gim);
-  if (!lines) return null;
+  const lines = oracleText
+    .replace(/ *\([^)]*\)/g, '')
+    .match(/^\{T\}: Add (?:\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*|(?:\{[WUBRGC]\})+(?: for each [^.\n]+)?|one mana of any color)\.(?: This creature deals 1 damage to you\.)?$/gim)
+    ?.filter((l) => {
+      const each = l.match(/ for each ([^.]+)\./)?.[1];
+      return !each || readAmount(`the number of ${each}`) !== null;
+    });
+  if (!lines?.length) return null;
   if (lines.some((l) => /any color/i.test(l))) return ['W', 'U', 'B', 'R', 'G'];
   const made = lines.join().toUpperCase();
   return (['W', 'U', 'B', 'R', 'G', 'C'] as const).filter((c) => made.includes(`{${c}}`));
@@ -249,7 +256,7 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
   const twoSided = !raw.image_uris && Boolean(other?.image_uris?.normal);
   const printedOn = (text: string | undefined) => (raw.keywords ?? []).filter((k) => new RegExp(`\\b${k}\\b`, 'i').test(text ?? ''));
   const keywords = new Set<string>(twoSided ? printedOn(face?.oracle_text) : (raw.keywords ?? []));
-  if (typeLine.toLowerCase().includes('planeswalker')) {
+  if (frontTypeLine.toLowerCase().includes('planeswalker')) {
     keywords.add('Planeswalker');
   }
   if (typeLine.toLowerCase().includes('artifact')) {
@@ -265,13 +272,13 @@ export function compileScryfallCard(raw: ScryfallCardRaw): DynamicMtgCardRecord 
     sized
       ? parseStat(raw.power ?? face?.power)
       : type === 'CREATURE'
-      ? parseStat(raw.power ?? face?.power) ?? (typeLine.toLowerCase().includes('planeswalker') ? 0 : 2)
+      ? parseStat(raw.power ?? face?.power) ?? (frontTypeLine.toLowerCase().includes('planeswalker') ? 0 : 2)
       : undefined;
   const toughness =
     sized
       ? parseStat(raw.toughness ?? face?.toughness)
       : type === 'CREATURE'
-      ? parseStat(raw.toughness ?? face?.toughness) ?? (typeLine.toLowerCase().includes('planeswalker') ? 4 : 2)
+      ? parseStat(raw.toughness ?? face?.toughness) ?? (frontTypeLine.toLowerCase().includes('planeswalker') ? 4 : 2)
       : undefined;
 
   const card: CardDef = {

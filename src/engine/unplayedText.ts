@@ -8,6 +8,8 @@ import { getDynamicCardRecord } from './dynamicCards';
 import { isBackFace } from './cardFaces';
 import { printedLines } from './printedLinePt';
 import { readStaticLine } from './staticText';
+import { getOverloaded } from './adventure';
+import { readTableRule } from './tableRules';
 import type { CardDef } from './types';
 
 /**
@@ -17,7 +19,7 @@ import type { CardDef } from './types';
 
 /** Keywords the reader accepts as such but nothing on the table runs. */
 const UNPLAYED_KEYWORD =
-  /^(?:(?:morph|megamorph|disguise|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending)\b.*|assist|rebound|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|ascend|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|mentor|training|myriad|evolve|dethrone|riot|unleash|hideaway.*|double agenda)$/i;
+  /^(?:(?:morph|megamorph|disguise|foretell|plot|bestow|madness|buyback|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|impending|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending)\b.*|assist|rebound|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|ascend|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|mentor|training|myriad|evolve|dethrone|riot|unleash|hideaway.*|double agenda)$/i;
 
 /** Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. */
 const PLAYED_LINE: RegExp[] = [
@@ -59,6 +61,15 @@ const OLD_CARD_GAPS: Record<string, RegExp> = {
   'chain-lightning': /may copy this spell/i,
 };
 
+/** Lines about the whole table, run by tableRules.ts, and fixed ones with a hand of their own. */
+const tableLine = (line: string): boolean =>
+  readTableRule(line) !== null ||
+  /^if this card is in your opening hand, you may begin the game with it on the battlefield\.?$/i.test(line) ||
+  /^as ~ enters(?: the battlefield)?, you may reveal an? .+? card from your hand\. if you don't, (?:~|it) enters(?: the battlefield)? tapped\.?$/i.test(line) ||
+  /^creatures can't attack you(?: or (?:a )?planeswalkers? you control)? unless their controller pays \{\d+\} for each (?:creature they control that's attacking you|of those creatures)\.?$/i.test(line) ||
+  /^if (?:an effect|you) would create one or more tokens(?: under your control)?, (?:it creates|instead create) twice that many(?: of those)? tokens instead\.?$/i.test(line) ||
+  /^if (?:an effect|you|one or more tokens) would (?:create|be created)[^.]*tokens?[^.]*twice that many[^.]*\.?$/i.test(line);
+
 const NO_TEXT = /^criatura sem habilidades\.?$/i;
 /** Triggers the strict reader leaves to a hand-written rule. */
 const OLDER_TRIGGER = /^when ~ dies or is put into exile from the battlefield, you may put (?:it|her|him) into (?:its|her|his) owner's library third from the top\.?$/i;
@@ -91,9 +102,12 @@ const landEntry = (line: string): boolean => {
 };
 
 function played(card: CardDef, line: string, raw: string): boolean {
+  if (/^overload /i.test(line)) return getOverloaded(card) !== undefined;
+  if (/^warp /i.test(line) && card.type === 'CREATURE') return true;
   if (isKeywordLine(line)) return !line.replace(/\.$/, '').split(/, |; /).some((word) => UNPLAYED_KEYWORD.test(word.trim()));
   return (
     PLAYED_LINE.some((rx) => rx.test(line)) ||
+    tableLine(line) ||
     readStaticLine(line) !== null ||
     landEntry(line) ||
     attachedPlayed(card, line) ||
@@ -149,7 +163,7 @@ function readUnplayed(card: CardDef): string[] {
     const line = nameSourceAsTilde(card, stripReminder(raw));
     if (!line || NO_TEXT.test(line)) return [];
     if (OLDER_TRIGGER.test(line)) return [];
-    if (unread.includes(line) || activated.some((a) => a && (raw.includes(a) || line.includes(a)))) return [shown(i)];
+    if ((unread.includes(line) && !tableLine(line)) || activated.some((a) => a && (raw.includes(a) || line.includes(a)))) return [shown(i)];
     if (!kept.has(raw.trim())) return [];
     // Triggers, loyalty, chapters and "cost: effect" lines report themselves above.
     if (/^(?:[^."]{2,40} — )?(?:when|whenever|at) /i.test(line) || /^[^."]+: /.test(line) || /^(?:[IV]+)(?:, [IV]+)* — /.test(line) || /^level \d/i.test(line)) return [];
