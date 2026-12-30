@@ -337,7 +337,7 @@ export function buildLegalNpcDeckForFormat(
   const isCommander = formatId === 'COMMANDER';
   const owned = new Set(keepOwn ? rawCardIds : []);
   const canPlay = (card: CardDef) =>
-    isCardLegalInFormat(card.id, formatId) && isCardGloballySupported(card) && (owned.has(card.id) || isCardComplete(card));
+    isCardLegalInFormat(card.id, formatId) && (isCardComplete(card) || (owned.has(card.id) && isCardGloballySupported(card)));
   const preferred = preferredCommanderId ? CARDS_BY_ID.get(preferredCommanderId) : undefined;
   const leads = Boolean(preferred && isLegalCommanderCard(preferred.id) && (keepOwn || isCardComplete(preferred)));
   const rawCards = rawCardIds.map((id) => CARDS_BY_ID.get(id)).filter((c): c is CardDef => Boolean(c));

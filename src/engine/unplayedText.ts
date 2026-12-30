@@ -177,6 +177,11 @@ export function getUnplayedText(card: CardDef): string[] {
       out.push(...(lost ? [getCardRulesText(other) ?? ''] : getUnplayedText(other)).filter((l) => l && !out.includes(l)));
     }
   }
+  // A Room's second door opens, but nothing written behind it runs.
+  if (/\bRoom\b/.test(getDynamicCardRecord(card.id)?.typeLine ?? '')) {
+    const behind = (getCardRulesText(card) ?? '').split('\n//\n').slice(1).flatMap((half) => half.split('\n')).map(stripReminder).filter((l) => l.trim() && !out.includes(l));
+    out.push(...behind.map((l) => printedLines(card).find((p) => p.en === l)?.pt ?? l).filter((l) => !out.includes(l)));
+  }
   CACHE.set(card.id, out);
   return out;
 }
@@ -209,6 +214,9 @@ function readUnplayed(card: CardDef): string[] {
   // A spell nobody here reads whole does only what the older reader guesses from it.
   if (isSpell && !scripts.spell && !isVariant(card.id)) return blocks.map((_, i) => shown(i)).filter((l) => l && !isKeywordLine(l));
   const unread = scripts.unread.map((l) => l.split('\n')[0].trim());
+  // Two printed lines are sometimes read as one; when that one fails, the triggers left over are its parts.
+  const printed = blocks.map((raw) => nameSourceAsTilde(card, stripReminder(raw)));
+  const joined = unread.some((l) => !printed.includes(l) && !tableLine(l));
   const kept = new Set(scripts.rest.split('\n').map((l) => l.trim()));
   return blocks.flatMap((raw, i) => {
     if (raw.startsWith('•')) return [];
@@ -217,6 +225,7 @@ function readUnplayed(card: CardDef): string[] {
     if (OLDER_TRIGGER.test(line)) return [];
     if ((unread.includes(line) && !tableLine(line)) || activated.some((a) => a && (raw.includes(a) || line.includes(a)))) return [shown(i)];
     if (!kept.has(raw.trim())) return [];
+    if (joined && /^(?:when|whenever|at) /i.test(line)) return [shown(i)];
     // Triggers, loyalty, chapters and "cost: effect" lines report themselves above.
     if (/^(?:[^."]{2,40} — )?(?:when|whenever|at) /i.test(line) || /^[^."]+: /.test(line) || /^(?:[IV]+)(?:, [IV]+)* — /.test(line) || /^level \d/i.test(line)) return [];
     // The effect of a spell is not a line of its own; what changes how it is cast is.

@@ -1,4 +1,4 @@
-import { classifyCardSupport, isCardGloballySupported } from './cardAudit';
+import { isCardGloballySupported } from './cardAudit';
 import { ALL_CARDS } from './catalog';
 import { getDynamicCardRecord, isBuiltInCard } from './dynamicCards';
 import type { CardDef } from './types';
@@ -12,9 +12,10 @@ const isDownloaded = (cardId: string): boolean => Boolean(getDynamicCardRecord(c
  * back by itself when the engine learns it. Never used to take away cards the player already has.
  */
 export function isCardComplete(card: CardDef): boolean {
-  // Downloaded cards have no local manifest entry to audit, so only rules coverage counts.
-  const supported = isDownloaded(card.id) ? classifyCardSupport(card).status !== 'UNSUPPORTED' : isCardGloballySupported(card);
-  return supported && getUnplayedText(card).length === 0;
+  // Cards read from their official text have one judge, the reader the table plays by. The older check
+  // (cardAudit.ts) only knows the older rules and turned away cards that work, so it stays for the
+  // cards written by hand.
+  return (Boolean(getDynamicCardRecord(card.id)) || isCardGloballySupported(card)) && getUnplayedText(card).length === 0;
 }
 
 /**

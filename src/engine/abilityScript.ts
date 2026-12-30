@@ -169,6 +169,10 @@ export type AmountKind =
   /** Mana value of the card this effect revealed. */
   | 'CARD_MV'
   | 'COUNTERED_MV'
+  /** The card this same effect just returned, exiled or made someone discard. */
+  | 'MOVED_POWER'
+  | 'MOVED_TOUGHNESS'
+  | 'MOVED_MV'
   | 'BEARER_POWER'
   /** Different names among the permanents of `filter`. */
   | 'DIFFERENT_NAMES'
@@ -555,7 +559,7 @@ export interface AbilityCost {
   removeCounters?: { counter: ScriptCounter; count: number };
   addCounters?: { counter: ScriptCounter; count: number };
   tapOthers?: { filter: PermFilter; count: number };
-  exileFromGraveyard?: { filter: CardFilter; count: number };
+  exileFromGraveyard?: { filter: CardFilter; count: number; /** The effect counts this of the card: the greatest one pays. */ best?: 'power' | 'toughness' | 'cmc' };
   exileFromHand?: { filter: CardFilter; count: number };
   /** "Blight N": -1/-1 counters on a creature of yours. */
   blight?: number;
@@ -836,6 +840,9 @@ interface Context {
   copied?: boolean;
   /** The sentence before put a card into your hand: "it's a green card" is about it. */
   toHand?: boolean;
+  /** This effect just moved a card outside the battlefield: "that card's power" is about it. */
+  movedCard?: boolean;
+  exiledAsCost?: boolean;
   /** The trigger was about cards put into a graveyard. */
   seenCards?: boolean;
   /** "That many" is what this same effect just did, not what the trigger was about. */
@@ -854,12 +861,14 @@ export interface ReadOptions {
   player?: ScriptPlayers;
   trigger?: boolean;
   seenCards?: boolean;
+  /** One card is exiled to pay for it. */
+  exiledAsCost?: boolean;
 }
 
 const save = (ctx: Context): Context => ({ ...ctx, targets: [...ctx.targets] });
 const restore = (ctx: Context, from: Context): null => {
   Object.assign(ctx, from, { targets: [...from.targets] });
-  for (const key of ['x', 'counted', 'last', 'lastPlayer', 'revealed', 'countered'] as const) if (from[key] === undefined) delete ctx[key];
+  for (const key of ['x', 'counted', 'last', 'lastPlayer', 'revealed', 'countered', 'movedCard'] as const) if (from[key] === undefined) delete ctx[key];
   return null;
 };
 
@@ -970,6 +979,12 @@ function parseQuantity(raw: string, ctx: Context): ScriptAmount | null {
   if (/^your ring-bearer's power$/i.test(text)) return { of: 'BEARER_POWER', times: 1 };
   if (/^(?:its|that card's|the revealed card's) mana value$/i.test(text) && ctx.revealed) return { of: 'CARD_MV', times: 1 };
   if (/^(?:its|that spell's) mana value$/i.test(text) && ctx.countered) return { of: 'COUNTERED_MV', times: 1 };
+  if ((m = text.match(/^(that|the exiled|the returned|the discarded) card's (power|toughness|mana value)$/i)) && (!ctx.last || ctx.last.ref === 'SELF')) {
+    const what = /power/i.test(m[2]) ? 'POWER' : /tough/i.test(m[2]) ? 'TOUGHNESS' : 'MV';
+    if (ctx.movedCard) return { of: `MOVED_${what}`, times: 1 };
+    // Exiled to pay for this: the cost is kept like a sacrifice is. Anything else isn't known.
+    return /exiled/i.test(m[1]) && ctx.exiledAsCost ? { of: `SACRIFICED_${what}`, times: 1 } : null;
+  }
   if ((m = text.match(/^(its|that (?:creature|card|permanent|spell|artifact)'s|the exiled (?:creature|card)'s|the destroyed creature's|~'s|enchanted creature's|equipped creature's) (power|toughness|mana value)$/i))) {
     const ref = /^~/.test(m[1])
       ? ({ ref: 'SELF' } as const)
@@ -1646,6 +1661,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   if ((m = text.match(new RegExp(`^(.*?) ?\\b(draw|discard|mill)s? (${NUM}|(?:twice )?that many) (?:additional )?cards?( at random)?$`, 'i')))) {
     const who = parsePlayers(m[1], ctx);
     const amount = amountOf(m[3], ctx);
+    if (/^discard$/i.test(m[2])) ctx.movedCard = amount === 1;
     return one(who && amount !== null ? { op: m[2].toUpperCase() as 'DRAW' | 'DISCARD' | 'MILL', amount, who, ...(m[4] ? { random: true } : {}) } : null);
   }
   if ((m = text.match(/^(.*?) ?\b(draw|discard|mill)s? cards equal to (.+)$/i))) {
@@ -1741,6 +1757,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   if ((m = text.match(new RegExp(`^exile (up to )?(${NUM} )?target (.*?)cards? from (a|a single|your|an opponent's|target player's) graveyards?$`, 'i'))) || (m = text.match(new RegExp(`^exile (up to )(${NUM} )target (.*?)cards from (graveyards)$`, 'i')))) {
     const filter = parseCardFilter(m[3]);
     const amount = m[2] ? amountOf(m[2].trim(), ctx) : 1;
+    ctx.movedCard = amount === 1;
     return one(
       filter && amount !== null
         ? { op: 'MOVE_CARD', from: /your/i.test(m[4]) ? 'GRAVEYARD' : /opponent/i.test(m[4]) ? 'OPPONENT_GRAVEYARD' : 'ANY_GRAVEYARD', to: 'EXILE', filter, amount, optional: Boolean(m[1]) || undefined }
@@ -1777,6 +1794,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const to = destination(m[5]);
     if (!filter || amount === null) return undo();
     if (to.startsWith('BATTLEFIELD')) ctx.last = { ref: 'CREATED' };
+    else ctx.movedCard = amount === 1 && (to === 'HAND' || to === 'LIBRARY_TOP');
     const move: ScriptOp = {
       op: 'MOVE_CARD',
       from: /your/i.test(m[4]) ? 'GRAVEYARD' : /opponent/i.test(m[4]) ? 'OPPONENT_GRAVEYARD' : 'ANY_GRAVEYARD',
@@ -2632,6 +2650,7 @@ const blank = (opts: ReadOptions = {}): Context => ({
   isSpell: Boolean(opts.isSpell),
   trigger: Boolean(opts.trigger),
   ...(opts.seenCards ? { seenCards: true } : {}),
+  ...(opts.exiledAsCost ? { exiledAsCost: true } : {}),
   last: opts.subject,
   lastPlayer: opts.player,
 });
@@ -3534,6 +3553,14 @@ export const setOwnTextReader = (reader: typeof readsOwnText): void => {
 
 /** "Create a token. It has flying and "..." When it leaves the battlefield, ...": all of it belongs to the token. */
 const TOKEN_AFTERWARDS = /( creature token)\. It has ([\w ,]+? and )?["“]([^"“”]+)["”] When it leaves the battlefield, it ([^"“”]+\.)/i;
+
+/** "The exiled card's power" makes the strongest card the one worth exiling. */
+export function aimExileCost(cost: AbilityCost | null | undefined, effect: string): boolean {
+  if (cost?.exileFromGraveyard?.count !== 1) return false;
+  const what = effect.match(/\bthe exiled card's (power|toughness|mana value)/i)?.[1].toLowerCase();
+  if (what) cost.exileFromGraveyard.best = what === 'power' ? 'power' : what === 'toughness' ? 'toughness' : 'cmc';
+  return true;
+}
 
 export function parseAbilityScript(raw: string, opts: ReadOptions = {}): AbilityScript | null {
   // Taking a reminder out may leave a gap before the punctuation.

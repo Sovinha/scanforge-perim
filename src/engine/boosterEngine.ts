@@ -6,7 +6,6 @@ import {
   type CatalogCardView,
   type SetIndexEntry,
 } from './fullCatalog';
-import { isCardIdQuarantined } from './cardAudit';
 import { isCardComplete } from './cardIntake';
 import { askCards } from './career/careerRemoteBooster';
 import { CARDS_BY_ID } from './catalog';
@@ -175,7 +174,6 @@ export async function openVirtualSetBooster(
     (c) =>
       c.playableInEngine &&
       Boolean(c.localCardId) &&
-      !isCardIdQuarantined(c.localCardId!) &&
       isCardComplete(CARDS_BY_ID.get(c.localCardId!)!)
   );
   // Edition fidelity: NO global fallback. Editions with a small local pool

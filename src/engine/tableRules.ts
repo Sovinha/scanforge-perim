@@ -25,7 +25,7 @@ export type TableRule =
   | { rule: 'NO_ACTIVATE'; filter: PermFilter; yourTurn?: boolean; mana: boolean }
   | { rule: 'NO_ENTER_TRIGGERS'; filter: PermFilter; who: Who }
   | { rule: 'ENTERS'; tapped: boolean; filter: PermFilter }
-  | { rule: 'YARD_TO_EXILE'; who: Who; dying?: PermFilter }
+  | { rule: 'YARD_TO_EXILE'; who: Who; dying?: PermFilter; /** Only what this, or what it is attached to, damaged this turn. */ hurtBy?: 'SELF' | 'ATTACHED'; cards?: CardFilter }
   | { rule: 'NO_LIFE_GAIN' }
   /** Damage prevention, or damage that can't be prevented: see prevention.ts. */
   | { rule: 'SHIELD'; shield: Shield }
@@ -108,7 +108,14 @@ export function readTableRule(raw: string): TableRule[] | null {
   if ((m = text.match(/^if a card(?: or token)? would be put into (a|an opponent's) graveyard from anywhere, exile (?:it|that card) instead$/i))) {
     return [{ rule: 'YARD_TO_EXILE', who: /^a$/i.test(m[1]) ? 'ALL' : 'OPPONENTS' }];
   }
-  if ((m = text.match(/^if (?:a|an|another) ((?:nontoken )?creature(?: an opponent controls)?) would die, exile it instead$/i))) {
+  if ((m = text.match(/^if an? (.+?) card would be put into (a|an opponent's) graveyard from anywhere, exile it instead$/i))) {
+    const cards = parseCardFilter(m[1]);
+    return cards && [{ rule: 'YARD_TO_EXILE', who: /^a$/i.test(m[2]) ? 'ALL' : 'OPPONENTS', cards }];
+  }
+  if ((m = text.match(/^if a creature dealt damage by (~|enchanted creature|equipped creature) this turn would die, exile it instead$/i))) {
+    return [{ rule: 'YARD_TO_EXILE', who: 'ALL', dying: { types: ['creature'], subtypes: [] }, hurtBy: m[1] === '~' ? 'SELF' : 'ATTACHED' }];
+  }
+  if ((m = text.match(/^if (?:a|an|another) ((?:nontoken )?creature(?: an opponent controls)?|[A-Z][a-z]+ you control) would die, exile it instead$/i))) {
     const dying = permFilter(m[1]);
     return dying && [{ rule: 'YARD_TO_EXILE', who: 'ALL', dying }];
   }
@@ -290,13 +297,17 @@ export function entersAs(state: ArenaDuelState, entering: ArenaPermanent): 'TAPP
 }
 
 /** The permanent that exiles what would go to this player's graveyard. */
-export const yardKeeper = (state: ArenaDuelState, owner: SeatId): ArenaPermanent | undefined =>
-  live(state, 'YARD_TO_EXILE').find(({ seatId, rule }) => !rule.dying && reaches(state, rule.who, seatId, owner))?.perm;
+export const yardKeeper = (state: ArenaDuelState, owner: SeatId, cardId: string): ArenaPermanent | undefined =>
+  live(state, 'YARD_TO_EXILE').find(({ seatId, rule }) => !rule.dying && reaches(state, rule.who, seatId, owner) && (!rule.cards || matchesCardFilter(cardId, rule.cards)))?.perm;
 
 /** The same for a permanent about to die. */
 export const deathKeeper = (state: ArenaDuelState, dying: ArenaPermanent): ArenaPermanent | undefined =>
-  yardKeeper(state, dying.owner ?? dying.controller) ??
-  live(state, 'YARD_TO_EXILE').find(({ seatId, perm, rule }) => rule.dying && matchesPermFilter(state, seatId, dying, rule.dying, perm.instanceId))?.perm;
+  yardKeeper(state, dying.owner ?? dying.controller, extractCardId(dying.cardId)) ??
+  live(state, 'YARD_TO_EXILE').find(({ seatId, perm, rule }) => {
+    if (!rule.dying || !matchesPermFilter(state, seatId, dying, rule.dying, perm.instanceId)) return false;
+    const by = rule.hurtBy === 'ATTACHED' ? (perm.attachedToPermId ?? perm.equippedToPermId) : perm.instanceId;
+    return !rule.hurtBy || Boolean(state.turnFlags.hurt?.includes(`${by}|${dying.instanceId}`));
+  })?.perm;
 
 /** Cards that reached a graveyard kept by such a rule since `before` are exiled. */
 export function sweepYards(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelState {
@@ -305,15 +316,15 @@ export function sweepYards(before: ArenaDuelState, after: ArenaDuelState): Arena
   for (const sid of after.seatOrder) {
     const was = before.seats[sid].graveyard;
     const now = after.seats[sid].graveyard;
-    if (was === now || !yardKeeper(after, sid)) continue;
+    if (was === now) continue;
     const old = [...was];
     const kept: string[] = [];
     const gone: string[] = [];
     for (const id of now) {
       const at = old.indexOf(id);
-      if (at < 0) gone.push(extractCardId(id));
+      if (at < 0 && yardKeeper(after, sid, extractCardId(id))) gone.push(extractCardId(id));
       else {
-        old.splice(at, 1);
+        if (at >= 0) old.splice(at, 1);
         kept.push(id);
       }
     }
@@ -322,7 +333,7 @@ export function sweepYards(before: ArenaDuelState, after: ArenaDuelState): Arena
     next = {
       ...next,
       seats: { ...next.seats, [sid]: { ...seat, graveyard: kept, exile: [...seat.exile, ...gone] } },
-      log: [...next.log, `🌫️ ${nameOf(yardKeeper(after, sid)!)}: ${gone.map((id) => CARDS_BY_ID.get(id)?.name ?? 'uma carta').join(', ')} de ${seat.name} vai para o exílio em vez do cemitério.`],
+      log: [...next.log, `🌫️ ${nameOf(yardKeeper(after, sid, gone[0])!)}: ${gone.map((id) => CARDS_BY_ID.get(id)?.name ?? 'uma carta').join(', ')} de ${seat.name} vai para o exílio em vez do cemitério.`],
     };
   }
   return next;

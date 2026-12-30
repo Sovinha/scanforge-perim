@@ -16,7 +16,7 @@ import {
   NUMBERS,
   parseAbilityCost,
   chapterAbility,
-  parseAbilityScript,
+  aimExileCost, parseAbilityScript,
   parseCardFilter,
   parseCastCost,
   parseCopyChanges,
@@ -743,7 +743,7 @@ function withGift(text: string, promised: boolean): string {
   return out.join(' ');
 }
 
-function readSpell(lines: string[], hasX: boolean): ScriptMode[] | null {
+function readSpell(lines: string[], hasX: boolean, exiledAsCost = false): ScriptMode[] | null {
   const gift = lines.map(giftOf).find(Boolean);
   if (gift) {
     const rest = lines.filter((l) => !giftOf(l));
@@ -757,7 +757,7 @@ function readSpell(lines: string[], hasX: boolean): ScriptMode[] | null {
       { ...given[0], label: `Prometendo ${gift.label} a um oponente`, script: makeScript([...first.ops, ...given[0].script.ops], given[0].script.targets) },
     ];
   }
-  const opts = { isSpell: true, hasX };
+  const opts = { isSpell: true, hasX, exiledAsCost };
   const body = lines.filter((l) => !isKeywordLine(l) && !SPELL_ASIDE.test(l) && !/^(?:flashback|escape)—/i.test(l) && (!RAW_TRIGGER.test(l) || WATCHES_TURN.test(l)));
   // A cost the table doesn't charge would make the spell too cheap.
   if (lines.some((l) => (/^as an additional cost/i.test(l) && !(/ you may /i.test(l) && parseAbilityCost(l.match(EXTRA_COST)?.[1].replace(/^you may /i, '') ?? '?')) && !parseCastCost(l.match(EXTRA_COST)?.[1] ?? '?')) || /^cast this spell only/i.test(l)) || body.length === 0) return null;
@@ -916,7 +916,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     out.statics.push(...found.map((s) => (extra ? { ...s, condition: s.condition ? { is: 'ALL' as const, of: [extra, s.condition] } : extra } : s)));
     return true;
   };
-  if (isSpell) out.spell = readSpell(lines.flatMap((l) => l.split('\n')).filter(Boolean), /\{X\}/i.test(card.manaCost) || Boolean(out.castCost?.lifeX));
+  if (isSpell) out.spell = readSpell(lines.flatMap((l) => l.split('\n')).filter(Boolean), /\{X\}/i.test(card.manaCost) || Boolean(out.castCost?.lifeX), aimExileCost(out.castCost, oracle));
 
   /** Station: what comes after "N+ |" works only with N charge counters. */
   const stations = readStation(oracle) !== null;

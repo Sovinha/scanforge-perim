@@ -192,6 +192,12 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de poderes diferentes entre as suas criaturas';
     case 'CARD_MV':
       return 'o valor de mana da carta revelada';
+    case 'MOVED_POWER':
+      return 'o poder daquele card';
+    case 'MOVED_TOUGHNESS':
+      return 'a resistência daquele card';
+    case 'MOVED_MV':
+      return 'o valor de mana daquele card';
     case 'COUNTERED_MV':
       return 'o valor de mana da mágica anulada';
     case 'DIFFERENT_NAMES':

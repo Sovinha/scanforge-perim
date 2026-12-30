@@ -26,7 +26,7 @@ export function getCardSetCode(cardId: string): string | undefined {
 export function getCareerCardPool(formatId: MtgFormatId): CardDef[] {
   return ALL_CARDS.filter(
     (card) =>
-      isCardLegalInFormat(card.id, formatId) && isCardSupportedForCareer(card)
+      isCardLegalInFormat(card.id, formatId) && (isCardSupportedForCareer(card) || isCardComplete(card))
   );
 }
 

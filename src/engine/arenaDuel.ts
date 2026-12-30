@@ -49,6 +49,7 @@ import {
   noteEvent,
   payCastCost,
   payUnusualCosts,
+  exiledAsCost,
   conditionHolds,
   resumeScript,
   returnBorrowed,
@@ -1072,7 +1073,7 @@ export interface ArenaPermanent {
 
 /** The card that changes zones when this permanent leaves: a copy goes back to being itself. */
 /** "If ~ would be put into a graveyard from anywhere, exile it instead": the back of cards with Disturb, mostly. */
-export const SELF_EXILE = /^if [^.]+ would (?:be put into a graveyard from anywhere|die), exile (?:it|him|her) instead\.?$/im;
+export const SELF_EXILE = /^if (?!an? |another |one or more |the )[^.]+ would (?:be put into a graveyard from anywhere|die), exile (?:it|him|her) instead\.?$/im;
 
 export const leavingCardId = (perm: ArenaPermanent): string => frontCardId(extractCardId(perm.copying?.printed ?? perm.cardId));
 
@@ -12918,13 +12919,15 @@ export function parseEquipmentGrant(card: CardDef): EquipmentGrant {
  * Computes the actual Equip cost after static cost reductions (Puresteel Paladin
  * metalcraft {0}, Fervent Champion -{1}, etc.).
  */
-export const getEquipmentEquipCost = (state: ArenaDuelState, seatId: SeatId, equipCard: CardDef): number =>
-  baseEquipCost(state, seatId, equipCard) + arenaAbilityTax(state, seatId);
+export const getEquipmentEquipCost = (state: ArenaDuelState, seatId: SeatId, equipCard: CardDef, target?: ArenaPermanent): number =>
+  baseEquipCost(state, seatId, equipCard, target) + arenaAbilityTax(state, seatId);
 
 function baseEquipCost(
   state: ArenaDuelState,
   seatId: SeatId,
-  equipCard: CardDef
+  equipCard: CardDef,
+  /** Who it goes on. Without it, the lowest price among the choices. */
+  target?: ArenaPermanent
 ): number {
   let cost = parseEquipmentGrant(equipCard).equipCost;
   if (cost <= 0) return 0;
@@ -12942,9 +12945,11 @@ function baseEquipCost(
         return 0;
       }
     }
-    const lessMatch = oracle.match(/equip abilities you activate[^.\n]*cost \{(\d+)\} less/i);
-    if (lessMatch) {
-      cost = Math.max(0, cost - Number.parseInt(lessMatch[1], 10));
+    const lessMatch = oracle.match(/equip abilities you activate(?: that target ([^.\n]+?))? cost \{(\d+)\} less/i);
+    const onto = lessMatch?.[1];
+    const counts = !onto || !target || /^a creature you control$/i.test(onto) || target.instanceId === (/^enchanted creature$/i.test(onto) ? p.attachedToPermId : p.instanceId);
+    if (lessMatch && counts) {
+      cost = Math.max(0, cost - Number.parseInt(lessMatch[2], 10));
     }
   }
   return cost;
@@ -13307,8 +13312,8 @@ export function arenaActivateCardAbility(
   // What pays is chosen before anything leaves, so a cost never counts the same permanent twice.
   const fodder = cost?.sacrifice ? (costPicks(state, seatId, permId, cost.sacrifice, target?.permanentId) ?? []) : [];
   const helpers = cost?.tapOthers ? (costPicks(state, seatId, permId, cost.tapOthers) ?? []) : [];
-  const paidWith = fodder[0] && lastKnown(state, seatId, fodder[0]);
   if (cost) next = payUnusualCosts(next, seatId, permId, cost);
+  const paidWith = fodder[0] ? lastKnown(state, seatId, fodder[0]) : exiledAsCost(next, seatId, cost);
   for (const p of helpers) next = setPermanent(next, seatId, p.instanceId, (x) => ({ ...x, tapped: true }));
   for (const p of fodder) next = killArenaCreature(next, seatId, p.instanceId, 'sacrifício', false, true, true);
   if (ab.requiresSacrificeSelf) {
@@ -15783,7 +15788,7 @@ export function arenaEquipArtifact(
 
   // Official Equip: validate and pay the full parsed cost (reduced by Puresteel/Fervent).
   // freeAttach is used by Sigarda's Aid-style ETB triggers (no Equip cost).
-  const equipCost = freeAttach ? 0 : getEquipmentEquipCost(working, seatId, equipCard);
+  const equipCost = freeAttach ? 0 : getEquipmentEquipCost(working, seatId, equipCard, target);
   if (equipCost > 0) {
     // Equip is an activated ability, not a spell — bypass the Thalia noncreature tax.
     const costStub: CardDef = {

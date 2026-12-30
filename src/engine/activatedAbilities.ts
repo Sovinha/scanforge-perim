@@ -10,7 +10,7 @@ import {
   parseAbilityCost,
   chapterAbility,
   makeScript,
-  parseAbilityScript,
+  aimExileCost, parseAbilityScript,
   readAmount,
   readCondition,
   splitLimits,
@@ -478,7 +478,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       const exact = legacy && limits && EXACT[legacy.effectKind]?.test(limits.text) ? legacy : null;
       const script = level
         ? makeScript([{ op: 'LEVEL', level: Number(level) }], [])
-        : !exact && limits ? parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(plainCost) }) : null;
+        : !exact && limits ? parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(plainCost), exiledAsCost: aimExileCost(cost, limits.text) }) : null;
       const loose = !exact && !script && legacy && catalogText ? legacy : null;
       const classified = exact ?? (script ? null : loose);
 

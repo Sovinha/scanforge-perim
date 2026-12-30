@@ -194,6 +194,8 @@ export interface ScriptRun {
   convokers?: string[];
   /** How many cards each exile zone had before this effect exiled some. */
   exiledFrom?: Partial<Record<SeatId, number>>;
+  /** Where this effect just put a card, and how many each player had there before. */
+  movedTo?: { zone: 'hand' | 'exile' | 'graveyard' | 'deck'; had: Partial<Record<SeatId, number>> };
 }
 
 /** Parts of an effect that only exist while it runs. */
@@ -232,6 +234,33 @@ const COUNTER_PT: Record<ScriptCounter, string> = {
   loyalty: 'de lealdade',
   shield: 'de escudo',
 };
+
+const markMove = (state: ArenaDuelState, run: ScriptRun, zone?: NonNullable<ScriptRun['movedTo']>['zone']): ScriptRun => ({
+  ...run,
+  movedTo: zone && { zone, had: Object.fromEntries(state.seatOrder.map((sid) => [sid, state.seats[sid][zone].length])) },
+});
+
+/** The card an earlier part of the effect moved: the new one in the zone it went to. */
+function movedCard(state: ArenaDuelState, run: ScriptRun): CardDef | undefined {
+  const { zone, had } = run.movedTo ?? {};
+  if (!zone) return undefined;
+  for (const sid of state.seatOrder) {
+    const cards = state.seats[sid][zone];
+    if (cards.length > (had?.[sid] ?? Infinity)) return cardOf(frontFaceId(extractCardId(zone === 'deck' ? cards[0] : cards[cards.length - 1])));
+  }
+  return undefined;
+}
+
+/** The card exiled from the graveyard to pay for something, kept like a sacrificed creature is. */
+export function exiledAsCost(state: ArenaDuelState, seatId: SeatId, cost: AbilityCost | undefined): LastKnown | undefined {
+  if (cost?.exileFromGraveyard?.count !== 1) return undefined;
+  const { exile } = state.seats[seatId];
+  const cardId = exile[exile.length - 1];
+  const card = cardOf(extractCardId(cardId));
+  if (!card) return undefined;
+  const perm: ArenaPermanent = { instanceId: `exiled_${state.nextInstanceSeq}`, cardId: card.id, controller: seatId, tapped: false, summoningSickness: false, tempPowerMod: 0, tempToughnessMod: 0, counters: emptyCounters() };
+  return { seatId, perm, power: card.power ?? 0, toughness: card.toughness ?? 0, mv: card.cmc };
+}
 
 export function lastKnown(state: ArenaDuelState, seatId: SeatId, perm: ArenaPermanent): LastKnown {
   const { power, toughness } = arenaGetEffectiveStats(state, perm);
@@ -642,6 +671,12 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
         return known[0]?.mv ?? (run.event?.cardId ? (cardOf(run.event.cardId)?.cmc ?? 0) : 0);
       case 'CARD_MV':
         return run.shown ?? 0;
+      case 'MOVED_POWER':
+        return movedCard(state, run)?.power ?? 0;
+      case 'MOVED_TOUGHNESS':
+        return movedCard(state, run)?.toughness ?? 0;
+      case 'MOVED_MV':
+        return movedCard(state, run)?.cmc ?? 0;
       case 'COUNTERED_MV':
         return run.countered?.mv ?? 0;
       case 'DIFFERENT_NAMES':
@@ -815,12 +850,13 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
 
 // ── Costs paid while something resolves, and the unusual ones of activated abilities ──────────
 
-const costFilterCards = (state: ArenaDuelState, seatId: SeatId, filter: CardFilter, count: number, skip?: string): string[] => {
+const costFilterCards = (state: ArenaDuelState, seatId: SeatId, filter: CardFilter, count: number, skip?: string, best?: 'power' | 'toughness' | 'cmc'): string[] => {
   const worth = cardWorth(state.seats[seatId]);
   const pool = state.seats[seatId].graveyard.filter((id) => matchesCardFilter(id, filter));
   const at = skip ? pool.findIndex((id) => extractCardId(id) === skip) : -1;
   if (at >= 0) pool.splice(at, 1);
-  return [...pool].sort((a, b) => worth(a) - worth(b)).slice(0, count);
+  const size = (id: string) => (best && cardOf(extractCardId(id))?.[best]) || 0;
+  return [...pool].sort((a, b) => size(b) - size(a) || worth(a) - worth(b)).slice(0, count);
 };
 
 const ownCreatures = (state: ArenaDuelState, seatId: SeatId) => state.seats[seatId].battlefield.filter((p) => isPermanentCurrentlyCreature(state, p));
@@ -890,7 +926,7 @@ export function payUnusualCosts(state: ArenaDuelState, seatId: SeatId, permId: s
   if (cost.untap) next = setPermanent(next, seatId, permId, (p) => ({ ...p, tapped: false }));
   if (cost.addCounters) next = addCounterToPermanent(next, seatId, permId, { [cost.addCounters.counter]: cost.addCounters.count });
   if (cost.exileFromGraveyard) {
-    const gone = costFilterCards(next, seatId, cost.exileFromGraveyard.filter, cost.exileFromGraveyard.count);
+    const gone = costFilterCards(next, seatId, cost.exileFromGraveyard.filter, cost.exileFromGraveyard.count, undefined, cost.exileFromGraveyard.best);
     const graveyard = [...next.seats[seatId].graveyard];
     for (const id of gone) graveyard.splice(graveyard.indexOf(id), 1);
     next = editSeat(next, seatId, { graveyard, exile: [...next.seats[seatId].exile, ...gone.map((id) => extractCardId(id))] });
@@ -951,6 +987,7 @@ function payAll(state: ArenaDuelState, run: ScriptRun, cost: AbilityCost, payer:
     next = killArenaCreature(next, payer, p.instanceId, 'sacrifício', false, true, true);
   }
   next = payUnusualCosts(next, payer, run.permId, cost);
+  paid ??= exiledAsCost(next, payer, cost);
   if (cost.sacrificeSelf || cost.exileSelf) next = killArenaCreature(next, payer, run.permId, 'sacrifício', cost.exileSelf, true, true);
   if (cost.life > 0) next = applyHpDelta(next, payer, -cost.life, label);
   if (cost.discard > 0) next = payDiscard(next, payer, label, cost.discard, cost.discardFilter);
@@ -1935,6 +1972,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       return { state: next, ...(op.left > 1 ? { more: [{ ...op, left: op.left - 1 }] } : {}) };
     }
     case 'DISCARD': {
+      run = markMove(next, run, 'graveyard');
       let count = 0;
       for (const sid of players(op.who)) {
         const n = Math.min(amount(op.amount, sid), next.seats[sid].hand.length);
@@ -2501,6 +2539,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     }
     case 'MOVE_CARD': {
       if (op.from === 'LIBRARY') for (const sid of op.who ? players(op.who) : [seatId]) next = noteEvent(next, { on: 'SEARCHES', seatId: sid });
+      run = markMove(next, run, op.to === 'HAND' ? 'hand' : op.to === 'EXILE' ? 'exile' : op.to === 'LIBRARY_TOP' ? 'deck' : undefined);
       if (op.to === 'EXILE') run = { ...run, exiledFrom: Object.fromEntries(next.seatOrder.map((sid) => [sid, next.seats[sid].exile.length])) };
       const filter = withX(op.filter, run.x);
       const wanted = op.all ? 99 : amount(op.amount);
@@ -3909,7 +3948,9 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
       if (perm.instanceId.startsWith(COMMAND_KEY) && !EMINENCE.test(trigger.line)) continue;
       const seen = new Set<string>();
       for (const event of events) {
-        if (left && event.on !== 'LEAVES' && event.on !== 'DIES' && event.on !== 'SACRIFICES') continue;
+        // The damage that killed it was dealt while it was still there.
+        const lastBlow = (event.on === 'DAMAGED' || event.on === 'HITS_CREATURE' || event.on === 'HITS_PLAYER') && event.perm?.perm.instanceId === perm.instanceId;
+        if (left && !lastBlow && event.on !== 'LEAVES' && event.on !== 'DIES' && event.on !== 'SACRIFICES') continue;
         const spec = trigger.events.find((s) => answers(next, sid, perm, s, event));
         if (!spec) continue;
         let amount = event.amount;

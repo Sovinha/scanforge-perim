@@ -70,7 +70,7 @@ Medida: das 33.443 cartas válidas do Magic, as que funcionam por inteiro subira
 ## Página Pendentes (30/12/2026)
 `/pending`, no menu: as cartas com efeito que falta, com cada linha marcada (funciona ou não), busca pelos dois nomes e filtro pelo que falta. A lista é `src/data/pendingCards.json.gz`, feita por `npx tsx scripts/sync-pending.ts <cartas.json>` com o mesmo leitor do aviso da carta. **Rodar de novo sempre que o motor aprender algo**; `pendingCards.test.ts` acusa lista velha nas cartas dos testes.
 
-Achado ao fazer a lista: cerca de 1.060 cartas não têm nada por fazer, mas ficam fora dos boosters porque `classifyCardSupport` (leitor antigo, usado em `isCardComplete`) as chama de UNSUPPORTED. Exemplos: Despoil, Uproot, Living End. Decidir com o dono antes de soltar.
+**Leitor antigo aposentado para cartas baixadas (30/12/2026).** `classifyCardSupport` barrava 1.016 cartas que a mesa joga por inteiro. `isCardComplete` agora usa só `getUnplayedText`; o leitor antigo ficou para as cartas escritas à mão. As 726 mágicas foram conjuradas numa mesa de teste (716 agiram, 10 só não tinham alvo) e as permanentes foram conferidas por família (`releasedCards.test.ts`). A conferência achou e corrigiu: "o poder daquele card" media a carta errada; regra de exílio larga demais (Liesa se exilava, Kumano's Pupils não fazia nada); gatilho de dano sumia no golpe fatal; desconto de equipar ignorava o alvo; o aviso calava linhas juntadas (Wormfang Turtle, Gurmag Drowner) e a segunda porta das Salas, que ainda não faz nada.
 
 ## O que falta
 - A lista completa, com o trecho que falta em cada carta, está em `CARTAS-FALTANDO.md`.
