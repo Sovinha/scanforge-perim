@@ -12,8 +12,14 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Enviar a cada mecânica pronta e testada, sem pedir autorização a cada vez. Assim nada se perde se a sessão parar.
 - Não mexer na main nem no servidor. Isso é feito depois, no PC. Não pedir chave nem senha do servidor.
 - Rodar `npm test` antes de cada envio e o build no fim, nunca os dois juntos.
-- Só regras e textos oficiais do Magic. Se o Scryfall estiver bloqueado, pedir ao dono para liberar `api.scryfall.com` e `data.scryfall.io` na rede do ambiente; não inventar texto de carta.
-- O arquivo "Oracle Cards" agora vem em `jsonl_download_uri` (.jsonl.gz, uma carta por linha). `card-gaps.ts` e `read-card.ts` pedem uma lista JSON; `rules-coverage.ts` lê uma carta por linha. Um formato serve aos três: `[` colado na primeira carta, vírgula no fim de cada linha, `]` colado na última e **sem linha vazia no fim**.
+- Só regras e textos oficiais do Magic; não inventar texto de carta.
+- **Não precisa do Scryfall.** As 33.443 cartas válidas estão na branch `dados-cartas` (não juntar essa branch com nenhuma outra). Guardar fora do projeto:
+  ```
+  git fetch origin dados-cartas
+  git show FETCH_HEAD:cartas.json.gz | gunzip > /tmp/cartas.json
+  ```
+  Serve a `rules-coverage.ts`, `card-gaps.ts`, `read-card.ts` e `fuzz-duels.ts`. São 46 MB: nunca mostrar inteiro na tela; usar `read-card.ts` ou filtrar pelo nome.
+- Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
 **Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Ordem: Tarefa 1, 2B, 0, 4 e 2.
