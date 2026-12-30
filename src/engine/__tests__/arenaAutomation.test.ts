@@ -779,8 +779,8 @@ function runArenaAutomationTests(): void {
   const aiGround = atkStep.nextState.seats.AI_1.battlefield.find(
     (p) => p.instanceId === 'ai_atk_ground'
   )!;
-  assert.equal(arenaCanBlock(pBlk, aiFlyer), false, 'Criatura sem Voar/Alcance não pode bloquear atacante com Voar');
-  assert.equal(arenaCanBlock(pBlk, aiGround), true, 'Criatura desvirada pode bloquear atacante terrestre');
+  assert.equal(arenaCanBlock(pBlk, aiFlyer, atkStep.nextState), false, 'Criatura sem Voar/Alcance não pode bloquear atacante com Voar');
+  assert.equal(arenaCanBlock(pBlk, aiGround, atkStep.nextState), true, 'Criatura desvirada pode bloquear atacante terrestre');
 
   // Calling RESOLVE_COMBAT step while player still has legal blockers MUST pause (not auto-resolve!)
   const pauseCheck = arenaExecuteSingleAiStep(atkStep.nextState, 'RESOLVE_COMBAT', 1, '1x');

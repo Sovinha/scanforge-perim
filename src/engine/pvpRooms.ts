@@ -946,6 +946,8 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
         pendingScript: null,
         pickQueue: undefined,
         scryQueue: undefined,
+        // Lists the hands.
+        comboWatch: undefined,
         ...(mine
           ? {
               mulligan: {

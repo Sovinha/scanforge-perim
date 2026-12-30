@@ -287,6 +287,8 @@ let finished = 0;
 let turns = 0;
 let slowest = 0;
 const open: string[] = [];
+/** Matches ended by an endless combo: read the names, to be sure none was a false alarm. */
+const combos: string[] = [];
 const failures = new Map<string, { n: number; seed: number; at: string; trail: string[] }>();
 for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
   const seed = Number(firstSeed) + g;
@@ -343,6 +345,7 @@ for (let g = 0; g < Number(games) && Date.now() - started < BUDGET_MS; g += 1) {
         const nan = s.seatOrder.flatMap((sid) => s.seats[sid].battlefield).find((p) => !Number.isFinite(duel.arenaGetEffectiveStats(s, p).power) || Object.values(p.counters).some((c) => c !== undefined && !Number.isFinite(c)));
         if (nan) throw new Error(`números inválidos em ${nan.cardId}`);
       }
+      if (s.infiniteCombo) combos.push(`semente ${seed}, turno ${s.turn}, ${s.infiniteCombo.seatId}: ${s.infiniteCombo.cards.join(' + ')}${s.infiniteCombo.automatic ? '' : ' (repetido)'}`);
       if (s.winnerTeam) finished += 1;
       else {
         // Sixty turns without a winner: say what the table looked like, to tell a slow game from a stuck one.
@@ -363,5 +366,6 @@ console.log([...used].map(([k, n]) => `${k} ${n}`).join(', '));
 console.log(`${played} partidas, ${turns} turnos, ${finished} com vencedor, turno mais lento ${slowest} ms, ${Math.round((Date.now() - started) / 1000)} s`);
 for (const { n, seed, at, trail: t } of [...failures.values()].sort((a, b) => b.n - a.n).slice(0, 25)) console.log(`✘ ${n}x (semente ${seed}) ${at}\n    ${t.join('\n    ')}`);
 if (process.env.SHOW && shown) { console.log(shown.log.slice(-60).join("\n")); console.log(JSON.stringify(shown.stack), shown.phase, shown.seatOrder.map((x) => shown!.seats[x].battlefield.map((p) => duel.getArenaPermanentCardDef(p)?.name ?? p.cardId).join("; ")).join("\n")); };
+for (const line of combos) console.log(`♾️ ${line}`);
 for (const line of open) console.log(`… sem vencedor: ${line}`);
 process.exitCode = failures.size > 0 ? 1 : 0;

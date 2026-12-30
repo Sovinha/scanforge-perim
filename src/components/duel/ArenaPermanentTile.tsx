@@ -15,7 +15,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { AttackerMatchupPreview } from '@/engine/arenaAutomation';
-import type { ArenaPermanent } from '@/engine/arenaDuel';
+import { creatureFormOf, type ArenaPermanent } from '@/engine/arenaDuel';
 import {
   resolveCardKeywordEntries,
   type KeywordIconId,
@@ -192,11 +192,12 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const isPlaneswalker =
     (perm.counters?.loyalty ?? 0) > 0 ||
     card.keywords.some((k) => k.toLowerCase() === 'planeswalker');
-  const isNonCreaturePw =
-    isPlaneswalker && card.id !== 'gideon-blackblade';
-  // A land or artifact that became a creature shows its size too.
-  const isAnimated = card.type !== 'CREATURE' && Boolean(stats) && Boolean(perm.isCreatureUntilEndOfTurn || perm.isCreatureForever);
-  const isCreature = (card.type === 'CREATURE' && !isNonCreaturePw) || isCrewedVehicle || isAnimated;
+  // What became a creature (Gideon, a land, an artifact) shows its size too.
+  const turned = Boolean(perm.isCreatureUntilEndOfTurn || perm.isCreatureForever || creatureFormOf(perm));
+  const isNonCreaturePw = isPlaneswalker && !turned && card.id !== 'gideon-blackblade';
+  const isAnimated = turned && Boolean(stats) && (isPlaneswalker || card.type !== 'CREATURE');
+  const isGodAsleep = Object.values(perm.attachedGrants ?? {}).some((g) => g.notCreature) && !turned;
+  const isCreature = !isGodAsleep && ((card.type === 'CREATURE' && !isNonCreaturePw) || isCrewedVehicle || isAnimated);
   const frameCls = getArenaFrameGradient(card);
 
   const tokenVisual = (() => {

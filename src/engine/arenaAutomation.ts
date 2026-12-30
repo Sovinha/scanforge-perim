@@ -1004,10 +1004,10 @@ export function arenaExecuteSingleAiStep(
         };
       }
       if (
-        seat.battlefield.some((p) => arenaCanAttack(p)) &&
+        seat.battlefield.some((p) => arenaCanAttack(p, state)) &&
         seat.mugicCharges >= 2
       ) {
-        const atkHost = seat.battlefield.find((p) => arenaCanAttack(p));
+        const atkHost = seat.battlefield.find((p) => arenaCanAttack(p, state));
         if (atkHost) {
           return {
             nextState: arenaSpendMugic(state, seatId, 'PUMP', {
@@ -1595,7 +1595,7 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
   if (!p || p.eliminated) return false;
 
   if (state.phase === 'COMBAT_DECLARE_ATTACKERS') {
-    return p.battlefield.some((perm) => arenaCanAttack(perm));
+    return p.battlefield.some((perm) => arenaCanAttack(perm, state));
   }
 
   if (state.phase === 'COMBAT_DAMAGE') {
@@ -1628,7 +1628,7 @@ export function hasUsefulPlayerAction(state: ArenaDuelState): boolean {
     // Can cast Commander from COM with Smart Auto-Tap?
     if (canCastCommanderSmart(state, 'PLAYER')) return true;
     // In MAIN_1, having ready attackers is a useful action (entering Combat)
-    if (state.phase === 'MAIN_1' && p.battlefield.some((perm) => arenaCanAttack(perm))) {
+    if (state.phase === 'MAIN_1' && p.battlefield.some((perm) => arenaCanAttack(perm, state))) {
       return true;
     }
   }
@@ -2979,7 +2979,7 @@ export function arenaSmartAutoStep(
     // 1. Auto-skip combat if player has 0 legal attackers
     if (
       next.phase === 'COMBAT_DECLARE_ATTACKERS' &&
-      !next.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p))
+      !next.seats.PLAYER.battlefield.some((p) => arenaCanAttack(p, next))
     ) {
       next = {
         ...next,

@@ -9,6 +9,8 @@ import {
   KW_LIST,
   keywordsOf,
   parsePermFilter,
+  readCreatureForm,
+  type CreatureForm,
   readAmount,
   readCondition,
   type PermFilter,
@@ -29,6 +31,12 @@ export interface StaticAbility {
   keywords: string[];
   cantAttack?: boolean;
   cantBlock?: boolean;
+  /** While it holds, the permanent is this creature (Gideon Blackblade, Kaito). */
+  becomes?: CreatureForm;
+  /** "~ isn't a creature" (the gods of Theros). */
+  notCreature?: boolean;
+  /** "Prevent all damage that would be dealt to ~". */
+  noDamage?: boolean;
 }
 
 const scaled = (amount: ScriptAmount, times: number): ScriptAmount =>
@@ -87,14 +95,19 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
   if (/["“”:•]/.test(text) || /\. /.test(text) || /until |this turn|\btarget\b/i.test(text)) return null;
   let condition: ScriptCondition | undefined;
   let m: RegExpMatchArray | null;
+  const both = (a: ScriptCondition | undefined, b: ScriptCondition | undefined) => (a && b ? { is: 'ALL' as const, of: [a, b] } : (a ?? b));
 
+  if ((m = text.match(/^during your turn, (as long as .+)$/i))) {
+    const inner = readStaticLine(m[1].replace(/ on (?:him|her)(?=,)/i, ' on it'));
+    return inner && inner.map((one) => ({ ...one, condition: both({ is: 'YOUR_TURN' }, one.condition) }));
+  }
   if ((m = text.match(/^during your turn, (.+)$/i))) {
     condition = { is: 'YOUR_TURN' };
     text = m[1];
   } else if ((m = text.match(/^as long as (.+)$/i))) {
     // The condition itself may have commas: try each one.
     for (const at of m[1].matchAll(/, /g)) {
-      const found = readCondition(m[1].slice(0, at.index).replace(/^it's /i, '~ is ')) ?? undefined;
+      const found = readCondition(m[1].slice(0, at.index).replace(/^it's (?!(?:not )?your turn)/i, '~ is ')) ?? undefined;
       if (!found) continue;
       condition = found;
       text = m[1].slice((at.index ?? 0) + 2);
@@ -102,10 +115,22 @@ export function readStaticLine(raw: string): StaticAbility[] | null {
     }
     if (!condition) return null;
   } else if ((m = text.match(/^(.+?) (as long as|if(?! able)|unless) (.+)$/i))) {
-    const found = readCondition(m[3].replace(/^it's /i, '~ is ').replace(/^it has /i, '~ has '));
+    const found = readCondition(m[3].replace(/^it's (?!(?:not )?your turn)/i, '~ is ').replace(/^it has /i, '~ has '));
     if (!found) return null;
     condition = /unless/i.test(m[2]) ? { is: 'NOT', of: found } : found;
     text = m[1];
+  }
+
+  const whole = (): Omit<StaticAbility, 'filter' | 'condition'> => ({ power: 0, toughness: 0, keywords: [] });
+  if ((m = text.match(/^(?:~ is|it's|he's|she's) ((?:an? ).*creature.*)$/i))) {
+    const becomes = readCreatureForm(m[1]);
+    if (!becomes || becomes.power === undefined || becomes.toughness === undefined) return null;
+    return [{ ...whole(), keywords: becomes.keywords, becomes, ...(condition ? { condition } : {}) }];
+  }
+  if (/^(?:~|it|he|she) isn't a creature$/i.test(text)) return [{ ...whole(), notCreature: true, ...(condition ? { condition } : {}) }];
+  if ((m = text.match(/^prevent all damage that would be dealt to ~( during your turn)?$/i))) {
+    const when = both(condition, m[1] ? { is: 'YOUR_TURN' } : undefined);
+    return [{ ...whole(), noDamage: true, ...(when ? { condition: when } : {}) }];
   }
 
   const own = /^(?:~|it)(?='s| )/i.test(text);
