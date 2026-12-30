@@ -22,7 +22,7 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
-**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Ordem: Tarefa 1, 2B, 0, 4 e 2.
+**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. A Tarefa 0 está pronta. Ordem do que falta: 0B, 1, 2B, 2 e 4.
 
 ## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.
@@ -33,9 +33,13 @@ Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo le
 - 10 cartas antigas do site saíram dos sorteios (ex.: Goldspan Dragon, Bonecrusher Giant, Chain Lightning). Sem a última, dois guardiões vermelhos da Torre no Pauper ficavam com o mesmo deck: agora levam uma segunda cor.
 - Teste: `src/engine/__tests__/cardIntake.test.ts`.
 
-**Conferir no PC** (depende de saber quais cartas saem em cada edição):
-- Se cada edição ainda enche o booster. Se faltar carta, dizer quais edições antes de afrouxar a regra.
-- Rodar `npx tsx scripts/sync-album-totals.ts`: `albumTotals.json` ainda conta pela regra antiga, então o total do álbum está maior do que o que dá para obter.
+**Conferido no PC (30/12/2026)**: `npm test` 38 de 38, build sem erro, e o código já está em `feat/engine-abilities`. `albumTotals.json` refeito: as cartas que dá para obter caíram de 59.380 para 44.284, somando as 243 edições (75%).
+
+## Tarefa 0B: edição pequena que não enche o booster
+Sem contar o formato, duas edições ficaram com menos cartas completas do que cabe num booster: The Big Score (13 de 14) e March of the Machine: The Aftermath (11 de 15). Em `rollEditionPack` (`src/engine/career/careerRemoteBooster.ts`) isso dá "não tem cartas suficientes": nada é cobrado, mas um booster já ganho dessas edições não abre.
+- Quando a edição inteira (`legalIn` nulo) não tiver cartas para todos os espaços, repetir as cartas completas que ela tem, como `completePack` já faz no booster avulso. Só falhar se não houver nenhuma.
+- Com formato, manter como está: primeiro tenta o formato e depois a edição inteira.
+- Teste: edição com menos cartas completas que espaços abre cheia e só com cartas completas.
 
 ## Tarefa 1: corrigir Station (achado num duelo real)
 O K't'inga-Class Battle Cruiser (`4+ | Flying`) tinha 4 cargas e foi bloqueado por fichas sem voar nem alcance. Dois defeitos confirmados:
@@ -57,7 +61,7 @@ Pronto quando houver testes com cartas reais para: voar só a partir do nível, 
 ## Tarefa 2: ajustes pequenos do mesmo duelo
 - O registro usa "Trigger CAST" também para entrar em campo e atacar. Mostrar o tipo certo.
 - Texto em português do K't'inga: "uma ou Klingons alvo e/ou Guerreiros que você controla ganham voar" deveria ser "um ou dois Klingons e/ou Guerreiros alvo que você controla ganham voar". Corrigir a frase geral ("one or two target ..."), não só a carta.
-- Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: perguntar ao dono antes de mudar.
+- Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: **não mudar** sem resposta do dono.
 
 ## Tarefa 2B: falhas do segundo duelo (contra Kangee, 30/12/2026)
 Conferido no código do commit 150ed9e: nenhuma destas está resolvida. Fazer logo depois da Tarefa 1, na ordem abaixo.
