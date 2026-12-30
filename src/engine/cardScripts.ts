@@ -98,7 +98,7 @@ export type TriggerEvent =
   | { on: 'SCRIES'; kind?: 'SCRY' | 'SURVEIL' }
   | { on: 'LEVELED'; level: number }
   /** "Whenever the Ring tempts you". */
-  | { on: 'TEMPTED' }
+  | { on: 'TEMPTED'; /** Only when there was a creature to choose. */ chosen?: boolean }
   /** A door of this Room, or every door of any Room of yours (`fully`). */
   | { on: 'UNLOCKED'; door?: number; fully?: boolean };
 
@@ -303,6 +303,7 @@ export function parseEvent(raw: string): ReadEvent | null {
   if (/^an opponent is dealt noncombat damage$/i.test(text)) return { events: [{ on: 'BURNS', by: 'ANY' }], player: 'EVENT' };
   if (/^damage that would be dealt to you is prevented$/i.test(text)) return { events: [{ on: 'PREVENTED' }] };
   if (/^the ring tempts you$/i.test(text)) return { events: [{ on: 'TEMPTED' }] };
+  if (/^you choose a creature as your ring-bearer$/i.test(text)) return { events: [{ on: 'TEMPTED', chosen: true }] };
   if ((m = text.match(/^~ becomes level (\d)$/i))) return { events: [{ on: 'LEVELED', level: Number(m[1]) }] };
   if ((m = text.match(/^you (scry|surveil|scry or surveil)$/i))) {
     return { events: [{ on: 'SCRIES', ...(/ or /i.test(m[1]) ? {} : { kind: m[1].toUpperCase() as 'SCRY' | 'SURVEIL' }) }] };
@@ -871,6 +872,8 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   const lines = printed.map((l) => nameSourceAsTilde(card, stripReminder(l)));
   lines.forEach((l, i) => {
     lines[i] = l = hitsPast(l);
+    // The commas inside would make several keywords of it.
+    lines[i] = l = l.replace(/^firebending x, where x is (.+?)\.?$/i, 'Whenever ~ attacks, add an amount of {R} equal to $1.');
     // Giving Riot is an ability of its own on this table.
     const riot = l.match(/^(.+? creature)s you control have riot\.$/i);
     if (riot) lines[i] = `Whenever a ${riot[1].toLowerCase()} you control enters, you may put a +1/+1 counter on it. If you don't, it gains haste.`;
@@ -1118,7 +1121,7 @@ setOwnTextReader((text) => text.split('\n').every(readsTokenLine));
 function readsTokenLine(text: string): boolean {
   const line = text.replace(/\bthis (?:token|creature)\b/gi, '~').trim();
   if (isKeywordLine(line) || parseTriggerLine(line, 'token') || readStaticLine(line)) return true;
-  if (/^\{T\}: Add (?:\{[WUBRGC]\}|one mana of any color)\.?$/i.test(line)) return true;
+  if (/^\{T\}: Add (?:\{[WUBRGC]\}|one mana of any color)\.?$/i.test(line) || /^~ can block only creatures with flying\.?$/i.test(line)) return true;
   const paid = line.match(/^([^:]+): (.+)$/);
   const limits = paid && splitLimits(paid[2]);
   return Boolean(paid && limits && parseAbilityCost(paid[1]) && parseAbilityScript(limits.text, { hasX: /\{X\}/i.test(paid[1]) }));

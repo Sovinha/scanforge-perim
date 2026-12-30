@@ -76,6 +76,11 @@ Medida: das 33.443 cartas válidas do Magic, as que funcionam por inteiro subira
 Cada porta é uma versão da carta (`~r1` esquerda, `~r2` direita, `~r3` as duas, `~r0` nenhuma; ver `roomId` em `cardFaces.ts`): só o texto atrás de porta aberta existe no campo. A mão oferece as duas portas, `arenaUnlockRoom` cobra a outra (terrenos pagam sozinhos) e o evento `UNLOCKED` dispara "quando destrancar esta porta" e "destrancar totalmente uma Sala" (Fantasmagórico). O computador abre portas antes de atacar. 20 das 30 Salas completas; teste em `rooms.test.ts`.
 Faltam: Cramped Vents, Smoky Lounge, Crude Abattoir, Walk-In Closet, Charred Foyer, Dazzling Theater, Secret Arcade, Solitary Study, Polluted Cistern e Dollmaker's Shop (cada uma por um efeito próprio, listado em Pendentes).
 
+## Cartas pendentes dos decks (30/12/2026)
+De 194 para 161 (89 cartas no total). Peças novas em `abilityScript.ts`/`scriptRunner.ts`: marcador de finalidade (`DIES_TO_EXILE` com `always`), `BLIGHT`, mana em combinação de duas cores (`pair`), exilar e conjurar só se for do tipo (`IMPULSE.filter`), "atacou com N criaturas", cópia com nome próprio (`ownName`), fichas que só bloqueiam voadoras. Em `tableRules.ts`: `UNTAP_TOO` (Seedborn Muse) e `ENTERS_MORE` (Grumgully). Teste em `deckCards.test.ts`.
+Corrigido junto: "torna-se cópia dele" copiava a si mesma (Renegade Doppelganger); Dimir Doppelganger voltou a pendente por isso.
+As 161 que restam são quase todas de efeito único. Grupos com mais de uma: cada oponente pode (Fandaniel, Braids, Kwain, os dois Tempt), mana vermelha que não some (Electro, Ashling, Ozai, The Last Agni Kai), dano em excesso (Rith, The Last Agni Kai), Encantar oponente (Archnemesis, Tenuous Truce), ganhar habilidades de outra carta (Drana, Steward, Quicksilver, Snoop).
+
 ## O que falta
 - A lista completa, com o trecho que falta em cada carta, está em `CARTAS-FALTANDO.md`.
 - Mais jogadas ainda com lacuna: Emrakul (Promised End), Superior Spider-Man, Devourer of Destiny (mão inicial), Animate Dead, Moraug, Tamiyo (Field Researcher), Conduit of Worlds, iniciativa, Mox Diamond, Cabal Therapy, Unir (Splice), Vínculo de alma (Soulbond), Velocidade.

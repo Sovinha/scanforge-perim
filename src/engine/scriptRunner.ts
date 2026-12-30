@@ -194,6 +194,8 @@ export interface ScriptRun {
   convokers?: string[];
   /** How many cards each exile zone had before this effect exiled some. */
   exiledFrom?: Partial<Record<SeatId, number>>;
+  /** Cards this effect exiled to be played for a while. */
+  impulsed?: string[];
   /** Where this effect just put a card, and how many each player had there before. */
   movedTo?: { zone: 'hand' | 'exile' | 'graveyard' | 'deck'; had: Partial<Record<SeatId, number>> };
 }
@@ -201,6 +203,7 @@ export interface ScriptRun {
 /** Parts of an effect that only exist while it runs. */
 export type RunOp =
   | ScriptOp
+  | { op: 'BLIGHT_ONE'; seatId: SeatId; amount: number }
   | { op: 'KEEP'; seatId: SeatId; pool: PermFilter; keep: Array<{ filter: PermFilter; amount: number }>; kept: string[] }
   | { op: 'GIVE_UP'; seatId: SeatId; filter: PermFilter; left: number; to?: 'HAND'; upTo?: boolean }
   | { op: 'PICK'; slot: number; target: ScriptTarget; ops: ScriptOp[] }
@@ -601,10 +604,14 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
             ? enemies.flatMap((sid) => state.seats[sid].graveyard)
             : value.that
               ? state.seats[of].graveyard
+              : value.whose
+                ? playersOf(state, run, value.whose).flatMap((sid) => state.seats[sid].graveyard)
               : seat.graveyard;
-        const counted = itself && !value.theirs && (!value.that || of === run.seatId) && (!filter || matchesCardFilter(run.cardId, filter)) ? 1 : 0;
+        const counted = itself && !value.theirs && !value.whose && (!value.that || of === run.seatId) && (!filter || matchesCardFilter(run.cardId, filter)) ? 1 : 0;
         return yards.filter((id) => !filter || matchesCardFilter(id, filter)).length - counted;
       }
+      case 'ATTACKED_WITH':
+        return flags.attackersBySeat?.[run.seatId] ?? 0;
       case 'DOORS':
         return openNames(state, run.seatId).length;
       case 'DOOR_NAMES':
@@ -821,8 +828,10 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return flip(source?.usedAbilities?.monstrous === 'ONCE', cond.not);
     case 'BLESSED':
       return flip(isBlessed(state, run.seatId), cond.not);
+    case 'EVENT_CARD':
+      return Boolean(run.event?.cardId && matchesCardFilter(run.event.cardId, cond.filter));
     case 'EXILED_CARD':
-      return state.seatOrder.some((sid) => state.seats[sid].exile.slice(run.exiledFrom?.[sid] ?? Infinity).some((id) => matchesCardFilter(id, cond.filter)));
+      return Boolean(run.impulsed?.some((id) => matchesCardFilter(id, cond.filter))) || state.seatOrder.some((sid) => state.seats[sid].exile.slice(run.exiledFrom?.[sid] ?? Infinity).some((id) => matchesCardFilter(id, cond.filter)));
     case 'MOVED_CARD': {
       const { hand } = state.seats[run.seatId];
       return run.done > 0 && hand.length > 0 && matchesCardFilter(extractCardId(hand[hand.length - 1]), cond.filter);
@@ -2508,7 +2517,8 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         for (const sid of players(op.from)) next = impulseExile(next, seatId, sid, amount(op.amount), card.name, true, op.until === 'NEXT_TURN');
         return { state: next };
       }
-      return { state: impulseExile(next, seatId, seatId, amount(op.amount), card.name, false, op.until === 'NEXT_TURN') };
+      run = { ...run, impulsed: next.seats[seatId].deck.slice(0, Math.max(0, amount(op.amount))).map((id) => extractCardId(id)) };
+      return { state: impulseExile(next, seatId, seatId, amount(op.amount), card.name, false, op.until === 'NEXT_TURN', op.filter), run };
     case 'LOOK': {
       const seat = next.seats[seatId];
       const looked = seat.deck.slice(0, Math.max(0, amount(op.amount)));
@@ -2707,6 +2717,19 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       const left = new Set(permIds(next));
       return done(found.filter(({ perm }) => !left.has(perm.instanceId)).length);
+    }
+    case 'BLIGHT':
+      return { state: next, run: { ...run, done: 0 }, more: players(op.who).map((sid): RunOp => ({ op: 'BLIGHT_ONE', seatId: sid, amount: amount(op.amount) })) };
+    case 'BLIGHT_ONE': {
+      const pool = ownCreatures(next, op.seatId).sort((a, b) => permanentValue(next, a) - permanentValue(next, b));
+      if (pool.length === 0 || op.amount <= 0) return { state: next };
+      if (run.answer === undefined && pool.length > 1 && canAsk(next, op.seatId)) {
+        return { state: next, ask: { seatId: op.seatId, title: `Escolha sua criatura que recebe ${op.amount} marcador(es) -1/-1`, options: pool.map((p) => ({ label: optionName(next, p), cardId: extractCardId(p.cardId) })) } };
+      }
+      const hit = pool[run.answer ?? 0] ?? pool[0];
+      next = addCounterToPermanent(next, op.seatId, hit.instanceId, { minusOne: op.amount });
+      say(`${nameOf(hit)} recebeu ${op.amount} marcador(es) -1/-1.`);
+      return { state: next, run: { ...run, done: run.done + 1 } };
     }
     case 'EDICT': {
       const n = amount(op.amount);
@@ -3137,7 +3160,16 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         say('gerou mana.');
         return { state: next };
       }
-      if (op.mana) for (const [, c] of op.mana.matchAll(/\{([WUBRGC])\}/g)) pool[c as ManaColor] += n;
+      if (op.pair) {
+        const [a, b] = op.pair;
+        if (run.answer === undefined && canAsk(next, seatId)) {
+          return { state: next, ask: { title: 'Como dividir a mana?', options: Array.from({ length: n + 1 }, (_, i) => ({ label: `{${a}} × ${n - i} · {${b}} × ${i}` })) } };
+        }
+        const wants = (c: Color) => next.seats[seatId].hand.map((id) => cardOf(id)?.manaCost ?? '').join('').split(`{${c}}`).length;
+        const second = run.answer ?? (wants(b) > wants(a) ? n : wants(b) === wants(a) ? Math.floor(n / 2) : 0);
+        pool[a] += n - second;
+        pool[b] += second;
+      } else if (op.mana) for (const [, c] of op.mana.matchAll(/\{([WUBRGC])\}/g)) pool[c as ManaColor] += n;
       else {
         const colors: Color[] = ['W', 'U', 'B', 'R', 'G'];
         if (run.answer === undefined && canAsk(next, seatId)) {
@@ -3207,7 +3239,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       return { state: next };
     case 'DIES_TO_EXILE':
-      for (const { sid, perm } of perms(op.on)) edit(sid, perm.instanceId, (p) => ({ ...p, exileIfDiesOn: abilityTurnKey(next) }));
+      for (const { sid, perm } of perms(op.on)) edit(sid, perm.instanceId, (p) => ({ ...p, exileIfDiesOn: op.always ? 'ALWAYS' : abilityTurnKey(next) }));
       return { state: next };
     case 'PEEK': {
       const [owner] = players(op.who);
@@ -3347,6 +3379,10 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       const to = fits && (run.answer ?? 0) === 0 ? op.yes : op.no;
       if (to === 'TOP') return { state: next, run: shown };
+      if (!fits && op.noMay && canAsk(next, owner)) {
+        if (run.answer === undefined) return { state: next, ask: { seatId: owner, title: `${cardNames([id])}: pôr no fundo do grimório?`, options: [{ label: 'Pôr no fundo', cardId: id }, { label: 'Deixar no topo' }] } };
+        if (run.answer === 1) return { state: next, run: shown };
+      }
       next = editSeat(next, owner, { deck: seat.deck.slice(1) });
       const now = next.seats[owner];
       if (to === 'HAND') next = editSeat(next, owner, { hand: [...now.hand, id] });
@@ -3530,6 +3566,7 @@ function becomeCopy(perm: ArenaPermanent, modelId: string, as: CopyChanges, mode
     permanentKeywords: as.keywords ? [...(perm.permanentKeywords ?? []), ...as.keywords] : perm.permanentKeywords,
     copying: {
       printed: leavingCardId(perm),
+      ...(as.ownName ? { ownName: true } : {}),
       ...(as.types || model?.copying?.types ? { types: [...(model?.copying?.types ?? []), ...(as.types ?? [])] } : {}),
       ...(as.until ? { until: as.until, before } : {}),
     },
@@ -3761,7 +3798,7 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
     case 'UNLOCKED':
       return spec.fully ? event.seatId === me && event.amount === 3 : event.perm?.perm.instanceId === holder.instanceId && event.amount === spec.door;
     case 'TEMPTED':
-      return event.seatId === me;
+      return event.seatId === me && (!spec.chosen || Boolean(state.seats[me].ring?.bearerId && findPerm(state, state.seats[me].ring?.bearerId)));
     case 'LEVELED':
       return event.cardId === holder.instanceId && event.amount === spec.level;
     default: {

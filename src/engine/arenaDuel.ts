@@ -63,7 +63,7 @@ import {
 } from './scriptRunner';
 import { refreshStatics, STATIC_KEY } from './statics';
 import { combatIsSure, incoming, type LiveShield } from './prevention';
-import { deathKeeper, entersAs, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, tableMana, yardLands } from './tableRules';
+import { deathKeeper, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, tableMana, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -87,7 +87,7 @@ import {
 import { isCardBannedInFormat } from './banlist';
 import { isCardComplete } from './cardIntake';
 import { getCardRulesText } from './cardRules';
-import { HAS } from './grants';
+import { HAS, grantedTexts } from './grants';
 import { reachedText } from './stationText';
 import {
   buildLegalNpcDeckForFormat,
@@ -1004,7 +1004,7 @@ export interface ArenaPermanent {
   isCreatureUntilEndOfTurn?: boolean;
   /** No damage from it or to it (Dovin). */
   preventDamageUntilTurn?: number;
-  /** "If it would die this turn, exile it instead": that turn. */
+  /** "If it would die this turn, exile it instead": that turn; ALWAYS with a finality counter. */
   exileIfDiesOn?: string;
   /** Turn it last attacked in. */
   attackedOn?: string;
@@ -1059,7 +1059,7 @@ export interface ArenaPermanent {
   /** Card it exiled from a hand and still knows about (Imprint). */
   imprinted?: { cardId: string; owner: SeatId };
   /** Set while it is a copy: the card it really is, and what to go back to when the copy ends. */
-  copying?: { printed: string; keeps?: string; types?: string[]; until?: 'TURN'; before?: Pick<ArenaPermanent, 'cardId' | 'copying' | 'notLegendary' | 'permanentKeywords'> };
+  copying?: { printed: string; ownName?: boolean; keeps?: string; types?: string[]; until?: 'TURN'; before?: Pick<ArenaPermanent, 'cardId' | 'copying' | 'notLegendary' | 'permanentKeywords'> };
   /** How many it sacrificed as it entered (Devour). */
   devoured?: number;
   /** Copy effects such as Spark Double ("and it isn't legendary"). */
@@ -1386,6 +1386,8 @@ export interface ArenaDuelState {
     did?: string[];
     /** Players dealt damage this turn, and "source|creature" for each creature that was. */
     damagedBySeat?: Partial<Record<SeatId, boolean>>;
+    /** How many creatures each player attacked with. */
+    attackersBySeat?: Partial<Record<SeatId, number>>;
     hurt?: string[];
     /** Every spell each seat cast this turn. */
     castBySeat?: Partial<Record<SeatId, string[]>>;
@@ -1830,13 +1832,15 @@ export function impulseExile(
   sourceName: string,
   castOnly = false,
   /** Playable until the end of this seat's next turn instead. */
-  longer = false
+  longer = false,
+  /** Only cards like these can be played. */
+  fits?: CardFilter
 ): ArenaDuelState {
   const from = state.seats[fromSeatId];
   const top = from.deck.slice(0, count);
   if (top.length === 0) return state;
   const playable = top.filter(
-    (id) => !castOnly || CARDS_BY_ID.get(extractCardId(id))?.type !== 'LAND'
+    (id) => (!castOnly || CARDS_BY_ID.get(extractCardId(id))?.type !== 'LAND') && (!fits || matchesCardFilter(id, fits))
   );
   const lost = top.filter((id) => !playable.includes(id)).map((id) => extractCardId(id));
   let seq = state.nextInstanceSeq;
@@ -2570,10 +2574,11 @@ export function enforceLegendRuleSba(
   for (const perm of seat.battlefield) {
     if (perm.notLegendary) continue;
     const cid = extractCardId(perm.cardId);
-    if (!isLegendaryCardId(cid)) continue;
-    const list = byName.get(cid) ?? [];
+    if (!isLegendaryCardId(cid) && !perm.copying?.types?.includes('legendary')) continue;
+    const name = perm.copying?.ownName ? printedCardId(perm.copying.printed) : cid;
+    const list = byName.get(name) ?? [];
     list.push(perm);
-    byName.set(cid, list);
+    byName.set(name, list);
   }
 
   const toGraveyard: ArenaPermanent[] = [];
@@ -3628,10 +3633,7 @@ export function arenaCanBlock(
     if (walks) return false;
   }
   if (
-    !blocker.isToken &&
-    /can block only creatures with flying/i.test(
-      getFullOracleText(CARDS_BY_ID.get(extractCardId(blocker.cardId)) ?? EMPTY_CARD)
-    ) &&
+    [getFullOracleText(CARDS_BY_ID.get(extractCardId(blocker.cardId)) ?? EMPTY_CARD), ...grantedTexts(blocker)].some((text) => /can block only creatures with flying/i.test(text)) &&
     !arenaHasKeyword(attacker, 'flying')
   ) {
     return false;
@@ -4433,7 +4435,7 @@ export function killArenaCreature(
     };
   }
 
-  if (!exileInstead && perm.exileIfDiesOn === abilityTurnKey(state)) exileInstead = true;
+  if (!exileInstead && (perm.exileIfDiesOn === 'ALWAYS' || perm.exileIfDiesOn === abilityTurnKey(state))) exileInstead = true;
   if (!exileInstead && !perm.isToken && card && SELF_EXILE.test(getFullOracleText(card))) exileInstead = true;
 
   // Under Túmulo Selado the card never reaches the graveyard, so nothing "dies".
@@ -7408,7 +7410,7 @@ function addManaBonus(before: ArenaDuelState, after: ArenaDuelState, seatId: Sea
       const card = getArenaPermanentCardDef(holder);
       for (const bonus of card ? getCardScripts(card).manaBonus : []) {
         const hit = bonus.source === 'ENCHANTED' ? holder.attachedToPermId === permId : sid === seatId && matchesPermFilter(before, seatId, tapped, bonus.source, holder.instanceId);
-        if (!hit || (bonus.made && !made.includes(bonus.made))) continue;
+        if (!hit || (bonus.made && !made.includes(bonus.made)) || (bonus.condition && !holds(before, looseRun(sid, card!.id, holder.instanceId), bonus.condition))) continue;
         extra.push(...(bonus.adds === 'SAME' ? [made[0]] : bonus.adds === 'ANY' ? [made.find((c) => c !== 'C') ?? pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], before.seats[seatId])] : bonus.adds));
       }
     }
@@ -8327,6 +8329,11 @@ function noteEntries(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelSt
       if (enteredOn || known.has(instanceId) || instanceId === waiting) continue;
       next = setPermanent(next, sid, instanceId, (p) => ({ ...p, enteredOn: abilityTurnKey(after) }));
       const arrived = next.seats[sid].battlefield.find((p) => p.instanceId === instanceId)!;
+      const more = entersWithMore(next, arrived);
+      if (more > 0) {
+        next = addCounterToPermanent(next, sid, instanceId, { plusOne: more });
+        next = { ...next, log: [...next.log, `✨ ${arrived.tokenName ?? getArenaPermanentCardDef(arrived)?.name ?? 'Criatura'} entrou com ${more} marcador(es) +1/+1 a mais.`] };
+      }
       const how = entersAs(next, arrived);
       if (how && arrived.tapped !== (how === 'TAPPED')) {
         next = setPermanent(next, sid, instanceId, (p) => ({ ...p, tapped: how === 'TAPPED' }));
@@ -10289,6 +10296,8 @@ export function arenaDeclareAttackers(
 
   next = { ...next, turnFlags: { ...next.turnFlags, attackedBySeat: { ...next.turnFlags.attackedBySeat, [state.activeSeatId]: true } } };
   next = noteEvent(next, { on: 'YOU_ATTACK', seatId: state.activeSeatId, otherSeatId: defenderSeatId, amount: valid.length });
+  const sent = next.turnFlags.attackersBySeat ?? {};
+  next = { ...next, turnFlags: { ...next.turnFlags, attackersBySeat: { ...sent, [state.activeSeatId]: (sent[state.activeSeatId] ?? 0) + valid.length } } };
   for (const aid of valid) {
     const perm = next.seats[state.activeSeatId].battlefield.find((p) => p.instanceId === aid);
     if (perm) {
@@ -11654,6 +11663,14 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
       popupText: `T${nextTurn}`,
     }
   );
+  for (const sid of turnedState.seatOrder) {
+    for (const p of turnedState.seats[sid].battlefield) {
+      if (!p.tapped || !untapsNow(turnedState, sid, p)) continue;
+      const stun = p.counters.stun ?? 0;
+      turnedState = setPermanent(turnedState, sid, p.instanceId, (x) => (stun > 0 ? { ...x, counters: normalizeCounters({ ...x.counters, stun: stun - 1 }) } : { ...x, tapped: false }));
+      turnedState = { ...turnedState, log: [...turnedState.log, `🔄 ${p.tokenName ?? getArenaPermanentCardDef(p)?.name ?? 'Permanente'} ${stun > 0 ? 'perdeu um marcador de atordoamento' : 'desvirou no turno de outro jogador'}.`] };
+    }
+  }
   // What the cleanup discarded still belongs to the turn that ended; the counters open again now.
   if (turnedState.towerModifiers) {
     turnedState = settleTower(state, turnedState);

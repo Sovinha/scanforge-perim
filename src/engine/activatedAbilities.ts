@@ -469,7 +469,8 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
 
       const looksLikeCost = /^(?:\{|sacrifice |pay |discard |tap |remove |exile |put |return )/i.test(plainCost);
       const cost = parseAbilityCost(plainCost);
-      const legacy = classifyEffect(effectPart);
+      // "Activate only if you control three creatures": that number isn't what the ability does.
+      const legacy = classifyEffect(effectPart.replace(/\s*Activate (?:this ability )?only [^.]+\.?/gi, ''));
       const level = effect.match(/^Level (\d)$/)?.[1];
       const limits = splitLimits(effect);
       // "Activate only if this creature attacked this turn and only once each turn."

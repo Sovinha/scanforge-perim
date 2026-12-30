@@ -256,17 +256,19 @@ export interface ManaBonus {
   adds: ManaColor[] | 'SAME' | 'ANY';
   /** Only when this color was made. */
   made?: ManaColor;
+  condition?: ScriptCondition;
 }
 
 export function readManaBonus(raw: string): ManaBonus | null {
-  const text = raw.trim().replace(/\.$/, '');
+  const monarch = / while you're the monarch,/i.test(raw);
+  const text = raw.trim().replace(/\.$/, '').replace(/ while you're the monarch,/i, ',');
   const m = text.match(/^whenever (enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana|you tap an? (.+?) for (mana|\{[WUBRGC]\})), (?:its controller adds|add) (?:an additional )?((?:\{[WUBRGC]\})+|one mana of any color|one mana of any type that (?:land|permanent) produced)$/i);
   if (!m) return null;
   const source = m[2] ? parsePermFilter(m[2]) : 'ENCHANTED';
   if (!source) return null;
   const symbols = [...m[4].matchAll(/\{([WUBRGC])\}/gi)].map((s) => s[1].toUpperCase() as ManaColor);
   const made = m[3]?.match(/\{(.)\}/)?.[1].toUpperCase() as ManaColor | undefined;
-  return { source, adds: symbols.length > 0 ? symbols : /any color/i.test(m[4]) ? 'ANY' : 'SAME', ...(made ? { made } : {}) };
+  return { source, adds: symbols.length > 0 ? symbols : /any color/i.test(m[4]) ? 'ANY' : 'SAME', ...(made ? { made } : {}), ...(monarch ? { condition: { is: 'MONARCH' as const } } : {}) };
 }
 
 /** Colors named by "Protection From Red"-like keywords; everything means all of them. */

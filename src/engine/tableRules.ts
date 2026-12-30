@@ -40,6 +40,10 @@ export type TableRule =
   /** "Creatures lose all abilities." */
   | { rule: 'MUTE'; filter: PermFilter }
   | { rule: 'YARD_LANDS' }
+  /** "Each other Vampire you control enters with an additional +1/+1 counter on it". */
+  | { rule: 'ENTERS_MORE'; filter: PermFilter; amount: ScriptAmount; condition?: ScriptCondition }
+  /** "Untap ... during each other player's untap step": without a filter, only itself. */
+  | { rule: 'UNTAP_TOO'; filter?: PermFilter }
   | { rule: 'AGAIN'; filter?: PermFilter; attached?: boolean; cause?: AgainCause; entering?: PermFilter };
 
 const WUBRG: ManaColor[] = ['W', 'U', 'B', 'R', 'G'];
@@ -121,6 +125,18 @@ export function readTableRule(raw: string): TableRule[] | null {
   }
   const shields = readPrintedShields(text);
   if (shields) return shields.map((shield) => ({ rule: 'SHIELD' as const, shield }));
+  if ((m = text.match(/^(?:as long as (.+?), )?(each .+? you control) enters with an additional \+1\/\+1 counter on it(?: for each (.+?) you already control)?$/i))) {
+    const filter = permFilter(m[2]);
+    const condition = m[1] ? readCondition(m[1]) : undefined;
+    // The one entering is already on the table when this is counted.
+    const amount = m[3] ? readAmount(`the number of other ${m[3]}s you control`) : 1;
+    return filter && condition !== null && amount !== null ? [{ rule: 'ENTERS_MORE', filter, amount, ...(condition ? { condition } : {}) }] : null;
+  }
+  if ((m = text.match(/^untap (~|(?:all|each) .+? you control) during each other player's untap step$/i))) {
+    if (m[1] === '~') return [{ rule: 'UNTAP_TOO' }];
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'UNTAP_TOO', filter }];
+  }
   if (/^players can't gain life$/i.test(text)) return [{ rule: 'NO_LIFE_GAIN' }];
   if ((m = text.match(/^if you would gain life, you gain (twice that much life|that much life plus (\d+)) instead$/i))) return [{ rule: 'LIFE_GAIN', times: m[2] ? 1 : 2, plus: Number(m[2] ?? 0) }];
   if (/^if an opponent would lose life during your turn, they lose twice that much life instead$/i.test(text)) return [{ rule: 'LIFE_LOSS', times: 2 }];
@@ -295,6 +311,19 @@ export function entersAs(state: ArenaDuelState, entering: ArenaPermanent): 'TAPP
   const found = live(state, 'ENTERS').filter(({ seatId, perm, rule }) => perm.instanceId !== entering.instanceId && matchesPermFilter(state, seatId, entering, { ...rule.filter, tapped: undefined }, perm.instanceId));
   return found.length === 0 ? undefined : found.some(({ rule }) => rule.tapped) ? 'TAPPED' : 'UNTAPPED';
 }
+
+/** +1/+1 counters a permanent enters with because of others. */
+export const entersWithMore = (state: ArenaDuelState, entering: ArenaPermanent): number =>
+  live(state, 'ENTERS_MORE').reduce((sum, { seatId, perm, rule }) => {
+    if (perm.instanceId === entering.instanceId || !matchesPermFilter(state, seatId, entering, rule.filter, perm.instanceId)) return sum;
+    const run = looseRun(seatId, extractCardId(perm.cardId), perm.instanceId);
+    return rule.condition && !holds(state, run, rule.condition) ? sum : sum + Math.max(0, typeof rule.amount === 'number' ? rule.amount : amountOf(state, { ...run, permId: entering.instanceId }, rule.amount));
+  }, 0);
+
+/** Whether it untaps in the untap step of the player whose turn just began, who isn't its controller (Seedborn Muse). */
+export const untapsNow = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent): boolean =>
+  sid !== state.activeSeatId &&
+  live(state, 'UNTAP_TOO').some(({ seatId, perm: holder, rule }) => seatId === sid && (rule.filter ? matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId) : holder.instanceId === perm.instanceId));
 
 /** The permanent that exiles what would go to this player's graveyard. */
 export const yardKeeper = (state: ArenaDuelState, owner: SeatId, cardId: string): ArenaPermanent | undefined =>

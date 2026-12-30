@@ -123,7 +123,7 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
     case 'OPPONENT_HAND':
       return 'o número de cartas na mão do oponente';
     case 'GRAVEYARD':
-      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : value.theirs ? 'nos cemitérios dos oponentes' : value.that ? 'no cemitério daquele jogador' : 'no seu cemitério'}`;
+      return `o número de ${value.cards ? cardText(value.cards, true) : 'cartas'} ${value.all ? 'em todos os cemitérios' : value.theirs ? 'nos cemitérios dos oponentes' : value.that || value.whose ? 'no cemitério daquele jogador' : 'no seu cemitério'}`;
     case 'GRAVEYARD_TYPES':
       return `o número de tipos de carta ${value.all ? 'em todos os cemitérios' : 'no seu cemitério'}`;
     case 'SOURCE_POWER':
@@ -198,6 +198,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'a resistência daquele card';
     case 'MOVED_MV':
       return 'o valor de mana daquele card';
+    case 'ATTACKED_WITH':
+      return 'o número de criaturas com que você atacou neste turno';
     case 'DOORS':
       return 'o número de portas destrancadas entre as suas Salas';
     case 'DOOR_NAMES':
@@ -440,6 +442,8 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return `você não tiver ${cardText(cond.filter, true)} na mão`;
     case 'MOVED_CARD':
       return `ela for uma ${cardText(cond.filter)}`;
+    case 'EVENT_CARD':
+      return `a mágica for ${cardText(cond.filter)}`;
     case 'EXILED_CARD':
       return `uma ${cardText(cond.filter)} tiver sido exilada assim`;
     case 'THEIR_TURN':
@@ -677,6 +681,10 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       const kept = op.keep.map((k) => `${k.amount} ${noun(k.filter, k.amount !== 1).text}`).join(', ');
       return ['Ficar com poucos', `${who(op.who, script)} escolhe ${kept} e sacrifica o resto (${noun({ ...op.pool, controller: undefined }, true).text})`];
     }
+    case 'BLIGHT': {
+      const { n, tail } = amount(op.amount);
+      return ['Marcador -1/-1', `${who(op.who, script)} põe ${n} marcador${n === '1' ? '' : 'es'} -1/-1 em uma criatura própria${tail}`];
+    }
     case 'EDICT': {
       const { n, tail } = amount(op.amount);
       if (op.to === 'HAND') return ['Devolver à mão', `${who(op.who, script)} devolve para a mão ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];
@@ -772,12 +780,13 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'IMPULSE': {
       const { n, tail } = amount(op.amount);
       if (op.from) return ['Exilar e conjurar', `exila ${cards(n)} do topo do grimório daquele jogador; você pode conjurar neste turno${tail}`];
+      if (op.filter) return ['Exilar e conjurar', `exila ${cards(n)} do topo do seu grimório; se for ${cardText(op.filter)}, você pode conjurar ${op.until ? 'até o fim do seu próximo turno' : 'neste turno'}${tail}`];
       return ['Exilar e jogar', `exila ${cards(n)} do topo do seu grimório; você pode jogar ${op.until ? 'até o fim do seu próximo turno' : 'neste turno'}${tail}`];
     }
     case 'LOOK': {
       const { n, tail } = amount(op.amount);
       if (op.perType) return [`Revelar ${cards(n)}`, `revela ${cards(n)} do topo do grimório; você pode pôr na mão uma carta de cada tipo e o resto no fundo${tail}`];
-      const what = op.filter ? `até ${op.take ?? 1} ${cardText(op.filter)}` : String(op.take ?? 1);
+      const what = op.filter ? `${(op.take ?? 1) >= 99 ? 'quantas quiser:' : `até ${op.take ?? 1}`} ${cardText(op.filter)}` : String(op.take ?? 1);
       const to = (op.to ?? 'HAND') === 'HAND' ? 'na mão' : 'no campo';
       return [`Olhar ${cards(n)}`, `olha ${cards(n)} do topo do grimório, põe ${what} ${to} e o resto ${op.rest === 'GRAVEYARD' ? 'no cemitério' : 'no fundo'}${tail}${op.else ? `. Se não pegar nenhuma: ${lines(op.else, script)}` : ''}`];
     }
@@ -873,6 +882,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'MONARCH':
       return ['Virar monarca', `${who(op.who, script)} se torna o monarca`];
     case 'DIES_TO_EXILE':
+      if (op.always) return ['Marcador de finalidade', `se ${on(op.on)} fosse morrer, é exilada`];
       return ['Exilar se morrer', `se ${on(op.on)} fosse morrer neste turno, é exilada`];
     case 'REVEAL_TOP': {
       const to = (where: RevealTo) =>
@@ -926,6 +936,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'ADD_MANA': {
       const { n, tail } = amount(op.amount);
       if (op.perColor) return ['Gerar mana', op.perColor === 'EACH' ? 'gera uma mana de cada cor entre os seus permanentes' : 'gera mana de uma cor à escolha, igual à sua devoção a ela'];
+      if (op.pair) return ['Gerar mana', `gera ${n} mana em qualquer combinação de {${op.pair[0]}} e {${op.pair[1]}}${tail}`];
       return ['Gerar mana', op.mana ? `gera ${op.mana}${n === '1' ? '' : ` (${n} vezes)`}${tail}` : `gera ${n} mana de uma cor à escolha${tail}`];
     }
     case 'COUNTER_SPELL': {
