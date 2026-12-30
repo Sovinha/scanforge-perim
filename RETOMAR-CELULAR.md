@@ -15,6 +15,17 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Só regras e textos oficiais do Magic. Se o Scryfall estiver bloqueado, pedir ao dono para liberar `api.scryfall.com` e `data.scryfall.io` na rede do ambiente; não inventar texto de carta.
 - O arquivo "Oracle Cards" agora vem em `jsonl_download_uri` (.jsonl.gz, uma carta por linha). `card-gaps.ts` e `read-card.ts` pedem uma lista JSON; `rules-coverage.ts` lê uma carta por linha. Um formato serve aos três: `[` colado na primeira carta, vírgula no fim de cada linha, `]` colado na última e **sem linha vazia no fim**.
 
+## Prioridade do dono do projeto (30/12/2026)
+**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Ordem: Tarefa 1, 2B, 0, 4 e 2.
+
+## Tarefa 0: não entregar carta incompleta (só quando o dono pedir esta tarefa)
+O booster da carreira já troca cartas que o motor não joga por outras da mesma raridade, mas o critério é frouxo: `isCareerCardPlayable` (`src/engine/career/careerRemoteBooster.ts`) só recusa `UNSUPPORTED`. Vento Estilhaçador, Mycoloth e Tornado Elemental chegaram ao deck do jogador assim.
+- Para cartas baixadas, exigir também `getUnplayedText(card).length === 0` (`src/engine/unplayedText.ts`, o mesmo leitor do aviso na tela).
+- Procurar os outros caminhos por onde uma carta **nova** chega: deck inicial, mercado, leilão, trocas, prêmios, booster fora da carreira, e decks e comandantes dos adversários. Usar uma regra só para todos.
+- Não tirar nada da coleção nem dos decks que o jogador já tem.
+- Conferir se cada edição ainda enche o booster (`tooFew`, trocas da mesma raridade). Se faltar carta, dizer quais edições antes de afrouxar a regra.
+- A carta volta sozinha aos boosters quando o motor aprende o efeito: não criar lista fixa de nomes.
+
 ## Tarefa 1: corrigir Station (achado num duelo real)
 O K't'inga-Class Battle Cruiser (`4+ | Flying`) tinha 4 cargas e foi bloqueado por fichas sem voar nem alcance. Dois defeitos confirmados:
 
@@ -56,11 +67,15 @@ Conferido no código do commit 150ed9e: nenhuma destas está resolvida. Fazer lo
 
 Cada item precisa de teste com a carta real. Os itens 1 a 3 estão prontos quando o aviso "Ainda não funciona por completo" sumir **e** o efeito acontecer na partida.
 
-## Tarefa 3: aviso de combo infinito
+## Tarefa 3: aviso de combo infinito (ADIADA: não fazer agora)
 Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `comboWatch.ts`, `ComboAlert.tsx` e o teste `creatureWalkers.test.ts`. Juntar dá conflito em 6 arquivos: `scripts/fuzz-duels.ts` e, em `src/engine`, `abilityScript.ts`, `arenaDuel.ts`, `cardScripts.ts`, `scriptRunner.ts` e `staticText.ts`. A correção do ataque de planeswalkers já existe aqui por outro caminho: manter a daqui e trazer o combo. Usar os testes de lá para ver se falta mais alguma coisa.
 
-## Tarefa 4: seguir a lista
-Continuar `CARTAS-FALTANDO.md` de cima para baixo, uma mecânica por vez.
+## Tarefa 4: ensinar os efeitos que faltam
+`CARTAS-FALTANDO.md` só cobre decks de torneio e Commander. Os boosters trazem qualquer carta, então escolher pela regra que conserta mais cartas de uma vez. Contagem de 30/12 (cartas com a regra faltando / cartas em que só falta isso), aproximada:
+- Entwine 23/23, Backup 25/20, Encore 26/18, Myriad 19/16, Prototype 21/15, Squad 16/15, Assist 15/14, Awaken 14/14, Dredge 14/13, Reconfigure 21/12, Cumulative upkeep 17/12, Umbra armor 15/12, Cipher 12/12, Specialize 17/11, Sneak 27/10, Blitz 19/10, Emerge 14/10, Banding 13/10.
+- Várias cartas, mas com mais de uma coisa faltando: Kicker 43, Mutate 34, Saddle 32, Level up 25, Soulbond 24, Spree 21.
+
+Myriad não faz nada no 1 contra 1 pela regra oficial. Para as frases comuns: `rules-coverage.ts` e depois `rules-gaps.ts`. Quando o dono relatar uma carta, ela passa na frente.
 
 ## Ao terminar
 Atualizar este arquivo, o `RETOMAR.md` e `CARTAS-FALTANDO.md`, enviar e dizer ao dono:
