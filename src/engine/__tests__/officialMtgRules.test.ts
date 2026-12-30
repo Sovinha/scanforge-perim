@@ -2867,9 +2867,9 @@ function runOfficialMtgRulesTests() {
     counters: { plusOne: 0, minusOne: 0, shield: 0, loyalty: 6, charge: 0 },
   });
   assert.equal(
-    arenaCanAttack(lilianaPerm),
+    arenaCanAttack(lilianaPerm, cryptState),
     false,
-    'Liliana (Planeswalker) não pode atacar mesmo sem o estado completo'
+    'Liliana (Planeswalker) não pode atacar'
   );
 
   // 30C. Dreadhorde Invasion upkeep logs [HP] and Amass creates a dedicated Zombie Army

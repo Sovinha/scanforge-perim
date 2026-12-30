@@ -192,6 +192,8 @@ import {
 } from '@/engine/activatedAbilities';
 import { getVehicleCrewCost } from '@/engine/permanentTypes';
 import { isPlaneswalkerCard } from '@/engine/officialMtgRules';
+import type { InfiniteCombo } from '@/engine/comboWatch';
+import { ComboAlert } from './ComboAlert';
 import {
   hasFlashSpeed,
   isPureCounterspell,
@@ -736,6 +738,9 @@ export function DuelBoard() {
     setHoveredCard((prev) => (prev?.pinned ? prev : info));
   };
   const [playedDeckName, setPlayedDeckName] = useState('Deck');
+  /** The combo whose notice was already read; the result comes after it. */
+  const [readCombo, setReadCombo] = useState<InfiniteCombo | null>(null);
+  const comboNotice = arena?.infiniteCombo && arena.infiniteCombo !== readCombo ? arena.infiniteCombo : null;
   const [showTowerEffects, setShowTowerEffects] = useState(false);
   // Opens by itself when the anomaly drops.
   const anomalyId = arena?.towerModifiers?.slot3?.modifierId;
@@ -2640,11 +2645,11 @@ export function DuelBoard() {
               permanentId: perm.instanceId,
             }, pendingTarget!.permId, pendingTarget!.xValue)
           : pendingTarget!.kind === 'MUGIC'
-            ? card.type === 'CREATURE' && pendingTarget!.ability === 'PING'
+            ? isPermanentCurrentlyCreature(arena, perm) && pendingTarget!.ability === 'PING'
             : isLegalChoice);
       const isValidFriendlyTarget =
         isHumanSeat &&
-        card.type === 'CREATURE' &&
+        isPermanentCurrentlyCreature(arena, perm) &&
         pendingTarget?.kind === 'MUGIC' &&
         pendingTarget.ability === 'PUMP';
       const isValidFriendlySpellTarget =
@@ -2663,7 +2668,7 @@ export function DuelBoard() {
         ? selectedAttackers.filter((id) => planeswalkerAttacks[id] === perm.instanceId).length
         : 0;
       const isValidEquipTarget =
-        isHumanSeat && card.type === 'CREATURE' && Boolean(pendingEquip);
+        isHumanSeat && isPermanentCurrentlyCreature(arena, perm) && Boolean(pendingEquip);
 
       const handlePermClick = () => {
         if (isPreGamePending) return;
@@ -3191,7 +3196,7 @@ export function DuelBoard() {
       const card = getArenaPermanentCardDef(perm);
       if (!card) return `id:${perm.instanceId}`;
       const stats =
-        card.type === 'CREATURE' ? arenaGetEffectiveStats(arena, perm) : undefined;
+        card.type === 'CREATURE' || isPermanentCurrentlyCreature(arena, perm) ? arenaGetEffectiveStats(arena, perm) : undefined;
       const isCombatAttacker = arena.combat.attackers.includes(perm.instanceId);
       const isSelectedAttacker = selectedAttackers.includes(perm.instanceId);
       const isPairBlocker = playerBlockPairs.some(
@@ -5518,7 +5523,16 @@ export function DuelBoard() {
 
       {isLesson && arena?.winnerTeam && <LessonEnd won={arena.winnerTeam === 'A'} learned={learned} onAgain={startLesson} />}
 
-      {arena?.winnerTeam && showModal && (() => {
+      {arena && comboNotice && (
+        <ComboAlert
+          combo={comboNotice}
+          winnerName={arena.seats[comboNotice.seatId].name}
+          mine={arena.seats[comboNotice.seatId].teamId === arena.seats.PLAYER.teamId}
+          onClose={() => setReadCombo(comboNotice)}
+        />
+      )}
+
+      {arena?.winnerTeam && showModal && !comboNotice && (() => {
         const won = arena.winnerTeam === 'A';
         const series = seriesState && seriesState.format !== 'BO1' ? seriesState : null;
         const myWins = (series?.playerWins ?? 0) + (won ? 1 : 0);

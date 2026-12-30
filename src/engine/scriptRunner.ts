@@ -1406,19 +1406,18 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         const stats = arenaGetEffectiveStats(next, perm);
         const power = op.power === undefined ? undefined : amount(op.power);
         const toughness = op.toughness === undefined ? undefined : amount(op.toughness);
-        const again = perm.isCreatureUntilEndOfTurn;
+        const base = { power: power ?? def?.power, toughness: toughness ?? def?.toughness };
         edit(sid, perm.instanceId, (p) => ({
           ...p,
-          isCreatureUntilEndOfTurn: true,
-          isCreatureForever: op.forever || p.isCreatureForever,
+          ...(op.forever
+            ? { isCreatureForever: true, basePower: power, baseToughness: toughness, permanentKeywords: [...new Set([...(p.permanentKeywords ?? []), ...op.keywords])] }
+            : {
+                isCreatureUntilEndOfTurn: true,
+                // The newest size replaces the older one: using it twice never adds up (CR 613.4b).
+                ...(vehicle && power === undefined ? {} : { turnForm: { ...base, types: op.types ?? [], ...(op.noWalker ? { noWalker: true } : {}) } }),
+                tempKeywords: [...new Set([...(p.tempKeywords ?? []), ...op.keywords])],
+              }),
           isCrewedThisTurn: vehicle ? true : p.isCrewedThisTurn,
-          // Its base becomes the printed number; using it again doesn't add up.
-          ...(again || op.forever ? {} : {
-            tempPowerMod: p.tempPowerMod + (power === undefined ? 0 : power - (def?.power ?? 0)),
-            tempToughnessMod: p.tempToughnessMod + (toughness === undefined ? 0 : toughness - (def?.toughness ?? 0)),
-          }),
-          ...(op.forever ? { basePower: power, baseToughness: toughness, permanentKeywords: [...new Set([...(p.permanentKeywords ?? []), ...op.keywords])] } : {}),
-          tempKeywords: [...new Set([...(p.tempKeywords ?? []), ...op.keywords])],
         }));
         say(`${nameOf(perm)} é criatura ${power ?? stats.power}/${toughness ?? stats.toughness}${op.forever ? '' : ' até o fim do turno'}.`);
       }
@@ -2027,7 +2026,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       return { state: next };
     case 'PREVENT':
       if (op.on === 'YOU') next = editSeat(next, seatId, { preventDamageUntilTurn: next.turn });
-      else for (const { sid, perm } of perms(op.on)) edit(sid, perm.instanceId, (p) => ({ ...p, preventDamageUntilTurn: next.turn }));
+      else for (const { sid, perm } of perms(op.on)) edit(sid, perm.instanceId, (p) => ({ ...p, unharmedOn: abilityTurnKey(next) }));
       say('o dano neste turno será prevenido.');
       return { state: next };
     case 'ADD_MANA': {

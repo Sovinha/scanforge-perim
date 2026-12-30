@@ -58,6 +58,7 @@ import {
   type ScriptEventInfo,
 } from './scriptRunner';
 import { refreshStatics, STATIC_KEY } from './statics';
+import { watchForCombo, type ComboWatch, type InfiniteCombo } from './comboWatch';
 import { protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
 import { getAdventureHalf } from './adventure';
@@ -955,7 +956,12 @@ export interface ArenaPermanent {
   damageMarked?: number;
   /** Planeswalker turned into a creature until end of turn (e.g. Gideon, Ally of Zendikar 0). */
   isCreatureUntilEndOfTurn?: boolean;
+  /** Size and types of the creature it is until end of turn; the newest effect replaces the older one. */
+  turnForm?: CreatureNow;
+  /** All damage to and from it is prevented (Dovin). */
   preventDamageUntilTurn?: number;
+  /** Turn in which damage dealt to it is prevented; it still deals its own (Gideon). */
+  unharmedOn?: string;
   /** "Prevent the next N damage" and the turn it was given in. */
   damageShield?: { turn: string; left: number };
   /** "If it would die this turn, exile it instead": that turn. */
@@ -1337,6 +1343,9 @@ export interface ArenaDuelState {
   nextInstanceSeq: number;
   log: string[];
   winnerTeam: TeamId | null;
+  /** The duel ended because this combo never would (see comboWatch.ts). */
+  infiniteCombo?: InfiniteCombo;
+  comboWatch?: ComboWatch;
   bountyClaimed: boolean;
 }
 
@@ -1747,10 +1756,39 @@ export function getEnemySeatIds(state: ArenaDuelState, seatId: SeatId): SeatId[]
   });
 }
 
+export interface CreatureNow {
+  power?: number;
+  toughness?: number;
+  types: string[];
+  /** Not a planeswalker meanwhile: damage and an empty loyalty don't touch it (CR 306.8). */
+  noWalker?: boolean;
+}
+
+/** What an effect turned the permanent into, when there is one. */
+export function creatureFormOf(perm: ArenaPermanent): CreatureNow | undefined {
+  if (perm.isCreatureUntilEndOfTurn && perm.turnForm) return perm.turnForm;
+  return Object.values(perm.attachedGrants ?? {}).find((g) => g.becomes)?.becomes;
+}
+
+/** A planeswalker that didn't lose the type to an effect. */
+export function isPlaneswalkerNow(perm: ArenaPermanent): boolean {
+  return isPlaneswalkerCard(getArenaPermanentCardDef(perm)) && !creatureFormOf(perm)?.noWalker;
+}
+
+/** Rule 302.6 for what became a creature after it arrived: lands and artifacts wait for a turn too. */
+export function isSummoningSick(state: ArenaDuelState, perm: ArenaPermanent): boolean {
+  if (arenaHasKeyword(perm, 'haste')) return false;
+  return perm.summoningSickness || (perm.enteredOn === abilityTurnKey(state) && getArenaPermanentCardDef(perm)?.type !== 'CREATURE');
+}
+
 export function isPermanentCurrentlyCreature(
   state: ArenaDuelState,
   perm: ArenaPermanent
 ): boolean {
+  if (perm.isCreatureUntilEndOfTurn || perm.isCreatureForever) return true;
+  const grants = Object.values(perm.attachedGrants ?? {});
+  if (grants.some((g) => g.notCreature)) return false;
+  if (grants.some((g) => g.becomes)) return true;
   if (perm.isToken) {
     const netCounters =
       (perm.counters?.plusOne ?? 0) - (perm.counters?.minusOne ?? 0);
@@ -1759,7 +1797,6 @@ export function isPermanentCurrentlyCreature(
   const cid = extractCardId(perm.cardId);
   const card = CARDS_BY_ID.get(cid);
   if (!card) return false;
-  if (perm.isCreatureUntilEndOfTurn || perm.isCreatureForever) return true;
   if (state.rulesMode === 'OFFICIAL_MTG' && isPlaneswalkerCard(card)) {
     // Gideon Blackblade is a 4/4 Indestructible creature ONLY during its controller's turn!
     return cid === 'gideon-blackblade' && state.activeSeatId === perm.controller;
@@ -2752,8 +2789,9 @@ function computeArenaStats(
 ): { power: number; toughness: number } {
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
   const isCrewedVehicle = Boolean(card && getPermanentSubtype(card) === 'VEHICLE' && perm.isCrewedThisTurn);
-  let power = perm.basePower ?? perm.tokenPower ?? card?.power ?? (isCrewedVehicle ? 4 : 0);
-  let toughness = perm.baseToughness ?? perm.tokenToughness ?? card?.toughness ?? (isCrewedVehicle ? 4 : 0);
+  const form = creatureFormOf(perm);
+  let power = form?.power ?? perm.basePower ?? perm.tokenPower ?? card?.power ?? (isCrewedVehicle ? 4 : 0);
+  let toughness = form?.toughness ?? perm.baseToughness ?? perm.tokenToughness ?? card?.toughness ?? (isCrewedVehicle ? 4 : 0);
   if (isCrewedVehicle && power === 0 && toughness === 0) {
     power = 4;
     toughness = 4;
@@ -3227,15 +3265,9 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
   if (perm.isToken && perm.cardId === 'token-land-any') return true;
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
   if (!card) return false;
-  if (card.type === 'LAND') return true;
   // Rule 302.6: a creature's {T} abilities (mana included) wait for summoning sickness.
-  if (
-    perm.summoningSickness &&
-    isPermanentCurrentlyCreature(state, perm) &&
-    !arenaHasKeyword(perm, 'haste')
-  ) {
-    return false;
-  }
+  if (isPermanentCurrentlyCreature(state, perm) && isSummoningSick(state, perm)) return false;
+  if (card.type === 'LAND') return true;
   if (card.id === 'aether-vial-scanner') return false;
   if (card.id === 'springleaf-drum') return Boolean(pickDrumCreature(state, perm));
   if (makesManaWithoutTapping(card)) return false;
@@ -3256,29 +3288,12 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
   return false;
 }
 
-export function arenaCanAttack(
-  perm: ArenaPermanent,
-  state?: ArenaDuelState
-): boolean {
-  if (state) {
-    if (!isPermanentCurrentlyCreature(state, perm)) return false;
-  } else if (!perm.isToken) {
-    const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
-    if (!card) return false;
-    const cid = extractCardId(perm.cardId);
-    if (isPlaneswalkerCard(card) && cid !== 'gideon-blackblade') return false;
-    if (getPermanentSubtype(card) === 'VEHICLE') {
-      if (!perm.isCrewedThisTurn) return false;
-    } else if (card.type !== 'CREATURE' && !perm.isCreatureUntilEndOfTurn) {
-      return false;
-    }
-  } else if ((perm.tokenToughness ?? 0) <= 0) {
-    return false;
-  }
-  if (perm.tapped) return false;
-  if (perm.summoningSickness && !arenaHasKeyword(perm, 'haste')) return false;
+/** The table is required: only it knows whether a planeswalker, land or Vehicle is a creature right now. */
+export function arenaCanAttack(perm: ArenaPermanent, state: ArenaDuelState): boolean {
+  if (!isPermanentCurrentlyCreature(state, perm)) return false;
+  if (perm.tapped || isSummoningSick(state, perm)) return false;
   if (arenaHasKeyword(perm, 'defender') || permHasRestriction(perm, 'ATTACK')) return false;
-  if (state && !perm.isToken) {
+  if (!perm.isToken) {
     const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
     // Lovestruck Beast: "can't attack unless you control a 1/1 creature".
     if (card && /can't attack unless you control a 1\/1 creature/i.test(getFullOracleText(card))) {
@@ -3317,24 +3332,10 @@ function permHasRestriction(perm: ArenaPermanent, what: 'ATTACK' | 'BLOCK'): boo
 export function arenaCanBlock(
   blocker: ArenaPermanent,
   attacker: ArenaPermanent,
-  state?: ArenaDuelState
+  state: ArenaDuelState
 ): boolean {
   if (blocker.tapped) return false;
-  if (state) {
-    if (!isPermanentCurrentlyCreature(state, blocker)) return false;
-  } else if (!blocker.isToken) {
-    const bc = CARDS_BY_ID.get(extractCardId(blocker.cardId));
-    if (!bc) return false;
-    const bcid = extractCardId(blocker.cardId);
-    if (isPlaneswalkerCard(bc) && bcid !== 'gideon-blackblade') return false;
-    if (getPermanentSubtype(bc) === 'VEHICLE') {
-      if (!blocker.isCrewedThisTurn) return false;
-    } else if (bc.type !== 'CREATURE') {
-      return false;
-    }
-  } else if ((blocker.tokenToughness ?? 0) <= 0) {
-    return false;
-  }
+  if (!isPermanentCurrentlyCreature(state, blocker)) return false;
   if (
     arenaHasKeyword(attacker, 'flying') &&
     !arenaHasKeyword(blocker, 'flying') &&
@@ -3679,7 +3680,7 @@ export function dealDamageToPermanent(
     state.rulesMode === 'OFFICIAL_MTG' &&
     extractCardId(perm.cardId) === 'gideon-blackblade' &&
     state.activeSeatId === seatId;
-  if (gideonShielded || (perm.preventDamageUntilTurn ?? -1) >= state.turn) {
+  if (gideonShielded || (perm.preventDamageUntilTurn ?? -1) >= state.turn || perm.unharmedOn === abilityTurnKey(state) || Object.values(perm.attachedGrants ?? {}).some((g) => g.noDamage)) {
     return {
       ...state,
       log: [...state.log, `⚖️ O dano em ${name} foi prevenido!`],
@@ -3693,11 +3694,10 @@ export function dealDamageToPermanent(
     if (amount <= 0) return state;
   }
   state = noteEvent(state, { on: 'DAMAGED', seatId, perm: lastKnown(state, seatId, perm), amount });
-  if (!isPermanentCurrentlyCreature(state, perm)) {
-    return card && isPlaneswalkerCard(card)
-      ? removeLoyalty(state, seatId, instanceId, amount, reason)
-      : state;
-  }
+  // A creature that is still a planeswalker suffers both: loyalty leaves and the damage stays marked (CR 120.3).
+  const alsoWalker = state.rulesMode === 'OFFICIAL_MTG' && perm.counters.loyalty > 0;
+  if (isPlaneswalkerNow(perm) && (alsoWalker || !isPermanentCurrentlyCreature(state, perm))) state = removeLoyalty(state, seatId, instanceId, amount, reason);
+  if (!isPermanentCurrentlyCreature(state, perm) || !state.seats[seatId].battlefield.some((p) => p.instanceId === instanceId)) return state;
   const counters = Math.min(amount, opts?.withered ?? 0);
   if (counters > 0) {
     // Counters make it smaller, even when it can't be destroyed.
@@ -7938,7 +7938,10 @@ function settleFaces(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelSt
 }
 
 function raiseTriggers(before: ArenaDuelState, acted: ArenaDuelState): ArenaDuelState {
-  if (acted === before) return acted;
+  return acted === before ? acted : watchForCombo(before, stackNewTriggers(before, acted));
+}
+
+function stackNewTriggers(before: ArenaDuelState, acted: ArenaDuelState): ArenaDuelState {
   const after = refreshStatics(settleFaces(before, fireScriptEvents(noteSteps(noteEntries(before, refreshStatics(acted))))));
   if (after.stack.length < 2) return after;
   const known = new Set(before.stack.map((s) => s.id));
@@ -10912,6 +10915,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
         damageMarked: undefined,
         regeneration: undefined,
         isCreatureUntilEndOfTurn: false,
+        turnForm: undefined,
         isCrewedThisTurn: false,
       })),
     };
@@ -11628,10 +11632,10 @@ export function arenaRunAiSeatTurn(state: ArenaDuelState): ArenaDuelState {
     } else if (curSeat.life <= 10) {
       next = arenaSpendMugic(next, seatId, 'HEAL');
     } else if (
-      curSeat.battlefield.some((p) => arenaCanAttack(p)) &&
+      curSeat.battlefield.some((p) => arenaCanAttack(p, next)) &&
       curSeat.mugicCharges >= 2
     ) {
-      const atkHost = curSeat.battlefield.find((p) => arenaCanAttack(p));
+      const atkHost = curSeat.battlefield.find((p) => arenaCanAttack(p, next));
       if (atkHost) {
         next = arenaSpendMugic(next, seatId, 'PUMP', {
           seatId,
@@ -12233,6 +12237,10 @@ export interface EquipmentGrant {
   /** Pacifism-style Auras. */
   cantAttack?: boolean;
   cantBlock?: boolean;
+  /** The permanent is this creature while the effect lasts. */
+  becomes?: CreatureNow;
+  notCreature?: boolean;
+  noDamage?: boolean;
 }
 
 const EQUIP_KEYWORD_PATTERNS: Array<[RegExp, string]> = [
@@ -12654,13 +12662,7 @@ export function arenaActivateCardAbility(
   // Validate tap & summoning sickness
   if (ab.requiresTap) {
     if (perm.tapped) return state;
-    if (
-      isPermanentCurrentlyCreature(state, perm) &&
-      perm.summoningSickness &&
-      !arenaHasKeyword(perm, 'haste')
-    ) {
-      return state;
-    }
+    if (isPermanentCurrentlyCreature(state, perm) && isSummoningSick(state, perm)) return state;
   }
 
   if (!arenaMeetsAbilityTiming(state, seatId, permId, ab, target?.permanentId)) return state;
@@ -12840,6 +12842,9 @@ function resolveActivatedAbility(state: ArenaDuelState, item: StackItem): ArenaD
               ).length || controlledCreaturesBefore
             )
           : ab.amount;
+      // The damage has the source's lifelink, deathtouch and infect, as it is now or last was (CR 702.15).
+      const dealer = next.seats[seatId].battlefield.find((p) => p.instanceId === permId) ?? item.ability?.source?.perm;
+      let healed = 0;
 
       if (target?.permanentId && defaultEnemyId) {
         const tSeat = next.seats[defaultEnemyId];
@@ -12855,12 +12860,22 @@ function resolveActivatedAbility(state: ArenaDuelState, item: StackItem): ArenaD
             defaultEnemyId,
             tPerm.instanceId,
             dmg,
-            `${card.name} (${dmg} dano)`
+            `${card.name} (${dmg} dano)`,
+            { deathtouch: Boolean(dealer && arenaHasKeyword(dealer, 'deathtouch')), withered: dealer && dealsWithered(dealer) ? dmg : 0 }
           );
+          healed = dmg;
         }
       } else if (ab.targetMode !== 'TARGET_CREATURE' && defaultEnemyId) {
-        next = applyHpDelta(next, defaultEnemyId, -dmg, `${card.name} (habilidade)`);
+        const { state: open, left } = shieldPlayer(next, defaultEnemyId, dmg);
+        next =
+          left <= 0
+            ? open
+            : dealer && arenaHasKeyword(dealer, 'infect')
+              ? poison(open, defaultEnemyId, left, card.name)
+              : applyHpDelta(open, defaultEnemyId, -left, `${card.name} (habilidade)`);
+        healed = left;
       }
+      if (healed > 0 && dealer && arenaHasKeyword(dealer, 'lifelink')) next = applyHpDelta(next, seatId, healed, `Vínculo com a Vida: ${card.name}`);
       break;
     }
 
@@ -13116,7 +13131,7 @@ function permTypeWords(perm: ArenaPermanent): string {
   const def = getArenaPermanentCardDef(perm);
   const printed = getCanonicalCardData(id)?.typeLine ?? getDynamicCardRecord(id)?.typeLine ?? '';
   const token = perm.isToken ? `${perm.tokenSubtype ?? ''} ${id.replace(/^token-|[\d-]+/g, ' ')} ${(perm.tokenKeywords ?? []).join(' ')}` : '';
-  return `${printed.split('//')[0] || def?.type || ''} ${def?.type ?? ''} ${def?.keywords.join(' ') ?? ''} ${token} ${perm.copying?.types?.join(' ') ?? ''}`.toLowerCase();
+  return `${printed.split('//')[0] || def?.type || ''} ${def?.type ?? ''} ${def?.keywords.join(' ') ?? ''} ${token} ${perm.copying?.types?.join(' ') ?? ''} ${creatureFormOf(perm)?.types.join(' ') ?? ''}`.toLowerCase();
 }
 
 export function matchesPermFilter(
@@ -14528,7 +14543,10 @@ const answerHandReveal = settled((state: ArenaDuelState, chosen?: number | null)
     return rev.options?.[chosen ?? -1] ? resumeScript({ ...state, pendingHandReveal: null }, chosen!) : state;
   }
   const next = resolveHandReveal(state, chosen);
-  return next === state ? state : resumeScript(next);
+  if (next === state) return state;
+  const done = resumeScript(next);
+  // Rule 704.3: once the effect is over, what arrived with 0 toughness goes away at once.
+  return done.pendingScript || done.pendingHandReveal || done.pendingScry ? done : checkArenaWinner(done);
 });
 
 function resolveHandReveal(
@@ -15089,8 +15107,8 @@ export function arenaEquipArtifact(
   const equipCard = CARDS_BY_ID.get(extractCardId(equip.cardId));
   if (!equipCard || !isEquipmentCard(equipCard)) return state;
   if (!isPermanentCurrentlyCreature(working, target)) return state;
-  // Equip is activated only as a sorcery (702.6a).
-  if (!freeAttach && state.stack.length > 0) return state;
+  // Equip is activated only as a sorcery (702.6a), and it targets: shroud stops it before anything is paid.
+  if (!freeAttach && (state.stack.length > 0 || arenaHasKeyword(target, 'shroud'))) return state;
 
   // Official Equip: validate and pay the full parsed cost (reduced by Puresteel/Fervent).
   // freeAttach is used by Sigarda's Aid-style ETB triggers (no Equip cost).
@@ -15266,7 +15284,7 @@ export function arenaAiAutoEquip(
       if (cur && isPermanentCurrentlyCreature(next, cur)) continue;
     }
     const candidates = next.seats[seatId].battlefield.filter(
-      (p) => p.instanceId !== eq.instanceId && isPermanentCurrentlyCreature(next, p)
+      (p) => p.instanceId !== eq.instanceId && isPermanentCurrentlyCreature(next, p) && !arenaHasKeyword(p, 'shroud')
     );
     if (candidates.length === 0) continue;
     const best = [...candidates].sort((a, b) => {
@@ -15863,8 +15881,7 @@ function applyLoyaltyOracleEffect(
               ? {
                   ...p,
                   isCreatureUntilEndOfTurn: true,
-                  tempPowerMod: p.tempPowerMod + newPower,
-                  tempToughnessMod: p.tempToughnessMod + newToughness,
+                  turnForm: { power: newPower, toughness: newToughness, types: [] },
                   tempKeywords:
                     gainedKw.length > 0
                       ? Array.from(new Set([...(p.tempKeywords ?? []), ...gainedKw]))

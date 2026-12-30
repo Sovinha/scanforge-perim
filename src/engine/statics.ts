@@ -54,6 +54,18 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
         protectionColors: protectionOf(ability.keywords).colors,
         ...(ability.cantAttack ? { cantAttack: true } : {}),
         ...(ability.cantBlock ? { cantBlock: true } : {}),
+        ...(ability.notCreature ? { notCreature: true } : {}),
+        ...(ability.noDamage ? { noDamage: true } : {}),
+        ...(ability.becomes
+          ? {
+              becomes: {
+                power: amountOf(state, run, ability.becomes.power ?? 0),
+                toughness: amountOf(state, run, ability.becomes.toughness ?? 0),
+                types: ability.becomes.types,
+                ...(ability.becomes.noWalker ? { noWalker: true } : {}),
+              },
+            }
+          : {}),
       };
       for (const sid of state.seatOrder) {
         for (const perm of state.seats[sid].battlefield) {

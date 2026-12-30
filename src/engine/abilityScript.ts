@@ -279,7 +279,7 @@ export type ScriptOp =
   | { op: 'EXILE_TOP'; amount: ScriptAmount; who: ScriptPlayers }
   | { op: 'SHUFFLE'; who: ScriptPlayers }
   | { op: 'WHEEL'; who: ScriptPlayers; into: 'LIBRARY' | 'GRAVEYARD'; draw: ScriptAmount }
-  | { op: 'ANIMATE'; power?: ScriptAmount; toughness?: ScriptAmount; keywords: string[]; on?: ScriptRef; forever?: boolean }
+  | { op: 'ANIMATE'; power?: ScriptAmount; toughness?: ScriptAmount; keywords: string[]; on?: ScriptRef; forever?: boolean; types?: string[]; noWalker?: boolean }
   | { op: 'ADAPT' | 'MONSTROSITY' | 'BOLSTER' | 'AMASS' | 'DISCOVER' | 'CASCADE'; amount: ScriptAmount }
   | { op: 'EXTRA_TURN'; who?: ScriptPlayers }
   | { op: 'PROLIFERATE' | 'POPULATE' | 'EXTRA_COMBAT' | 'FOG' | 'WIN' | 'EXTRA_LAND' }
@@ -1029,6 +1029,25 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   const saved = save(ctx);
   const undo = (): null => restore(ctx, saved);
 
+  // Before the readers of "gains flying" and "gets +1/+1", that would take only the end of the sentence.
+  const turned = text.match(/^(.+?) becomes? (.+?)( until end of turn)?$/i);
+  const now = turned && readCreatureForm(turned[2], (words) => parseQuantity(words, ctx));
+  if (turned && now && now.power !== undefined && now.toughness !== undefined) {
+    const on = parseRef(turned[1].replace(/^((?:nonland |noncreature )?(?:artifacts|lands|enchantments|planeswalkers|creatures) .+)$/i, 'all $1'), ctx);
+    if (!on) return undo();
+    const { types, noWalker, ...form } = now;
+    return [
+      {
+        op: 'ANIMATE',
+        ...form,
+        ...(types.length > 0 ? { types } : {}),
+        ...(noWalker ? { noWalker } : {}),
+        ...(on.ref === 'SELF' ? {} : { on }),
+        ...(turned[3] ? {} : { forever: true }),
+      },
+    ];
+  }
+
   const later =
     text.match(/^(.+?) (at the beginning of the next turn's upkeep|at the beginning of your next upkeep|at the beginning of the next end step|at end of combat)$/i) ??
     text.match(/^(at the beginning of the next turn's upkeep|at the beginning of your next upkeep|at the beginning of the next end step|at end of combat), (.+)$/i);
@@ -1608,30 +1627,61 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const on = parseRef(m[1], ctx);
     return one(on && { op: 'ANIMATE', keywords: [], ...(on.ref === 'SELF' ? {} : { on }) });
   }
-  if (
-    (m = text.match(
-      new RegExp(
-        `^(.+?) becomes an? (\\d+|x)/(\\d+|x) (?:(?:white|blue|black|red|green|colorless|legendary|and) |, )*(?:[A-Z][A-Za-z'-]+ )*(?:artifact |enchantment )?creature(?: with (${KW_LIST}|all creature types))?(?: in addition to its other (?:types|colors and types))?( until end of turn)?$`,
-        'i'
-      )
-    ))
-  ) {
-    const on = parseRef(m[1], ctx);
-    const power = amountOf(m[2], ctx);
-    const toughness = amountOf(m[3], ctx);
-    if (!on || power === null || toughness === null) return undo();
-    return [
-      {
-        op: 'ANIMATE',
-        power,
-        toughness,
-        keywords: /all creature types/i.test(m[4] ?? '') ? ['Changeling'] : m[4] ? keywordsOf(m[4]) : [],
-        ...(on.ref === 'SELF' ? {} : { on }),
-        ...(m[5] ? {} : { forever: true }),
-      },
-    ];
-  }
   return undo();
+}
+
+export interface CreatureForm {
+  power?: ScriptAmount;
+  toughness?: ScriptAmount;
+  keywords: string[];
+  /** Creature types it has while it lasts. */
+  types: string[];
+  /** "that's still a planeswalker" is missing: it is only a creature, and damage leaves its loyalty alone. */
+  noWalker?: boolean;
+}
+
+/**
+ * What something turns into: "a 5/5 Human Soldier creature with indestructible that's still a
+ * planeswalker", "artifact creatures with base power and toughness 5/5". Null when a word is unknown.
+ */
+export function readCreatureForm(raw: string, quantity: (words: string) => ScriptAmount | null = readAmount): CreatureForm | null {
+  let text = raw.trim();
+  const out: CreatureForm = { keywords: [], types: [] };
+  let stays = false;
+  text = text.replace(/,? (?:that's|that are|that is) still (?:an? )?([a-z]+)$/i, (_, kind: string) => {
+    if (/^planeswalkers?$/i.test(kind)) stays = true;
+    return '';
+  });
+  text = text.replace(/ in addition to (?:its|their) other (?:types|colors and types)/i, () => {
+    stays = true;
+    return '';
+  });
+  const m = text.match(/^(?:an? )?(.*?)\bcreatures?((?: with | and (?:gains?|has|have) |, ).+)?$/i);
+  if (!m) return null;
+  for (const word of m[1].replace(/,/g, ' ').split(/\s+/).filter(Boolean)) {
+    const size = word.match(/^(\d+)\/(\d+)$/);
+    if (size) [out.power, out.toughness] = [Number(size[1]), Number(size[2])];
+    else if (/^x\/x$/i.test(word)) {
+      out.power = out.toughness = quantity('x') ?? undefined;
+      if (out.power === undefined) return null;
+    } else if (/^[A-Z][A-Za-z'-]+$/.test(word)) out.types.push(word);
+    else if (!/^(?:white|blue|black|red|green|colorless|legendary|artifact|enchantment|and)$/.test(word)) return null;
+  }
+  let rest = m[2] ?? '';
+  while (rest) {
+    let part = rest.match(/^ with (?:base )?power and toughness (?:(\d+)\/(\d+)|each equal to (.+?))(?=$| and (?:gains?|has|have) )/i);
+    if (part) {
+      const each = part[3] ? quantity(part[3].replace(/ on (?:him|her|them)$/i, ' on it')) : null;
+      if (part[3] && each === null) return null;
+      out.power = part[3] ? each! : Number(part[1]);
+      out.toughness = part[3] ? each! : Number(part[2]);
+    } else if ((part = rest.match(/^ with all creature types$/i))) out.keywords.push('Changeling');
+    else if ((part = rest.match(new RegExp(`^(?: with | and (?:gains?|has|have) |, (?:and )?(?:gains?|has|have) )(${KW_LIST})(?=$| and (?:gains?|has|have) |, )`, 'i')))) out.keywords.push(...keywordsOf(part[1]));
+    else return null;
+    rest = rest.slice(part[0].length);
+  }
+  if (!stays) out.noWalker = true;
+  return out;
 }
 
 const LEVELS: Record<string, number> = { ...NUMBERS };
@@ -1695,6 +1745,10 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   if ((m = text.match(new RegExp(`^(?:there (?:is|are)|~ has) (${NUM}|no) (?:or more )?(${COUNTER}) counters? on (?:it|~)$`, 'i')))) {
     const n = /^no$/i.test(m[1]) ? 0 : num(m[1]);
     return { is: 'COMPARE', amount: { of: 'COUNTERS', times: 1, counter: counterOf(m[2]), ref: { ref: 'SELF' } }, ...(n === 0 ? { max: 0 } : { min: n }) };
+  }
+  if ((m = text.match(new RegExp(`^(your devotion to .+?) is (less than|greater than or equal to) (${NUM})$`, 'i')))) {
+    const amount = parseQuantity(m[1], ctx);
+    return amount === null ? null : { is: 'COMPARE', amount, ...(/less/i.test(m[2]) ? { max: num(m[3]) - 1 } : { min: num(m[3]) }) };
   }
   if ((m = text.match(/^~'s power is (\d+) or (greater|less)$/i))) return { is: 'COMPARE', amount: { of: 'SOURCE_POWER', times: 1 }, ...(/great/i.test(m[2]) ? { min: Number(m[1]) } : { max: Number(m[1]) }) };
   if ((m = text.match(/^you control (?:a|an|another) (.+)$/i))) {
@@ -2418,7 +2472,8 @@ export const setOwnTextReader = (reader: typeof readsOwnText): void => {
 };
 
 export function parseAbilityScript(raw: string, opts: ReadOptions = {}): AbilityScript | null {
-  const text = raw.trim();
+  // "He's still a planeswalker" belongs to the sentence that says what he becomes.
+  const text = raw.trim().replace(/\. (?:it's|he's|she's|they're) still (a planeswalker|planeswalkers)(?=\.|$)/i, " that's still $1");
   if (!text) return null;
   if (/^choose /i.test(text) && text.includes('•')) {
     const modes = parseModes(text, opts);

@@ -653,7 +653,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       out.choosesType = true;
       return keep.push(printed[i]);
     }
-    if (!readStatic(line) && / gets? [+-]\d+\/[+-]\d+/i.test(line) && !/:|\b(?:enchanted|equipped)\b/i.test(line)) out.unread.push(line);
+    if (!readStatic(line) && (/ gets? [+-]\d+\/[+-]\d+/i.test(line) || /(?:~ is|(?:he|she|it)'s) an? .*\bcreature\b|\b(?:isn't|aren't) (?:a )?creatures?\b/i.test(line)) && !/:|\b(?:enchanted|equipped)\b/i.test(line)) out.unread.push(line);
     if (/^~ enters(?: the battlefield)? tapped\.?$/i.test(line) && !/\bland\b/.test(type)) {
       out.entersTapped = true;
       return done();

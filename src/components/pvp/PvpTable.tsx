@@ -17,6 +17,7 @@ import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { SideboardModal } from '@/components/duel/SideboardModal';
 import { XValuePicker } from '@/components/duel/XValuePicker';
 import { GameButton } from '@/components/ui/GameControls';
+import { ComboAlert } from '@/components/duel/ComboAlert';
 import { ManaAmbient } from '@/components/ui/ManaAmbient';
 import { getColorsMana, getLandArtUrl } from '@/components/ui/manaTheme';
 import { getAbilityDisplay } from '@/engine/abilityText';
@@ -143,6 +144,10 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const [bottom, setBottom] = useState<string[]>([]);
   const [choosingBottom, setChoosingBottom] = useState(false);
   const [emotes, setEmotes] = useState(false);
+  /** The combo notice already read; the server sends the table again and again. */
+  const [readCombo, setReadCombo] = useState('');
+  const comboKey = `${room.currentGame}:${state.turn}:${state.infiniteCombo?.cards.join('+')}`;
+  const comboNotice = readCombo === comboKey ? undefined : state.infiniteCombo;
   /** Looking at the table before answering. */
   const [choiceHidden, setChoiceHidden] = useState(false);
 
@@ -893,7 +898,16 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
         ))}
       {room.opening && hover?.side && !isTouch && <ArenaInspectOverlay card={hover.card} textSide={hover.side} />}
 
-      {room.status === 'SIDEBOARDING' && (
+      {comboNotice && (
+        <ComboAlert
+          combo={comboNotice}
+          winnerName={state.seats[comboNotice.seatId].name}
+          mine={comboNotice.seatId === 'PLAYER'}
+          onClose={() => setReadCombo(comboKey)}
+        />
+      )}
+
+      {room.status === 'SIDEBOARDING' && !comboNotice && (
         <SideboardModal
           key={room.currentGame}
           seriesFormat={room.seriesFormat}
@@ -914,7 +928,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
           </GameButton>
         </div>
       )}
-      {room.status === 'FINISHED' && sheet?.kind !== 'LOG' && <Result room={room} won={won} state={state} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
+      {room.status === 'FINISHED' && !comboNotice && sheet?.kind !== 'LOG' && <Result room={room} won={won} state={state} away={away > 20} busy={busy} onRematch={() => act({ action: 'rematch' })} onLog={() => setSheet({ kind: 'LOG' })} onLeave={() => void leave()} />}
     </div>
   );
 }
@@ -1005,7 +1019,10 @@ function Zone({
 function Result({ room, won, state, away, busy, onRematch, onLog, onLeave }: { room: PvpRoomView; won: boolean; state: ArenaDuelState; away: boolean; busy: boolean; onRematch: () => void; onLog: () => void; onLeave: () => void }) {
   useEffect(() => playSfx(won ? 'VICTORY' : 'DEFEAT'), [won]);
   const { PLAYER: me, AI_1: them } = state.seats;
-  const left = state.log.findLast((l) => /saiu da partida|desistiu/.test(l));
+  const combo = state.infiniteCombo;
+  const left = combo
+    ? `Combo infinito de ${state.seats[combo.seatId].name}: ${combo.cards.join(' + ')}.`
+    : state.log.findLast((l) => /saiu da partida|desistiu/.test(l));
   return (
     <DuelResult
       won={won}

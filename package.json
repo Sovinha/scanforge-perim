@@ -24,6 +24,7 @@
     "test:abilities": "tsx src/engine/__tests__/activatedAbilities.test.ts",
     "test:realcards": "tsx src/engine/__tests__/realCards.test.ts",
     "test:legends": "tsx src/engine/__tests__/legends.test.ts",
+    "test:walkers": "tsx src/engine/__tests__/creatureWalkers.test.ts",
     "test:commander": "tsx src/engine/__tests__/commander.test.ts",
     "test:portuguese": "tsx src/engine/__tests__/portuguese.test.ts",
     "test:printed": "tsx src/engine/__tests__/printedText.test.ts",

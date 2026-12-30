@@ -78,6 +78,20 @@ Prontos: custos com alternativa (Bitter Triumph), pagar X de vida (Toxic Deluge)
 
 Quem vira cópia troca de `cardId` e guarda em `copying.printed` a carta que é de verdade. Ao tirar uma permanente do campo, use sempre `leavingCardId(perm)`, nunca `perm.cardId`. Para listar as habilidades de uma permanente, use `permanentAbilities(card, perm)`: ela inclui a que a cópia manteve.
 
+## O que vira criatura
+
+- `readCreatureForm` (`abilityScript.ts`) lê a frase: "becomes a 5/5 Human Soldier creature with indestructible that's still a planeswalker". Até o fim do turno, o resultado fica em `turnForm`; enquanto uma condição vale (Kaito, Gideon Blackblade), fica em `attachedGrants[...].becomes`.
+- Pergunte sempre à mesa: `isPermanentCurrentlyCreature(state, perm)`. `arenaCanAttack` e `arenaCanBlock` exigem o estado; sem ele o jogo não via o planeswalker como criatura e pulava o ataque.
+- "Ainda é planeswalker" muda o dano: `isPlaneswalkerNow` diz se a lealdade também cai.
+
+## Combo infinito
+
+- `comboWatch.ts` compara fotos da mesa. Se a mesma habilidade volta ao topo da pilha e quem a controla não gastou nada (vida, carta, mana, marcador, permanente desvirada), a sequência se repete para sempre. Com 4 repetições que rendem algo, ou 12 da pilha rodando sozinha sem render nada, a partida termina.
+- A vitória é de quem controla o combo. É uma regra da casa: na regra oficial, um laço obrigatório sem saída é empate (CR 104.4b).
+- `infiniteCombo` guarda quem e com quais cartas; `ComboAlert.tsx` avisa antes do resultado.
+- Combos que atravessam turnos (turnos extras sem fim) ainda não são reconhecidos.
+- Testes: `npm run test:walkers`. O simulador lista cada combo encontrado com ♾️: confira os nomes.
+
 ## Como funciona o PvP online
 
 - `pvpRooms.ts` (servidor) guarda as salas, aplica as jogadas e grava tudo em `.data/pvp-rooms.json`: reiniciar o site não acaba com as partidas.
