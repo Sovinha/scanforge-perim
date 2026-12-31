@@ -47,6 +47,14 @@ const tests: Array<[string, () => void]> = [
     const s = table([on('d', 'Dread Defiler')], [], yard('serra-angel'), { life: 20 });
     assert.equal(life(use(s, 'd', face('AI_1')), 'AI_1'), 16);
   }],
+  ['Cópia de aura é ficha: sem criatura para encantar, some em vez de virar carta', () => {
+    const cast1 = cast(table([on('a', LION)], [], DECK), 'Defang', at('PLAYER', 'a'));
+    assert.equal(cast1.stack.length, 1);
+    const alone = (isCopy: boolean) => resolve({ ...cast1, stack: cast1.stack.map((i) => ({ ...i, isCopy, target: undefined })) });
+    assert.deepEqual([alone(true).seats.PLAYER.graveyard.length, alone(false).seats.PLAYER.graveyard.length], [0, 1], 'sem alvo');
+    const worn = (isToken: boolean) => bolt(table([on('a', LION), on('c', 'Defang', 'PLAYER', { attachedToPermId: 'a', isToken })], [], DECK), at('PLAYER', 'a'));
+    assert.deepEqual([worn(true).seats.PLAYER.graveyard.length, worn(false).seats.PLAYER.graveyard.length], [1, 2], 'criatura morreu');
+  }],
   ['Custo adicional: sem criatura no cemitério, Stitched Drake não sai', () => {
     assert.equal(tryCast(table([], [], DECK), 'Stitched Drake').stack.length, 0);
     const s = play(table([], [], yard(LION)), 'Stitched Drake');

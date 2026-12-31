@@ -3,9 +3,10 @@
 Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR.md` (como o motor é organizado, testes, simulação e cuidados). Responda ao dono do projeto em português simples e curto.
 
 ## Onde estamos
-- A main e o site estão no commit 150ed9e. O trabalho segue na branch `feat/engine-abilities`.
-- Medido em 30/12: 60,7% das 33.443 cartas válidas completas; nos decks, 199 de 1.272 cartas ainda têm lacuna.
-- Nesse commit, os 36 arquivos de teste, o `tsc` e o build passaram.
+- Partir de `origin/feat/engine-abilities`. O trabalho da branch `feat/tarefa-0-cartas-completas` já foi juntado nela em 30/12/2026.
+- Medido no PC em 30/12: 61,5% das 33.443 cartas válidas completas (12.862 com lacuna); nos decks, 163 de 1.272 ainda têm lacuna.
+- Conferido no PC: 45 arquivos de teste e `tsc`, build e cerca de 390 partidas simuladas. Corrigida ali uma falha antiga: cópia de aura sem criatura virava carta no cemitério.
+- O simulador só aceita `STANDARD`, `COMMANDER` ou `COMMANDER_4`. Decks Modern, Pauper e Legacy usam `STANDARD`. Ele acusa "duas lendas iguais" quando Sarkhan, Soul Aflame copia uma lenda: é alarme falso, porque a cópia mantém o nome Sarkhan.
 
 ## Regras desta etapa
 - Partir de `origin/feat/engine-abilities` atualizada. Enviar para ela ou, se a sessão só puder enviar para uma branch própria, para essa.

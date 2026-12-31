@@ -2554,7 +2554,7 @@ export function enforceLegendRuleSba(
         [seatId]: {
           ...sCur,
           battlefield: sCur.battlefield.filter((p) => !orphanIds.has(p.instanceId)),
-          graveyard: [...sCur.graveyard, ...orphanedAuras.map((p) => extractCardId(leavingCardId(p)))],
+          graveyard: [...sCur.graveyard, ...orphanedAuras.filter((p) => !p.isToken).map((p) => extractCardId(leavingCardId(p)))],
         },
       },
       log: [
@@ -9056,7 +9056,8 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
               battlefield: withEnch.seats[seatId].battlefield.filter(
                 (p) => p.instanceId !== perm.instanceId
               ),
-              graveyard: [...withEnch.seats[seatId].graveyard, card.id],
+              // A copied Aura is a token: it just stops existing.
+              graveyard: item.isCopy ? withEnch.seats[seatId].graveyard : [...withEnch.seats[seatId].graveyard, card.id],
             },
           },
           log: [
