@@ -15,7 +15,7 @@ export interface PermFilter {
   types: string[];
   /** Any of these subtypes. */
   subtypes: string[];
-  controller?: 'YOU' | 'OPPONENT';
+  controller?: 'YOU' | 'OPPONENT' | /** The player chosen by the source, or the one it is attached to. */ 'CHOSEN';
   other?: boolean;
   tapped?: boolean;
   attacking?: boolean;
@@ -160,6 +160,7 @@ export type AmountKind =
   | 'CREATURES_DIED'
   | 'LIFE_GAINED'
   | 'LIFE_LOST'
+  | 'SPEED'
   | 'OPPONENT_HAND'
   | 'OPPONENT_POISON'
   | 'OPPONENT_LIFE'
@@ -262,6 +263,8 @@ export type ScriptPlayers =
   | 'COUNTERED'
   /** The player chosen as this permanent entered. */
   | 'CHOSEN'
+  /** Whose turn it is: whoever is attacking. */
+  | 'ACTIVE'
   /** Whoever a gift was promised to. */
   | 'GIFTED'
   | { slot: number }
@@ -462,6 +465,12 @@ export type ScriptOp =
   /** The spell printed on it can be cast as a copy, once (or no longer can). */
   | { op: 'PREPARE'; on: ScriptRef; off?: boolean }
   | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
+  /** "Each opponent attacking that player does the same". */
+  | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
+  /** Copies of the source attacking every other opponent. */
+  | { op: 'MYRIAD' }
+  /** What has to be given up for this to enter at all. */
+  | { op: 'ENTRY_TOLL'; cost: AbilityCost; optional?: boolean }
   /** Blight (a -1/-1 counter on a creature they control). */
   | { op: 'BLIGHT'; who: ScriptPlayers; amount: ScriptAmount }
   | { op: 'LOSE_GAME'; who: ScriptPlayers }
@@ -675,6 +684,7 @@ export function parsePermFilter(raw: string): PermFilter | null {
       cut(/ (?:that aren't|that isn't|not) of the chosen type$/i, () => (filter.chosen = false)) ||
       cut(/ of the chosen type$/i, () => (filter.chosen = true)) ||
       cut(/ you control$/i, () => (filter.controller = 'YOU')) ||
+      cut(/ enchanted (?:player|opponent) controls$/i, () => (filter.controller = 'CHOSEN')) ||
       (/^commander /i.test(text) && cut(/ you own$/i, () => (filter.controller = 'YOU'))) ||
       cut(/ (?:an opponent controls|your opponents control|you don't control|that player controls|defending player controls|opponents control|each opponent controls|they control)$/i, () => (filter.controller = 'OPPONENT')) ||
       cut(/ (?:on )?the battlefield$/i, () => undefined) ||
@@ -1025,6 +1035,7 @@ function parseQuantity(raw: string, ctx: Context): ScriptAmount | null {
   }
   if (/^the (?:total )?amount of mana spent to cast (?:it|~|this spell)$/i.test(text)) return { of: 'MANA_SPENT', times: 1 };
   if (/^your life total$/i.test(text)) return { of: 'LIFE', times: 1 };
+  if (/^your speed$/i.test(text)) return { of: 'SPEED', times: 1 };
   if (/^(?:the (?:amount of )?(?:damage|life)[^,.]*(?:dealt|gained|lost)[^,.]*|that (?:much|many|damage))$/i.test(text)) {
     if (/this turn/i.test(text)) return { of: /gained/i.test(text) ? 'LIFE_GAINED' : 'LIFE_LOST', times: 1 };
     // "The life lost this way" is what this same effect just took.
@@ -1176,7 +1187,8 @@ function parsePlayers(raw: string, ctx: Context): ScriptPlayers | null {
   if (text === 'each player') return keep('EACH_PLAYER');
   if (text === 'that player' && !ctx.lastPlayer && ctx.last?.ref === 'TARGET') return keep({ controllerOf: ctx.last });
   if (/^(?:that player|they|the player)$/.test(text) || (text === 'them' && !ctx.last)) return ctx.lastPlayer ?? null;
-  if (text === 'the chosen player' && !ctx.isSpell) return keep('CHOSEN');
+  if (/^(?:the chosen player|enchanted player|enchanted opponent)$/.test(text) && !ctx.isSpell) return keep('CHOSEN');
+  if (text === 'that attacking player' && ctx.trigger) return keep('ACTIVE');
   if (text === 'whoever gets the gift') return keep('GIFTED');
   if (text === 'defending player') return ctx.trigger ? keep('EVENT') : null;
   if (text === 'target player') return keep({ slot: addTargets(ctx, { players: 'ANY' })[0] });
@@ -1576,6 +1588,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   }
 
   const one = (op: ScriptOp | null | undefined): ScriptOp[] | null => (op ? [op] : undo());
+  if (/^create its myriad tokens$/i.test(text)) return [{ op: 'MYRIAD' }, { op: 'DELAY', at: 'END_COMBAT', then: [{ op: 'EXILE', on: { ref: 'CREATED' } }] }];
   let m: RegExpMatchArray | null;
 
   if (/^shuffle your graveyard into your library$/i.test(text)) return [{ op: 'MOVE_CARD', from: 'GRAVEYARD', to: 'LIBRARY_SHUFFLE', filter: { types: [], subtypes: [] }, amount: 99, all: true }];
@@ -2348,6 +2361,8 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     const filter = parsePermFilter(`${m[1].toLowerCase()} permanent`);
     return filter && { is: 'MATCHES', ref: { ref: 'SELF' }, filter };
   }
+  if (/^you have max speed$/i.test(text)) return { is: 'COMPARE', amount: { of: 'SPEED', times: 1 }, min: 4 };
+  if (/^you don't have max speed$/i.test(text)) return { is: 'COMPARE', amount: { of: 'SPEED', times: 1 }, max: 3 };
   if (/^you (don't )?have the city's blessing$/i.test(text)) return { is: 'BLESSED', ...(/don't/i.test(text) ? { not: true } : {}) };
   if (ctx.toHand && (m = text.match(/^(?:it's|it was|that card is) an? (.+? card)$/i))) {
     const filter = parseCardFilter(m[1].replace(/ card$/i, ''));
@@ -3699,6 +3714,11 @@ export function parseAbilityScript(raw: string, opts: ReadOptions = {}): Ability
     return parseAbilityScript(text.replace(/ with toxic (\d+) and ["“]/gi, ' with "Toxic $1\n').replace(/\b(with|gains?|has|have|and) toxic (\d+)\b/gi, '$1 "Toxic $2."'), opts);
   }
   if (!text) return null;
+  const alike = text.match(/^(.+?)\. each opponent attacking that player (?:does the same|(untaps) all nonland permanents they control)\.?$/i);
+  if (alike) {
+    const script = parseAbilityScript(`${alike[1]}.`, opts);
+    return script && script.targets.length === 0 ? makeScript([...script.ops, { op: 'ATTACKER_TOO', then: script.ops }], []) : null;
+  }
   if (/^choose /i.test(text) && text.includes('•')) {
     const modes = parseModes(text, opts);
     return modes && makeScript([{ op: 'CHOOSE', modes: modes.map(({ label, script }) => ({ label, script })) }], []);

@@ -49,6 +49,8 @@ import {
   noteEvent,
   payCastCost,
   payUnusualCosts,
+  applyTokenRules,
+  speedOf,
   exiledAsCost,
   conditionHolds,
   resumeScript,
@@ -63,7 +65,7 @@ import {
 } from './scriptRunner';
 import { refreshStatics, STATIC_KEY } from './statics';
 import { combatIsSure, incoming, type LiveShield } from './prevention';
-import { deathKeeper, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, tableMana, untapsNow, yardLands } from './tableRules';
+import { deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -486,9 +488,13 @@ function scriptCastable(state: ArenaDuelState, seatId: SeatId, card: CardDef, sc
 
 const HOSTILE_AURA = /enchanted \w+(?:'s activated abilities)? (?:can't|gets -|doesn't|loses|is an? |attacks each)|you control enchanted|enchanted \w+'s controller (?:loses|sacrifices)/i;
 
+/** Nearly every Aura for a player is a curse; an extra upkeep is not. */
+export const harmsPlayer = (card: CardDef): boolean => !/gets an additional upkeep|additional beginning phase|puts? (?:it )?on the bottom of that player's library/i.test(getFullOracleText(card));
+
 /** What an Aura read from its text is cast on. */
 function getAuraAim(card: CardDef): ScriptTarget | undefined {
-  const { enchant } = getCardScripts(card);
+  const { enchant, enchantPlayer } = getCardScripts(card);
+  if (enchantPlayer) return { players: enchantPlayer, mood: harmsPlayer(card) ? 'BAD' : 'GOOD' };
   if (enchant === undefined) return undefined;
   // Not understood: nothing is a legal choice, so it stays in hand.
   if (enchant === null) return {};
@@ -994,6 +1000,8 @@ export interface ArenaPermanent {
   chosenType?: string;
   /** "As this enters, choose a player." */
   chosenSeat?: SeatId;
+  /** It is an Aura attached to `chosenSeat`. */
+  onPlayer?: boolean;
   /** Id of the card named as this entered. */
   chosenName?: string;
   /** Continuous bonuses from attached Equipment/Auras, keyed by the source's instanceId. */
@@ -1014,6 +1022,10 @@ export interface ArenaPermanent {
   seen?: { tapped: boolean; plusOne: number };
   isCrewedThisTurn?: boolean;
   isTransformed?: boolean;
+  /** A token the rules about tokens have already seen. */
+  ruled?: boolean;
+  /** It would enter, but something has to be given up first (Mox Diamond). */
+  notYet?: boolean;
   /** Doors of a Room already announced as unlocked. */
   doorsSeen?: number;
   isCaseSolved?: boolean;
@@ -1126,6 +1138,8 @@ export interface ArenaSeatState {
   phasedOut?: ArenaPermanent[];
   /** The city's blessing (Ascend): for the rest of the game. */
   blessed?: boolean;
+  /** Start your engines!: from 1 to 4, never lost. */
+  speed?: number;
   /** "You have protection from everything" and "your life total can't change": the turn it lasts, or until the next one of this seat. */
   untouchable?: { protection?: string; life?: string; hexproof?: string };
   /** These cards have flash until this player's next turn. */
@@ -1153,6 +1167,8 @@ export interface ArenaCombatState {
   blockers: BlockerAssignment[];
   /** Attackers aimed at a planeswalker the defender controls (attackerId -> planeswalker id). */
   planeswalkerTargets?: Record<string, string>;
+  /** Myriad: creatures attacking somebody else, who defends right after this one. */
+  aside?: Partial<Record<SeatId, string[]>>;
 }
 
 /** A triggered ability waiting on the stack (CR 603.3). Plain data, so a saved duel can resume. */
@@ -1386,6 +1402,10 @@ export interface ArenaDuelState {
     did?: string[];
     /** Players dealt damage this turn, and "source|creature" for each creature that was. */
     damagedBySeat?: Partial<Record<SeatId, boolean>>;
+    /** Tokens being made by a rule about tokens: no rule about tokens touches them. */
+    plainTokens?: boolean;
+    /** The speed of the player whose turn it is already went up. */
+    spedUp?: boolean;
     /** How many creatures each player attacked with. */
     attackersBySeat?: Partial<Record<SeatId, number>>;
     hurt?: string[];
@@ -1742,7 +1762,9 @@ export function drawCards(
   state: ArenaDuelState,
   seatId: SeatId,
   count: number,
-  isTriggeredBySphinx = false
+  isTriggeredBySphinx = false,
+  /** Taken from another player's draw: nobody takes it again. */
+  stolen = false
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   if (!seat || seat.eliminated || count <= 0) return state;
@@ -1752,6 +1774,16 @@ export function drawCards(
     state = { ...state, log: [...state.log, `🌑 [Sombra da Desconfiança] ${seat.name} não pode comprar mais ${count - allowed} carta(s) neste turno.`] };
     count = allowed;
     if (count === 0) return state;
+  }
+  for (const { seatId: holder, perm, rule } of state.rulesMode === 'OFFICIAL_MTG' && !stolen ? drawRules(state, seatId, false) : []) {
+    const name = getArenaPermanentCardDef(perm)?.name ?? '';
+    if (rule.to === 'TWO') {
+      count = Math.min(count * 2, Math.max(count, seat.deck.length));
+      continue;
+    }
+    const told = { ...state, log: [...state.log, `🔁 ${name}: ${seat.name} não compra ${count} carta(s); ${state.seats[holder].name} ${rule.to === 'MINE' ? 'compra no lugar' : 'cria Tesouro'}.`] };
+    if (rule.to === 'MINE') return drawCards(told, holder, count, isTriggeredBySphinx, true);
+    return Array.from({ length: Math.min(count, 20) }).reduce((s: ArenaDuelState) => arenaCreateToken(s, holder, 'TREASURE'), told);
   }
   if (seat.hand.length <= 1) count += seat.battlefield.filter((p) => !p.silenced && /as long as you have one or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead/i.test(getDynamicCardRecord(extractCardId(p.cardId))?.oracleText ?? '')).length;
   const drawn = Math.min(count, seat.deck.length);
@@ -2022,6 +2054,18 @@ export function applyHpDelta(
       `📊 [HP] ${target.name}: ${hpBefore} -> ${hpAfter} (${effectiveDelta > 0 ? '+' : ''}${effectiveDelta} · ${source})`,
     ],
   };
+
+  // Speed goes up once on each of your turns, when an opponent loses life.
+  const racer = state.activeSeatId;
+  const speed = effectiveDelta < 0 && state.seats[racer].teamId !== target.teamId ? speedOf(state, racer) : 0;
+  if (speed > 0 && speed < 4 && !state.turnFlags.spedUp) {
+    nextState = {
+      ...nextState,
+      turnFlags: { ...nextState.turnFlags, spedUp: true },
+      seats: { ...nextState.seats, [racer]: { ...nextState.seats[racer], speed: speed + 1 } },
+      log: [...nextState.log, `🏁 ${state.seats[racer].name}: velocidade ${speed + 1}${speed === 3 ? ' (máxima)' : ''}.`],
+    };
+  }
 
   nextState = noteEvent(nextState, {
     on: effectiveDelta > 0 ? 'GAINS_LIFE' : 'LOSES_LIFE',
@@ -2543,7 +2587,7 @@ export function enforceLegendRuleSba(
   }
   const sCur = state.seats[seatId];
   const orphanedAuras = sCur.battlefield.filter(
-    (p) => p.attachedToPermId && !allLiveIds.has(p.attachedToPermId)
+    (p) => (p.attachedToPermId && !allLiveIds.has(p.attachedToPermId)) || (p.onPlayer && p.chosenSeat && state.seats[p.chosenSeat].eliminated)
   );
   if (orphanedAuras.length > 0) {
     const orphanIds = new Set(orphanedAuras.map((p) => p.instanceId));
@@ -3132,6 +3176,9 @@ interface SpellCostModifier {
   fromCommand?: boolean;
   /** "Other Dragon spells": not another copy of itself. */
   other?: boolean;
+  /** Only with max speed; and a discount of as much as the speed. */
+  fast?: boolean;
+  timesSpeed?: boolean;
 }
 
 const COST_MOD_CACHE = new Map<string, SpellCostModifier[]>();
@@ -3159,8 +3206,9 @@ export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
   const out: SpellCostModifier[] = [];
   for (const printed of getFullOracleText(card).split('\n')) {
     const eminence = /^Eminence — As long as .+? is in the command zone or on the battlefield, /i;
-    const line = printed.replace(eminence, '').replace(/^(\w+ )?(\w+) spells and (\w+) spells (?=you cast |cost )/i, '$1$2 and $3 spells ');
-    const extra = { ...(line !== printed ? { fromCommand: true } : {}), ...(/^other /i.test(line) ? { other: true } : {}) };
+    const fast = /^max speed — /i.test(printed);
+    const line = printed.replace(/^max speed — /i, '').replace(eminence, '').replace(/^(\w+ )?(\w+) spells and (\w+) spells (?=you cast |cost )/i, '$1$2 and $3 spells ');
+    const extra = { ...(line !== printed && !fast ? { fromCommand: true } : {}), ...(fast ? { fast } : {}), ...(/^other /i.test(line) ? { other: true } : {}) };
     const first = line.match(/^the first (.*?)spell( with .+?)? you cast (?:during )?each (of your turns|turn) costs \{(\d+)\} less to cast\.?$/i);
     const firstOnly = first && parseCardFilter(`${first[1].trim()}${first[2] ?? ''}`.trim());
     if (first && firstOnly) out.push({ who: 'YOU', delta: -Number(first[4]), filters: [], only: firstOnly, first: /your/i.test(first[3]) ? 'YOUR_TURN' : 'ANY_TURN' });
@@ -3171,9 +3219,9 @@ export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
       continue;
     }
     const m = line.replace(/^other /i, '').match(
-      /^([a-z,'\s]*?)spells( you cast| your opponents cast| cast by your opponents)?( of the chosen type| with (?:power|mana value) \d+ or (?:less|greater))? cost \{(\d+)\} (more|less) to cast\.?$/i
+      /^([a-z,'\s]*?)spells( you cast| your opponents cast| cast by your opponents)?( of the chosen type| with (?:power|mana value) \d+ or (?:less|greater))? cost \{(\d+|X)\} (more|less) to cast(, where x is your speed)?\.?$/i
     );
-    if (!m) continue;
+    if (!m || /x/i.test(m[4]) !== Boolean(m[6])) continue;
     const filters = m[1]
       .toLowerCase()
       .split(/,|\band\b|\bor\b/)
@@ -3183,8 +3231,9 @@ export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
     const only = plain ? null : parseCardFilter(`${m[1].trim()}${m[3] ?? ''}`);
     // Words nobody understood: leave the line alone instead of taxing everything.
     if (!plain && (!only || /^(?:the|each|instant and|first)\b/i.test(m[1]))) continue;
-    const n = Number.parseInt(m[4], 10) || 0;
+    const n = m[6] ? 1 : Number.parseInt(m[4], 10) || 0;
     out.push({
+      ...(m[6] ? { timesSpeed: true } : {}),
       who: !m[2] ? 'ALL' : /opponents/i.test(m[2]) ? 'OPPONENTS' : 'YOU',
       delta: m[5].toLowerCase() === 'more' ? n : -n,
       filters: plain ? filters : [],
@@ -3344,15 +3393,17 @@ export function getManaCostOptions(
           for (const mod of parseSpellCostModifiers(src)) {
             if ((!p && !mod.fromCommand) || (mod.other && src.id === card.id)) continue;
             if (mod.who === 'YOU' && sid !== casterSeatId) continue;
+            if (mod.fast && speedOf(state, sid) < 4) continue;
+            const step = mod.timesSpeed ? mod.delta * speedOf(state, sid) : mod.delta;
             if (mod.nth && (!casterSeatId || (state.turnFlags.spellsCastBySeat?.[casterSeatId] ?? 0) + 1 !== mod.nth)) continue;
             if (mod.first === 'YOUR_TURN' && state.activeSeatId !== casterSeatId) continue;
             if (mod.first && casterSeatId && state.turnFlags.castBySeat?.[casterSeatId]?.some((id) => matchesCardFilter(id, mod.only!))) continue;
             if (mod.who === 'OPPONENTS' && (!casterTeam || s.teamId === casterTeam)) continue;
             if (mod.only) {
               const only = p ? ofChosenType(mod.only, p) : mod.only;
-              if (!only.chosen && matchesCardFilter(card.id, only)) delta += mod.delta;
+              if (!only.chosen && matchesCardFilter(card.id, only)) delta += step;
             } else if (mod.filters.length === 0 || mod.filters.some((f) => spellMatchesCostFilter(card, f))) {
-              delta += mod.delta;
+              delta += step;
             }
           }
         }
@@ -3834,6 +3885,17 @@ export function setPermanent(
       },
     },
   };
+}
+
+const UMBRA_ARMOR = /^umbra armor\b/im;
+/** The Aura that would be destroyed instead of what it is attached to. */
+function umbraOn(state: ArenaDuelState, hostSeat: SeatId, hostId: string): { sid: SeatId; perm: ArenaPermanent } | undefined {
+  const given = state.seats[hostSeat].battlefield.some((p) => !p.silenced && /auras attached to permanents you control have umbra armor/i.test(getFullOracleText(getArenaPermanentCardDef(p) ?? EMPTY_CARD)));
+  for (const sid of state.seatOrder) {
+    const perm = state.seats[sid].battlefield.find((p) => p.attachedToPermId === hostId && !p.silenced && (given || UMBRA_ARMOR.test(getFullOracleText(CARDS_BY_ID.get(extractCardId(p.cardId)) ?? EMPTY_CARD))));
+    if (perm) return { sid, perm };
+  }
+  return undefined;
 }
 
 /** "Destroy"/"exile" effects: honours indestructible and works for any permanent type. */
@@ -4419,6 +4481,14 @@ export function killArenaCreature(
       `Marcador de Escudo absorveu ${reason} e salvou a criatura!`,
       { seatId, sourcePermId: instanceId, targetSeatId: seatId, popupText: 'ESCUDO!' }
     );
+  }
+
+  // Umbra armor (CR 702.89): the Aura is destroyed in its place.
+  const umbra = !exileInstead && !ignoreShield ? umbraOn(state, seatId, instanceId) : undefined;
+  if (umbra) {
+    const healed = setPermanent(state, seatId, instanceId, (p) => ({ ...p, damageMarked: undefined }));
+    const name = getArenaPermanentCardDef(umbra.perm)?.name ?? 'Aura';
+    return killArenaCreature({ ...healed, log: [...healed.log, `🛡️ ${name} foi destruída no lugar de ${perm.tokenName ?? card?.name ?? 'permanente'} (${reason}).`] }, umbra.sid, umbra.perm.instanceId, 'armadura de umbra');
   }
 
   // Regeneration (CR 701.15): tapped, healed and out of combat instead of destroyed.
@@ -7306,6 +7376,9 @@ export function getProducibleManaColors(
 export function manaColorsOf(state: ArenaDuelState, perm: ArenaPermanent): ManaColor[] {
   const card = getArenaPermanentCardDef(perm);
   if (!card) return [];
+  // "Max speed — {T}: Add {R}{R}" and nothing else to tap for.
+  const oracle = getFullOracleText(card);
+  if (/^max speed — \{T\}: Add/im.test(oracle) && !/^\{T\}: Add/m.test(oracle) && speedOf(state, perm.controller) < 4) return tableMana(state, perm, []);
   const printed = perm.isToken && perm.cardId === 'token-land-any' ? [...WUBRG_ORDER] : getCardScripts(card).choosesLandType ? [] : getProducibleManaColors(card, perm);
   const added = (perm.addedTypes ?? []).flatMap((t) => LAND_COLOR[t] ?? []).filter((c) => !printed.includes(c));
   return tableMana(state, perm, added.length > 0 ? [...printed, ...added] : printed);
@@ -7320,7 +7393,9 @@ export function manaYield(state: ArenaDuelState, perm: ArenaPermanent, color: Ma
   if (!card || perm.isToken || getManaFilter(card)) return [color];
   if (perm.imprinted && /if a card is exiled with [^,]+, add \{C\}\{C\} instead/i.test(getFullOracleText(card))) return ['C', 'C'];
   let best: ManaColor[] = [color];
-  for (const m of stripReminder(getFullOracleText(card)).matchAll(/(?:^|\n)\{T\}: Add (?:((?:\{[WUBRGC]\})+)(?: for each ([^.\n]+?)| or \{[WUBRGC]\}[^.\n]*)?|(two|three|four|five) mana of any one color)\.(?=$|\n| (?:~|This \w+) deals 1 damage to you)/gi)) {
+  const manaText = stripReminder(getFullOracleText(card));
+  for (const m of manaText.matchAll(/(?:^|\n)\{T\}: Add (?:((?:\{[WUBRGC]\})+)(?: for each ([^.\n]+?)| or \{[WUBRGC]\}[^.\n]*)?|(two|three|four|five) mana of any one color)\.(?=$|\n| (?:~|This \w+) deals 1 damage to you| Activate only if you have max speed\.)/gi)) {
+    if (/^ Activate only if you have max speed/.test(manaText.slice((m.index ?? 0) + m[0].length)) && speedOf(state, perm.controller) < 4) continue;
     const symbols = [...(m[1] ?? '').matchAll(/\{(.)\}/g)].map((s) => s[1].toUpperCase() as ManaColor);
     if (m[1] && !symbols.includes(color)) continue;
     if (/ or \{/.test(m[0])) continue;
@@ -8322,11 +8397,14 @@ function noteEntries(before: ArenaDuelState, after: ArenaDuelState): ArenaDuelSt
   after = markCommanders(after);
   const known = new Set(before.seatOrder.flatMap((sid) => before.seats[sid].battlefield.map((p) => p.instanceId)));
   known.delete(awaitingCopy(before) ?? '');
+  for (const sid of before.seatOrder) for (const p of before.seats[sid].battlefield) if (p.notYet) known.delete(p.instanceId);
+  // Tokens made outside a script.
+  after = applyTokenRules(after, after.seatOrder.flatMap((sid) => after.seats[sid].battlefield.filter((p) => p.isToken && !p.ruled && !known.has(p.instanceId)).map((p) => p.instanceId)));
   const waiting = awaitingCopy(after);
   let next = after;
   for (const sid of after.seatOrder) {
-    for (const { instanceId, enteredOn } of after.seats[sid].battlefield) {
-      if (enteredOn || known.has(instanceId) || instanceId === waiting) continue;
+    for (const { instanceId, enteredOn, notYet } of after.seats[sid].battlefield) {
+      if (enteredOn || notYet || known.has(instanceId) || instanceId === waiting) continue;
       next = setPermanent(next, sid, instanceId, (p) => ({ ...p, enteredOn: abilityTurnKey(after) }));
       const arrived = next.seats[sid].battlefield.find((p) => p.instanceId === instanceId)!;
       const more = entersWithMore(next, arrived);
@@ -9036,6 +9114,12 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
           },
           log: [...withEnch.log, `📖 [Saga] ${card.name} concluiu o capítulo final e foi sacrificada.`],
         };
+      }
+    } else if (subtype === 'AURA' && getCardScripts(card).enchantPlayer) {
+      const cursed = item.target?.seatId ?? getEnemySeatIds(withEnch, seatId)[0];
+      if (cursed && !withEnch.seats[cursed].eliminated) {
+        withEnch = setPermanent(withEnch, seatId, perm.instanceId, (p) => ({ ...p, chosenSeat: cursed, onPlayer: true }));
+        withEnch = { ...withEnch, log: [...withEnch.log, `✨ ${card.name} foi anexada a ${withEnch.seats[cursed].name}.`] };
       }
     } else if (subtype === 'AURA') {
       const targetSeatId = item.target?.seatId ?? seatId;
@@ -10930,7 +11014,29 @@ function burnPlayer(state: ArenaDuelState, from: SeatId, to: SeatId, amount: num
   return { state: left > 0 ? applyHpDelta(hurtPlayer(open, to), to, -left, reason) : open, dealt: left };
 }
 
+/** Myriad: with the damage to one player done, the creatures attacking the next one are dealt with. */
 function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
+  const { aside } = state.combat;
+  const done = combatDamageTo(state);
+  if (!aside || done.winnerTeam) return done;
+  const foe = done.seatOrder.find((sid) => aside[sid]?.length && !done.seats[sid].eliminated);
+  if (!foe) return done;
+  const { [foe]: ids, ...rest } = aside;
+  const attackers = ids!.filter((id) => done.seats[done.activeSeatId].battlefield.some((p) => p.instanceId === id));
+  const next: ArenaDuelState = {
+    ...done,
+    phase: 'COMBAT_DECLARE_BLOCKERS',
+    turnFlags: { ...done.turnFlags, extraCombatPending: state.turnFlags.extraCombatPending },
+    combat: { defenderSeatId: foe, attackers, blockers: [], ...(Object.keys(rest).length > 0 ? { aside: rest } : {}) },
+    log: [...done.log, `⚔️ Miríade: ${attackers.length} ficha(s) atacam ${done.seats[foe].name}.`],
+  };
+  if (attackers.length === 0) return resolveCombatDamage({ ...next, phase: 'COMBAT_DAMAGE' });
+  // A person chooses the blocks as in any other attack.
+  if (done.seats[foe].isHuman) return next;
+  return resolveCombatDamage(arenaAssignBlockers(next, arenaChooseSmartBlockers(next, foe)));
+}
+
+function combatDamageTo(state: ArenaDuelState): ArenaDuelState {
   // Aurelia-style "additional combat phase": go back to Main 1 so the seat can attack again.
   const phaseAfterCombat: DuelPhase = state.turnFlags.extraCombatPending ? 'MAIN_1' : 'MAIN_2';
   const afterFlags = state.turnFlags.extraCombatPending
@@ -11504,7 +11610,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
   const nextTurn = wrappedTurn ? state.turn + 1 : state.turn;
   const activeSeat = cleanedSeats[nextSeatId];
   let drawQty = Math.min(
-    1 + activeSeat.extraDrawPerTurn,
+    (1 + activeSeat.extraDrawPerTurn) * 2 ** drawRules({ ...state, activeSeatId: nextSeatId }, nextSeatId, true).filter(({ rule }) => rule.to === 'TWO').length,
     towerMaxDraws({ ...state, turn: nextTurn, activeSeatId: nextSeatId }, nextSeatId)
   );
   // Escolha do Destino: the cards are taken off the top now and the choice comes after the upkeep.
@@ -12018,6 +12124,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
     return arenaPassTurn(finalAfterUpkeep);
   }
   let stepped = noteEvent(finalAfterUpkeep, { on: 'UPKEEP', seatId: nextSeatId });
+  for (let i = moreUpkeeps(stepped, nextSeatId); i > 0; i -= 1) stepped = noteEvent({ ...stepped, log: [...stepped.log, `🔁 ${stepped.seats[nextSeatId].name}: mais uma manutenção.`] }, { on: 'UPKEEP', seatId: nextSeatId });
   for (let i = 1; i <= drawQty; i += 1) stepped = noteEvent(stepped, { on: 'DRAWS', seatId: nextSeatId, amount: 1, nth: i, ...(i === 1 ? { drawStep: true, cardId: firstDrawn } : {}) });
   stepped = noteEvent(noteEvent(stepped, { on: 'DRAW_STEP', seatId: nextSeatId }), { on: 'MAIN', seatId: nextSeatId });
   if (dugLater > 0) {
@@ -12389,21 +12496,10 @@ export function arenaAdvanceUntilPlayerTurn(
  * Official token-doubling replacement effects (Parallel Lives, Doubling Season,
  * Anointed Procession, Primal Vigor, Mondrak): each copy doubles tokens you create.
  */
-export function arenaTokenMultiplier(state: ArenaDuelState, seatId: SeatId): number {
-  const seat = state.seats[seatId];
-  if (!seat) return 1;
-  let multiplier = 1;
-  for (const perm of seat.battlefield) {
-    const def = getArenaPermanentCardDef(perm);
-    if (!def) continue;
-    const oracle = getFullOracleText(def).toLowerCase();
-    if (
-      /create[^.]*token[^.]*twice that many|twice that many[^.]*token/.test(oracle)
-    ) {
-      multiplier *= 2;
-    }
-  }
-  return Math.min(multiplier, 8);
+export function arenaTokenMultiplier(state: ArenaDuelState, seatId: SeatId, kind: { creature?: boolean; artifact?: boolean } = { creature: true }): number {
+  if (!state.seats[seatId] || state.turnFlags.plainTokens) return 1;
+  const times = tokenRules(state, seatId).reduce((n, rule) => (rule.times && (!rule.only || kind[rule.only]) ? n * rule.times : n), 1);
+  return Math.min(times, 12);
 }
 
 /**
@@ -12431,7 +12527,7 @@ export function arenaCreateToken(
     'LANDER',
   ]);
 
-  const multiplier = arenaTokenMultiplier(state, seatId);
+  const multiplier = arenaTokenMultiplier(state, seatId, { creature: !nonCreatureTokens.has(tokenKind), artifact: nonCreatureTokens.has(tokenKind) });
   const createdTokens: ArenaPermanent[] = [];
   for (let i = 0; i < multiplier; i += 1) {
     createdTokens.push({
@@ -13802,6 +13898,7 @@ export function matchesPermFilter(
 ): boolean {
   // The cheap questions first: this runs for every permanent and every filter on the table.
   if (filter.controller === 'YOU' && perm.controller !== youSeatId) return false;
+  if (filter.controller === 'CHOSEN' && perm.controller !== state.seats[youSeatId].battlefield.find((p) => p.instanceId === sourcePermId)?.chosenSeat) return false;
   if (filter.controller === 'OPPONENT' && state.seats[perm.controller].teamId === state.seats[youSeatId].teamId) return false;
   if (filter.other && perm.instanceId === sourcePermId) return false;
   if (filter.tapped !== undefined && perm.tapped !== filter.tapped) return false;
@@ -14991,7 +15088,7 @@ export function executeOracleActions(
           ? Math.max(0, opts?.xValue ?? 1)
           : Math.max(1, act.amount ?? 1);
         if (baseQty <= 0) break;
-        const qty = baseQty * arenaTokenMultiplier(next, seatId);
+        const qty = baseQty * arenaTokenMultiplier(next, seatId, { creature: true, artifact: (act.keywords ?? []).includes('Artifact') });
         const pwr = act.tokenPower ?? 1;
         const tgh = act.tokenToughness ?? 1;
         const tokenKeywords = act.keywords ?? (act.keyword ? [act.keyword] : []);

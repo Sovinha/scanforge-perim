@@ -108,7 +108,7 @@ function noun(filter: PermFilter, plural: boolean): { text: string; fem: boolean
 }
 
 const owner = (filter: PermFilter) =>
-  filter.controller === 'YOU' ? ' que você controla' : filter.controller === 'OPPONENT' ? ' de um oponente' : '';
+  filter.controller === 'CHOSEN' ? ' do jogador encantado' : filter.controller === 'YOU' ? ' que você controla' : filter.controller === 'OPPONENT' ? ' de um oponente' : '';
 
 function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScript): string {
   const of = (what: string, fallback: string) => `${what} de ${value.ref ? refText(value.ref, script) : fallback}`;
@@ -222,6 +222,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de criaturas que morreram neste turno';
     case 'LIFE_GAINED':
       return 'a vida que você ganhou neste turno';
+    case 'SPEED':
+      return 'a sua velocidade';
     case 'LIFE_LOST':
       return value.all ? 'a maior perda de vida de um jogador neste turno' : 'a vida perdida neste turno';
     case 'EXPERIENCE':
@@ -317,6 +319,7 @@ function who(players: ScriptPlayers, script: AbilityScript): string {
   if (players === 'EACH_OPPONENT') return 'cada oponente';
   if (players === 'GIFTED') return 'o oponente que recebe o presente';
   if (players === 'CHOSEN') return 'o jogador escolhido';
+  if (players === 'ACTIVE') return 'o jogador atacante';
   if (players === 'EACH_PLAYER') return 'cada jogador';
   if (players === 'EVENT') return 'aquele jogador';
   if (players === 'COUNTERED') return 'quem conjurou a mágica anulada';
@@ -759,6 +762,12 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Trazer do cemitério', `escolha uma ${cardText(op.filter)} do seu cemitério: ela vai para o campo se o valor de mana for no máximo ${typeof op.max === 'number' ? op.max : kindOfAmount(op.max, script)}; senão, vai para a sua mão`];
     case 'GRANT_FLASHBACK':
       return ['Dar Recapitular', 'uma mágica instantânea ou feitiço do seu cemitério pode ser conjurada de lá neste turno, pelo custo dela'];
+    case 'ATTACKER_TOO':
+      return ['O atacante faz o mesmo', 'se for seu oponente'];
+    case 'MYRIAD':
+      return ['Miríade', 'uma cópia atacando cada outro oponente'];
+    case 'ENTRY_TOLL':
+      return ['Entrar em campo', `${describeCost(op.cost)}; se não, vai ao cemitério`];
     case 'CHOOSE_NAME':
       return ['Escolher um nome', 'escolha o nome de uma carta'];
     case 'CHOOSE_LAND_TYPE':

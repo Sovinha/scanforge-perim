@@ -115,7 +115,7 @@ export function incoming(
   combat = false,
   certain = false
 ): { state: ArenaDuelState; amount: number; sure: boolean } {
-  let left = tableDamage(state, source.seatId, target.seatId, printed, source.cardId ?? source.perm?.cardId, combat);
+  let left = tableDamage(state, source.seatId, target.seatId, printed, source.cardId ?? source.perm?.cardId, combat, Boolean(target.perm));
   if (left <= 0 || state.rulesMode !== 'OFFICIAL_MTG') return { state, amount: left, sure: certain };
   const all = everyShield(state);
   if (all.length === 0) return { state, amount: left, sure: certain };

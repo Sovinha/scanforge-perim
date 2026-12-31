@@ -98,6 +98,8 @@ function mapCardType(typeLine: string): CardType {
 export function tapManaOfCreature(oracleText: string): ManaColor[] | null {
   const lines = oracleText
     .replace(/ *\([^)]*\)/g, '')
+    .replace(/^Max speed — (?=\{T\}: Add)/gm, '')
+    .replace(/ Activate only if you have max speed\.$/gm, '')
     .match(/^\{T\}: Add (?:\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*|(?:\{[WUBRGC]\})+(?: for each [^.\n]+)?|one mana of any color)\.(?: This creature deals 1 damage to you\.)?$/gim)
     ?.filter((l) => {
       const each = l.match(/ for each ([^.]+)\./)?.[1];

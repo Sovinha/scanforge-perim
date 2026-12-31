@@ -1267,7 +1267,7 @@ export function arenaExecuteSingleAiStep(
     return {
       nextState: next,
       // An additional combat phase sends the turn back to the main phase before attacking again.
-      nextStage: !next.winnerTeam && next.phase === 'MAIN_1' ? 'DECLARE_ATTACK' : 'END_TURN',
+      nextStage: !next.winnerTeam && next.phase === 'COMBAT_DECLARE_BLOCKERS' ? 'RESOLVE_COMBAT' : !next.winnerTeam && next.phase === 'MAIN_1' ? 'DECLARE_ATTACK' : 'END_TURN',
       castsDone,
       acted: true,
       actionLabel: `💥 Dano de combate resolvido!`,

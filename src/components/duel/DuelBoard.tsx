@@ -3666,7 +3666,7 @@ export function DuelBoard() {
                 <p className="truncate font-display text-xs font-bold text-white">
                   {seat.name}
                 </p>
-                {(commanderCard || totalCmdDmgTaken > 0 || seat.poisonCounters > 0) && (
+                {(commanderCard || totalCmdDmgTaken > 0 || seat.poisonCounters > 0 || Boolean(seat.speed)) && (
                   <div className="flex items-center gap-1.5 font-mono text-[9px] text-slate-300">
                     {commanderCard && (
                       <span className="truncate text-[#f0cb7f]">
@@ -3683,6 +3683,11 @@ export function DuelBoard() {
                         ☠{seat.poisonCounters}
                       </span>
                     )}
+                    {seat.speed ? (
+                      <span className="text-sky-300" title="Velocidade">
+                        🏁{seat.speed}
+                      </span>
+                    ) : null}
                   </div>
                 )}
               </div>

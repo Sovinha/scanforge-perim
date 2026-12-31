@@ -53,7 +53,8 @@ import { readAttachedLine, readManaBonus, readStaticLine, type ManaBonus, type S
 /** Whose action or permanent a trigger watches. */
 type Watch = { self: true; or?: PermFilter } | { attached: true; orSelf?: boolean } | { filter: PermFilter };
 
-export type TriggerEvent =
+/** `cursed`: only when it is about the player this Aura is attached to. */
+export type TriggerEvent = { cursed?: boolean } & (
   | {
       on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE' | 'MONSTROUS' | 'FACE_UP';
       what: Watch;
@@ -74,7 +75,7 @@ export type TriggerEvent =
       hurtBy?: boolean;
     }
   | { on: 'HITS_PLAYER'; what: Watch; batch?: boolean; anyDamage?: boolean; /** Planeswalkers too. */ walkers?: boolean }
-  | { on: 'YOU_ATTACK'; min: number; /** Only these attackers count. */ filter?: PermFilter }
+  | { on: 'YOU_ATTACK'; /** Whoever attacks, not only you. */ anyone?: boolean; min: number; /** Only these attackers count. */ filter?: PermFilter }
   | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; kicked?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge'; /** Where it was cast from. */ from?: CastFrom; notFrom?: CastFrom }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
   | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean }
@@ -100,7 +101,8 @@ export type TriggerEvent =
   /** "Whenever the Ring tempts you". */
   | { on: 'TEMPTED'; /** Only when there was a creature to choose. */ chosen?: boolean }
   /** A door of this Room, or every door of any Room of yours (`fully`). */
-  | { on: 'UNLOCKED'; door?: number; fully?: boolean };
+  | { on: 'UNLOCKED'; door?: number; fully?: boolean }
+);
 
 export type CastFrom = 'HAND' | 'GRAVEYARD' | 'EXILE' | 'COMMAND' | 'LIBRARY';
 
@@ -145,6 +147,8 @@ export interface CardScripts {
   choosesLandType?: boolean;
   /** "As this enters, choose a card name." */
   choosesName?: boolean;
+  /** "If this would enter, ... instead. If you do, put it onto the battlefield." */
+  entryToll?: Extract<ScriptOp, { op: 'ENTRY_TOLL' }>;
   /** "You may have ~ enter as a copy of any creature on the battlefield". */
   /** Squad: paid any number of times, for as many copies when it enters. */
   squad?: AbilityCost;
@@ -160,6 +164,8 @@ export interface CardScripts {
   chapters: Array<{ at: number; script: AbilityScript | null }>;
   /** "Enchant land": what an Aura may be attached to; null when that isn't understood. */
   enchant?: PermFilter | null;
+  /** "Enchant player": what it is attached to is a player. */
+  enchantPlayer?: 'ANY' | 'OPPONENT';
   /** "You may cast creature spells as though they had flash." */
   flashFor: CardFilter[];
   /** "As an additional cost to cast this spell, ...": charged with the mana. */
@@ -182,7 +188,15 @@ export interface CardScripts {
   unread: string[];
 }
 
-export const stripReminder = (text: string) => text.replace(/\([^)]*\)/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/ +\n/g, '\n').trim();
+/** "Max speed — X": X is only there at speed 4 (CR 702.179). Said the long way, in words every reader knows. */
+export const spellOutSpeed = (text: string) =>
+  text.replace(/^max speed — (.+)$/gim, (_, rest: string) => {
+    if (/^(?:when|whenever|at) /i.test(rest)) return rest.replace(/^([^,]+), /, '$1, if you have max speed, ');
+    if (/^[^"“.]+: /.test(rest)) return `${rest.trim().replace(/\.?$/, '.')} Activate only if you have max speed.`;
+    return `As long as you have max speed, ${rest.replace(/^(?:This|That|If|You|Your|Other|Each|Creatures|Spells|Lands)\b/, (w) => w.toLowerCase())}`;
+  });
+
+export const stripReminder = (text: string) => spellOutSpeed(text.replace(/\([^)]*\)/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/ +\n/g, '\n').trim());
 
 /** The card naming itself, by full name, short name or "this creature", becomes "~". */
 export function nameSourceAsTilde(card: CardDef, text: string): string {
@@ -257,6 +271,26 @@ const about = (what: Watch): ScriptRef => ('attached' in what && what.orSelf ? {
 
 /** "when ~ enters", "whenever a creature you control dies", "at the beginning of your upkeep"... */
 export function parseEvent(raw: string): ReadEvent | null {
+  if (!/\benchanted (?:player|opponent)\b/i.test(raw)) return readEvent(raw);
+  // A Curse: the same event as for anyone, but only when it is about the player it is attached to.
+  const text = raw.trim().replace(/^(?:when|whenever|at) /i, '').replace(/enchanted opponent/gi, 'enchanted player');
+  if (/^(?:enchanted player is attacked|you attack enchanted player|a player attacks enchanted player with one or more creatures)$/i.test(text)) {
+    return { events: [{ on: 'YOU_ATTACK', min: 1, cursed: true, ...(/^you/i.test(text) ? {} : { anyone: true }) }], player: 'CHOSEN' };
+  }
+  const plain = text
+    .replace(/^combat on enchanted player's turn$/i, 'each combat')
+    .replace(/^the beginning of combat on enchanted player's turn$/i, 'the beginning of each combat')
+    .replace(/^the beginning of enchanted player's /i, "the beginning of each player's ")
+    .replace(/^enchanted player (casts|draws|discards|gains|loses) /i, 'a player $1 ')
+    .replace(/^(.+?) enchanted player controls (enters|dies)$/i, '$1 $2')
+    .replace(/^(.+?) attacks enchanted player$/i, '$1 attacks')
+    .replace(/ (deals (?:combat )?damage) to enchanted player$/i, ' $1 to a player');
+  if (/enchanted player/i.test(plain)) return null;
+  const read = readEvent(plain);
+  return read && { ...read, events: read.events.map((e) => ({ ...e, cursed: true }) as TriggerEvent), player: 'CHOSEN' };
+}
+
+function readEvent(raw: string): ReadEvent | null {
   const text = raw.trim().replace(/^(?:when|whenever|at) /i, '').replace(/ the battlefield\b/gi, '').replace(/ player or battle$| one or more players$/i, (all) => (/one/.test(all) ? ' a player' : ' player')).replace(/^you put one or more ((?:[+-]1\/[+-]1 )?)counters on (.+)$/i, (all, kind: string, on: string) => (kind === '+1/+1 ' ? `one or more +1/+1 counters are put on ${on}` : all)).replace(/ under your control\b/i, ' you control');
   let m: RegExpMatchArray | null;
 
@@ -398,7 +432,7 @@ export function parseEvent(raw: string): ReadEvent | null {
     const nth = NTH[m[2].toLowerCase()];
     if (nth) return m[3] ? { events: [{ on: 'CAST', who, nth }], player: 'EVENT' } : null;
     if (m[3]) return null;
-    const filter = m[2] ? parseCardFilter(m[2]) : undefined;
+    const filter = /^of the chosen type$/i.test(m[2].trim()) ? { types: [], subtypes: [], chosen: true } : m[2] ? parseCardFilter(m[2]) : undefined;
     if (filter === null) return null;
     return { events: [{ on: 'CAST', who, ...(filter ? { filter } : {}), ...(turn ? { turn } : {}) }], player: 'EVENT' };
   }
@@ -513,6 +547,7 @@ const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^bushido (\d+)$/i, (n) => `Whenever ~ blocks or becomes blocked, it gets +${n}/+${n} until end of turn.`],
   [/^undying$/i, () => 'When ~ dies, if ~ has no +1/+1 counters on it, return ~ to the battlefield with a +1/+1 counter on it.'],
   [/^persist$/i, () => 'When ~ dies, if ~ has no -1/-1 counters on it, return ~ to the battlefield with a -1/-1 counter on it.'],
+  [/^myriad$/i, () => 'Whenever ~ attacks, create its myriad tokens.'],
   [/^melee$/i, () => 'Whenever ~ attacks, it gets +1/+1 until end of turn.'],
   [/^ingest$/i, () => 'Whenever ~ deals combat damage to a player, that player exiles the top card of their library.'],
   [/^poisonous (\d+)$/i, (n) => `Whenever ~ deals combat damage to a player, that player gets ${n} poison counters.`],
@@ -882,8 +917,10 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   linkExploit(lines);
   const wraps = /\baura\b/.test(type) ? lines.find((l) => /^enchant /i.test(l)) : undefined;
   if (wraps) {
-    out.enchant = parsePermFilter(wraps.replace(/^enchant /i, '').replace(/\.$/, ''));
-    if (!out.enchant) out.unread.push(wraps);
+    const player = wraps.match(/^enchant (player|opponent)\.?$/i)?.[1];
+    if (player) out.enchantPlayer = /player/i.test(player) ? 'ANY' : 'OPPONENT';
+    else out.enchant = parsePermFilter(wraps.replace(/^enchant /i, '').replace(/\.$/, ''));
+    if (!out.enchant && !player) out.unread.push(wraps);
     // Control lasts as long as the Aura does.
     lines.forEach((l, i) => {
       if (/^you control enchanted (?:creature|permanent|land|artifact|planeswalker)\.$/i.test(l)) lines[i] = `When ~ enters, gain control of ${l.slice(12, -1)} for as long as ~ remains on the battlefield.`;
@@ -1065,6 +1102,12 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     if (quick) {
       out.flashFor.push(quick);
       return keep.push(printed[i]);
+    }
+    const toll = line.match(/^if ~ would enter, (you may )?((?:sacrifice|discard) .+?) instead\. if you do, put ~ onto the battlefield\. if you don't, put it into its owner's graveyard\.?$/i);
+    const tollCost = toll && parseAbilityCost(toll[2]);
+    if (tollCost) {
+      out.entryToll = { op: 'ENTRY_TOLL', cost: tollCost, ...(toll![1] ? { optional: true } : {}) };
+      return done();
     }
     if (/^as ~ enters(?: the battlefield)?, choose a basic land type\./i.test(line)) {
       out.choosesLandType = true;

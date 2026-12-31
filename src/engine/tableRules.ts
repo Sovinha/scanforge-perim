@@ -6,7 +6,7 @@
  */
 import { grantedMana, grantedTexts } from './grants';
 import { NO_ABILITIES } from './staticText';
-import { NUMBERS, parseCardFilter, parsePermFilter, readAmount, readCondition, readPrintedShields, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition } from './abilityScript';
+import { NUMBERS, parseAbilityScript, parseCardFilter, parsePermFilter, readAmount, readCondition, readPrintedShields, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition, type ScriptOp } from './abilityScript';
 import { CARDS_BY_ID } from './catalog';
 import type { Shield } from './preventionText';
 import { getCardRulesText } from './cardRules';
@@ -31,7 +31,7 @@ export type TableRule =
   | { rule: 'SHIELD'; shield: Shield }
   | { rule: 'LIFE_GAIN'; times: number; plus: number }
   | { rule: 'LIFE_LOSS'; times: number }
-  | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean }
+  | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean; /** Only what is dealt to the player this Aura is attached to. */ cursed?: boolean }
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean }
   | { rule: 'ONLY_MANA'; filter: PermFilter; adds: ManaColor[] }
@@ -40,6 +40,15 @@ export type TableRule =
   /** "Creatures lose all abilities." */
   | { rule: 'MUTE'; filter: PermFilter }
   | { rule: 'YARD_LANDS' }
+  /**
+   * What happens to tokens as they are made: more of them, others in their place, or something extra
+   * (`each`: one extra for every token). `only` is the kind of token it cares about.
+   */
+  | { rule: 'TOKENS'; who: Who; only?: 'creature' | 'artifact'; times?: number; swap?: ScriptOp; plus?: ScriptOp; each?: boolean }
+  /** Paradox Haze: the player it is attached to has one more upkeep step. */
+  | { rule: 'MORE_UPKEEP' }
+  /** What a draw becomes; `all` counts the one of the draw step too. */
+  | { rule: 'DRAWS'; who: Who; to: 'TWO' | 'MINE' | 'TREASURE'; all?: boolean }
   /** "Each other Vampire you control enters with an additional +1/+1 counter on it". */
   | { rule: 'ENTERS_MORE'; filter: PermFilter; amount: ScriptAmount; condition?: ScriptCondition }
   /** "Untap ... during each other player's untap step": without a filter, only itself. */
@@ -63,6 +72,15 @@ const DAMAGE_LINE =
 
 /** What one printed line changes for the table; null when it is some other kind of line. */
 export function readTableRule(raw: string): TableRule[] | null {
+  const lead = raw.match(/^as long as (you have max speed), (.+)$/i);
+  const condition = lead && readCondition(lead[1]);
+  const found = condition ? readRule(lead[2]) : null;
+  if (!condition || !found) return readRule(raw);
+  for (const rule of found) WHEN.set(rule, condition);
+  return found;
+}
+
+function readRule(raw: string): TableRule[] | null {
   const text = raw.trim().replace(/\.$/, '').replace(/^[A-Z][\w']*(?: [\w']+){0,3} — (?=[A-Z~])/, '');
   let m: RegExpMatchArray | null;
 
@@ -132,6 +150,16 @@ export function readTableRule(raw: string): TableRule[] | null {
     const amount = m[3] ? readAmount(`the number of other ${m[3]}s you control`) : 1;
     return filter && condition !== null && amount !== null ? [{ rule: 'ENTERS_MORE', filter, amount, ...(condition ? { condition } : {}) }] : null;
   }
+  if (!/^solved\b/i.test(raw.trim()) && (m = text.match(/^if one or more (?:(creature|artifact) )?tokens would be created( under your control)?, (?:(twice|three times) that many of those tokens are created instead|that many (.+?) tokens(.*?) are created instead|those tokens plus (that many |an additional |an? )(.+?) tokens? ?(with [a-z ,]+)?(?: )?are created instead)$/i))) {
+    const base = { rule: 'TOKENS' as const, who: m[2] ? ('YOU' as const) : ('ALL' as const), ...(m[1] ? { only: m[1].toLowerCase() as 'creature' | 'artifact' } : {}) };
+    if (m[3]) return [{ ...base, times: /twice/i.test(m[3]) ? 2 : 3 }];
+    const op = parseAbilityScript(m[4] ? `Create a ${m[4]} token${m[5]}.` : `Create a ${m[7]} token${m[8] ? ` ${m[8].trim()}` : ''}.`)?.ops[0];
+    if (op?.op !== 'TOKEN' && op?.op !== 'ARTIFACT_TOKEN') return null;
+    return [m[4] ? { ...base, swap: op } : { ...base, plus: op, ...(/that many/i.test(m[6]) ? { each: true } : {}) }];
+  }
+  if (/^if (?:an effect|you) would create one or more tokens(?: under your control)?, (?:it creates|instead create) twice that many(?: of those)? tokens instead$/i.test(text)) return [{ rule: 'TOKENS', who: 'YOU', times: 2 }];
+  if ((m = text.match(/^if you would draw a card( except the first one you draw in each of your draw steps)?, draw two cards instead$/i))) return [{ rule: 'DRAWS', who: 'YOU', to: 'TWO', ...(m[1] ? {} : { all: true }) }];
+  if ((m = text.match(/^if an opponent would draw a card except the first one they draw in each of their draw steps, instead (you create a treasure token|that player skips that draw and you draw a card)$/i))) return [{ rule: 'DRAWS', who: 'OPPONENTS', to: /treasure/i.test(m[1]) ? 'TREASURE' : 'MINE' }];
   if ((m = text.match(/^untap (~|(?:all|each) .+? you control) during each other player's untap step$/i))) {
     if (m[1] === '~') return [{ rule: 'UNTAP_TOO' }];
     const filter = permFilter(m[1]);
@@ -154,6 +182,8 @@ export function readTableRule(raw: string): TableRule[] | null {
       ...(m[3] ? { noncombat: true } : {}),
     }];
   }
+  if (/^if a source would deal damage to enchanted player, it deals double that damage to that player instead$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'ANY', times: 2, plus: 0, cursed: true }];
+  if (/^at the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step$/i.test(text)) return [{ rule: 'MORE_UPKEEP' }];
   if (/^if a source would deal damage to you or a permanent you control, prevent half that damage, rounded up$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'YOU', times: 0.5, plus: 0 }];
   if (/^if a source would deal damage to a permanent or player, it deals half that damage, rounded down, to that permanent or player instead$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'ANY', times: 0.5, plus: 0 }];
   if ((m = text.match(/^if one or more \+1\/\+1 counters would be put on (?:a|an) (.+?), (?:(that many plus one)|twice that many)(?: \+1\/\+1 counters)? are put on (?:it|that \w+) instead$/i))) {
@@ -196,6 +226,9 @@ export function readTableRule(raw: string): TableRule[] | null {
 }
 
 const RULES = new Map<string, TableRule[]>();
+/** Conditions of the rules that have one of their own. */
+const WHEN = new WeakMap<TableRule, ScriptCondition>();
+
 const NONE: TableRule[] = [];
 
 /** Every rule printed on a card, read once. */
@@ -220,6 +253,8 @@ interface Live<R extends TableRule = TableRule> {
   seatId: SeatId;
   perm: ArenaPermanent;
   rule: R;
+  /** "As long as you have max speed": the rule only works while this is true. */
+  when?: ScriptCondition;
 }
 
 const HELD = new WeakMap<ReadonlyArray<ArenaPermanent>, Live[]>();
@@ -231,7 +266,7 @@ function heldBy(seatId: SeatId, battlefield: ArenaPermanent[]): Live[] {
   for (const perm of battlefield) {
     const card = getArenaPermanentCardDef(perm);
     if (!card || perm.silenced) continue;
-    for (const rule of getTableRules(card)) out.push({ seatId, perm, rule });
+    for (const rule of getTableRules(card)) out.push({ seatId, perm, rule, ...(WHEN.has(rule) ? { when: WHEN.get(rule) } : {}) });
   }
   HELD.set(battlefield, out);
   return out;
@@ -242,7 +277,7 @@ function live<K extends TableRule['rule']>(state: ArenaDuelState, kind: K): Arra
   const out: Live[] = [];
   for (const sid of state.seatOrder) {
     if (state.seats[sid].eliminated) continue;
-    for (const one of heldBy(sid, state.seats[sid].battlefield)) if (one.rule.rule === kind) out.push(one);
+    for (const one of heldBy(sid, state.seats[sid].battlefield)) if (one.rule.rule === kind && (!one.when || holds(state, looseRun(sid, extractCardId(one.perm.cardId), one.perm.instanceId), one.when))) out.push(one);
   }
   return out as Array<Live<Extract<TableRule, { rule: K }>>>;
 }
@@ -320,6 +355,19 @@ export const entersWithMore = (state: ArenaDuelState, entering: ArenaPermanent):
     return rule.condition && !holds(state, run, rule.condition) ? sum : sum + Math.max(0, typeof rule.amount === 'number' ? rule.amount : amountOf(state, { ...run, permId: entering.instanceId }, rule.amount));
   }, 0);
 
+/** Upkeep steps this player has beyond the first. */
+export const moreUpkeeps = (state: ArenaDuelState, seatId: SeatId): number => live(state, 'MORE_UPKEEP').filter(({ perm }) => perm.chosenSeat === seatId).length;
+
+/** Rules about the tokens a player creates. */
+export const tokenRules = (state: ArenaDuelState, seatId: SeatId) =>
+  live(state, 'TOKENS')
+    .filter(({ seatId: holder, rule }) => reaches(state, rule.who, holder, seatId))
+    .map(({ rule }) => rule);
+
+/** Who else has a say when this player draws; `firstOfStep` is the draw of the draw step. */
+export const drawRules = (state: ArenaDuelState, seatId: SeatId, firstOfStep: boolean) =>
+  live(state, 'DRAWS').filter(({ seatId: holder, rule }) => reaches(state, rule.who, holder, seatId) && (!firstOfStep || rule.all));
+
 /** Whether it untaps in the untap step of the player whose turn just began, who isn't its controller (Seedborn Muse). */
 export const untapsNow = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent): boolean =>
   sid !== state.activeSeatId &&
@@ -380,10 +428,11 @@ export function tableLife(state: ArenaDuelState, seatId: SeatId, delta: number):
 }
 
 /** Damage a source of `from` deals to `to` (or something of theirs), after what the table adds. */
-export function tableDamage(state: ArenaDuelState, from: SeatId, to: SeatId, amount: number, source?: string, combat = false): number {
+export function tableDamage(state: ArenaDuelState, from: SeatId, to: SeatId, amount: number, source?: string, combat = false, onPermanent = false): number {
   if (amount <= 0) return amount;
   const found = live(state, 'DAMAGE').filter(
-    ({ seatId, rule }) =>
+    ({ seatId, perm, rule }) =>
+      (!rule.cursed || (!onPermanent && perm.chosenSeat === to)) &&
       (rule.by === 'ANY' || seatId === from) &&
       (rule.to === 'ANY' || (rule.to === 'YOU' ? seatId === to : enemies(state, seatId, to))) &&
       !(rule.noncombat && combat) &&

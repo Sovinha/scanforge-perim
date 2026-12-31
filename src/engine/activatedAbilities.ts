@@ -19,7 +19,7 @@ import {
   type ScriptAmount,
   type ScriptCondition,
 } from './abilityScript';
-import { getCardScripts, nameSourceAsTilde } from './cardScripts';
+import { getCardScripts, nameSourceAsTilde, spellOutSpeed } from './cardScripts';
 import { ADVENTURE_SUFFIX, frontCardId, halfKind, hasSpellHalf, isFaceDown, isVariant } from './cardFaces';
 import { parseRevealUntil } from './oracleEffects';
 import { printedLinePt } from './printedLinePt';
@@ -112,7 +112,7 @@ function isEquipLine(line: string): boolean {
 }
 
 function stripReminderText(text: string): string {
-  return text.replace(/\([^)]*\)/g, ' ').replace(/[^\S\n]+/g, ' ').trim();
+  return spellOutSpeed(text.replace(/\([^)]*\)/g, ' ').replace(/[^\S\n]+/g, ' ').trim());
 }
 
 const N = '(?:\\d+)';
@@ -600,7 +600,11 @@ const OFF_BOARD_COST = /discard (?:this card|~)$|exile (?:this card|~) from your
 const RETURNS_FROM_GRAVEYARD = /^return (?:this card|~) from your graveyard to /i;
 
 /** Keywords that are abilities of the card while it is in the hand or the graveyard, in plain words. */
-const ZONE_KEYWORDS: Array<[RegExp, (m: RegExpMatchArray) => { cost: string; text: string; label: string }]> = [
+const ZONE_KEYWORDS: Array<[RegExp, (m: RegExpMatchArray, card: CardDef) => { cost: string; text: string; label: string }]> = [
+  [
+    /^transmute ((?:\{[^}]+\})+)/i,
+    (m, card) => ({ cost: `${m[1]}, Discard this card`, text: `Search your library for a card with mana value ${card.cmc ?? 0}, reveal it, put it into your hand, then shuffle. Activate only as a sorcery.`, label: 'Transmutar' }),
+  ],
   [
     /^reinforce (\d+)—((?:\{[^}]+\})+)/i,
     (m) => ({ cost: `${m[2]}, Discard this card`, text: `Put ${m[1] === '1' ? 'a +1/+1 counter' : `${m[1]} +1/+1 counters`} on target creature.`, label: 'Reforçar criatura' }),
@@ -638,7 +642,7 @@ export function getZoneAbilities(card: CardDef): ParsedActivatedAbility[] {
     const at = line.indexOf(':');
     if (!known && (at <= 0 || at > 160 || /^(?:when|whenever|at the beginning|if )/i.test(line) || /["“”]/.test(line.slice(0, at)))) continue;
     const { cost: costText, text, label } = known
-      ? known.build(known.m!)
+      ? known.build(known.m!, card)
       : { cost: line.slice(0, at).trim(), text: line.slice(at + 1).trim(), label: '' };
     const plain = nameSourceAsTilde(card, costText.replace(/^[A-Z][\w' ]+ — ?(?=\{|[A-Za-z])/, '')).replace(/this card/gi, '~');
     const { text: effect, discount } = splitDiscount(nameSourceAsTilde(card, text));

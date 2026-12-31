@@ -22,7 +22,7 @@ import type { CardDef } from './types';
 
 /** Keywords the reader accepts as such but nothing on the table runs. */
 const UNPLAYED_KEYWORD =
-  /^(?:(?:morph|megamorph|disguise|foretell|bestow|buyback|entwine|transmute|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|web-slinging|saddle|umbra armor|start your engines!|max speed|firebending x)\b.*|assist|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|myriad|dethrone|unleash|hideaway.*|double agenda)$/i;
+  /^(?:(?:morph|megamorph|disguise|foretell|bestow|buyback|entwine|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|web-slinging|saddle|firebending x)\b.*|assist|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|dethrone|unleash|hideaway.*|double agenda)$/i;
 
 /**
  * Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. Read on first use:
@@ -89,8 +89,8 @@ const tableLine = (line: string): boolean =>
   /^if this card is in your opening hand, you may begin the game with it on the battlefield\.?$/i.test(line) ||
   /^as ~ enters(?: the battlefield)?, you may reveal an? .+? card from your hand\. if you don't, (?:~|it) enters(?: the battlefield)? tapped\.?$/i.test(line) ||
   /^creatures can't attack you(?: or (?:a )?planeswalkers? you control)? unless their controller pays \{\d+\} for each (?:creature they control that's attacking you|of those creatures)\.?$/i.test(line) ||
-  /^if (?:an effect|you) would create one or more tokens(?: under your control)?, (?:it creates|instead create) twice that many(?: of those)? tokens instead\.?$/i.test(line) ||
-  /^if (?:an effect|you|one or more tokens) would (?:create|be created)[^.]*tokens?[^.]*twice that many[^.]*\.?$/i.test(line);
+  /^auras attached to permanents you control have umbra armor\.?$/i.test(line) ||
+  /^~ enters tapped unless your opponents control eight or more lands\.?$/i.test(line);
 
 const NO_TEXT = /^criatura sem habilidades\.?$/i;
 /** Triggers the strict reader leaves to a hand-written rule. */
@@ -124,6 +124,7 @@ const landEntry = (line: string): boolean => {
 };
 
 function played(card: CardDef, line: string, raw: string): boolean {
+  if (/^start your engines!$/i.test(line)) return true;
   if (/^overload /i.test(line)) return getOverloaded(card) !== undefined;
   if (/^(?:disturb \{|aftermath$)/i.test(line)) return true;
   if (/^bestow /i.test(line)) return getBestowed(card) !== undefined;
@@ -153,13 +154,13 @@ function played(card: CardDef, line: string, raw: string): boolean {
     (/^(?:[A-Z][\w ]+ — )?the (?:second|third) spell you cast each turn costs /i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.nth)) ||
     (/^the first .* costs \{\d+\} less to cast\.?$/i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.first)) ||
     (/ rather than pay (?:this spell's|its) mana cost\.?$/i.test(line) && parseAlternativeCost(line) !== null) ||
-    (/\bspells?\b.* cost \{\d+\} (?:more|less) to cast\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
+    (/\bspells?\b.* cost \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
   );
 }
 
 /** How many tax or discount lines are printed: every one has to be read for any to count. */
 const costLines = (card: CardDef): number =>
-  (getCardRulesText(card) ?? '').split('\n').filter((l) => /\bspells?\b.* cost \{\d+\} (?:more|less) to cast\.?$/i.test(stripReminder(l)) && !/^this spell/i.test(l)).length;
+  (getCardRulesText(card) ?? '').split('\n').filter((l) => /\bspells?\b.* cost \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(stripReminder(l)) && !/^this spell/i.test(l)).length;
 
 const CACHE = new Map<string, string[]>();
 
