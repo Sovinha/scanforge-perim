@@ -867,6 +867,8 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return flip(state.monarchSeatId === run.seatId, cond.not);
     case 'BEFORE_COMBAT':
       return state.phase === 'MAIN_1' && !state.turnFlags.attackedBySeat?.[state.activeSeatId];
+    case 'FIRST_COMBAT':
+      return (state.turnFlags.combats ?? 1) <= 1;
     case 'IN_COMBAT':
       return state.combat.defenderSeatId !== null || state.phase.startsWith('COMBAT');
     case 'NO_SPELLS_LAST_TURN':

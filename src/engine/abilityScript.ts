@@ -534,7 +534,7 @@ export type ScriptCondition =
   | { is: 'COMPARE'; amount: ScriptAmount; min?: ScriptAmount; max?: ScriptAmount }
   /** What the top card of your library is, seen as the effect runs. */
   | { is: 'TOP_CARD'; filter: CardFilter }
-  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
+  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
   /** Cast from a graveyard; and "it isn't that player's turn". */
   | { is: 'FROM_YARD' | 'THEIR_TURN' | 'PREPARED'; not?: boolean }
   /** The player attacked has the most life; an opponent was dealt damage this turn. */
@@ -2206,6 +2206,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const who = parsePlayers(m[1], ctx);
     return one(who && { op: 'EXTRA_TURN', who });
   }
+  if (/^there is an additional combat phase after this phase$/i.test(text)) return [{ op: 'EXTRA_COMBAT' }];
   if (/^after this (?:main )?phase, there is an additional combat phase(?: followed by an additional main phase)?$/i.test(text)) return [{ op: 'EXTRA_COMBAT' }];
   if (/^prevent all combat damage that would be dealt this turn$/i.test(text)) return [{ op: 'FOG' }];
   if ((m = text.match(/^(.+?) becomes? (un)?prepared$/i))) {
@@ -2386,6 +2387,8 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     return amount === null ? null : { is: 'COMPARE', amount, min: 1 };
   }
   if (/^(?:this spell|~|it) was kicked$/i.test(text) || /^(?:this spell|~|it) was bargained$/i.test(text)) return { is: 'KICKED' };
+  if (/^it's the first combat phase of the turn$/i.test(text)) return { is: 'FIRST_COMBAT' };
+  if (/^it's your combat phase$/i.test(text)) return { is: 'ALL', of: [{ is: 'YOUR_TURN' }, { is: 'IN_COMBAT' }] };
   if (/^it was sneaked this turn$/i.test(text)) return { is: 'ALL', of: [{ is: 'KICKED' }, { is: 'MATCHES', ref: { ref: 'SELF' }, filter: { types: [], subtypes: [], enteredThisTurn: true } }] };
   if (/^(?:this spell|~|it) wasn't kicked$/i.test(text)) return { is: 'KICKED', not: true };
   if (/^(?:this spell's additional cost was paid|this spell was cast using teamwork)$/i.test(text) && ctx.isSpell) return { is: 'KICKED' };

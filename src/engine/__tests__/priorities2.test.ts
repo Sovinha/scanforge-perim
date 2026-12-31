@@ -156,6 +156,29 @@ const tests: Array<[string, () => void]> = [
     const his = named(foe, 'Ninja of the Deep Hours', 'AI_1').length;
     assert.equal(his, 1, foe.log.slice(-8).join(' | '));
   }],
+  ['5. Primeira fase de combate do turno: só ela dá outra', () => {
+    whole('Genji Glove', 'Karlach, Fury of Avernus', "Raiyuu, Storm's Edge");
+    const fights = (start: ArenaDuelState, ids: string[]) => {
+      let s = start;
+      const lives: number[] = [];
+      for (let i = 0; i < 4; i += 1) {
+        s = settle(duel.arenaResolveCombat(duel.arenaAssignBlockers(attack(s, ids), [])));
+        lives.push(s.seats.AI_1.life);
+        if (s.phase !== 'MAIN_1') break;
+        assert.ok(ids.every((k) => !get(s, k)!.tapped), 'desvirada para atacar de novo');
+      }
+      assert.equal(s.phase, 'MAIN_2');
+      return lives;
+    };
+    const foe = { ...DECK, life: 40 };
+    assert.deepEqual(fights(duel.arenaEquipArtifact(table([on('l', LION), on('g', 'Genji Glove')], [], DECK, foe), 'PLAYER', 'g', 'l', true), ['l']), [36, 32], '2 com golpe duplo, duas vezes');
+    const karlach = table([on('k', 'Karlach, Fury of Avernus'), on('l', LION)], [], DECK, foe);
+    assert.equal(fights(karlach, ['k', 'l']).length, 2);
+    assert.equal(fights(table([on('r', "Raiyuu, Storm's Edge")], [], DECK, foe), ['r']).length, 2);
+    // O rival ataca duas vezes também.
+    const his = rival(table([], [on('k', 'Karlach, Fury of Avernus', 'AI_1')], { ...DECK, life: 40 }, DECK));
+    assert.equal(his.seats.PLAYER.life, 40 - 2 * card('Karlach, Fury of Avernus').power!, his.log.slice(-6).join(' | '));
+  }],
 ];
 let bad = 0;
 for (const [name, run] of tests) {

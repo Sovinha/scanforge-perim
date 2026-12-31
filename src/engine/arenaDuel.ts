@@ -1423,6 +1423,8 @@ export interface ArenaDuelState {
     spedUp?: boolean;
     /** How many creatures each player attacked with. */
     attackersBySeat?: Partial<Record<SeatId, number>>;
+    /** Combat phases with attackers so far this turn. */
+    combats?: number;
     hurt?: string[];
     /** Every spell each seat cast this turn. */
     castBySeat?: Partial<Record<SeatId, string[]>>;
@@ -10442,7 +10444,7 @@ export function arenaDeclareAttackers(
   next = { ...next, turnFlags: { ...next.turnFlags, attackedBySeat: { ...next.turnFlags.attackedBySeat, [state.activeSeatId]: true } } };
   next = noteEvent(next, { on: 'YOU_ATTACK', seatId: state.activeSeatId, otherSeatId: defenderSeatId, amount: valid.length });
   const sent = next.turnFlags.attackersBySeat ?? {};
-  next = { ...next, turnFlags: { ...next.turnFlags, attackersBySeat: { ...sent, [state.activeSeatId]: (sent[state.activeSeatId] ?? 0) + valid.length } } };
+  next = { ...next, turnFlags: { ...next.turnFlags, combats: (next.turnFlags.combats ?? 0) + 1, attackersBySeat: { ...sent, [state.activeSeatId]: (sent[state.activeSeatId] ?? 0) + valid.length } } };
   for (const aid of valid) {
     const perm = next.seats[state.activeSeatId].battlefield.find((p) => p.instanceId === aid);
     if (perm) {

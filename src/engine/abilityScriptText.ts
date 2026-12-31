@@ -415,6 +415,8 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return 'a carta do topo do seu grimório for do tipo pedido';
     case 'BEFORE_COMBAT':
       return 'for antes do combate';
+    case 'FIRST_COMBAT':
+      return 'for a primeira fase de combate do turno';
     case 'IN_COMBAT':
       return 'for durante o combate';
     case 'NO_SPELLS_LAST_TURN':
