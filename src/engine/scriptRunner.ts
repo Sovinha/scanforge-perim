@@ -3813,7 +3813,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         return { state: { ...cast, stack: cast.stack.map((s) => (!had.has(s.id) && s.kind === 'SPELL' && s.cardId === pick.id ? { ...s, exileOnLeave: true } : s)) } };
       }
       const hand = next.seats[seatId].hand;
-      const fits = hand.map((id, at) => ({ id, at })).filter(({ id }) => matchesCardFilter(id, withX(op.filter, run.x)) && castForFree({ ...next, probingTrigger: true }, seatId, extractCardId(id)) !== null);
+      const fits = hand.map((id, at) => ({ id, at })).filter(({ id, at }) => (!op.moved || at >= (run.movedTo?.had[seatId] ?? 0)) && matchesCardFilter(id, withX(op.filter, run.x)) && castForFree({ ...next, probingTrigger: true }, seatId, extractCardId(id)) !== null);
       if (fits.length === 0) return { state: next };
       if (run.answer === undefined && canAsk(next, seatId)) {
         return { state: next, ask: { title: 'Conjurar qual carta sem pagar o custo?', options: [...fits.map(({ id }) => ({ label: cardNames([id]), cardId: extractCardId(id) })), { label: 'Nenhuma' }] } };

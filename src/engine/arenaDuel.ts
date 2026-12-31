@@ -70,7 +70,7 @@ import { combatIsSure, incoming, type LiveShield } from './prevention';
 import { readEquip, type EquipOffer } from './equip';
 import { getCardColorIdentity } from './officialMtgRules';
 import { readManaBonus, type ManaBonus } from './staticText';
-import { oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -4912,7 +4912,11 @@ export function applyEtbTriggers(
   card: CardDef
 ): ArenaDuelState {
   const asCopy = !perm.copying && !card.id.startsWith('token-') ? getCardScripts(card).entersAsCopy : undefined;
-  if (asCopy) return runOps(state, looseRun(seatId, card.id, perm.instanceId), [{ op: 'ENTER_COPY', ...asCopy }]);
+  if (asCopy) {
+    const run = looseRun(seatId, card.id, perm.instanceId);
+    const { spent, filter, as } = asCopy;
+    return runOps(state, run, [{ op: 'ENTER_COPY', as, filter: spent ? { ...filter, maxMv: perm.cast?.mana?.length ?? 0 } : filter }]);
+  }
   const eats = perm.devoured === undefined ? getCardScripts(card).devour : undefined;
   if (eats) return runOps(state, looseRun(seatId, card.id, perm.instanceId), [{ op: 'DEVOUR', ...eats, eaten: [] }]);
   const cardId = perm.isToken ? '' : extractCardId(card.id);
@@ -10302,6 +10306,7 @@ export function getAttackTaxPerCreature(
     if (!c) continue;
     const oracle = getFullOracleText(c);
     const low = oracle.toLowerCase();
+    if (p.tapped && /as long as this creature is untapped, creatures can't attack you/.test(low)) continue;
     const m =
       low.match(/can't attack you[^.]*?(?:pay|pays|paying)\s*\{(\d+)\}/i) ??
       low.match(/não (?:podem|pode) atacar você[^.]*?\{(\d+)\}/i);
@@ -10795,6 +10800,7 @@ function resolveAttackTrigger(
   return next;
 }
 
+export const BLOCK_TOLL = /^as long as (?:this creature|~) is attacking, creatures can't block unless their controller pays \{(\d+)\} for each of those creatures\.?$/im;
 export function arenaAssignBlockers(
   state: ArenaDuelState,
   pairs: BlockerAssignment[]
@@ -10802,10 +10808,13 @@ export function arenaAssignBlockers(
   // Attack triggers resolve before blocks are declared (CR 508.2, 509.1).
   state = arenaResolveWholeStack(state);
   if (state.winnerTeam || !state.combat.defenderSeatId) return state;
+  const defenderSeat = state.combat.defenderSeatId;
   const atkSeat = state.seats[state.activeSeatId];
-  const defSeat = state.seats[state.combat.defenderSeatId];
+  const defSeat = state.seats[defenderSeat];
   const used = new Set<string>();
   const valid: BlockerAssignment[] = [];
+  /** Archangel of Tithes: a price for each creature that blocks. */
+  const toll = atkSeat.battlefield.reduce((n, p) => n + (state.combat.attackers.includes(p.instanceId) ? Number(getFullOracleText(getArenaPermanentCardDef(p) ?? EMPTY_CARD).match(BLOCK_TOLL)?.[1] ?? 0) : 0), 0);
 
   for (const pair of pairs) {
     if (!state.combat.attackers.includes(pair.attackerId)) continue;
@@ -10817,14 +10826,22 @@ export function arenaAssignBlockers(
       (p) => p.instanceId === pair.blockerId
     );
     if (!atk || !blk || !arenaCanBlock(blk, atk, state)) continue;
-    if (used.size >= arenaMaxBlockers(state, state.combat.defenderSeatId)) break;
+    if (used.size >= arenaMaxBlockers(state, defenderSeat)) break;
+    if (toll > 0) {
+      const paid = payAbilityCost(state, defenderSeat, blk.instanceId, getArenaPermanentCardDef(blk) ?? EMPTY_CARD, parseAbilityCost(`{${toll}}`)!);
+      if (!paid) {
+        state = { ...state, log: [...state.log, `⚠️ ${blk.tokenName ?? getArenaPermanentCardDef(blk)?.name} não bloqueou: faltou mana para pagar {${toll}}.`] };
+        continue;
+      }
+      state = paid;
+    }
     used.add(pair.blockerId);
     valid.push(pair);
   }
 
   /** A block somebody is obliged to make; it takes the place of the one their controller chose. */
   const oblige = (blocker: ArenaPermanent, attackerId: string): void => {
-    if (!used.has(blocker.instanceId) && used.size >= arenaMaxBlockers(state, state.combat.defenderSeatId!)) return;
+    if (!used.has(blocker.instanceId) && used.size >= arenaMaxBlockers(state, defenderSeat!)) return;
     const at = valid.findIndex((p) => p.blockerId === blocker.instanceId);
     if (at >= 0) valid.splice(at, 1);
     used.add(blocker.instanceId);
@@ -10843,7 +10860,7 @@ export function arenaAssignBlockers(
   for (const attackerId of state.combat.attackers) {
     const atk = atkSeat.battlefield.find((p) => p.instanceId === attackerId);
     if (!atk || !hasMark(atk, 'Must Be Blocked') || blockersNeeded(atk) > 1 || valid.some((p) => p.attackerId === attackerId)) continue;
-    if (used.size >= arenaMaxBlockers(state, state.combat.defenderSeatId)) break;
+    if (used.size >= arenaMaxBlockers(state, defenderSeat)) break;
     const idle = defSeat.battlefield.find((p) => !used.has(p.instanceId) && arenaCanBlock(p, atk, state));
     if (!idle) continue;
     used.add(idle.instanceId);
@@ -10879,7 +10896,7 @@ export function arenaAssignBlockers(
   });
 
   const blockedIds = new Set(menaceSafeValid.map((b) => b.attackerId));
-  const defenderId = state.combat.defenderSeatId;
+  const defenderId = defenderSeat;
   let declared: ArenaDuelState = {
     ...applyTowerBlockEffects(state, menaceSafeValid),
     phase: 'COMBAT_DAMAGE',
@@ -18008,12 +18025,12 @@ export function yardCastOptions(state: ArenaDuelState, seatId: SeatId, card: Car
 const JUMP_START = /^jump-start\b/im;
 const RETRACE = /^retrace\b/im;
 /** What casting it from the graveyard asks for besides mana. */
-const yardCastCost = (card: CardDef, kind: 'FLASHBACK' | 'UNEARTH' | 'ESCAPE'): AbilityCost | undefined => {
+const yardCastCost = (state: ArenaDuelState, seatId: SeatId, card: CardDef, kind: 'FLASHBACK' | 'UNEARTH' | 'ESCAPE'): AbilityCost | undefined => {
   const text = getFullOracleText(card);
   const flashback = kind === 'FLASHBACK' && !parseFlashbackCost(card) ? readFlashback(text) : null;
   if (flashback) return { ...flashback, mana: '' };
   if (kind === 'FLASHBACK' && !parseFlashbackCost(card) && JUMP_START.test(text)) return parseAbilityCost('Discard a card') ?? undefined;
-  return kind === 'ESCAPE' && !parseEscapeCost(card) && RETRACE.test(text) ? (parseAbilityCost('Discard a land card') ?? undefined) : undefined;
+  return kind === 'ESCAPE' && !parseEscapeCost(card) && !givenEscape(state, seatId, card) && (RETRACE.test(text) || givesRetrace(state, seatId, card.id)) ? (parseAbilityCost('Discard a land card') ?? undefined) : undefined;
 };
 
 /** Printed Escape, or "you may cast this card from your graveyard as long as ...". */
@@ -18021,7 +18038,7 @@ export function getEscapeCost(state: ArenaDuelState, seatId: SeatId, card: CardD
   if (card.type === 'LAND') return permitted(state, seatId, card, 'GRAVEYARD');
   const printed = parseEscapeCost(card) ?? givenEscape(state, seatId, card);
   if (printed) return printed;
-  if (RETRACE.test(getFullOracleText(card)) && getSpellScript(card)) {
+  if (RETRACE.test(getFullOracleText(card)) ? getSpellScript(card) : givesRetrace(state, seatId, card.id) && (getSpellScript(card) || !['INSTANT', 'SORCERY'].includes(card.type))) {
     return state.seats[seatId].hand.some((id) => CARDS_BY_ID.get(extractCardId(id))?.type === 'LAND') ? { manaCost: card.manaCost, exileCount: 0 } : null;
   }
   const when = getFullOracleText(card).match(YARD_CAST)?.[1];
@@ -18198,7 +18215,7 @@ function castFromGraveyard(
       xValue,
       costStr,
       undefined,
-      permit ? permit.extra : yardCastCost(card, kind)
+      permit ? permit.extra : yardCastCost(state, seatId, card, kind)
     );
     if (cast.stack.length <= state.stack.length) {
       const reason = cast.log[cast.log.length - 1];

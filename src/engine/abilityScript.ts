@@ -548,7 +548,7 @@ export type ScriptOp =
   | { op: 'LEVEL'; level: number }
   /** "Choose a creature type. ...": `then` is about that type. */
   | { op: 'CHOOSE_TYPE'; then: ScriptOp[] }
-  | { op: 'FREE_CAST'; filter: CardFilter; /** From the graveyard; the card is exiled afterwards. */ yard?: boolean }
+  | { op: 'FREE_CAST'; filter: CardFilter; /** From the graveyard; the card is exiled afterwards. */ yard?: boolean; /** Only the card this effect has just put in the hand. */ moved?: boolean }
   /** Casts this card from exile (Rebound). */
   | { op: 'CAST_EXILED' }
   /** Exiles it and returns it with the other face up. */
@@ -2995,6 +2995,29 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
     },
   ],
   [/^reveal the top card of your library\. if it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost\. if you don't cast it, put it on the bottom of your library(?:\.|$)/i, () => [{ op: 'CAST_KIN_TOP' }]],
+  [
+    /^search your library for a card, exile it face down, then shuffle\. if this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is (\d+) or less\. put the exiled card into your hand if it wasn't cast this way(?:\.|$)/i,
+    (m, ctx) => {
+      const find = parseSimple('search your library for a card, put it into your hand, then shuffle', ctx);
+      return find && [...find, { op: 'IF', cond: { is: 'KICKED' }, then: [{ op: 'FREE_CAST', filter: { types: [], subtypes: [], maxMv: Number(m[1]), nonland: true }, moved: true }], else: [] }];
+    },
+  ],
+  [
+    /^(~|it) deals (\d+) damage to each opponent and each creature (?:they control|your opponents control)(?:\.|$)/i,
+    (m) => [{ op: 'DAMAGE', amount: Number(m[2]), to: 'EACH_OPPONENT' }, { op: 'DAMAGE', amount: Number(m[2]), to: { ref: 'EACH', filter: { types: ['creature'], subtypes: [], controller: 'OPPONENT' } } }],
+  ],
+  [
+    /^discard a card, then draw a card\. if this is the second time this ability has resolved this turn, ([^.]+)\. if it's the third time, ([^.]+)(?:\.|$)/i,
+    (m) => {
+      const [second, third] = [parseAbilityScript(`${m[1]}.`), parseAbilityScript(`${m[2]}.`)];
+      if (!second || !third || second.targets.length + third.targets.length > 0) return null;
+      return [
+        { op: 'DISCARD', amount: 1, who: 'YOU' },
+        { op: 'DRAW', amount: 1, who: 'YOU' },
+        { op: 'IF', cond: { is: 'RESOLVED', times: 2 }, then: second.ops, else: [{ op: 'IF', cond: { is: 'RESOLVED', times: 3 }, then: third.ops, else: [] }] },
+      ];
+    },
+  ],
   [
     /^draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost(?:\.|$)/i,
     () => [{ op: 'DRAW', amount: 1, who: 'YOU' }, { op: 'SET_X', amount: { of: 'EVENT', times: 1 }, then: [{ op: 'FREE_CAST', filter: { types: [], subtypes: [], maxMv: 'X', nonland: true } }] }],

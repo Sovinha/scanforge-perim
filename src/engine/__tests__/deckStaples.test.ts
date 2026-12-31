@@ -151,6 +151,40 @@ const tests: Array<[string, () => void]> = [
     const draw = (others: ArenaPermanent[], graveyard: string[] = []) => cards(settle(play(table([on('g', 'Guardian Project'), ...others], [], { ...DECK, hand: [], graveyard }), 'serra-angel')));
     assert.deepEqual([draw([]), draw([fighter()]), draw([], ['serra-angel'])], [1, 0, 0]);
   }],
+  ['Six, Mockingbird, Beseech the Mirror, Ashling e Archangel of Tithes', () => {
+    whole('Six', 'Mockingbird', 'Beseech the Mirror', 'Ashling, Flame Dancer', 'Archangel of Tithes');
+    // Six: no meu turno, a criatura do cemitério volta descartando um terreno.
+    const yard = (six: boolean, turn: SeatId = 'PLAYER') => ({ ...table(six ? [on('s', 'Six')] : [], [], { ...DECK, hand: ['forest#1'], graveyard: ['serra-angel'] }), activeSeatId: turn });
+    const back = resolve(duel.arenaCastFromGraveyard(yard(true), 'PLAYER', 0, 'ESCAPE'));
+    assert.deepEqual([has(back, 'serra-angel'), cards(back), back.seats.PLAYER.graveyard], [1, 0, ['forest']], back.log.slice(-3).join(' | '));
+    assert.deepEqual([duel.getEscapeCost(yard(false), 'PLAYER', card('Six')), duel.getEscapeCost(yard(true, 'AI_1'), 'PLAYER', CARDS_BY_ID.get('serra-angel')!)], [null, null]);
+    // Mockingbird com X = 1 (2 de mana): copia a de valor 2, não a de 5.
+    const bird = (target: string, x: number) => {
+      const s = hand(table([], [on('t', target, 'AI_1')]), 'Mockingbird');
+      const t = settle(resolve(duel.arenaPushSpellToStack(s, 'PLAYER', s.seats.PLAYER.hand[0], undefined, undefined, x)));
+      return t.seats.PLAYER.battlefield[0]?.cardId;
+    };
+    assert.deepEqual([bird(LION, 1) === id('Mockingbird'), bird('serra-angel', 1) === id('Mockingbird')], [false, true]);
+    // Beseech sem barganha: a carta vai para a mão.
+    const seek = settle(resolve(tryCast(table([], [], { ...DECK, hand: [] }), 'Beseech the Mirror')));
+    assert.equal(cards(seek), 1);
+    // Ashling: segunda vez no turno, 2 de dano em cada oponente e criatura deles; terceira, {R}{R}{R}{R}.
+    let ash = table([on('a', 'Ashling, Flame Dancer')], [on('f', LION, 'AI_1')], { ...DECK, hand: ['plains#1', 'plains#2', 'plains#3'], life: 20 }, { ...DECK, life: 20 });
+    const lives = [1, 2, 3].map(() => {
+      ash = { ...ash, seats: { ...ash.seats, PLAYER: { ...ash.seats.PLAYER, manaPool: { ...NO_MANA, R: 1 } } } };
+      ash = settle(play(ash, 'shock', face('AI_1')));
+      return ash.seats.AI_1.life;
+    });
+    assert.deepEqual([lives, Boolean(get(ash, 'f')), ash.seats.PLAYER.manaPool.R], [[18, 14, 12], false, 4], ash.log.slice(-6).join(' | '));
+    // Archangel: atacando, cada bloqueador custa {1}; virada, não cobra ataque.
+    const guard = (mana: number) => {
+      const a = attack(table([on('a', 'Archangel of Tithes')], [on('f', 'serra-angel', 'AI_1')], DECK, { ...DECK, manaPool: { ...NO_MANA, W: mana } }), ['a']);
+      return duel.arenaAssignBlockers(a, [{ attackerId: 'a', blockerId: 'f' }]).combat.blockers.length;
+    };
+    assert.deepEqual([guard(0), guard(1)], [0, 1]);
+    const tax = (tapped: boolean) => duel.getAttackTaxPerCreature(table([on('a', 'Archangel of Tithes', 'PLAYER', { tapped })]), 'PLAYER');
+    assert.deepEqual([tax(false), tax(true)], [1, 0]);
+  }],
   ["Innkeeper's Talent e o rival com as cartas novas", () => {
     whole("Innkeeper's Talent");
     const his = rival(table([], [on('x', 'serra-angel', 'AI_1'), on('y', LION, 'AI_1'), ...lands('plains', 7, 'AI_1')], { ...DECK, life: 40 }, { ...DECK, life: 20 }), 'Approach of the Second Sun');

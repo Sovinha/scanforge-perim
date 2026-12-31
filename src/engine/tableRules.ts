@@ -35,6 +35,8 @@ export type TableRule =
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
   /** Creatures whose {T} abilities, or attacks at some player, don't wait a turn (Thousand-Year Elixir). */
+  /** "Nonland permanent cards in your graveyard have retrace." */
+  | { rule: 'RETRACE'; filter: CardFilter; yourTurn?: boolean }
   /** "If you would create a Clue, Food, or Treasure token, instead create one of each." */
   | { rule: 'ONE_OF_EACH' }
   /** "You don't lose unspent red mana as steps and phases end", or it turns into another color. */
@@ -224,6 +226,10 @@ function readRule(raw: string): TableRule[] | null {
     if (!filter || condition === null || /\b(?:enchanted|equipped|target)\b|^(?:~|it)$/i.test(m[2])) return null;
     const adds = /any color/i.test(m[3]) ? WUBRG : [...m[3].matchAll(/\{(.)\}/g)].map((x) => x[1].toUpperCase() as ManaColor);
     return [{ rule: 'MANA', filter, adds, ...(condition ? { condition } : {}) }];
+  }
+  if ((m = text.match(/^(during your turn, )?(.+?) cards in your graveyard have retrace$/i))) {
+    const filter = parseCardFilter(m[2]);
+    return filter && [{ rule: 'RETRACE', filter, ...(m[1] ? { yourTurn: true } : {}) }];
   }
   if (/^if you would create a clue, food, or treasure token, instead create one of each$/i.test(text)) return [{ rule: 'ONE_OF_EACH' }];
   if ((m = text.match(/^(you|players) don't lose unspent (?:(white|blue|black|red|green) )?mana as steps and phases end$/i))) {
@@ -548,6 +554,9 @@ export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: Mana
   }
   return out;
 }
+
+/** Whether this card in the graveyard may be cast by discarding a land. */
+export const givesRetrace = (state: ArenaDuelState, seatId: SeatId, cardId: string): boolean => live(state, 'RETRACE').some((l) => l.seatId === seatId && (!l.rule.yourTurn || state.activeSeatId === seatId) && matchesCardFilter(cardId, l.rule.filter));
 
 /** How many times each Clue, Food or Treasure becomes one of each. */
 export const oneOfEach = (state: ArenaDuelState, seatId: SeatId): number => live(state, 'ONE_OF_EACH').filter((l) => l.seatId === seatId).length;

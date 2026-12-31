@@ -156,7 +156,7 @@ export interface CardScripts {
   squad?: AbilityCost;
   /** Devour: what it may eat as it enters, and the counters for each (`EACH`: as many as it ate). */
   devour?: { filter: PermFilter; times: number | 'EACH' };
-  entersAsCopy?: { filter: PermFilter; as: CopyChanges };
+  entersAsCopy?: { filter: PermFilter; as: CopyChanges; /** Mana value up to the mana spent on it. */ spent?: boolean };
   /** "This enters tapped." */
   entersTapped?: boolean;
   entersPrepared?: boolean;
@@ -1121,9 +1121,10 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       line.match(/^you may have ~ enter(?: the battlefield)?(?: tapped)? as a copy of (?:any|an?) (.+?)( until end of turn)?(?:, except (.+?))?\.?$/i) ??
       line.match(/^as ~ enters(?: the battlefield)?, you may have it become a copy of (?:any|an?) (.+?)( until end of turn)?(?:, except (.+?))?\.?$/i);
     if (twin) {
-      const filter = parsePermFilter(twin[1].replace(/ on the battlefield$/i, ''));
+      const spent = / with mana value less than or equal to the amount of mana spent to cast ~$/i;
+      const filter = parsePermFilter(twin[1].replace(spent, '').replace(/ on the battlefield$/i, ''));
       const as = twin[3] ? withQuotes(twin[3], parseCopyChanges) : {};
-      if (filter && as) out.entersAsCopy = { filter: { ...filter, other: true }, as: { ...as, ...(twin[2] ? { until: 'TURN' as const } : {}), ...(/enter(?: the battlefield)? tapped as/i.test(line) ? { tapped: true } : {}) } };
+      if (filter && as) out.entersAsCopy = { ...(spent.test(twin[1]) ? { spent: true } : {}), filter: { ...filter, other: true }, as: { ...as, ...(twin[2] ? { until: 'TURN' as const } : {}), ...(/enter(?: the battlefield)? tapped as/i.test(line) ? { tapped: true } : {}) } };
       else out.unread.push(line);
       return done();
     }
