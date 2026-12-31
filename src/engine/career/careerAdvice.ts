@@ -20,6 +20,7 @@ import {
 } from './careerProgress';
 import { CAREER_SCOUT_COST, CAREER_SCOUT_DUELS, getCareerScoutPicks, getCareerScoutWait } from './careerScout';
 import { getCareerRoundEvent, getCareerRoundEventId, getCareerSeasonView } from './careerRanking';
+import { getCareerTour, getCareerTourEvent, isCareerTourStarted } from './careerTour';
 import { CAREER_SPONSOR_WINDOW, canSignCareerSponsor, getCareerCupEvent } from './careerSeason';
 import type { CareerEventDef, CareerSave } from './careerTypes';
 import { claimCareerWeeklyBonus, claimCareerWeeklyGoal } from './careerWeekly';
@@ -101,6 +102,11 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
     duel('round', getCareerRoundEvent(save, getCareerRoundEventId(save, waiting[0].npcId)), late);
   }
 
+  // A championship under way calls for its next duel; a new one waits behind the other tables.
+  const tour = getCareerTourEvent(save);
+  const touring = isCareerTourStarted(getCareerTour(save));
+  if (touring) duel('tour', tour, tour.label);
+
   const swaps = suggestDeckSwaps(save.deck.entries, { owned: save.collection, formatId: save.formatId, commanderCardId: save.deck.commanderCardId }, 10);
   if (swaps.length > 0) {
     const best = swaps[0];
@@ -137,6 +143,7 @@ export function getCareerAdvice(save: CareerSave): CareerAdvice[] {
   if (!pending && save.daily?.bonusClaimed && waiting.length === 0 && !getAuctionLot(save) && !getCareerWeekendEvent(save)) {
     add('day', 'Passe para o próximo dia', 'As missões de hoje acabaram. Amanhã tem missões, oferta e trocas novas.', 'Abrir o calendário', { kind: 'CALENDAR' });
   }
+  if (!touring) duel('tour', tour, `Inscrição aberta: ${tour.label}`);
   // The duel that pays the most for what it costs.
   const open = save.events.filter((e) => e.type !== 'RIVAL_BOSS' && getCareerEventTerms(save, e).entryCost <= save.gold);
   const net = (e: CareerEventDef) => getCareerEventTerms(save, e).rewardGold - getCareerEventTerms(save, e).entryCost;

@@ -5758,8 +5758,8 @@ export function DuelBoard() {
                   </Link>
                 )}
                 {isCareerMode && (
-                  <Link href={careerResult?.eventType === 'RIFT' ? '/career?tab=tower' : '/career'} onClick={() => playSfx('PORTAL')} className={linkClass}>
-                    {careerResult?.eventType === 'RIFT' ? 'Voltar à torre' : 'Voltar à carreira'}
+                  <Link href={careerResult?.eventType === 'RIFT' ? '/career?tab=tower' : careerResult?.eventType === 'TOUR' ? '/career?tab=tour' : '/career'} onClick={() => playSfx('PORTAL')} className={linkClass}>
+                    {careerResult?.eventType === 'RIFT' ? 'Voltar à torre' : careerResult?.eventType === 'TOUR' ? 'Voltar ao campeonato' : 'Voltar à carreira'}
                   </Link>
                 )}
                 {playedCup && won && activeTournament?.completed && (

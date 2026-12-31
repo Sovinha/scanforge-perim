@@ -12,6 +12,7 @@ import { CAREER_BOND_MAX, CAREER_CAST, getCareerCastMember } from './careerCast'
 import { getCareerSeasonNpc } from './careerRoster';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
+import { normalizeCareerTour } from './careerTour';
 import { CAREER_WISH_MAX } from './careerMarket';
 import type { CareerAuction, CareerClub, CareerMarketStock, CareerSave } from './careerTypes';
 
@@ -262,6 +263,7 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     tradesDone: stringList(input.tradesDone).slice(0, 40),
     bossesBeaten: stringList(input.bossesBeaten),
     ...sanitizeTower(input),
+    tour: normalizeCareerTour(input.tour),
     club: sanitizeClub(input.club),
     recaps: Array.isArray(input.recaps) ? input.recaps.slice(0, 20) : [],
     recapSeen: numberOr(input.recapSeen, 0),

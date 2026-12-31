@@ -15,6 +15,7 @@ export * from './careerNemesis';
 export * from './careerTrades';
 export * from './careerBosses';
 export * from './careerTower';
+export * from './careerTour';
 export * from './careerEvents';
 export * from './careerSeason';
 export * from './careerScout';

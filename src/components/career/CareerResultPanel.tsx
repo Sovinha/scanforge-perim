@@ -5,8 +5,36 @@ import { describeCareerEditionPrize } from '@/engine/career/careerEditions';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { describeCareerBoon } from '@/engine/career/careerTower';
+import { CAREER_TOUR_CUT, CAREER_TOUR_STAGES, describeCareerTourPlace } from '@/engine/career/careerTour';
 import { listBoons } from './TowerPoster';
 import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
+
+/** Where the duel left the player in the championship. */
+function TourResult({ won, tour }: { won: boolean; tour: NonNullable<CareerMatchResolveResult['tour']> }) {
+  const { finished, phase, games, before, after } = tour;
+  const wins = games.filter(Boolean).length;
+  const passed = finished && finished.place <= CAREER_TOUR_CUT;
+  const title = finished ? describeCareerTourPlace(finished.place) : phase === 'ROUND' ? `${after}º lugar na tabela` : `${phase === 'SEMI' ? 'Semifinal' : 'Final'}: ${wins} a ${games.length - wins}`;
+  return (
+    <div className="rounded-lg bg-[#2a2112] p-3 text-sm text-slate-200">
+      <p className="font-display text-base font-bold text-[#fbeecb]">{CAREER_TOUR_STAGES[tour.stage].name}: {title.toLowerCase()}</p>
+      {finished ? (
+        <p>
+          {finished.place > 1 && `O título foi de ${finished.champion}. `}
+          {passed ? `Prêmio nas mensagens: ${finished.prize!.gold} Gold e ${finished.prize!.boosters} boosters.` : `Só os ${CAREER_TOUR_CUT} primeiros passam. Dá para tentar de novo.`}
+          {finished.boons.length > 0 && ` Guardado para a próxima vitória: ${listBoons(finished.boons)}.`}
+        </p>
+      ) : phase === 'ROUND' ? (
+        <p>
+          {won ? '3 pontos na tabela. ' : 'Sem pontos nesta rodada. '}
+          {after < before ? `Você estava em ${before}º.` : after > before ? `Você caiu do ${before}º.` : 'A posição não mudou.'}
+        </p>
+      ) : (
+        <p>{wins === 2 ? 'Você está na final.' : 'Melhor de três. Dá para ajustar o deck antes do próximo jogo.'}</p>
+      )}
+    </div>
+  );
+}
 
 /** What the duel changed in the career, shown on the end-of-game screen. */
 export function CareerResultPanel({ result }: { result: CareerMatchResolveResult }) {
@@ -59,6 +87,8 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
         </div>
       )}
 
+      {result.tour && <TourResult won={result.won} tour={result.tour} />}
+
       <ul className="space-y-1 text-sm text-slate-200">
         {result.challenge && result.won && (
           <li className={result.challengeGold ? 'text-sky-200' : 'text-slate-400'}>
@@ -87,7 +117,7 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
         )}
         {result.boonsUsed && (
           <li className="text-[#f2cf84]">
-            Bônus da Torre usado: {listBoons(result.boonsUsed)}
+            Bônus guardado usado: {listBoons(result.boonsUsed)}
             {Boolean(result.boonGold) && ` (${result.boonGold} Gold incluídos)`}
           </li>
         )}

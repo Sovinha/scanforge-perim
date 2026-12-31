@@ -29,7 +29,7 @@ export function NextWinBonus({ save, className = '' }: { save: CareerSave; class
     <p className={`flex items-start gap-2 rounded-lg bg-[#2a2112] px-4 py-2.5 text-left text-[15px] leading-snug text-[#f6e4ba] ring-1 ring-[#f2cf84]/40 ${className}`}>
       <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#f2cf84]" aria-hidden="true" />
       <span>
-        Bônus da Torre na próxima vitória: <strong className="text-white">{listBoons(next)}</strong>
+        Bônus guardado para a próxima vitória: <strong className="text-white">{listBoons(next)}</strong>
         {waiting > 0 && `. Mais ${waiting} ${waiting === 1 ? 'guardado' : 'guardados'} para as seguintes`}.
       </span>
     </p>

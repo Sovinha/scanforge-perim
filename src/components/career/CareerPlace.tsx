@@ -39,6 +39,7 @@ import { CareerDialog } from './CareerDialog';
 import { RoundPoster } from './CareerRanking';
 import { CupPoster, SeasonGoals } from './CareerSeason';
 import { CareerTrades } from './CareerTrades';
+import { TourPoster } from './CareerTour';
 import { TowerPoster } from './TowerPoster';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { WeeklyBoard } from './WeeklyBoard';
@@ -64,7 +65,7 @@ export interface CareerPlaceActions {
   onSwapWeekly: (index: number) => void;
   onClaimOccasion: (index: number) => void;
   onClaimOccasionPrize: () => void;
-  onOpenTab: (tab: 'market' | 'cards' | 'circuit' | 'tower') => void;
+  onOpenTab: (tab: 'market' | 'cards' | 'circuit' | 'tower' | 'tour') => void;
 }
 
 interface CareerPlaceProps extends CareerPlaceActions {
@@ -177,6 +178,9 @@ function PlaceTables({ save, place, storyDone, onStartEvent, onOpenTable, onOpen
         {posters(['DUEL_1V1'])}
         <div className="lg:col-span-3">
           <WeekendPoster save={save} onStart={onStartEvent} />
+        </div>
+        <div className="lg:col-span-3">
+          <TourPoster save={save} onOpen={() => onOpenTab('tour')} />
         </div>
         <div className="lg:col-span-3">
           <TowerPoster save={save} onOpen={() => onOpenTab('tower')} />

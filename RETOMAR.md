@@ -118,3 +118,11 @@ Teste `priorities.test.ts`. Peças novas:
 - Quando o motor aprender efeitos novos, rodar `npx tsx scripts/sync-game-changers.ts` (precisa de acesso ao Scryfall). Faltam 14 dos 59 Game Changers: Drannith Magistrate, Humility, Gifts Ungiven, Intuition, Narset Parter of Veils, Thassa's Oracle, Ad Nauseam, Demonic Consultation, Necropotence, Opposition Agent, Tainted Pact, Tergrid, Sylvan Primordial e Lion's Eye Diamond.
 - Medido em simulação: 5 contra 1, 89%; 5 contra 3, 57%; 4 contra 2, 55%; 4 contra 3, cerca de 52%; 3 contra 2, 54%; 2 contra 1, 71%. A ordem está certa, mas os vizinhos ainda são próximos.
 - Combo de duas cartas não é procurado na leitura do deck. Fora do Commander, a tela mostra o nível do rival, porque Bracket só existe no Commander.
+
+## Torneios da carreira (31/12/2026, branch `feat/carreira-torneios`)
+- Escada: Bairro, Cidade, Regional, Nacional e Mundial. Todos contra todos, 3 pontos por vitória; os 4 primeiros passam e disputam semifinal e final em melhor de três.
+- Tudo num arquivo: `src/engine/career/careerTour.ts` (campos, prêmios, inscrição, nível e força por campeonato em `CAREER_TOUR_STAGES`). Tela em `src/components/career/CareerTour.tsx`. Teste: `careerTour.test.ts`.
+- O save guarda só os resultados do jogador (`save.tour`); os dos outros saem da semente. Mudar a ordem dos rivais ou os decks muda a tabela de campeonatos em andamento.
+- Os prêmios de colocação chegam por mensagem. O bônus de Gold e a mítica garantida usam os mesmos bônus guardados da Torre.
+- Sem ser campeão, o Mundial se repete. Com o título, o circuito recomeça no Bairro com rivais mais fortes.
+- Medido com o deck inicial jogado pelo computador no nível 5 (cerca de 190 jogos por campeonato, Standard e Modern): vence 67%, 69%, 62%, 53% e 42%.

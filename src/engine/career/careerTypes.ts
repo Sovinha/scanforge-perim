@@ -1,3 +1,4 @@
+import type { CareerTourOutcome } from './careerTour';
 import type { TableEffects } from '../towerModifiers';
 import type { ArenaFormat, DuelDifficulty } from '../arenaDuel';
 import type { MtgFormatId } from '../formats';
@@ -17,7 +18,8 @@ export type CareerEventType =
   | 'RIFT'
   | 'WEEKEND'
   | 'PVP'
-  | 'ROUND';
+  | 'ROUND'
+  | 'TOUR';
 
 export type CareerPeriod = 'MORNING' | 'AFTERNOON' | 'NIGHT';
 export type CareerHardness = 'EASY' | 'NORMAL' | 'HARD' | 'LEGEND';
@@ -55,6 +57,26 @@ export interface CareerWeekly {
   streak?: number;
   /** The one swap of the week was used. */
   swapped?: boolean;
+}
+
+/** The tournament ladder: only the player's results are kept, the others follow from the seed. */
+export interface CareerTour {
+  /** Times the whole ladder was won. */
+  cycle: number;
+  /** Championship under way, from 0 (Bairro) to 4 (Mundial). */
+  stage: number;
+  /** Tries at this championship before the current one. */
+  attempt: number;
+  results: boolean[];
+  /** Games of the best of three. */
+  semi: boolean[];
+  final: boolean[];
+  /** Titles of each championship. */
+  titles: number[];
+  /** Highest championship reached. */
+  best: number;
+  /** How the last one ended. */
+  last?: { stage: number; place: number; champion: string };
 }
 
 /** One run per weekend: ends at five wins or two losses. */
@@ -420,7 +442,8 @@ export interface CareerSave {
   bossesBeaten?: string[];
   /** Current climb of the tower: floors beaten in it, the record, and how many times it was finished. */
   tower?: { floor: number; best: number; clears: number };
-  /** Tower bonuses waiting for a win outside it, oldest first. */
+  tour?: CareerTour;
+  /** Bonuses of the tower and of the tournaments waiting for a win outside the tower, oldest first. */
   boons?: CareerBoon[];
   /** League index (0 Bronze .. 5 Mítica); moves at the end of a season. */
   league?: number;
@@ -540,6 +563,8 @@ export interface CareerMatchResolveResult {
   round?: { before: number; after: number };
   /** What the opponent says after the duel. */
   farewell?: { id: string; name: string; text: string };
+  /** The championship of the ladder after this duel. */
+  tour?: CareerTourOutcome;
   /** Floor of the tower beaten by this duel, and the bonus it left. */
   tower?: { floor: number; boon: CareerBoon };
   /** Tower bonuses this win spent, and the Gold (already in `goldGained`) that came from them. */

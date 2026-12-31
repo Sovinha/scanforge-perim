@@ -183,8 +183,8 @@ export function getTowerDeckTarget(floor: number, formatId: MtgFormatId): number
 const TUNED = new Map<string, number>();
 
 /** Finds the card strength that makes this style and these colours reach the strength of the floor. */
-function tuneGuardian(guardian: CareerOpponentDef, formatId: MtgFormatId, target: number): CareerOpponentDef {
-  const key = `${formatId}:${guardian.id}:${target}`;
+export function tuneCareerRival(guardian: CareerOpponentDef, formatId: MtgFormatId, target: number): CareerOpponentDef {
+  const key = `${formatId}:${guardian.id}:${guardian.style}:${guardian.seed}:${guardian.difficulty}:${target}`;
   let power = TUNED.get(key);
   if (power === undefined) {
     let gap = Infinity;
@@ -230,7 +230,7 @@ const floorOfEvent = (eventId: string) => Number(eventId.slice(eventId.lastIndex
 export function getCareerTowerOpponent(save: CareerSave, event: CareerEventDef): CareerOpponentDef {
   const { floor, guardian } = getCareerTowerFloor(floorOfEvent(event.id));
   const extra = getCareerHardness(save).shift * 3 + Math.min(5, save.tower?.clears ?? 0);
-  return tuneGuardian(guardian, save.formatId, getTowerDeckTarget(floor, save.formatId) + extra);
+  return tuneCareerRival(guardian, save.formatId, getTowerDeckTarget(floor, save.formatId) + extra);
 }
 
 export const getCareerTowerExtraLife = (save: CareerSave, event: CareerEventDef): number | undefined =>

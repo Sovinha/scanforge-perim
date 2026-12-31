@@ -32,6 +32,7 @@ import { AdviceBoard } from './AdviceBoard';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { RoundPoster, SeasonLadder } from './CareerRanking';
 import { WeeklyBoard } from './WeeklyBoard';
+import { TourPoster } from './CareerTour';
 import { NextWinBonus, TowerPoster } from './TowerPoster';
 import { PvpPoster } from './PvpPoster';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
@@ -48,6 +49,7 @@ interface CareerHubProps {
   onOpenRecaps: () => void;
   onOpenTable: () => void;
   onOpenTower: () => void;
+  onOpenTour: () => void;
   onClaimWeekly: (index: number) => void;
   onClaimWeeklyBonus: () => void;
   onSwapWeekly: (index: number) => void;
@@ -303,7 +305,7 @@ function Fans({ save }: { save: CareerSave }) {
   );
 }
 
-export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTable, onOpenTower, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
+export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaimMission, onClaimDailyBonus, onSignSponsor, onOpenRecaps, onOpenTable, onOpenTower, onOpenTour, onClaimWeekly, onClaimWeeklyBonus, onSwapWeekly, onClaimOccasion, onClaimOccasionPrize }: CareerHubProps) {
   const boss = save.events.find((e) => e.type === 'RIVAL_BOSS');
   const others = save.events.filter((e) => e.type !== 'RIVAL_BOSS');
   const dailyBonus = save.lastDailyBonusDate !== getCareerToday(save);
@@ -367,6 +369,9 @@ export function CareerHub({ save, onAdvice, onStartEvent, onResumeMatch, onClaim
               </div>
               <div className="sm:col-span-2 2xl:col-span-4">
                 <PvpPoster save={save} />
+              </div>
+              <div className="sm:col-span-2 2xl:col-span-4">
+                <TourPoster save={save} onOpen={onOpenTour} />
               </div>
               <div className="sm:col-span-2 2xl:col-span-4">
                 <TowerPoster save={save} onOpen={onOpenTower} />

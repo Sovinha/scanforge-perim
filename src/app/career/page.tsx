@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Layers, Map as MapIcon, Medal, PackageOpen, Store, Swords, TowerControl } from 'lucide-react';
+import { BookOpen, Layers, Map as MapIcon, Medal, PackageOpen, Store, Swords, TowerControl, Trophy } from 'lucide-react';
 import {
   bookCareerGold,
   CAREER_MYTHIC_PITY,
@@ -48,6 +48,7 @@ import {
   resolveCareerMatch,
   resolvePreMatchStake,
   restartCareerTower,
+  quitCareerTour,
   saveCareerSave,
   startCareerEvent,
   type CareerBasicDeckId,
@@ -76,6 +77,7 @@ import { GameButton } from '@/components/ui/GameControls';
 const TabLoading = () => <div className="page-hero animate-pulse" aria-label="Carregando" />;
 const CareerBoosters = dynamic(() => import('@/components/career/CareerBoosters').then((m) => m.CareerBoosters), { loading: TabLoading });
 const CareerTower = dynamic(() => import('@/components/career/CareerTower').then((m) => m.CareerTower), { loading: TabLoading });
+const CareerTour = dynamic(() => import('@/components/career/CareerTour').then((m) => m.CareerTour), { loading: TabLoading });
 const CareerMarket = dynamic(() => import('@/components/career/CareerMarket').then((m) => m.CareerMarket), { loading: TabLoading });
 const CareerAlbum = dynamic(() => import('@/components/career/CareerAlbum').then((m) => m.CareerAlbum), { loading: TabLoading });
 const CareerAchievements = dynamic(() => import('@/components/career/CareerAchievements').then((m) => m.CareerAchievements), { loading: TabLoading });
@@ -87,6 +89,7 @@ const CareerBulkOpening = dynamic(() => import('@/components/career/CareerBulkOp
 const TABS = [
   { id: 'city', label: 'Cidade', icon: MapIcon },
   { id: 'circuit', label: 'Temporada', icon: Swords },
+  { id: 'tour', label: 'Torneios', icon: Trophy },
   { id: 'tower', label: 'Torre', icon: TowerControl },
   { id: 'market', label: 'Boosters', icon: PackageOpen },
   { id: 'cards', label: 'Mercado', icon: Store },
@@ -369,6 +372,7 @@ export default function CareerPage() {
               onOpenRecaps={() => setDialog('RECAP')}
               onOpenTable={() => setDialog('TABLE')}
               onOpenTower={() => setTab('tower')}
+              onOpenTour={() => setTab('tour')}
               onClaimWeekly={claimWeekly}
               onClaimWeeklyBonus={claimWeeklyBonus}
               onSwapWeekly={swapWeekly}
@@ -376,6 +380,15 @@ export default function CareerPage() {
               onClaimOccasionPrize={claimOccasionPrize}
             />
           </>
+        )}
+        {tab === 'tour' && (
+          <CareerTour
+            save={save}
+            onStart={handleStartEvent}
+            onResumeMatch={() => setShowIntro(true)}
+            onQuit={() => persist(quitCareerTour(save))}
+            onOpenDeck={() => setTab('deck')}
+          />
         )}
         {tab === 'tower' && (
           <CareerTower

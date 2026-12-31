@@ -128,7 +128,9 @@ export const getCareerSeasonNpc = (id: string | undefined): CareerSeasonNpc | un
 /** Which of the configured seasons this one uses, from 0. */
 export const getCareerSeasonSet = (index: number): number => (Math.max(1, index) - 1) % CAREER_SEASON_SETS;
 
+export const getCareerDeck = (id: string, formatId?: MtgFormatId): CareerSeasonDeck | undefined => (formatId === 'COMMANDER' ? COMMANDER_DECKS : DECKS_BY_ID).get(id);
+
 /** The deck this person plays all season long. */
 export function getCareerSeasonDeck(npcId: string, seasonIndex: number, formatId?: MtgFormatId): CareerSeasonDeck | undefined {
-  return (formatId === 'COMMANDER' ? COMMANDER_DECKS : DECKS_BY_ID).get(NPCS_BY_ID.get(npcId)?.decks[getCareerSeasonSet(seasonIndex)] ?? '');
+  return getCareerDeck(NPCS_BY_ID.get(npcId)?.decks[getCareerSeasonSet(seasonIndex)] ?? '', formatId);
 }

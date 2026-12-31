@@ -63,6 +63,7 @@ import {
   getCareerTowerOpponent,
   getNextCareerBoons,
 } from './careerTower';
+import { getCareerTourEvent, getCareerTourOpponent, recordCareerTour } from './careerTour';
 import {
   advanceCareerCup,
   bookCareerGold,
@@ -407,6 +408,8 @@ export function getCareerEventById(
   if (cup?.id === eventId) return cup;
   const tower = getCareerTowerEvent(save);
   if (tower?.id === eventId) return tower;
+  const tour = getCareerTourEvent(save);
+  if (tour.id === eventId) return tour;
   const weekend = getCareerWeekendEvent(save);
   if (weekend?.id === eventId) return weekend;
   const round = getCareerRoundEvent(save, eventId);
@@ -481,6 +484,7 @@ function drawEventOpponent(save: CareerSave, event: CareerEventDef): TableOppone
   const boss = event.type === 'STORY_BOSS' ? getCareerStoryBoss(save, event.id) : undefined;
   if (boss) return { ...getCareerBossOpponent(save, boss), difficulty };
   if (event.type === 'RIFT') return getCareerTowerOpponent(save, event);
+  if (event.type === 'TOUR') return getCareerTourOpponent(save, difficulty);
   if (event.type === 'FRIENDLY') {
     const friend = getCareerCastOpponent(save, event.id.slice(FRIENDLY_PREFIX.length));
     if (friend) return friend;
@@ -807,7 +811,7 @@ export function resolveCareerMatch(
   const placeBefore = roundNpc ? getCareerSeasonView(save).place : 0;
 
   let trophy: CareerTrophy | undefined;
-  if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && eventType !== 'WEEKEND' && eventType !== 'PVP' && eventType !== 'ROUND' && (!isTower || towerBoss)) {
+  if (won && eventType !== 'SHOP_TABLE' && eventType !== 'FRIENDLY' && eventType !== 'WEEKEND' && eventType !== 'PVP' && eventType !== 'ROUND' && eventType !== 'TOUR' && (!isTower || towerBoss)) {
     trophy = {
       id: `trophy-${pending.eventId}-${now.getTime()}-${save.wins + 1}`,
       eventId: pending.eventId,
@@ -881,6 +885,9 @@ export function resolveCareerMatch(
   }
   const climb = won && isTower ? climbCareerTower(next, pending.eventId) : null;
   if (climb) next = climb.save;
+  const tour = eventType === 'TOUR' ? recordCareerTour(next, pending.eventId, won, now) : null;
+  if (tour) next = tour.save;
+  if (tour?.outcome.finished?.place === 1) trophy = next.trophies.at(-1);
   next = bookCareerGold(next, 'DUELS', goldGained);
   next = bookCareerGold(next, 'SPONSOR', sponsorPerWin);
 
@@ -968,6 +975,7 @@ export function resolveCareerMatch(
       prize: weekendPrize,
     },
     bossEdition,
+    tour: tour?.outcome,
     tower: climb ? { floor: climb.floor, boon: climb.boon } : undefined,
     boonsUsed: boonsUsed.length > 0 ? boonsUsed : undefined,
     boonGold: boonGold || undefined,

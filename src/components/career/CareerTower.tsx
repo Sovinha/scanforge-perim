@@ -196,7 +196,7 @@ function StoredBoons({ save }: { save: CareerSave }) {
   const rest = (save.boons ?? []).filter((b) => !next.includes(b));
   return (
     <section className={PANEL}>
-      <SectionTitle aside={next.length + rest.length > 0 ? `${next.length + rest.length} guardados` : undefined}>Bônus para fora da Torre</SectionTitle>
+      <SectionTitle aside={next.length + rest.length > 0 ? `${next.length + rest.length} guardados` : undefined}>Bônus guardados</SectionTitle>
       {next.length === 0 ? (
         <p className="text-[15px] leading-relaxed text-slate-200">Nenhum guardado. Vença um andar e o bônus dele cai na sua próxima vitória no circuito, na copa, num amistoso ou contra um chefe da história.</p>
       ) : (
