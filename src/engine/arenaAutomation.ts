@@ -94,6 +94,9 @@ import {
   arenaCastAdventurer,
   arenaUseHandPlay,
   waitsToTap,
+  beforeDamage,
+  holdsCombatPlay,
+  unblockedAttackers,
   entersWithoutTarget,
   getHandPlayCostCard,
   getEscapeCost,
@@ -2175,6 +2178,12 @@ export function getHandPlayBlock(
       (arenaCanAffordWithAutoTap(state, seatId, getHandPlayCostCard(play), { excludeHandInstanceId: handId }) ? undefined : 'Falta mana.')
     );
   }
+  if (play.kind === 'NINJUTSU' || play.kind === 'SNEAK') {
+    if (!play.attackerId) return 'Só depois dos bloqueios, com um atacante seu que não foi bloqueado.';
+    if (state.stack.length > 0) return 'Espere a pilha resolver.';
+    if (play.kind === 'SNEAK' && !canCastSpellAtTarget(state, seatId, card)) return 'Não há alvo válido agora.';
+    return arenaCanAffordWithAutoTap(state, seatId, getHandPlayCostCard(play), { excludeHandInstanceId: handId }) ? undefined : 'Falta mana.';
+  }
   const anytime = play.kind === 'CYCLING' || (play.kind === 'FORETELL' && state.activeSeatId === seatId) || hasFlashSpeedForSeat(state, seatId, card);
   const mainPhase = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   if (!anytime && (state.activeSeatId !== seatId || !mainPhase)) return 'Só no seu turno, fora do combate.';
@@ -2249,6 +2258,34 @@ export function canCastAdventurer(state: ArenaDuelState, seatId: SeatId, cardId:
     state.stack.length === 0;
   return (ownMain || hasFlashSpeedForSeat(state, seatId, card)) && arenaCanAffordWithAutoTap(state, seatId, card);
 }
+
+/** Whether the player still has a Ninjutsu or Sneak to use, and can pay for it. */
+const rivalOrMine = (state: ArenaDuelState): boolean =>
+  holdsCombatPlay(state, 'PLAYER') && state.seats.PLAYER.hand.some((h) => getHandPlays(state, 'PLAYER', h).some((p) => p.attackerId && !getHandPlayBlock(state, 'PLAYER', h, p)));
+
+/** A rival with an unblocked attacker trades it for something better from its hand (Ninjutsu, Sneak). */
+beforeDamage.rival = (start) => {
+  const seatId = start.activeSeatId;
+  let state = start;
+  for (let i = 0; i < 3 && state.stack.length === 0; i += 1) {
+    const now = scorePosition(state, seatId);
+    const power = (s: ArenaDuelState) => unblockedAttackers(s, seatId).reduce((sum, p) => sum + arenaGetEffectiveStats(s, p).power, 0);
+    let best: { next: ArenaDuelState; gain: number } | undefined;
+    for (const handId of state.seats[seatId].hand) {
+      for (const play of getHandPlays(state, seatId, handId)) {
+        if (!play.attackerId || getHandPlayBlock(state, seatId, handId, play)) continue;
+        const used = arenaUseHandPlaySmart(state, seatId, handId, play);
+        if (used === state || (play.kind === 'SNEAK' && used.stack.length <= state.stack.length)) continue;
+        const next = arenaResolveWholeStack(used);
+        const gain = scorePosition(next, seatId) - now + power(next) - power(state);
+        if (gain > (best?.gain ?? 1)) best = { next, gain };
+      }
+    }
+    if (!best) break;
+    state = best.next;
+  }
+  return state;
+};
 
 /** Spree and Splice: the set of modes, or of cards joined, that leaves the table best; only when it beats casting it plain. */
 function bestJoinedCast(state: ArenaDuelState, seatId: SeatId, handId: string, card: CardDef): { next: ArenaDuelState; card: CardDef } | undefined {
@@ -2390,7 +2427,7 @@ export function playerHasCastableInstant(state: ArenaDuelState): boolean {
     if (
       top?.kind !== 'ABILITY' &&
       getHandPlays(state, 'PLAYER', hid).some(
-        (play) => play.kind !== 'CYCLING' && hasFlashSpeed(play.card) && !getHandPlayBlock(state, 'PLAYER', hid, play)
+        (play) => play.kind !== 'CYCLING' && (hasFlashSpeed(play.card) || Boolean(play.attackerId)) && !getHandPlayBlock(state, 'PLAYER', hid, play)
       )
     ) {
       return true;
@@ -3162,7 +3199,7 @@ export function arenaSmartAutoStep(
     }
 
     // 2. Auto-resolve combat damage when "Resolver Tudo" is ON
-    if (next.phase === 'COMBAT_DAMAGE' && prefs.resolveAll) {
+    if (next.phase === 'COMBAT_DAMAGE' && prefs.resolveAll && !rivalOrMine(next)) {
       next = arenaResolveCombat(next);
       continue;
     }

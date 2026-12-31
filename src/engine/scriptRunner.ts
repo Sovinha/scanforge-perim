@@ -593,7 +593,7 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
       case 'HAND':
         return seat.hand.length;
       case 'LIBRARY':
-        return seat.deck.length;
+        return state.seats[of].deck.length;
       case 'OPPONENT_HAND':
         return (state.seats[run.event?.seatId ?? run.picks.find((p) => p && !p.permanentId)?.seatId ?? enemies[0]] ?? seat).hand.length;
       case 'OPPONENT_LIFE':
@@ -1086,6 +1086,8 @@ function removePermanent(
 const bouncePermanent = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent) =>
   // An Aura may have gone with what it was on.
   !state.seats[sid].battlefield.some((p) => p.instanceId === perm.instanceId) ? state : removePermanent(state, sid, perm, (owner, id) => ({ hand: [...owner.hand, id] }), true);
+
+export const returnToHand = bouncePermanent;
 
 /** Moves a permanent to another player's side of the table. */
 export function changeControl(state: ArenaDuelState, permId: string, to: SeatId, until?: ArenaPermanent['controlUntil']): ArenaDuelState {

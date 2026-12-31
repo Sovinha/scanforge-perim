@@ -117,6 +117,45 @@ const tests: Array<[string, () => void]> = [
     const foe = rival(table([on('v', 'serra-angel'), on('s', 'Sol Ring')], lands('mountain', 6, 'AI_1'), DECK, DECK), 'Explosive Derailment');
     assert.deepEqual([get(foe, 'v'), get(foe, 's')], [undefined, undefined], foe.log.slice(-6).join(' | '));
   }],
+  ['4. Furtivo (Sneak) e Ninjutsu: trocar o atacante não bloqueado', () => {
+    whole('Karai, Future of the Foot', "The Last Ronin's Technique", 'Leonardo, Leader in Blue', 'Ninja of the Deep Hours', "Kitsune's Technique");
+    const fight = (name: string, foes: ArenaPermanent[] = [], blocks: Array<{ blockerId: string; attackerId: string }> = [], me = {}) => {
+      const s = hand(table([on('l', LION)], foes, { ...DECK, life: 20, ...me }, { ...DECK, life: 20 }), name);
+      return duel.arenaAssignBlockers(attack(s, ['l']), blocks);
+    };
+    const plays = (s: ArenaDuelState) => duel.getHandPlays(s, 'PLAYER', s.seats.PLAYER.hand[0]).filter((p) => p.kind === 'SNEAK' || p.kind === 'NINJUTSU');
+    const swap = (s: ArenaDuelState) => { const p = plays(s)[0]; return settle(duel.arenaUseHandPlay(s, 'PLAYER', s.seats.PLAYER.hand[0], p)); };
+    // Karai entra virada, atacando, e devolve a criatura ao campo porque o custo furtivo foi pago.
+    const s = fight('Karai, Future of the Foot', [], [], { graveyard: ['serra-angel'] });
+    assert.equal(s.phase, 'COMBAT_DAMAGE');
+    let t = swap(s);
+    const [karai] = named(t, 'Karai, Future of the Foot');
+    assert.ok(karai?.tapped && t.combat.attackers.includes(karai.instanceId) && !get(t, 'l'), t.log.slice(-4).join(' | '));
+    assert.deepEqual(t.seats.PLAYER.hand.map((h) => h.split('#')[0]), [LION]);
+    t = settle(duel.arenaResolveCombat(t));
+    assert.equal(t.seats.AI_1.life, 20 - (card('Karai, Future of the Foot').power ?? 0));
+    assert.ok(t.seats.PLAYER.battlefield.some((p) => p.cardId === 'serra-angel'));
+    // Bloqueada, não dá; fora do combate também não.
+    const blocked = fight('Karai, Future of the Foot', [on('w', 'serra-angel', 'AI_1')], [{ blockerId: 'w', attackerId: 'l' }]);
+    assert.ok(auto.getHandPlayBlock(blocked, 'PLAYER', blocked.seats.PLAYER.hand[0], plays(blocked)[0]));
+    assert.equal(duel.arenaUseHandPlay(blocked, 'PLAYER', blocked.seats.PLAYER.hand[0], plays(blocked)[0]), blocked);
+    // Feitiço no meio do combate, mais barato; e as fichas da técnica entram atacando.
+    const drew = swap(fight("Donatello's Technique"));
+    assert.deepEqual([cards(drew), drew.phase], [3, 'COMBAT_DAMAGE']);
+    const ronin = swap(fight("The Last Ronin's Technique"));
+    assert.deepEqual([tokens(ronin).length, ronin.combat.attackers.length], [3, 3]);
+    assert.equal(tokens(play(table([], [], DECK), "The Last Ronin's Technique")).filter((p) => p.tapped).length, 0);
+    // Ninjutsu do jogador, agora com botão.
+    const ninja = settle(duel.arenaResolveCombat(swap(fight('Ninja of the Deep Hours'))));
+    assert.deepEqual([ninja.seats.AI_1.life, cards(ninja)], [18, 2], 'dano, o Leão de volta e uma carta');
+    // O dano automático espera quem ainda pode usar.
+    const prefs = { ...auto.DEFAULT_AUTOMATION_PREFS, resolveAll: true };
+    assert.equal(auto.arenaSmartAutoStep(fight('Ninja of the Deep Hours'), prefs).phase, 'COMBAT_DAMAGE');
+    // O rival também troca o atacante livre.
+    const foe = rival(table([], [on('r', LION, 'AI_1'), ...lands('island', 4, 'AI_1')], { ...DECK, life: 20 }, { ...DECK, life: 20 }), 'Ninja of the Deep Hours');
+    const his = named(foe, 'Ninja of the Deep Hours', 'AI_1').length;
+    assert.equal(his, 1, foe.log.slice(-8).join(' | '));
+  }],
 ];
 let bad = 0;
 for (const [name, run] of tests) {

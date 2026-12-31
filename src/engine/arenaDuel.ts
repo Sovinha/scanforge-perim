@@ -49,6 +49,7 @@ import {
   noteEvent,
   payCastCost,
   payUnusualCosts,
+  returnToHand,
   applyTokenRules,
   speedOf,
   exiledAsCost,
@@ -1265,7 +1266,7 @@ export interface StackItem {
   /** Cast from hand with Rebound: exiled as it resolves and cast again next turn (CR 702.88). */
   rebounds?: boolean;
   /** Alternative way this card was cast from hand: Evoke or Dash. */
-  castAs?: 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'ESCAPE';
+  castAs?: 'SNEAK' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'ESCAPE';
   /** Place in the graveyard of the card discarded to cast it. */
   discardedAt?: number;
   /** Creatures tapped for Convoke. */
@@ -3588,6 +3589,7 @@ export const AS_UNBLOCKED = 'As Though Unblocked';
 
 /** The player still has to say where a blocked creature deals its damage. */
 export const arenaAsksBeforeDamage = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  holdsCombatPlay(state, seatId) ||
   state.stack.some((item) => item.controller === seatId && Boolean(scriptOfItem(item)?.ops.some((op) => op.op === 'AS_UNBLOCKED')));
 
 /** A restriction that travels as a keyword: for the turn, or from something on the table. */
@@ -8976,6 +8978,12 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
       perm.permanentKeywords = ['Haste'];
       perm.leavesAtEndStep = 'HAND';
     }
+    if (item.castAs === 'SNEAK') {
+      perm.tapped = true;
+      perm.summoningSickness = false;
+      // Attacking the same player as the creature that went back to the hand.
+      if (next.combat.defenderSeatId && next.activeSeatId === seatId) next = { ...next, combat: { ...next.combat, attackers: [...next.combat.attackers, perm.instanceId] } };
+    }
     if (item.castAs === 'BLITZ') {
       perm.summoningSickness = false;
       perm.permanentKeywords = ['Haste', `${HAS}When this creature dies, draw a card.`];
@@ -11029,7 +11037,11 @@ function applyCombatDamageToPlayerTriggers(
   return next;
 }
 
+/** What a rival does by itself between the blocks and the damage; arenaAutomation.ts puts it here. */
+export const beforeDamage: { rival?: (state: ArenaDuelState) => ArenaDuelState } = {};
+
 export function arenaResolveCombat(state: ArenaDuelState): ArenaDuelState {
+  if (beforeDamage.rival && !state.seats[state.activeSeatId].isHuman && holdsCombatPlay(state, state.activeSeatId)) state = beforeDamage.rival(state);
   state = arenaResolveWholeStack(state);
   return orderNewTriggers(state, resolveCombatDamage(state));
 }
@@ -18113,15 +18125,8 @@ function ninjutsuSwap(
       [seatId]: {
         ...seat,
         manaPool: paid,
-        hand: [
-          ...seat.hand.slice(0, hIdx),
-          ...seat.hand.slice(hIdx + 1),
-          extractCardId(attacker.cardId),
-        ],
-        battlefield: [
-          ...seat.battlefield.filter((p) => p.instanceId !== unblockedAttackerPermId),
-          ninjaPerm,
-        ],
+        hand: [...seat.hand.slice(0, hIdx), ...seat.hand.slice(hIdx + 1)],
+        battlefield: [...seat.battlefield, ninjaPerm],
       },
     },
     log: [
@@ -18129,7 +18134,7 @@ function ninjutsuSwap(
       `🥷 [Ninjutsu] ${seat.name} trocou atacante não bloqueado por ${ninjaCard.name} (${nCost}) virado e atacando!`,
     ],
   };
-  return detachAurasFromTarget(applyLeaveBattlefieldTriggers(swapped, seatId, attacker), attacker.instanceId);
+  return checkArenaWinner(enforceLegendRuleSba(returnToHand(swapped, seatId, attacker), seatId));
 }
 
 /**
@@ -18367,7 +18372,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18380,6 +18385,8 @@ export interface HandPlay {
   lifeCost?: number;
   /** COST: the additional cost this play pays. */
   castCost?: AbilityCost;
+  /** NINJUTSU, SNEAK: the unblocked attacker that goes back to the hand. */
+  attackerId?: string;
   /** REPLICATE: how many times the cost is paid. */
   times?: number;
   /** ABILITY: Channel, Bloodrush and others that discard the card. */
@@ -18536,6 +18543,25 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
     const extra = getCardScripts(all).castCost;
     plays.push({ kind: 'ENTWINE', label: 'Entrelaçar', cost: all.manaCost, note: `Paga também o custo de entrelaçar${extra ? ` (${describeCost(extra)})` : ''} e faz todos os efeitos.`, card: all });
   }
+  // In the step where blocks were declared, for an attacker nobody blocked.
+  const swap = parseNinjutsuCost(card) ?? parseSneakCost(card);
+  if (swap && state.activeSeatId === seatId) {
+    const sneak = parseSneakCost(card) !== null;
+    const back = state.phase === 'COMBAT_DAMAGE' ? unblockedAttackers(state, seatId) : [];
+    for (const perm of back.length > 0 ? back.slice(0, 5) : [undefined]) {
+      const who = perm && (perm.tokenName ?? getArenaPermanentCardDef(perm)?.name ?? 'atacante');
+      plays.push({
+        kind: sneak ? 'SNEAK' : 'NINJUTSU',
+        label: `${sneak ? 'Furtivo' : 'Ninjutsu'}${who ? `: volta ${who}` : ''}`,
+        cost: swap,
+        note: sneak
+          ? `Depois dos bloqueios, devolva um atacante seu não bloqueado para a mão e conjure por este custo.${card.type === 'CREATURE' ? ' Entra virada e atacando.' : ''}`
+          : 'Depois dos bloqueios, devolva um atacante seu não bloqueado para a mão: esta carta entra virada e atacando.',
+        card,
+        ...(perm ? { attackerId: perm.instanceId } : {}),
+      });
+    }
+  }
   const told = (def: CardDef) => describeAbilityScript(getCardScripts(def).spell![0].script).detail;
   for (const { card: joined, others } of getSpliced(card, seat.hand.filter((h) => h !== handId).map((h) => extractCardId(h)))) {
     const extra = getCardScripts(joined).castCost;
@@ -18617,6 +18643,42 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
     plays.push({ kind: 'CYCLING', label: 'Reciclar', cost: cycling, note: 'Descarte esta carta e compre uma carta.', card });
   }
   return plays;
+}
+
+/** "Sneak {1}{B}". */
+export const parseSneakCost = (card: CardDef): string | null => getFullOracleText(card).match(/^Sneak ((?:\{[^}]+\})+)/m)?.[1] ?? null;
+
+/** Attackers of this player nobody blocked, the least worth keeping first. */
+export const unblockedAttackers = (state: ArenaDuelState, seatId: SeatId): ArenaPermanent[] =>
+  state.activeSeatId !== seatId || !state.combat.defenderSeatId
+    ? []
+    : state.seats[seatId].battlefield
+        .filter((p) => state.combat.attackers.includes(p.instanceId) && !state.combat.blockers.some((b) => b.attackerId === p.instanceId))
+        .sort((a, b) => permanentValue(state, a) - permanentValue(state, b));
+
+/** Whether this player holds something that can still join the attack before the damage. */
+export const holdsCombatPlay = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  state.phase === 'COMBAT_DAMAGE' && unblockedAttackers(state, seatId).length > 0 && state.seats[seatId].hand.some((h) => {
+    const card = CARDS_BY_ID.get(extractCardId(h));
+    return Boolean(card && (parseNinjutsuCost(card) ?? parseSneakCost(card)));
+  });
+
+/** Sneak: the attacker goes back and the spell is cast for its other cost, even a sorcery. */
+function sneakCast(state: ArenaDuelState, seatId: SeatId, handId: string, play: HandPlay, target?: ArenaTarget, modeIndex?: number): ArenaDuelState {
+  const attacker = unblockedAttackers(state, seatId).find((p) => p.instanceId === play.attackerId);
+  if (!attacker || state.phase !== 'COMBAT_DAMAGE' || state.stack.length > 0) return state;
+  const flash = state.turnFlags.flashBySeat;
+  const open: ArenaDuelState = { ...state, turnFlags: { ...state.turnFlags, flashBySeat: { ...flash, [seatId]: true } } };
+  const cast = arenaPushSpellToStack(open, seatId, handId, target, modeIndex, undefined, play.cost);
+  if (cast.stack.length <= state.stack.length) return { ...state, log: [...state.log, ...cast.log.slice(state.log.length)] };
+  const stackId = `stk_${state.nextInstanceSeq}`;
+  const next: ArenaDuelState = {
+    ...cast,
+    turnFlags: { ...cast.turnFlags, flashBySeat: flash },
+    stack: cast.stack.map((s) => (s.id === stackId ? { ...s, castAs: 'SNEAK' as const, kicked: true } : s)),
+    log: [...cast.log, `🥷 ${state.seats[seatId].name} usou Furtivo em ${play.card.name}: ${attacker.tokenName ?? getArenaPermanentCardDef(attacker)?.name ?? 'o atacante'} voltou para a mão.`],
+  };
+  return returnToHand({ ...next, combat: { ...next.combat, attackers: next.combat.attackers.filter((x) => x !== attacker.instanceId) } }, seatId, attacker);
 }
 
 const manaValueOf = (cost: string): number => (cost.match(/\{[^}]+\}/g) ?? []).reduce((sum, s) => sum + (/^\{\d+\}$/.test(s) ? Number(s.slice(1, -1)) : /X/i.test(s) ? 0 : 1), 0);
@@ -18834,6 +18896,7 @@ export function getHandPlayCostCard(play: HandPlay): CardDef {
   if (play.kind === 'MANA' || play.kind === 'LAND') return makeCostStub(`${NO_ABILITY_TAX}mana`, '{0}');
   if (play.kind === 'SUSPEND') return makeCostStub(`${NO_ABILITY_TAX}suspend`, play.cost);
   if (play.ability) return makeAbilityCostCard(play.ability);
+  if (play.kind === 'NINJUTSU') return makeCostStub(`${NO_ABILITY_TAX}ninjutsu`, play.cost);
   return play.kind === 'CYCLING' ? makeCostStub(`cyc_${play.card.id}`, play.cost) : { ...play.card, manaCost: play.cost };
 }
 
@@ -18851,6 +18914,8 @@ export function arenaUseHandPlay(
   if (!seat.hand.includes(handId)) return state;
   if (play.ability) return arenaActivateZoneAbility(state, seatId, seat.hand.indexOf(handId), play.ability, target, xValue);
   if (play.kind === 'CYCLING') return arenaCycleCard(state, seatId, handId);
+  if (play.kind === 'NINJUTSU') return play.attackerId ? arenaNinjutsuSwap(state, seatId, handId, play.attackerId) : state;
+  if (play.kind === 'SNEAK') return sneakCast(state, seatId, handId, play, target, chosenModeIndex);
   if (play.kind === 'SUSPEND') return suspendCard(state, seatId, handId, play.card);
   if (play.kind === 'PLOT') return plotCard(state, seatId, handId, play.card);
   if (play.kind === 'FORETELL') return foretellCard(state, seatId, handId, play.card);

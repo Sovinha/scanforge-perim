@@ -534,6 +534,13 @@ function readEvent(raw: string): ReadEvent | null {
   return null;
 }
 
+/** Sneak (CR 702.190): what the text says about its cost, in words the readers know. */
+const spellOutSneak = (line: string): string =>
+  line
+    .replace(/^Create (.+? creature tokens?)\. If this spell's sneak cost was paid, they enter tapped and attacking\.?$/i, "If this spell was kicked, create $1 that are tapped and attacking. Otherwise, create $1.")
+    .replace(/return target (creature card) from your graveyard to your hand\. If (?:her|his|its) sneak cost was paid this turn, instead return that card to the battlefield\.?$/i, 'bring back the fallen, to your hand or, once sneaked, to the battlefield.')
+    .replace(/\bif (?:his|her|its|~'s|this spell's) sneak cost was paid\b/i, 'if it was kicked');
+
 /** "Afterlife 2", "Exalted"... as the ability they stand for. */
 const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
   [/^mentor$/i, () => 'Whenever ~ attacks, put a +1/+1 counter on target attacking creature with lesser power.'],
@@ -612,7 +619,7 @@ const KEYWORD_STATIC: Array<[RegExp, string]> = [[/^unleash$/i, "~ can't block a
 
 /** Keywords (with or without a number or cost) other parts of the game already deal with, or that change nothing here. */
 const OTHER_KEYWORDS =
-  /^(?:(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|ravenous|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|offspring|web-slinging|saddle|umbra armor|start your engines!|max speed|teamwork)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
+  /^(?:sneak (?:\{[^}]+\})+.*|(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|ravenous|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|offspring|web-slinging|saddle|umbra armor|start your engines!|max speed|teamwork)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
 
 const KEYWORD_LINE = new RegExp(`^${KW}(?:(?:, |; )${KW})*$`, 'i');
 
@@ -906,7 +913,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   // A double-faced card is one face at a time: the other one is a card of its own (see cardFaces.ts).
   const [front, ...others] = oracle.split('\n//\n');
   const printed = front.replace(/\n(?=•)/g, '\u0001').split('\n').map((l) => l.replace(/\u0001/g, '\n')).filter((l) => l.trim());
-  const lines = printed.map((l) => nameSourceAsTilde(card, stripReminder(l)));
+  const lines = printed.map((l) => spellOutSneak(nameSourceAsTilde(card, stripReminder(l))));
   lines.forEach((l, i) => {
     lines[i] = l = hitsPast(l);
     // The commas inside would make several keywords of it.

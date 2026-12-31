@@ -1658,6 +1658,11 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     return one(on && { op: 'DOUBLE_COUNTERS', on, all: true });
   }
   if ((m = text.match(/^((?:another )?target creature) becomes an? (\w+ )?([A-Z][a-z]+) with base power and toughness (\d+)\/(\d+)( until end of turn)$/))) return parseSimple(`${m[1]} becomes a ${m[4]}/${m[5]} ${m[2] ?? ''}${m[3]} creature${m[6]}`, ctx);
+  if ((m = text.match(/^(target opponent|target player|each opponent|each player) mills half their library, rounded (up|down)$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    return one(who && { op: 'MILL', who, amount: { of: 'LIBRARY', times: 1, half: m[2].toUpperCase() as 'UP' | 'DOWN' } });
+  }
+  if ((m = text.match(/^return one or two target (.+? cards)(?: each)?( with .+?)? from your graveyard to (.+)$/i))) return parseSimple(`return up to two target ${m[1]}${m[2] ?? ''} from your graveyard to ${m[3]}`, ctx);
   if ((m = text.match(/^exchange control of two target (.+)$/i))) {
     const filter = parsePermFilter(m[1]);
     const [a, b] = filter ? addTargets(ctx, { filter }, 2) : [];
@@ -2381,6 +2386,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     return amount === null ? null : { is: 'COMPARE', amount, min: 1 };
   }
   if (/^(?:this spell|~|it) was kicked$/i.test(text) || /^(?:this spell|~|it) was bargained$/i.test(text)) return { is: 'KICKED' };
+  if (/^it was sneaked this turn$/i.test(text)) return { is: 'ALL', of: [{ is: 'KICKED' }, { is: 'MATCHES', ref: { ref: 'SELF' }, filter: { types: [], subtypes: [], enteredThisTurn: true } }] };
   if (/^(?:this spell|~|it) wasn't kicked$/i.test(text)) return { is: 'KICKED', not: true };
   if (/^(?:this spell's additional cost was paid|this spell was cast using teamwork)$/i.test(text) && ctx.isSpell) return { is: 'KICKED' };
   if ((m = text.match(/^the discarded card (was|wasn't) an? (.+?) card$/i)) && ctx.isSpell) {
@@ -2895,6 +2901,14 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
   [
     /^you may sacrifice (an artifact, creature, enchantment, land, or planeswalker)\. if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it\. for each opponent who doesn't, that player loses 2 life and you draw a card(?:\.|$)/i,
     (m) => [{ op: 'MAY', then: [{ op: 'EDICT', who: 'YOU', filter: { types: ['artifact', 'creature', 'enchantment', 'land', 'planeswalker'], subtypes: [] }, amount: 1 }, { op: 'MATCH_SACRIFICE' }], else: [], text: `you may sacrifice ${m[1]}` }],
+  ],
+  [
+    /^bring back the fallen, to your hand or, once sneaked, to the battlefield(?:\.|$)/i,
+    () => {
+      const move = (to: 'HAND' | 'BATTLEFIELD'): ScriptOp => ({ op: 'MOVE_CARD', from: 'GRAVEYARD', to, filter: { types: ['creature'], subtypes: [] }, amount: 1 });
+      const cond = parseCondition('it was sneaked this turn', blank());
+      return cond && [{ op: 'IF', cond, then: [move('BATTLEFIELD')], else: [move('HAND')] }];
+    },
   ],
   [/^return the enchanted creature card and hold on to it(?:\.|$)/i, () => [{ op: 'MOVE_CARD', from: 'ANY_GRAVEYARD', to: 'BATTLEFIELD', filter: { types: ['creature'], subtypes: [] }, amount: 1 }, { op: 'BIND_RAISED' }]],
   [/^the creature it held is sacrificed(?:\.|$)/i, () => [{ op: 'SACRIFICE', on: { ref: 'ATTACHED' } }]],
