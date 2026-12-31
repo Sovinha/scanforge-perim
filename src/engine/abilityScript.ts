@@ -4,6 +4,7 @@
  * gives `null`, so a card never does something its text doesn't say. Spells, activated and
  * triggered abilities and loyalty abilities all use it.
  */
+import type { SeatId } from './arenaDuel';
 import { HAS } from './grants';
 import { readShields, type Shield } from './preventionText';
 
@@ -63,6 +64,8 @@ export interface PermFilter {
   /** Has no counters at all. */
   noCounters?: boolean;
   dealtDamage?: boolean;
+  /** Power greater than its base power. */
+  aboveBase?: boolean;
   /** Of the creature type chosen for the source; false: of any other type. */
   chosen?: boolean;
   /** Of the color chosen for the source. */
@@ -361,7 +364,7 @@ export type ScriptOp =
   | { op: 'TAKE_FROM_HAND'; who: ScriptPlayers; filter: CardFilter; to: 'GRAVEYARD' | 'EXILE' | 'NOWHERE'; optional?: boolean }
   | { op: 'DAMAGE'; amount: ScriptAmount; to: ScriptPlayers | ScriptRef | 'ANY'; slots?: number[]; by?: ScriptRef; exileIfDies?: boolean; /** "The damage can't be prevented." */ sure?: boolean }
   | { op: 'DESTROY' | 'EXILE' | 'BOUNCE' | 'TAP' | 'UNTAP' | 'SACRIFICE' | 'REGENERATE' | 'GOAD' | 'PHASE_OUT' | 'REMOVE_FROM_COMBAT'; on: ScriptRef; noRegen?: boolean }
-  | { op: 'TUCK'; to: 'TOP' | 'BOTTOM' | 'SHUFFLE' | 'SECOND'; on: ScriptRef; /** Its owner may put it on the bottom instead. */ orBottom?: boolean }
+  | { op: 'TUCK'; to: 'TOP' | 'BOTTOM' | 'SHUFFLE' | 'SECOND' | 'SEVENTH'; on: ScriptRef; /** Its owner may put it on the bottom instead. */ orBottom?: boolean }
   | { op: 'BLINK'; on: ScriptRef; later?: boolean; tapped?: boolean; yours?: boolean }
   | { op: 'EXILE_UNTIL_LEAVES'; on: ScriptRef }
   | { op: 'LEAVE_AT_END'; to: 'SACRIFICE' | 'EXILE' | 'HAND'; on: ScriptRef }
@@ -481,6 +484,20 @@ export type ScriptOp =
   | { op: 'PLAY_HIDDEN'; cast?: boolean; then?: ScriptOp[] }
   /** "Put the exiled card into its owner's hand." */
   | { op: 'HIDDEN_TO_HAND' }
+  /** "If ~ was cast from your hand and you've cast another spell named ~ this game" is a condition; this keeps the count. */
+  | { op: 'MOVE_COUNTERS'; from: ScriptRef; to: ScriptRef }
+  /** The creatures left on the table can't attack who cast this. */
+  | { op: 'VOW' }
+  /** "For each player, choose a creature or planeswalker card in that player's graveyard. Put those cards onto the battlefield under your control." */
+  | { op: 'RAISE_EACH'; filter: CardFilter; left?: SeatId[] }
+  /** "Tempting offer": each opponent may do the same, and you do it again for each one who does. */
+  | { op: 'OFFER'; ops: ScriptOp[]; left?: SeatId[] }
+  /** Runs the rest as another player. */
+  | { op: 'AS_SEAT'; seatId: SeatId }
+  /** "Reveal the top card ... you may cast it without paying its mana cost. If you don't, put it on the bottom." */
+  | { op: 'CAST_KIN_TOP' }
+  /** "Put a card from among those cards into your hand": the ones this effect just milled. */
+  | { op: 'TAKE_MILLED'; filter: CardFilter }
   /** "Until end of turn, whenever a player taps an Island for mana, that player adds an additional {U}." */
   | { op: 'MANA_BONUS'; line: string }
   /** Reconfigure: what it is comes off the creature it was on. */
@@ -550,7 +567,7 @@ export type ScriptCondition =
   | { is: 'COMPARE'; amount: ScriptAmount; min?: ScriptAmount; max?: ScriptAmount }
   /** What the top card of your library is, seen as the effect runs. */
   | { is: 'TOP_CARD'; filter: CardFilter }
-  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'EVENT_TURN' | 'HANDS_EMPTY' | 'HIDES' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
+  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'EVENT_TURN' | 'HANDS_EMPTY' | 'HIDES' | 'CAST_BEFORE' | 'HAD_COUNTERS' | 'HAS_COUNTERS' | 'NEW_NAME' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
   /** Cast from a graveyard; and "it isn't that player's turn". */
   | { is: 'FROM_YARD' | 'THEIR_TURN' | 'PREPARED'; not?: boolean }
   /** The player attacked has the most life; an opponent was dealt damage this turn. */
@@ -568,6 +585,8 @@ export type ScriptCondition =
   /** A card like this was exiled by an earlier part of this effect. */
   | { is: 'EXILED_CARD'; filter: CardFilter }
   | { is: 'OPPONENT_HURT'; min: number }
+  /** "That player has more cards in hand than each other player." */
+  | { is: 'EVENT_MOST'; what: 'HAND' | 'LANDS' | 'LIFE' }
   | { is: 'LIBRARY_AT_MOST'; max: number }
   /** The spell the trigger is about. */
   | { is: 'EVENT_CARD'; filter: CardFilter }
@@ -609,6 +628,8 @@ export interface AbilityCost {
   bounceSelf?: boolean;
   life: number;
   energy?: number;
+  /** "Pay life equal to the number of colors in your commanders' color identity." */
+  lifePerColor?: boolean;
   sacrifice?: { filter: PermFilter; count: number };
   bounce?: { filter: PermFilter; count: number };
   discard: number;
@@ -748,6 +769,7 @@ export function parsePermFilter(raw: string): PermFilter | null {
         filter.enteredThisTurn = true;
         filter.controller = 'YOU';
       }) ||
+      cut(/ (?:each )?with power greater than its base power$/i, () => (filter.aboveBase = true)) ||
       cut(/ that was dealt damage this turn$/i, () => (filter.dealtDamage = true)) ||
       cut(/ that attacked this turn$/i, () => (filter.attackedThisTurn = true)) ||
       cut(/ with no counters on (?:it|them)$/i, () => (filter.noCounters = true)) ||
@@ -1690,6 +1712,12 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   if ((m = text.match(/^return one or two target (.+? cards)(?: each)?( with .+?)? from your graveyard to (.+)$/i))) return parseSimple(`return up to two target ${m[1]}${m[2] ?? ''} from your graveyard to ${m[3]}`, ctx);
   if ((m = text.match(/^hideaway (\d+)$/i))) return [{ op: 'HIDEAWAY', amount: Number(m[1]) }];
   if (/^(?:you may )?play the exiled card without paying its mana cost$/i.test(text)) return [{ op: 'PLAY_HIDDEN' }];
+  if (/^put ~ into its owner's library seventh from the top$/i.test(text)) return [{ op: 'TUCK', to: 'SEVENTH', on: { ref: 'SELF' } }];
+  if (/^put those counters on ~$/i.test(text)) return [{ op: 'MOVE_COUNTERS', from: { ref: 'EVENT' }, to: { ref: 'SELF' } }];
+  if ((m = text.match(/^move all counters from ~ onto (target .+)$/i))) {
+    const to = parseRef(m[1], ctx);
+    return one(to && { op: 'MOVE_COUNTERS', from: { ref: 'SELF' }, to });
+  }
   if (/^put the exiled card into its owner's hand$/i.test(text)) return [{ op: 'HIDDEN_TO_HAND' }];
   if (/^unattach ~$/i.test(text)) return [{ op: 'UNATTACH' }];
   if ((m = text.match(/^exchange control of two target (.+)$/i))) {
@@ -2342,6 +2370,11 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   // Eminence: the ability only works from those two places, so it is there.
   if (/^~ is in the command zone or on the battlefield$/i.test(text)) return { is: 'COMPARE', amount: 1, min: 1 };
   if (/^it's (not )?that player's turn$/i.test(text)) return { is: 'EVENT_TURN', ...(/not/i.test(text) ? { not: true } : {}) };
+  if ((m = text.match(/^that player (?:has more (cards in hand|life)|controls more (lands)) than each other player$/i))) return { is: 'EVENT_MOST', what: m[2] ? 'LANDS' : /life/i.test(m[1]) ? 'LIFE' : 'HAND' };
+  if (/^this spell was cast from your hand and you've cast another spell named ~ this game$/i.test(text)) return { is: 'ALL', of: [{ is: 'FROM_HAND' }, { is: 'CAST_BEFORE' }] };
+  if (/^it had counters on it$/i.test(text)) return { is: 'HAD_COUNTERS' };
+  if (/^~ has counters on it$/i.test(text)) return { is: 'HAS_COUNTERS' };
+  if (/^it doesn't have the same name as another creature you control or a creature card in your graveyard$/i.test(text)) return { is: 'NEW_NAME' };
   if (/^each player has no cards in hand$/i.test(text)) return { is: 'HANDS_EMPTY' };
   if (/^there are cards exiled with (?:~|it)$/i.test(text)) return { is: 'HIDES' };
   if ((m = text.match(/^an opponent was dealt (\d+) or more damage this turn$/i))) return { is: 'OPPONENT_HURT', min: Number(m[1]) };
@@ -2937,6 +2970,51 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
       if (cond === null || then === null) return null;
       const play: ScriptOp = { op: 'PLAY_HIDDEN', ...(/cast/i.test(m[2]) ? { cast: true } : {}), ...(then ? { then } : {}) };
       return cond ? [{ op: 'IF', cond, then: [play], else: [] }] : [play];
+    },
+  ],
+  [
+    /^(?:tempting offer — )?(?:(choose target [^.]+)\. )?([^.]+)\. (?:then )?each opponent may [^.]+\. for each opponent who (does|searches a library this way), [^.]+(?:\. then each player who searched a library this way shuffles)?(?:\.|$)/i,
+    (m, ctx) => {
+      const aim = m[1] ? parseSimple(m[1], ctx) : [];
+      const ops = parseSentence(`${m[2]}${/^searches/i.test(m[3]) ? ', then shuffle' : ''}`, ctx);
+      return aim && ops && [...aim, ...ops, { op: 'OFFER', ops }];
+    },
+  ],
+  [
+    /^each player puts a vow counter on a creature they control and sacrifices the rest\. each of those creatures can't attack you or planeswalkers you control for as long as it has a vow counter on it(?:\.|$)/i,
+    () => {
+      const creature = { types: ['creature' as const], subtypes: [] };
+      return [{ op: 'KEEP_ONLY', who: 'EACH_PLAYER', pool: creature, keep: [{ filter: creature, amount: 1 }] }, { op: 'VOW' }];
+    },
+  ],
+  [
+    /^for each player, choose an? (.+?) card in that player's graveyard\. put those cards onto the battlefield under your control(?:\.|$)/i,
+    (m) => {
+      const filter = parseCardFilter(m[1]);
+      return filter && [{ op: 'RAISE_EACH', filter }];
+    },
+  ],
+  [/^reveal the top card of your library\. if it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost\. if you don't cast it, put it on the bottom of your library(?:\.|$)/i, () => [{ op: 'CAST_KIN_TOP' }]],
+  [
+    /^draw a card, then you may cast a spell from your hand with mana value less than or equal to that damage without paying its mana cost(?:\.|$)/i,
+    () => [{ op: 'DRAW', amount: 1, who: 'YOU' }, { op: 'SET_X', amount: { of: 'EVENT', times: 1 }, then: [{ op: 'FREE_CAST', filter: { types: [], subtypes: [], maxMv: 'X', nonland: true } }] }],
+  ],
+  [/^each opponent draws a card, then you draw a card for each opponent who drew a card this way(?:\.|$)/i, () => [{ op: 'DRAW', amount: 1, who: 'EACH_OPPONENT' }, { op: 'DRAW', amount: { of: 'OPPONENTS', times: 1 }, who: 'YOU' }]],
+  [
+    /^mill (\w+) cards\. then you may pay ([^.]+)\. if you do, put an? (.*?)card from among those cards into your hand(?:\.|$)/i,
+    (m, ctx) => {
+      const mill = parseSimple(`mill ${m[1]} cards`, ctx);
+      const cost = parseAbilityCost(m[2]);
+      const filter = parseCardFilter(m[3].trim());
+      return mill && cost && filter && [...mill, { op: 'MAY', cost, then: [{ op: 'TAKE_MILLED', filter }], else: [], text: `You may pay ${m[2]}` }];
+    },
+  ],
+  [
+    /^search your library for a (\w+) or land card and reveal it\. put it onto the battlefield tapped if it's a land card\. otherwise, put it into your hand\. then shuffle(?:\.|$)/i,
+    (m) => {
+      const card = parseAbilityScript(`Search your library for a ${m[1]} card, reveal it, put it into your hand, then shuffle.`);
+      const land = parseAbilityScript('Search your library for a land card, put it onto the battlefield tapped, then shuffle.');
+      return card && land && [{ op: 'CHOOSE', modes: [{ label: `A ${m[1]} card into your hand`, script: card }, { label: 'A land card onto the battlefield tapped', script: land }] }];
     },
   ],
   [/^until end of turn, (whenever (?:a player taps|you tap) an? [^,.]+ for mana, [^.]+)(?:\.|$)/i, (m) => (manaBonusReader(m[1]) ? [{ op: 'MANA_BONUS', line: m[1] }] : null)],
@@ -3869,7 +3947,7 @@ export function parseAbilityScript(raw: string, opts: ReadOptions = {}): Ability
 export function parseAbilityCost(raw: string): AbilityCost | null {
   const cost: AbilityCost = { mana: '', tap: false, sacrificeSelf: false, exileSelf: false, life: 0, discard: 0 };
   const count = (word: string) => NUMBERS[word.toLowerCase()] ?? Number.parseInt(word, 10);
-  const plain = raw.replace(/ and sacrifice (?=~$|it$)/i, ', sacrifice ').replace(/\bpay (six|seven|eight|nine|ten|\d+) \{E\}/i, (_, n: string) => '{E}'.repeat(NUMBERS[n.toLowerCase()] ?? Number(n))).replace(/\bpay (?=(?:\{E\})+(?:,|$))/gi, '');
+  const plain = raw.replace(/^(?:pay )?((?:\{[^}]+\})+) and (\d+) life$/i, '$1, pay $2 life').replace(/ and sacrifice (?=~$|it$)/i, ', sacrifice ').replace(/\bpay (six|seven|eight|nine|ten|\d+) \{E\}/i, (_, n: string) => '{E}'.repeat(NUMBERS[n.toLowerCase()] ?? Number(n))).replace(/\bpay (?=(?:\{E\})+(?:,|$))/gi, '');
   for (const part of plain.split(/, (?:and )?/).map((p) => p.trim())) {
     let m: RegExpMatchArray | null;
     if (/^(?:\{[^}]+\})+$/.test(part)) {
@@ -3884,6 +3962,7 @@ export function parseAbilityCost(raw: string): AbilityCost | null {
     else if (/^exile (?:~|it)$/i.test(part)) cost.exileSelf = true;
     else if (/^return ~ to its owner's hand$/i.test(part)) cost.bounceSelf = true;
     else if ((m = part.match(/^pay (\d+) life$/i))) cost.life = Number(m[1]);
+    else if (/^pay life equal to the number of colors in your commanders' color identity$/i.test(part)) cost.lifePerColor = true;
     else if (/^discard your hand$/i.test(part)) cost.discardHand = true;
     else if ((m = part.match(/^blight (\d+)$/i))) cost.blight = Number(m[1]);
     else if ((m = part.match(new RegExp(`^exile (${NUM}) (.*?)cards? from your hand$`, 'i')))) {

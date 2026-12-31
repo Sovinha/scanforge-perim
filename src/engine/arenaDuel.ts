@@ -68,8 +68,9 @@ import {
 import { refreshStatics, STATIC_KEY } from './statics';
 import { combatIsSure, incoming, type LiveShield } from './prevention';
 import { readEquip, type EquipOffer } from './equip';
+import { getCardColorIdentity } from './officialMtgRules';
 import { readManaBonus, type ManaBonus } from './staticText';
-import { manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -1004,6 +1005,8 @@ export interface ArenaPermanent {
   skipsUntap?: boolean;
   /** Attacks as soon as it can (CR 701.38). */
   goaded?: boolean;
+  /** Vow counters: players it can't attack. */
+  vows?: SeatId[];
   /** Protection from these colors/white-blue etc. (e.g. Sword of Fire and Ice). */
   protectionColors?: ManaColor[];
   /** "As this enters, choose a creature type." */
@@ -1100,6 +1103,7 @@ export interface ArenaPermanent {
 
 /** The card that changes zones when this permanent leaves: a copy goes back to being itself. */
 /** "If ~ would be put into a graveyard from anywhere, exile it instead": the back of cards with Disturb, mostly. */
+export const SELF_SHUFFLE = /^if (?!an? |another |one or more |the )[^.]+ would be put into a graveyard from anywhere, reveal [^.]+ and shuffle it into its owner's library instead\.?$/im;
 export const SELF_EXILE = /^if (?!an? |another |one or more |the )[^.]+ would (?:be put into a graveyard from anywhere|die), exile (?:it|him|her) instead\.?$/im;
 
 export const leavingCardId = (perm: ArenaPermanent): string => frontCardId(extractCardId(perm.copying?.printed ?? perm.cardId));
@@ -1128,6 +1132,8 @@ export interface ArenaSeatState {
   exile: string[];
   /** Cards foretold this turn, face down in exile; from the next turn on they wait beside the hand. */
   foretold?: string[];
+  /** Spells that ask how many times their name was cast this game. */
+  castNames?: Record<string, number>;
   /** Creatures exiled by their own Adventure: their owner may cast them from exile. */
   adventureReady?: string[];
   /** Suspended cards (also in `exile`) and the time counters left on them. */
@@ -3241,7 +3247,7 @@ export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
   for (const printed of getFullOracleText(card).split('\n')) {
     const eminence = /^Eminence — As long as .+? is in the command zone or on the battlefield, /i;
     const fast = /^max speed — /i.test(printed);
-    const line = printed.replace(/^max speed — /i, '').replace(eminence, '').replace(/^(\w+ )?(\w+) spells and (\w+) spells (?=you cast |cost )/i, '$1$2 and $3 spells ');
+    const line = printed.replace(/^max speed — /i, '').replace(eminence, '').replace(/^each (.*?)spell you cast that's (\w+) or (\w+) costs (?=\{)/i, '$2 or $3 $1spells you cast cost ').replace(/^(\w+ )?(\w+) spells and (\w+) spells (?=you cast |cost )/i, '$1$2 and $3 spells ');
     const extra = { ...(line !== printed && !fast ? { fromCommand: true } : {}), ...(fast ? { fast } : {}), ...(/^other /i.test(line) ? { other: true } : {}) };
     const first = line.match(/^the first (.*?)spell( with .+?)? you cast (?:during )?each (of your turns|turn) costs \{(\d+)\} less to cast\.?$/i);
     const firstOnly = first && parseCardFilter(`${first[1].trim()}${first[2] ?? ''}`.trim());
@@ -3644,6 +3650,7 @@ const phraseFilter = (phrase: string): PermFilter | null => {
 
 /** "Can't attack unless defending player controls an Island": what `defender` lacks; null when nothing. */
 const lacksToAttack = (state: ArenaDuelState, perm: ArenaPermanent, defender: SeatId): string | null => {
+  if (perm.vows?.includes(defender)) return 'juramento';
   for (const mark of allMarks(perm)) {
     const phrase = mark.match(/^Needs Defender With: (.+)$/)?.[1];
     const filter = phrase && phraseFilter(phrase);
@@ -3687,6 +3694,7 @@ export function arenaCanBlock(
     if (wide && (wide[2] === 'Less' ? power <= Number(wide[1]) : power >= Number(wide[1]))) return false;
     if (state && mark === "Can't Be Blocked By Lesser Power" && power < arenaGetEffectiveStats(state, attacker).power) return false;
   }
+  if (state && arenaGetEffectiveStats(state, blocker).power < weakBlockers(state, attacker)) return false;
   // Rule 702.16f: a creature with protection can't be blocked by what it is protected from.
   if (permProtectedFromPerm(attacker, blocker)) return false;
   const evasion = attacker.isToken
@@ -4541,6 +4549,16 @@ export function killArenaCreature(
 
   if (!exileInstead && (perm.exileIfDiesOn === 'ALWAYS' || perm.exileIfDiesOn === abilityTurnKey(state))) exileInstead = true;
   if (!exileInstead && !perm.isToken && card && SELF_EXILE.test(getFullOracleText(card))) exileInstead = true;
+  // Blightsteel Colossus never gets to the graveyard, so it doesn't die either.
+  if (!exileInstead && !perm.isToken && !perm.isCommander && card && SELF_SHUFFLE.test(getFullOracleText(card))) {
+    const gone = destroyPermanent(state, seatId, instanceId, reason, true);
+    const owner = perm.owner ?? seatId;
+    const { exile, deck } = gone.seats[owner];
+    const at = exile.map((id) => extractCardId(id)).lastIndexOf(extractCardId(leavingCardId(perm)));
+    if (at < 0) return gone;
+    const back = { ...gone, seats: { ...gone.seats, [owner]: { ...gone.seats[owner], exile: exile.filter((_, i) => i !== at), deck: [...deck, extractCardId(exile[at])] } } };
+    return { ...shuffleLibrary(back, owner), log: [...back.log, `🔀 ${card.name} voltou embaralhada para o grimório.`] };
+  }
 
   // Under Túmulo Selado the card never reaches the graveyard, so nothing "dies".
   if (!exileInstead && !perm.isToken && !perm.isCommander && extractCardId(perm.cardId) !== 'murderous-rider' && sealedCardsLeft(state, seatId) > 0) {
@@ -11742,7 +11760,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
       ...s,
       ...(s.emblems ? { emblems: s.emblems.filter((e) => e.until !== 'TURN') } : {}),
       ...(s.shields ? { shields: s.shields.filter((e) => e.until !== 'TURN') } : {}),
-      manaPool: createEmptyManaPool(),
+      manaPool: keptMana(state, sid),
       hand: [...nextHand, ...waiting],
       foretold: undefined,
       graveyard: nextGy,
@@ -12682,10 +12700,17 @@ export function arenaTokenMultiplier(state: ArenaDuelState, seatId: SeatId, kind
 export function arenaCreateToken(
   state: ArenaDuelState,
   seatId: SeatId,
-  tokenKind: ArenaTokenKind
+  tokenKind: ArenaTokenKind,
+  plain = false
 ): ArenaDuelState {
   const seat = state.seats[seatId];
   if (!seat || seat.eliminated) return state;
+  const each = !plain && ['CLUE', 'FOOD', 'TREASURE'].includes(tokenKind) ? oneOfEach(state, seatId) : 0;
+  if (each > 0) {
+    let next = state;
+    for (let i = 0, n = Math.min(27, 3 ** (each - 1)); i < n; i += 1) for (const kind of ['CLUE', 'FOOD', 'TREASURE'] as const) next = arenaCreateToken(next, seatId, kind, true);
+    return next;
+  }
 
   const spec = PREDEFINED_TOKEN_SPECS[tokenKind];
   const nonCreatureTokens = new Set<ArenaTokenKind>([
@@ -13297,6 +13322,12 @@ export function equipOffers(state: ArenaDuelState, seatId: SeatId, card: CardDef
 }
 
 /** Mana first, and as little of it as possible; then life, cards, permanents. */
+/** Life an ability asks for, with what is only known at the table (War Room). */
+export const lifeToPay = (state: ArenaDuelState, seatId: SeatId, ab: { lifeCost: number; cost?: AbilityCost }): number => {
+  const commander = ab.cost?.lifePerColor && state.seats[seatId].commanderCardId ? CARDS_BY_ID.get(state.seats[seatId].commanderCardId!) : undefined;
+  return ab.lifeCost + (commander ? [...getCardColorIdentity(commander)].filter((c) => c !== 'C').length : 0);
+};
+
 const equipPain = (o: EquipOffer): number => (o.cost ? 10 + o.cost.life + (o.cost.sacrifice ? 20 : 0) + o.cost.discard * 15 : 0) + manaValueOf(o.mana);
 
 /** The power it takes to crew this Vehicle now. */
@@ -13613,7 +13644,8 @@ export function arenaActivateCardAbility(
   if (ab.effectKind === 'PUT_CREATURE_FROM_HAND' && !vialPick) return state;
 
   // Validate life cost
-  if (ab.lifeCost > 0 && seat.life <= ab.lifeCost) return state;
+  const lifeCost = lifeToPay(state, seatId, ab);
+  if (lifeCost > 0 && seat.life <= lifeCost) return state;
 
   // Validate target before paying any cost
   if (!isLegalAbilityTarget(state, seatId, card, ab, target, permId)) return state;
@@ -13679,8 +13711,8 @@ export function arenaActivateCardAbility(
   if (ab.requiresSacrificeSelf) {
     next = killArenaCreature(next, seatId, permId, cost?.exileSelf ? 'custo' : 'sacrifício', Boolean(cost?.exileSelf), true, true);
   }
-  if (ab.lifeCost > 0) {
-    next = applyHpDelta(next, seatId, -ab.lifeCost, `${card.name} (custo de vida)`);
+  if (lifeCost > 0) {
+    next = applyHpDelta(next, seatId, -lifeCost, `${card.name} (custo de vida)`);
   }
 
   if (ab.turnsUp) {
@@ -14212,6 +14244,7 @@ export function matchesPermFilter(
     if (filter.than === 'OUTGROWS' && stats.power <= own.power && stats.toughness <= own.toughness) return false;
   }
   if (filter.dealtDamage && !perm.damageMarked) return false;
+  if (filter.aboveBase && arenaGetEffectiveStats(state, perm).power <= (perm.isToken ? (perm.tokenPower ?? 0) : (getArenaPermanentCardDef(perm)?.power ?? 0))) return false;
   if (filter.withKeyword && !arenaHasKeyword(perm, filter.withKeyword)) return false;
   return !(filter.withoutKeyword && arenaHasKeyword(perm, filter.withoutKeyword));
 }

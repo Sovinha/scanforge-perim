@@ -76,6 +76,7 @@ import {
   arenaTapMana,
   getProducibleManaColors,
   manaColorsOf,
+  lifeToPay,
   manaGiven,
   manaPain,
   arenaPlayYardLand,
@@ -1026,7 +1027,7 @@ export function arenaExecuteSingleAiStep(
         if (!card || perm.isToken) continue;
         for (const ab of permanentAbilities(card, perm)) {
           // A land is worth its mana until there is something better to do with it.
-          if (card.type === 'LAND' && (ab.effectKind !== 'SCRIPT' || isManaScript(ab) || ab.cost?.sacrifice || ab.lifeCost >= seat.life / 4)) continue;
+          if (card.type === 'LAND' && (!['SCRIPT', 'DRAW_CARD', 'CREATE_TOKEN'].includes(ab.effectKind) || isManaScript(ab) || ab.cost?.sacrifice || ab.lifeCost >= seat.life / 4)) continue;
           if (ab.requiresSacrificeSelf || ab.effectKind === 'GAIN_KEYWORD_SELF') continue;
           // Strength for the turn is only worth buying for a creature about to attack.
           if (ab.effectKind === 'PUMP_SELF' && (!arenaCanAttack(perm, state) || perm.tempPowerMod >= 5)) continue;
@@ -2828,7 +2829,8 @@ export function arenaCanAffordActivatedAbility(
     if (perm.tapped) return false;
     if (waitsToTap(state, perm)) return false;
   }
-  if (ability.lifeCost > 0 && state.seats[seatId].life <= ability.lifeCost) {
+  const life = lifeToPay(state, seatId, ability);
+  if (life > 0 && state.seats[seatId].life <= life) {
     return false;
   }
   if (ability.ownTurnOnly && state.activeSeatId !== seatId) {

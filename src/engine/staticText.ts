@@ -27,6 +27,8 @@ export interface StaticAbility {
   attached?: true;
   /** Keywords it takes away. */
   loses?: string[];
+  /** Only while what wears it is like this ("as long as equipped creature is legendary"). */
+  wearer?: PermFilter;
   /** Absent: the card itself. */
   filter?: PermFilter;
   condition?: ScriptCondition;
@@ -236,6 +238,12 @@ export const OLD_ATTACHED = new RegExp(`^(?:equipped|enchanted) creature ${OLD_P
 export const readAttachedLine = (raw: string): StaticAbility[] | null => withQuotes(raw, readBareAttached);
 
 function readBareAttached(raw: string): StaticAbility[] | null {
+  const like = raw.match(/^as long as (?:equipped|enchanted) creature is (?:an? )?([\w -]+), it (.+)$/i);
+  if (like) {
+    const wearer = parsePermFilter(`${like[1]} creature`) ?? parsePermFilter(like[1]);
+    const read = wearer && readStaticLine(`~ ${like[2]}`);
+    return read && !read.some((s) => s.filter || s.sets) ? read.map((s) => ({ ...s, attached: true as const, wearer })) : null;
+  }
   const subjects = raw.match(/\b(?:enchanted|equipped) (?:creature|permanent|land|artifact)\b/gi) ?? [];
   if (subjects.length !== 1 || OLD_ATTACHED.test(raw)) return null;
   const line = raw

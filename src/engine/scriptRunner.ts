@@ -201,6 +201,8 @@ export interface ScriptRun {
   convokers?: string[];
   /** How many cards each exile zone had before this effect exiled some. */
   exiledFrom?: Partial<Record<SeatId, number>>;
+  /** Cards this effect put into graveyards from the library. */
+  milled?: string[];
   /** Cards this effect exiled to be played for a while. */
   impulsed?: string[];
   /** Where this effect just put a card, and how many each player had there before. */
@@ -805,6 +807,25 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return flip(state.phase === 'MAIN_1' || state.phase === 'MAIN_2', cond.not);
     case 'ATTACKED_THIS_TURN':
       return flip(source?.attackedOn === abilityTurnKey(state), cond.not);
+    case 'EVENT_MOST': {
+      const who = run.event?.seatId;
+      const n = (sid: SeatId) => (cond.what === 'HAND' ? state.seats[sid].hand.filter((h) => !h.includes(IMPULSE_TAG)).length : cond.what === 'LIFE' ? state.seats[sid].life : state.seats[sid].battlefield.filter((p) => matchesPermFilter(state, sid, p, { types: ['land'], subtypes: [] })).length);
+      return Boolean(who) && state.seatOrder.every((sid) => sid === who || state.seats[sid].eliminated || n(sid) < n(who!));
+    }
+    case 'CAST_BEFORE':
+      return (state.seats[run.seatId].castNames?.[run.cardId] ?? 0) >= 2;
+    case 'HAD_COUNTERS':
+      return Boolean(run.event?.perm && hasCounters(run.event.perm.perm));
+    case 'HAS_COUNTERS': {
+      const own = findPerm(state, run.permId)?.perm;
+      return Boolean(own && hasCounters(own));
+    }
+    case 'NEW_NAME': {
+      const came = run.event?.perm?.perm;
+      const name = came && nameOf(came);
+      const { battlefield, graveyard } = state.seats[run.seatId];
+      return Boolean(came) && !battlefield.some((p) => p.instanceId !== came!.instanceId && isPermanentCurrentlyCreature(state, p) && nameOf(p) === name) && !graveyard.some((id) => cardOf(id)?.name === name && matchesCardFilter(id, { types: ['creature'], subtypes: [] }));
+    }
     case 'HANDS_EMPTY':
       return state.seatOrder.every((sid) => state.seats[sid].eliminated || state.seats[sid].hand.filter((h) => !h.includes(IMPULSE_TAG)).length === 0);
     case 'HIDES':
@@ -1553,7 +1574,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
           ? { exile: [...seat.exile, id] }
           : op.op === 'BOUNCE'
             ? { hand: [...seat.hand, id] }
-            : { deck: tuck === 'TOP' ? [id, ...seat.deck] : tuck === 'BOTTOM' ? [...seat.deck, id] : shuffle([...seat.deck, id]) }
+            : { deck: tuck === 'SEVENTH' ? [...seat.deck.slice(0, 6), id, ...seat.deck.slice(6)] : tuck === 'TOP' ? [id, ...seat.deck] : tuck === 'BOTTOM' ? [...seat.deck, id] : shuffle([...seat.deck, id]) }
       ),
     };
   }
@@ -2103,6 +2124,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         next = milled.state;
         count += milled.gone.length;
         if (milled.gone.length > 0) say(`${next.seats[sid].name} triturou ${cardNames(milled.gone)}.`);
+        run = { ...run, milled: milled.gone.map((id) => extractCardId(id)) };
       }
       return done(count);
     }
@@ -2550,6 +2572,77 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       const cast = castForFree(next, seatId, chosen.cardId);
       return cast ? { state: cast, more: op.then } : { state: next };
+    }
+    case 'MOVE_COUNTERS': {
+      const from = op.from.ref === 'EVENT' ? run.event?.perm?.perm : permsOf(next, run, op.from)[0]?.perm;
+      const to = perms(op.to)[0];
+      if (!from || !to || !hasCounters(from) || to.perm.instanceId === from.instanceId) return { state: next };
+      const moved = { ...from.counters };
+      if (op.from.ref !== 'EVENT') for (const { sid, perm } of perms(op.from)) edit(sid, perm.instanceId, (p) => ({ ...p, counters: { ...emptyCounters() } }));
+      edit(to.sid, to.perm.instanceId, (p) => ({ ...p, counters: Object.fromEntries([...new Set([...Object.keys(p.counters), ...Object.keys(moved)])].map((k) => [k, ((p.counters as unknown as Record<string, number>)[k] ?? 0) + ((moved as unknown as Record<string, number>)[k] ?? 0)])) as unknown as ArenaPermanent['counters'] }));
+      say(`os marcadores passaram para ${nameOf(to.perm)}.`);
+      return { state: next };
+    }
+    case 'VOW':
+      for (const { sid, perm } of everyPerm(next)) {
+        if (isPermanentCurrentlyCreature(next, perm)) edit(sid, perm.instanceId, (p) => ({ ...p, vows: [...(p.vows ?? []), seatId] }));
+      }
+      say('as criaturas que ficaram não podem atacar quem conjurou.');
+      return { state: next };
+    case 'RAISE_EACH': {
+      const [sid, ...left] = op.left ?? next.seatOrder.filter((s) => !next.seats[s].eliminated);
+      if (!sid) return { state: next };
+      const more: RunOp[] = left.length > 0 ? [{ ...op, left }] : [];
+      const yard = next.seats[sid].graveyard;
+      const fits = yard.map((id, at) => ({ id: extractCardId(id), at })).filter(({ id }) => matchesCardFilter(id, op.filter));
+      if (fits.length === 0) return { state: next, more };
+      if (run.answer === undefined && fits.length > 1 && canAsk(next, seatId)) {
+        return { state: next, ask: { title: `Qual carta do cemitério de ${next.seats[sid].name}?`, options: fits.map(({ id }) => ({ label: cardNames([id]), cardId: id })) } };
+      }
+      const pick = run.answer === undefined ? [...fits].sort((a, b) => (cardOf(b.id)?.cmc ?? 0) - (cardOf(a.id)?.cmc ?? 0))[0] : fits[run.answer];
+      if (!pick) return { state: next, more };
+      next = putCardOntoBattlefield(editSeat(next, sid, { graveyard: yard.filter((_, i) => i !== pick.at) }), seatId, pick.id, sid === seatId ? {} : { owner: sid });
+      say(`${cardNames([pick.id])} entrou no campo.`);
+      return { state: next, more };
+    }
+    case 'OFFER': {
+      const [sid, ...left] = op.left ?? getEnemySeatIds(next, seatId);
+      if (!sid) return { state: next };
+      if (run.answer === undefined && canAsk(next, sid)) {
+        return { state: next, ask: { seatId: sid, title: `${card.name}: aceitar a oferta? Quem conjurou faz de novo.`, options: [{ label: 'Aceitar' }, { label: 'Recusar' }] } };
+      }
+      const later: RunOp[] = left.length > 0 ? [{ ...op, left }] : [];
+      if ((run.answer ?? 0) !== 0) return { state: next, more: later };
+      say(`${next.seats[sid].name} aceitou a oferta.`);
+      return { state: next, more: [{ op: 'AS_SEAT', seatId: sid }, ...op.ops, { op: 'AS_SEAT', seatId }, ...op.ops, ...later] };
+    }
+    case 'AS_SEAT':
+      return { state: next, run: { ...run, seatId: op.seatId } };
+    case 'CAST_KIN_TOP': {
+      const [top, ...deck] = next.seats[seatId].deck;
+      if (!top) return { state: next };
+      const id = extractCardId(top);
+      if (run.answer === undefined) say(`revelou ${cardNames([id])}.`);
+      const kin = matchesCardFilter(id, { types: ['creature'], subtypes: [] }) && sharesType(next, seatId, id);
+      const cast = kin ? castForFree(editSeat(next, seatId, { deck }), seatId, id, 'LIBRARY') : null;
+      if (cast && run.answer === undefined && canAsk(next, seatId)) return { state: next, ask: { title: `Conjurar ${cardNames([id])} sem pagar o custo?`, options: [{ label: 'Sim', cardId: id }, { label: 'Não' }] } };
+      if (cast && (run.answer ?? 0) === 0) return { state: cast };
+      return { state: editSeat(next, seatId, { deck: [...deck, top] }) };
+    }
+    case 'TAKE_MILLED': {
+      const yard = next.seats[seatId].graveyard;
+      const left = (run.milled ?? []).filter((id) => yard.some((g) => extractCardId(g) === id) && matchesCardFilter(id, op.filter));
+      if (left.length === 0) return { state: next };
+      if (run.answer === undefined && canAsk(next, seatId) && new Set(left).size > 1) {
+        return { state: next, ask: { title: `${card.name}: qual carta vai para a sua mão?`, options: left.map((id) => ({ label: cardNames([id]), cardId: id })) } };
+      }
+      const worth = cardWorth(next.seats[seatId]);
+      const took = run.answer === undefined ? [...left].sort((a, b) => worth(b) - worth(a))[0] : left[run.answer];
+      const at = yard.map((id) => extractCardId(id)).lastIndexOf(took);
+      next = editSeat(next, seatId, { graveyard: yard.filter((_, i) => i !== at), hand: [...next.seats[seatId].hand, `${took}#mil_${next.nextInstanceSeq}`] });
+      next = { ...next, nextInstanceSeq: next.nextInstanceSeq + 1 };
+      say(`${cardNames([took])} foi para a mão.`);
+      return { state: next };
     }
     case 'HIDDEN_TO_HAND':
       for (const { cardId, owner } of hiddenBy(next, run)) {
@@ -3941,6 +4034,8 @@ export function findRetargetable(state: ArenaDuelState, abilities: boolean, exce
   });
 }
 
+const hasCounters = (perm: ArenaPermanent): boolean => Object.values(perm.counters ?? {}).some((n) => (n ?? 0) > 0);
+
 /** Cards this permanent keeps face down in exile; once it is gone, the ones it kept. */
 function hiddenBy(state: ArenaDuelState, run: ScriptRun): Array<{ cardId: string; owner: SeatId }> {
   const perm = findPerm(state, run.permId)?.perm ?? run.event?.perm?.perm ?? run.source?.perm;
@@ -4024,6 +4119,11 @@ export function noteEvent(state: ArenaDuelState, event: ScriptEvent): ArenaDuelS
   if (state.probingTrigger || state.winnerTeam) return state;
   let next = state;
   if (event.on === 'HITS_PLAYER' && !event.walker && event.otherSeatId) next = hurtPlayer(next, event.otherSeatId, event.combat ? event.amount : 0);
+  // Approach of the Second Sun remembers the whole game.
+  if (event.on === 'CAST' && event.cardId && /another spell named/i.test(getDynamicCardRecord(event.cardId)?.oracleText ?? '')) {
+    const { castNames } = next.seats[event.seatId];
+    next = editSeat(next, event.seatId, { castNames: { ...castNames, [event.cardId]: (castNames?.[event.cardId] ?? 0) + 1 } });
+  }
   if (event.on === 'HITS_CREATURE' && event.perm && event.other) {
     next = { ...next, turnFlags: { ...next.turnFlags, hurt: [...(next.turnFlags.hurt ?? []), `${event.perm.perm.instanceId}|${event.other.perm.instanceId}`] } };
   }
@@ -4488,6 +4588,17 @@ const aboutType = (ops: ScriptOp[], type: string): ScriptOp[] =>
   );
 
 /** Creature types printed on it or given to it; every one of them for a changeling. */
+/** Whether this card shares a creature type with a creature of this player. */
+function sharesType(state: ArenaDuelState, seatId: SeatId, cardId: string): boolean {
+  const own = creatureTypesOf({ ...emblemPerm(seatId, 'peek', cardId) });
+  return state.seats[seatId].battlefield.some((p) => {
+    if (!isPermanentCurrentlyCreature(state, p)) return false;
+    const types = creatureTypesOf(p);
+    if (own === 'ALL') return types === 'ALL' || types.length > 0;
+    return types === 'ALL' ? own.length > 0 : types.some((t) => own.includes(t));
+  });
+}
+
 function creatureTypesOf(perm: ArenaPermanent): string[] | 'ALL' {
   if (arenaHasKeyword(perm, 'changeling')) return 'ALL';
   const id = extractCardId(perm.cardId);

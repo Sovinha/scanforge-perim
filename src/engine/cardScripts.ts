@@ -624,6 +624,10 @@ export function keywordRuns(card: CardDef, word: string): boolean {
 /** Keywords that are simply true while the card is on the battlefield. */
 const KEYWORD_STATIC: Array<[RegExp, string]> = [[/^unleash$/i, "~ can't block as long as ~ has a +1/+1 counter on it"]];
 
+/** "Creatures you control have myriad": the same as having the ability written in quotes. */
+export const spellOutGranted = (text: string): string =>
+  text.replace(/\b(has|have|gains?) (myriad|melee|dethrone|evolve|battle cry|mentor|training)\b(?= until end of turn|\.|$)/gi, (_, verb: string, word: string) => `${verb} "${word[0].toUpperCase()}${word.slice(1)}"`);
+
 /** Keywords (with or without a number or cost) other parts of the game already deal with, or that change nothing here. */
 const OTHER_KEYWORDS =
   /^(?:sneak (?:\{[^}]+\})+.*|(?:cycling|flashback|equip|crew|ward|morph|megamorph|disguise|kicker|multikicker|unearth|escape|evoke|dash|suspend|ninjutsu|station|foretell|plot|bestow|madness|buyback|overload|entwine|transmute|spectacle|surge|embalm|eternalize|encore|disturb|blitz|prototype|reinforce|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with .+|freerunning|commander ninjutsu|plainscycling|islandcycling|swampcycling|mountaincycling|forestcycling|landcycling|basic landcycling|more than meets the eye|level up|fortify|reconfigure|scavenge|outlast|echo|cumulative upkeep|affinity for .+|protection from .+|hexproof from .+|enchant .+|partner.*|companion .+|splice .+|offering|champion .+|landwalk|soulshift|vanishing|fading|modular|graft|ravenous|sunburst|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|poisonous|mobilize|firebending|casualty|squad|impending|offspring|web-slinging|saddle|umbra armor|start your engines!|max speed|teamwork)\b.*|convoke|delve|improvise|devoid|undaunted|assist|cascade|rebound|split second|storm|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|bargain|gift .+|read ahead|ascend|daybound|nightbound|decayed|compleated|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|melee|mentor|training|myriad|evolve|dethrone|ingest|riot|unleash|hideaway.*|double agenda|friends forever|choose a background|doctor's companion|persist|menace)$/i;
@@ -926,6 +930,8 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     lines[i] = l = hitsPast(l);
     // The commas inside would make several keywords of it.
     lines[i] = l = l.replace(/^firebending x, where x is (.+?)\.?$/i, 'Whenever ~ attacks, add an amount of {R} equal to $1.');
+    // Keywords that are triggers of their own are given as the text they stand for.
+    lines[i] = l = spellOutGranted(l);
     // Giving Riot is an ability of its own on this table.
     const riot = l.match(/^(.+? creature)s you control have riot\.$/i);
     if (riot) lines[i] = `Whenever a ${riot[1].toLowerCase()} you control enters, you may put a +1/+1 counter on it. If you don't, it gains haste.`;

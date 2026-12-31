@@ -6,7 +6,7 @@
  */
 import { grantedMana, grantedTexts } from './grants';
 import { NO_ABILITIES } from './staticText';
-import { NUMBERS, parseAbilityScript, parseCardFilter, parsePermFilter, readAmount, readCondition, readPrintedShields, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition, type ScriptOp } from './abilityScript';
+import { COLORS, NUMBERS, parseAbilityScript, parseCardFilter, parsePermFilter, readAmount, readCondition, readPrintedShields, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition, type ScriptOp } from './abilityScript';
 import { CARDS_BY_ID } from './catalog';
 import type { Shield } from './preventionText';
 import { getCardRulesText } from './cardRules';
@@ -35,6 +35,12 @@ export type TableRule =
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
   /** Creatures whose {T} abilities, or attacks at some player, don't wait a turn (Thousand-Year Elixir). */
+  /** "If you would create a Clue, Food, or Treasure token, instead create one of each." */
+  | { rule: 'ONE_OF_EACH' }
+  /** "You don't lose unspent red mana as steps and phases end", or it turns into another color. */
+  | { rule: 'KEEP_MANA'; colors: ManaColor[]; everyone?: boolean; into?: ManaColor }
+  /** "Creatures with power less than this creature's power can't block creatures you control." */
+  | { rule: 'WEAK_BLOCK'; filter?: PermFilter; than: ScriptAmount }
   /** "If you tap a permanent for mana, it produces twice as much of that mana instead." */
   | { rule: 'MANA_TIMES'; filter: PermFilter; times: number }
   /** "If a land is tapped for mana, it produces {B} instead of any other type and amount." */
@@ -218,6 +224,16 @@ function readRule(raw: string): TableRule[] | null {
     if (!filter || condition === null || /\b(?:enchanted|equipped|target)\b|^(?:~|it)$/i.test(m[2])) return null;
     const adds = /any color/i.test(m[3]) ? WUBRG : [...m[3].matchAll(/\{(.)\}/g)].map((x) => x[1].toUpperCase() as ManaColor);
     return [{ rule: 'MANA', filter, adds, ...(condition ? { condition } : {}) }];
+  }
+  if (/^if you would create a clue, food, or treasure token, instead create one of each$/i.test(text)) return [{ rule: 'ONE_OF_EACH' }];
+  if ((m = text.match(/^(you|players) don't lose unspent (?:(white|blue|black|red|green) )?mana as steps and phases end$/i))) {
+    return [{ rule: 'KEEP_MANA', colors: m[2] ? [COLORS[m[2].toLowerCase()]] : [...WUBRG, 'C'], ...(/players/i.test(m[1]) ? { everyone: true } : {}) }];
+  }
+  if ((m = text.match(/^if you would lose unspent mana, that mana becomes (white|blue|black|red|green|colorless) instead$/i))) return [{ rule: 'KEEP_MANA', colors: [...WUBRG, 'C'], into: COLORS[m[1].toLowerCase()] ?? 'C' }];
+  if ((m = text.match(/^creatures with power less than (~'s power|the number of .+?) can't block (~|creatures you control)$/i))) {
+    const than = readAmount(m[1]);
+    const filter = m[2] === '~' ? undefined : permFilter(m[2]);
+    return than === null || filter === null ? null : [{ rule: 'WEAK_BLOCK', than, ...(filter ? { filter } : {}) }];
   }
   if ((m = text.match(/^if you tap an? (.+?) for mana, it produces (twice|three times) as much of that mana instead$/i))) {
     const filter = permFilter(m[1]);
@@ -532,6 +548,29 @@ export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: Mana
   }
   return out;
 }
+
+/** How many times each Clue, Food or Treasure becomes one of each. */
+export const oneOfEach = (state: ArenaDuelState, seatId: SeatId): number => live(state, 'ONE_OF_EACH').filter((l) => l.seatId === seatId).length;
+
+/** Mana left in the pool once the turn ends. */
+export function keptMana(state: ArenaDuelState, seatId: SeatId): Record<ManaColor, number> {
+  const pool = state.seats[seatId].manaPool;
+  const out: Record<ManaColor, number> = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
+  const rules = live(state, 'KEEP_MANA').filter((l) => l.seatId === seatId || l.rule.everyone);
+  if (rules.length === 0) return out;
+  for (const c of Object.keys(out) as ManaColor[]) {
+    const found = rules.find(({ rule }) => rule.colors.includes(c) && !rule.into) ?? rules.find(({ rule }) => rule.colors.includes(c));
+    if (found) out[found.rule.into ?? c] += pool[c];
+  }
+  return out;
+}
+
+/** The least power a creature needs to block this attacker. */
+export const weakBlockers = (state: ArenaDuelState, attacker: ArenaPermanent): number =>
+  live(state, 'WEAK_BLOCK').reduce((n, { seatId, perm, rule }) => {
+    const about = rule.filter ? matchesPermFilter(state, seatId, attacker, rule.filter, perm.instanceId) : perm.instanceId === attacker.instanceId;
+    return about ? Math.max(n, amountOf(state, looseRun(seatId, extractCardId(perm.cardId), perm.instanceId), rule.than)) : n;
+  }, -99);
 
 /** How many times over this permanent makes its mana, and what it has to make instead of its own. */
 export const manaTimes = (state: ArenaDuelState, perm: ArenaPermanent): number =>

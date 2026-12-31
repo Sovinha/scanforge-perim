@@ -122,6 +122,7 @@ export function getAbilityDisplay(ab: ParsedActivatedAbility): AbilityDisplay {
     ab.cost?.tapOthers ? `virar ${describeFilter(ab.cost.tapOthers.filter, ab.cost.tapOthers.count)}` : '',
     ab.cost?.discard ? `descartar ${plural(ab.cost.discard, 'carta', 'cartas')}` : '',
     ab.cost?.removeCounters ? `tirar ${plural(ab.cost.removeCounters.count, 'marcador', 'marcadores')}` : '',
+    ab.cost?.lifePerColor ? 'pagar 1 de vida por cor na identidade do seu comandante' : '',
     ab.lifeCost > 0 ? `${ab.lifeCost} de vida` : '',
   ]
     .filter(Boolean)

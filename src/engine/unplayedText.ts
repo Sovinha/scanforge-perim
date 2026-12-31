@@ -1,7 +1,7 @@
 import { parseAlternativeCost, readCondition } from './abilityScript';
 import { faceUpCost, getUnsupportedAbilities, getZoneAbilities } from './activatedAbilities';
 import { parseEscapeCost } from './mtgAdvancedMechanics';
-import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, SELF_EXILE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
@@ -42,6 +42,7 @@ const getPlayedLines = (): RegExp[] => (playedLines ??= [
   FACE_UP_COUNTERS,
   AIM_TOLL,
   SELF_EXILE,
+  SELF_SHUFFLE,
   YARD_CAST,
   GIVES_ESCAPE,
   PLAYER_HEXPROOF,
@@ -159,13 +160,13 @@ function played(card: CardDef, line: string, raw: string): boolean {
     (/^(?:[A-Z][\w ]+ — )?the (?:second|third) spell you cast each turn costs /i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.nth)) ||
     (/^the first .* costs \{\d+\} less to cast\.?$/i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.first)) ||
     (/ rather than pay (?:this spell's|its) mana cost\.?$/i.test(line) && parseAlternativeCost(line) !== null) ||
-    (/\bspells?\b.* cost \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
+    (/\bspells?\b.* costs? \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
   );
 }
 
 /** How many tax or discount lines are printed: every one has to be read for any to count. */
 const costLines = (card: CardDef): number =>
-  (getCardRulesText(card) ?? '').split('\n').filter((l) => /\bspells?\b.* cost \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(stripReminder(l)) && !/^this spell/i.test(l)).length;
+  (getCardRulesText(card) ?? '').split('\n').filter((l) => /\bspells?\b.* costs? \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(stripReminder(l)) && !/^this spell/i.test(l)).length;
 
 const CACHE = new Map<string, string[]>();
 

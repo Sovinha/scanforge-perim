@@ -74,7 +74,7 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
       const on = source?.attachedToPermId ?? source?.equippedToPermId;
       for (const sid of state.seatOrder) {
         for (const perm of state.seats[sid].battlefield) {
-          const hit = ability.attached ? perm.instanceId === on : ability.filter ? matchesPermFilter(state, seatId, perm, ability.filter, permId) : perm.instanceId === permId;
+          const hit = ability.attached ? perm.instanceId === on && (!ability.wearer || matchesPermFilter(state, seatId, perm, ability.wearer, permId)) : ability.filter ? matchesPermFilter(state, seatId, perm, ability.filter, permId) : perm.instanceId === permId;
           // An effect that sets the size takes the place of the printed "*".
           if (!hit || (ability.sets && perm.basePower !== undefined)) continue;
           // "Equipped creature has base power and toughness 10/10": counted from the size of who wears it.

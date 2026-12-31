@@ -101,6 +101,7 @@ function noun(filter: PermFilter, plural: boolean): { text: string; fem: boolean
     filter.than ? { LESSER: 'com poder menor que o desta criatura', GREATER: 'com poder maior que o desta criatura', OUTGROWS: 'com poder ou resistência maior que os desta criatura' }[filter.than] : '',
     filter.chosen ? 'do tipo escolhido' : '',
     filter.dealtDamage ? 'que sofreu dano neste turno' : '',
+    filter.aboveBase ? 'com poder maior que o poder básico' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -415,6 +416,16 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return 'a carta do topo do seu grimório for do tipo pedido';
     case 'BEFORE_COMBAT':
       return 'for antes do combate';
+    case 'EVENT_MOST':
+      return `esse jogador tiver mais ${cond.what === 'HAND' ? 'cartas na mão' : cond.what === 'LANDS' ? 'terrenos' : 'vida'} que cada outro jogador`;
+    case 'CAST_BEFORE':
+      return 'você já tiver conjurado outra mágica com este nome nesta partida';
+    case 'HAD_COUNTERS':
+      return 'ela tinha marcadores';
+    case 'HAS_COUNTERS':
+      return 'esta carta tiver marcadores';
+    case 'NEW_NAME':
+      return 'ela não tiver o nome de outra criatura sua nem de um card de criatura no seu cemitério';
     case 'HANDS_EMPTY':
       return 'nenhum jogador tiver cartas na mão';
     case 'HIDES':
@@ -681,7 +692,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'REMOVE_FROM_COMBAT':
       return ['Tirar do combate', `tira ${on(op.on)} do combate`];
     case 'TUCK':
-      return ['Pôr no grimório', `põe ${on(op.on)} ${{ TOP: 'no topo do', SECOND: 'na segunda posição do', BOTTOM: 'no fundo do', SHUFFLE: 'embaralhado no' }[op.to]} grimório do dono${op.orBottom ? ', ou no fundo, como o dono preferir' : ''}`];
+      return ['Pôr no grimório', `põe ${on(op.on)} ${{ TOP: 'no topo do', SECOND: 'na segunda posição do', SEVENTH: 'na sétima posição do', BOTTOM: 'no fundo do', SHUFFLE: 'embaralhado no' }[op.to]} grimório do dono${op.orBottom ? ', ou no fundo, como o dono preferir' : ''}`];
     case 'BLINK':
       return ['Exilar e devolver', `exila ${on(op.on)} e devolve ao campo${op.later ? ' no fim do turno' : ''}`];
     case 'EXILE_UNTIL_LEAVES':
@@ -785,6 +796,20 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Esconderijo', `olha ${op.amount} cartas do topo, exila uma virada para baixo e põe o resto no fundo`];
     case 'PLAY_HIDDEN':
       return ['Jogar a carta escondida', 'você pode jogar de graça a carta exilada por esta permanente'];
+    case 'MOVE_COUNTERS':
+      return ['Mover marcadores', `todos os marcadores passam para ${on(op.to)}`];
+    case 'VOW':
+      return ['Juramento', 'as criaturas que ficaram não podem atacar você'];
+    case 'RAISE_EACH':
+      return ['Voltar do cemitério', 'uma carta do cemitério de cada jogador entra no campo sob o seu controle'];
+    case 'OFFER':
+      return ['Oferta tentadora', 'cada oponente pode fazer o mesmo; você repete para cada um que aceitar'];
+    case 'AS_SEAT':
+      return ['', ''];
+    case 'CAST_KIN_TOP':
+      return ['Revelar o topo', 'se for criatura de um tipo que você controla, pode conjurar de graça; senão, vai para o fundo'];
+    case 'TAKE_MILLED':
+      return ['Pegar carta triturada', 'uma das cartas que acabaram de ser trituradas vai para a sua mão'];
     case 'HIDDEN_TO_HAND':
       return ['Pegar a carta escondida', 'a carta exilada vai para a mão do dono'];
     case 'MANA_BONUS':
