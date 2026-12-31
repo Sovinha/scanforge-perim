@@ -2479,6 +2479,20 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const sid = next.activeSeatId;
       return { state: next.seats[sid].teamId === next.seats[seatId].teamId ? next : runOps(next, looseRun(sid, card.id), op.then) };
     }
+    case 'PICK_ONE': {
+      const pool = everyPerm(next).filter(({ perm }) => matchesPermFilter(next, seatId, perm, op.filter, run.permId)).sort((a, b) => permanentValue(next, b.perm) - permanentValue(next, a.perm));
+      if (pool.length === 0) return { state: next, run: { ...run, created: [] } };
+      if (pool.length > 1 && run.answer === undefined && canAsk(next, seatId)) return { state: next, ask: { title: `${card.name}: escolha uma`, options: pool.map(({ perm }) => ({ label: optionName(next, perm), cardId: extractCardId(perm.cardId) })) } };
+      return { state: next, run: { ...run, created: [(pool[run.answer ?? 0] ?? pool[0]).perm.instanceId] } };
+    }
+    case 'TAP_OR_UNTAP': {
+      const [hit] = perms(op.on);
+      if (!hit) return { state: next };
+      if (run.answer === undefined && canAsk(next, seatId)) return { state: next, ask: { title: `${nameOf(hit.perm)}: virar ou desvirar?`, options: [{ label: 'Virar' }, { label: 'Desvirar' }, { label: 'Deixar como está' }] } };
+      // Alone: its own creatures get up, the others lie down.
+      const how = run.answer ?? (next.seats[hit.sid].teamId === next.seats[seatId].teamId ? 1 : 0);
+      return { state: next, more: how > 1 ? [] : [{ op: how === 1 ? 'UNTAP' : 'TAP', on: op.on }] };
+    }
     case 'LAND_COMBAT': {
       const flags = next.turnFlags;
       const later = next.phase === 'MAIN_1';
@@ -2900,7 +2914,8 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     }
     case 'EDICT': {
       const n = amount(op.amount);
-      return { state: next, run: { ...run, done: 0 }, more: players(op.who).map((sid): RunOp => ({ op: 'GIVE_UP', seatId: sid, filter: withX(op.filter, run.x), left: n, to: op.to, upTo: op.upTo })) };
+      const half = (sid: SeatId) => Math.ceil(next.seats[sid].battlefield.filter((p) => matchesPermFilter(next, sid, p, { ...op.filter, controller: undefined }, run.permId)).length / 2);
+      return { state: next, run: { ...run, done: 0 }, more: players(op.who).map((sid): RunOp => ({ op: 'GIVE_UP', seatId: sid, filter: withX(op.filter, run.x), left: op.half ? half(sid) : n, to: op.to, upTo: op.upTo })) };
     }
     case 'KEEP_ONLY':
       return { state: next, more: players(op.who).map((sid): RunOp => ({ op: 'KEEP', seatId: sid, pool: op.pool, keep: op.keep, kept: [] })) };

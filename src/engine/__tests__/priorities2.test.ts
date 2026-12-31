@@ -62,6 +62,61 @@ const tests: Array<[string, () => void]> = [
     const brute = table([on('l', LION, 'PLAYER', { summoningSickness: true }), on('b', 'Frenzied Saddlebrute')], []);
     assert.equal(duel.arenaCanAttack(get(brute, 'l')!, brute), true);
   }],
+  ['2. Unir (Splice): a carta unida soma o efeito e fica na mão', () => {
+    whole('Glacial Ray', 'Desperate Ritual', 'Torrent of Stone', 'Evermind', "Kodama's Might", 'Psychic Puppetry', 'Shifting Borders');
+    const plays = (s: ArenaDuelState, i = 0) => duel.getHandPlays(s, 'PLAYER', s.seats.PLAYER.hand[i]).filter((p) => p.kind === 'SPLICE');
+    // Might + Ray: +2/+2 na minha e 2 de dano no rival, por {G}{1}{R}.
+    const s = hand(table([on('l', LION)], [], { ...DECK, manaPool: { ...NO_MANA, G: 1, R: 1, C: 1 } }, { life: 20 }), "Kodama's Might", 'Glacial Ray', 'shock');
+    const [join] = plays(s);
+    assert.deepEqual([plays(s).length, join.cost], [1, '{G}{1}{R}']);
+    let t = duel.arenaUseHandPlay(s, 'PLAYER', s.seats.PLAYER.hand[0], join, at('PLAYER', 'l'));
+    assert.equal(t.stack.length, 1, t.log.at(-1));
+    t = duel.arenaResolveTopOfStack(t);
+    for (let i = 0; i < 4 && t.pendingHandReveal; i += 1) t = duel.arenaResolveHandReveal(t, Math.max(0, t.pendingHandReveal.options?.findIndex((o) => /Rival|AI/i.test(o.label)) ?? 0));
+    t = settle(t);
+    assert.equal(duel.arenaGetEffectiveStats(t, get(t, 'l')!).power, 4);
+    assert.deepEqual(t.seats.PLAYER.hand.map((h) => h.split('#')[0]).sort(), [id('Glacial Ray'), 'shock'].sort());
+    assert.deepEqual(t.seats.PLAYER.graveyard, [id("Kodama's Might")], 'vai a carta impressa para o cemitério');
+    // Só em mágica Arcana; "instant or sorcery" em qualquer uma.
+    assert.equal(plays(hand(table([], []), 'shock', 'Glacial Ray')).length, 0);
+    assert.equal(plays(hand(table([], []), 'Divination', 'Everdream')).length, 1);
+    // Evermind não tem custo: só serve unida.
+    const mind = hand(table([], [], DECK), 'Desperate Ritual', 'Evermind');
+    const drew = settle(duel.arenaUseHandPlay(mind, 'PLAYER', mind.seats.PLAYER.hand[0], plays(mind)[0]));
+    assert.equal(cards(drew), 2, 'Evermind na mão e a carta comprada');
+    assert.equal(tryCast(table([], [], DECK), 'Evermind').stack.length, 0);
+    // Custo que não é mana: sacrificar duas Montanhas.
+    const stone = (n: number) => hand(table(lands('mountain', n, 'PLAYER'), [on('w', 'serra-angel', 'AI_1')]), 'Desperate Ritual', 'Torrent of Stone');
+    const paid = (n: number) => { const h = stone(n); return settle(duel.arenaUseHandPlay(h, 'PLAYER', h.seats.PLAYER.hand[0], plays(h)[0], at('AI_1', 'w'))); };
+    assert.deepEqual([get(paid(2), 'w'), count(paid(2), 'PLAYER')], [undefined, 0]);
+    assert.ok(get(paid(1), 'w'), 'sem duas Montanhas não dá');
+    // O rival une quando compensa.
+    const foe = rival(table([on('v', LION)], lands('mountain', 4, 'AI_1'), { ...DECK, life: 20 }, DECK), 'Glacial Ray', 'Glacial Ray');
+    assert.ok(foe.log.some((l) => /Unir/.test(l)), foe.log.slice(-6).join(' | '));
+  }],
+  ['3. Farra (Spree): cada modo com o próprio custo', () => {
+    whole('Explosive Derailment', 'Final Showdown', 'Shifting Grift', 'Phantom Interference', 'Unfortunate Accident', 'Requisition Raid');
+    const plays = (s: ArenaDuelState) => duel.getHandPlays(s, 'PLAYER', s.seats.PLAYER.hand[0]).filter((p) => p.kind === 'SPREE');
+    const go = (s: ArenaDuelState, modes: string, target?: Parameters<typeof play>[2], ...picks: number[]) => {
+      const p = plays(s).find((x) => x.label.endsWith(modes));
+      assert.ok(p, `${modes}: ${plays(s).map((x) => x.label)}`);
+      return settle(duel.arenaUseHandPlay(s, 'PLAYER', s.seats.PLAYER.hand[0], p, target), ...picks);
+    };
+    const board = (mana: number) => hand(table([], [on('w', 'serra-angel', 'AI_1'), on('r', 'Sol Ring', 'AI_1')], { ...DECK, manaPool: { ...NO_MANA, R: 1, C: mana } }), 'Explosive Derailment');
+    assert.deepEqual(plays(board(9)).map((p) => p.cost), ['{R}{2}', '{R}{2}', '{R}{2}{2}']);
+    const both = go(board(4), '1 e 2', at('AI_1', 'w'));
+    assert.deepEqual([get(both, 'w'), get(both, 'r')], [undefined, undefined]);
+    assert.ok(get(go(board(4), 'modo 2', at('AI_1', 'r')), 'w'), 'só o artefato');
+    assert.ok(get(go(board(2), '1 e 2', at('AI_1', 'w')), 'w'), 'sem mana para os dois');
+    const none = duel.arenaPushSpellToStack(board(9), 'PLAYER', board(9).seats.PLAYER.hand[0]);
+    assert.equal(none.stack.length, 0, 'sem modo não conjura');
+    // Final Showdown: a escolhida sobrevive.
+    const wrath = go(hand(table([on('a', 'serra-angel'), on('l', LION)], [on('x', LION, 'AI_1')], DECK), 'Final Showdown'), '2 e 3', undefined, 0);
+    assert.deepEqual([Boolean(get(wrath, 'a')), get(wrath, 'l'), get(wrath, 'x')], [true, undefined, undefined]);
+    // O rival escolhe os modos.
+    const foe = rival(table([on('v', 'serra-angel'), on('s', 'Sol Ring')], lands('mountain', 6, 'AI_1'), DECK, DECK), 'Explosive Derailment');
+    assert.deepEqual([get(foe, 'v'), get(foe, 's')], [undefined, undefined], foe.log.slice(-6).join(' | '));
+  }],
 ];
 let bad = 0;
 for (const [name, run] of tests) {

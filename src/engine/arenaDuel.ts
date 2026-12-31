@@ -69,7 +69,7 @@ import { asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSile
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
-import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack } from './adventure';
+import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack, getSpliced, getSpreeCasts, isSpree } from './adventure';
 import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, openDoors, printedCardId, roomId } from './cardFaces';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
@@ -729,7 +729,7 @@ const castCostOptions = (card: CardDef): AbilityCost[] =>
   (getSpellScript(card) || (card.type !== 'INSTANT' && card.type !== 'SORCERY') ? getCardScripts(card).castCostOptions : undefined) ?? [];
 
 /** True when casting the card asks for one of several costs, each one a play of `getHandPlays`. */
-export const hasCastCostChoice = (card: CardDef): boolean => castCostOptions(card).length > 0;
+export const hasCastCostChoice = (card: CardDef): boolean => castCostOptions(card).length > 0 || isSpree(card);
 
 /** True for "pay X life": X is chosen even though the mana cost has none. */
 export const paysLifeX = (card: CardDef): boolean => Boolean(extraCastCost(card)?.lifeX);
@@ -8140,6 +8140,7 @@ export function arenaPushSpellToStack(
     const cast = arenaPushSpellToStack({ ...state, seats: { ...state.seats, [seatId]: { ...seat, hand: seat.hand.map((id, i) => (i === idx ? left : id)) } } }, seatId, left, target, chosenModeIndex, xValueOverride, alternativeCost, kicker, chosenCost, replicated);
     return cast.stack.length > state.stack.length ? cast : { ...state, log: cast.log };
   }
+  if (isSpree(card)) return { ...state, log: [...state.log, `⚠️ ${card.name}: escolha pelo menos um modo para conjurar.`] };
   // CR 118.6: a card with no mana cost can't be cast by paying it (Ancestral Vision is suspended instead).
   if (!card.manaCost && !alternativeCost) return state;
 
@@ -18366,7 +18367,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18534,6 +18535,14 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
   if (all) {
     const extra = getCardScripts(all).castCost;
     plays.push({ kind: 'ENTWINE', label: 'Entrelaçar', cost: all.manaCost, note: `Paga também o custo de entrelaçar${extra ? ` (${describeCost(extra)})` : ''} e faz todos os efeitos.`, card: all });
+  }
+  const told = (def: CardDef) => describeAbilityScript(getCardScripts(def).spell![0].script).detail;
+  for (const { card: joined, others } of getSpliced(card, seat.hand.filter((h) => h !== handId).map((h) => extractCardId(h)))) {
+    const extra = getCardScripts(joined).castCost;
+    plays.push({ kind: 'SPLICE', label: `Unir ${others.map((o) => o.name).join(' e ')}`, cost: joined.manaCost, note: `${told(joined)}${extra ? ` Custo a mais: ${describeCost(extra)}.` : ''} A carta unida continua na sua mão.`, card: joined });
+  }
+  for (const { card: chosen, modes } of getSpreeCasts(card)) {
+    plays.push({ kind: 'SPREE', label: `Farra: ${modes.length === 1 ? 'modo' : 'modos'} ${modes.map((i) => i + 1).join(' e ')}`, cost: chosen.manaCost, note: told(chosen), card: chosen });
   }
   const { squad } = getCardScripts(card);
   if (squad) {
@@ -18856,7 +18865,7 @@ export function arenaUseHandPlay(
     };
   }
 
-  const castId = play.kind === 'ADVENTURE' || play.kind === 'OVERLOAD' || play.kind === 'ENTWINE' || play.kind === 'AWAKEN' || play.kind === 'BESTOW' || play.kind === 'FACE_DOWN' || play.kind === 'LAND' ? `${play.card.id}#${state.nextInstanceSeq}` : handId;
+  const castId = play.kind === 'ADVENTURE' || play.kind === 'OVERLOAD' || play.kind === 'ENTWINE' || play.kind === 'AWAKEN' || play.kind === 'SPLICE' || play.kind === 'SPREE' || play.kind === 'BESTOW' || play.kind === 'FACE_DOWN' || play.kind === 'LAND' ? `${play.card.id}#${state.nextInstanceSeq}` : handId;
   const staged: ArenaDuelState = {
     ...state,
     seats: {

@@ -25,7 +25,8 @@ const STONES_AT = [1, 2, 3, 4, 4];
 /** Signets and talismans of its colours, good lands, and the most played cards of the format. */
 const SIGNETS_AT = [0, 0, 1, 2, 2];
 const LANDS_AT = [0, 0, 2, 4, 5];
-const STAPLES_AT = [0, 0, 6, 20, 38];
+// Two in the low brackets, so two rivals with the same leader never bring the same list.
+const STAPLES_AT = [2, 2, 6, 20, 38];
 /** Game Changers aimed for, and how many of them are fast mana. */
 const CHANGERS_AT: ReadonlyArray<readonly [number, number]> = [[0, 0], [0, 0], [3, 0], [6, 2], [10, 5]];
 
@@ -138,8 +139,10 @@ export function buildCareerTableDeck(opponent: CareerOpponentDef, formatId: MtgF
   const key = [opponent.id, opponent.style, opponent.difficulty, opponent.seed, opponent.power ?? '', opponent.colors?.join('') ?? '', opponent.commander ?? '', opponent.signature?.join() ?? '', ALL_CARDS.length].join(':');
   let ready = DECKS.get(key);
   if (!ready) {
-    const legal = buildLegalNpcDeckForFormat(buildCareerOpponentDeck(opponent, formatId), formatId, opponent.commander);
-    const deckCardIds = legal.commanderCardId ? fitToBracket(legal.deckCardIds, legal.commanderCardId, getBracket(opponent.difficulty), opponent) : legal.deckCardIds;
+    const rule = getBracket(opponent.difficulty);
+    // Where no Game Changer is allowed, none of them may be picked to lead either.
+    const legal = buildLegalNpcDeckForFormat(buildCareerOpponentDeck(opponent, formatId), formatId, opponent.commander, undefined, false, rule.gameChangers > 0 ? undefined : isGameChanger);
+    const deckCardIds = legal.commanderCardId ? fitToBracket(legal.deckCardIds, legal.commanderCardId, rule, opponent) : legal.deckCardIds;
     ready = { deckCardIds, commanderCardId: legal.commanderCardId, gameChangers: deckCardIds.filter(isGameChanger) };
     DECKS.set(key, ready);
   }

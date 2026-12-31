@@ -812,7 +812,7 @@ function readSpell(lines: string[], hasX: boolean, exiledAsCost = false): Script
   if (either) return parseModes(`Choose one —\n• Return target ${either[1]} to its owner's hand.\n• Return target spell to its owner's hand.`, opts);
   const put = body.length === 1 && body[0].match(/^put target spell or ((?:nonland )?permanent) into its owner's library second from the top\.$/i);
   if (put) return parseModes(`Choose one —\n• Put target ${put[1]} into its owner's library second from the top.\n• Put target spell into its owner's library second from the top.`, opts);
-  const at = body.findIndex((l) => /^choose (?!a creature type\. |creature or land\. |two target |target )/i.test(l));
+  const at = body.findIndex((l) => /^choose (?!a creature type\. |creature or land\. |two target |target |an? [^•]+ you control\. )/i.test(l));
   if (at < 0) {
     const text = body.join(' ');
     const script = parseAbilityScript(text, opts);

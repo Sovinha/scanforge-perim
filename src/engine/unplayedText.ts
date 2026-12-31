@@ -5,12 +5,12 @@ import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS,
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
-import { getDynamicCardRecord } from './dynamicCards';
-import { BACK_SUFFIX, frontCardId, isBackFace, isVariant, openDoors, roomId } from './cardFaces';
+import { getDynamicCardRecord, readSpree } from './dynamicCards';
+import { BACK_SUFFIX, frontCardId, isBackFace, isVariant, openDoors, roomId, spreeId } from './cardFaces';
 import { CARDS_BY_ID } from './catalog';
 import { printedLines } from './printedLinePt';
 import { readAttachedLine, readStaticLine } from './staticText';
-import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getOverloaded } from './adventure';
+import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getOverloaded, splicePlayed } from './adventure';
 import { readFlashback, readZonePermit, TOP_SEEN } from './zonePlay';
 import { readTableRule } from './tableRules';
 import type { CardDef } from './types';
@@ -136,6 +136,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
   if (/^encore\b/i.test(line)) return getZoneAbilities(card).some((a) => a.shortLabel === 'Bis');
   if (/^entwine\b/i.test(line)) return getEntwined(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^fuse$/i.test(line)) return getFused(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
+  if (/^splice onto /i.test(line)) return splicePlayed(card);
   if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;
   if (isKeywordLine(line)) return !line.replace(/\.$/, '').split(/, |; /).some((word) => UNPLAYED_KEYWORD.test(word.trim()) && !keywordRuns(card, word.trim()));
@@ -210,6 +211,8 @@ function readUnplayed(card: CardDef): string[] {
   }
 
   const scripts = getCardScripts(card);
+  const spree = isSpell && !isVariant(card.id) ? readSpree(oracle) : undefined;
+  if (spree) return spree.flatMap((mode, i) => (getCardScripts(CARDS_BY_ID.get(spreeId(card.id, [i])) ?? card).spell ? [] : [`+ ${mode.cost} — ${mode.text}`]));
   // A spell nobody here reads whole does only what the older reader guesses from it.
   if (isSpell && !scripts.spell && !isVariant(card.id)) return blocks.map((_, i) => shown(i)).filter((l) => l && !isKeywordLine(l));
   const unread = scripts.unread.map((l) => l.split('\n')[0].trim());

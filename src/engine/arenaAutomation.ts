@@ -98,6 +98,7 @@ import {
   getHandPlayCostCard,
   getEscapeCost,
   arenaUnlockRoom,
+  hasCastCostChoice,
   getHandPlays,
   lockedDoors,
   hasFlashSpeedForSeat,
@@ -2249,6 +2250,24 @@ export function canCastAdventurer(state: ArenaDuelState, seatId: SeatId, cardId:
   return (ownMain || hasFlashSpeedForSeat(state, seatId, card)) && arenaCanAffordWithAutoTap(state, seatId, card);
 }
 
+/** Spree and Splice: the set of modes, or of cards joined, that leaves the table best; only when it beats casting it plain. */
+function bestJoinedCast(state: ArenaDuelState, seatId: SeatId, handId: string, card: CardDef): { next: ArenaDuelState; card: CardDef } | undefined {
+  const plays = getHandPlays(state, seatId, handId).filter((p) => (p.kind === 'SPREE' || p.kind === 'SPLICE') && !getHandPlayBlock(state, seatId, handId, p));
+  if (plays.length === 0) return undefined;
+  const now = scorePosition(state, seatId);
+  const plain = hasCastCostChoice(card) ? state : arenaPushSpellToStackSmart(state, seatId, handId);
+  let least = now + 1;
+  if (plain.stack.length > state.stack.length) least = Math.max(least, scorePosition(arenaResolveTopOfStack(plain), seatId));
+  let best: { next: ArenaDuelState; card: CardDef } | undefined;
+  for (const play of plays) {
+    const next = arenaUseHandPlaySmart(state, seatId, handId, play);
+    if (next.stack.length <= state.stack.length) continue;
+    const score = scorePosition(arenaResolveTopOfStack(next), seatId);
+    if (score > least) [best, least] = [{ next, card: play.card }, score];
+  }
+  return best;
+}
+
 /** The AI goes on an Adventure when its target dies or it just makes a token, then casts the creature. */
 function chooseAiAdventure(
   state: ArenaDuelState,
@@ -2269,6 +2288,8 @@ function chooseAiAdventure(
       const worth = other.kind === 'WARP' ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
       if (cast && worth) return { next, card: other.card };
     }
+    const joined = card && bestJoinedCast(state, seatId, handId, card);
+    if (joined) return joined;
     const play = getHandPlays(state, seatId, handId).find((p) => p.kind === 'ADVENTURE');
     if (!play || getHandPlayBlock(state, seatId, handId, play)) continue;
     let target: ArenaTarget | undefined;

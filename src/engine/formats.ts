@@ -335,13 +335,15 @@ export function buildLegalNpcDeckForFormat(
   formatId: MtgFormatId,
   preferredCommanderId?: string,
   targetSize = getMinDeckSize(formatId),
-  keepOwn = false
+  keepOwn = false,
+  /** Cards nobody may bring (a Game Changer in a low bracket). */
+  avoid?: (cardId: string) => boolean
 ): { deckCardIds: string[]; commanderCardId?: string } {
   const format = MTG_FORMATS_BY_ID.get(formatId) ?? MTG_FORMATS[0];
   const isCommander = formatId === 'COMMANDER';
   const owned = new Set(keepOwn ? rawCardIds : []);
   const canPlay = (card: CardDef) =>
-    isCardLegalInFormat(card.id, formatId) && (isCardComplete(card) || (owned.has(card.id) && isCardGloballySupported(card)));
+    !avoid?.(card.id) && isCardLegalInFormat(card.id, formatId) && (isCardComplete(card) || (owned.has(card.id) && isCardGloballySupported(card)));
   const preferred = preferredCommanderId ? CARDS_BY_ID.get(preferredCommanderId) : undefined;
   const leads = Boolean(preferred && isLegalCommanderCard(preferred.id) && (keepOwn || isCardComplete(preferred)));
   const rawCards = rawCardIds.map((id) => CARDS_BY_ID.get(id)).filter((c): c is CardDef => Boolean(c));

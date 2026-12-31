@@ -367,7 +367,7 @@ export type ScriptOp =
   /** Gives up permanents of their choice: sacrificed, or returned to hand. */
   /** Keeps what each slot asks for among their permanents and sacrifices the rest. */
   | { op: 'KEEP_ONLY'; who: ScriptPlayers; pool: PermFilter; keep: Array<{ filter: PermFilter; amount: number }> }
-  | { op: 'EDICT'; who: ScriptPlayers; filter: PermFilter; amount: ScriptAmount; to?: 'HAND'; /** May stop before that many. */ upTo?: boolean }
+  | { op: 'EDICT'; who: ScriptPlayers; filter: PermFilter; amount: ScriptAmount; to?: 'HAND'; /** May stop before that many. */ upTo?: boolean; /** Half of what each player has, rounded up. */ half?: boolean }
   | { op: 'SCRY' | 'SURVEIL'; amount: ScriptAmount; who?: ScriptPlayers }
   /** Takes one of the top cards of your library and puts it somewhere. */
   | { op: 'PICK_TOP'; among: number; to: 'HAND' | 'BOTTOM' }
@@ -469,6 +469,10 @@ export type ScriptOp =
   | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
   /** "Each opponent attacking that player does the same". */
   | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
+  /** "Choose a creature you control": no target; what follows talks about it. */
+  | { op: 'PICK_ONE'; filter: PermFilter }
+  /** "Tap or untap target permanent." */
+  | { op: 'TAP_OR_UNTAP'; on: ScriptRef }
   /** Moraug: `EXTRA_COMBAT` after this phase, with creatures untapping as it begins. */
   | { op: 'LAND_COMBAT' }
   /** Animate Dead: goes on the creature it just raised, or to the graveyard. */
@@ -767,6 +771,7 @@ export function parsePermFilter(raw: string): PermFilter | null {
       cut(/^legendary /i, () => (filter.legendary = true));
   }
   if (/^permanents?$/i.test(text)) return filter;
+  if (/^non-outlaw creatures?$/i.test(text)) return { ...filter, types: ['creature'], notSubtypes: ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'] };
   if (/^outlaws?(?: creatures?)?$/i.test(text)) return { ...filter, subtypes: ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock'] };
   if (/^commanders?$/i.test(text)) return { ...filter, commander: true };
   if (/^your ring-bearer$/i.test(text)) return { ...filter, types: ['creature'], controller: 'YOU', bearer: true };
@@ -1651,6 +1656,27 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   if ((m = text.match(/^double the number of each kind of counter on (.+)$/i))) {
     const on = parseRef(m[1], ctx);
     return one(on && { op: 'DOUBLE_COUNTERS', on, all: true });
+  }
+  if ((m = text.match(/^((?:another )?target creature) becomes an? (\w+ )?([A-Z][a-z]+) with base power and toughness (\d+)\/(\d+)( until end of turn)$/))) return parseSimple(`${m[1]} becomes a ${m[4]}/${m[5]} ${m[2] ?? ''}${m[3]} creature${m[6]}`, ctx);
+  if ((m = text.match(/^exchange control of two target (.+)$/i))) {
+    const filter = parsePermFilter(m[1]);
+    const [a, b] = filter ? addTargets(ctx, { filter }, 2) : [];
+    return one(filter && { op: 'SWAP_CONTROL', a: { ref: 'TARGET', slots: [a] }, b: { ref: 'TARGET', slots: [b] } });
+  }
+  if ((m = text.match(/^(target opponent|target player|each opponent|each player) sacrifices half the (.+?) they control(?: of their choice)?, rounded up$/i))) {
+    const who = parsePlayers(m[1], ctx);
+    const filter = parsePermFilter(m[2]);
+    return one(who && filter && { op: 'EDICT', who, filter, amount: 0, half: true });
+  }
+  if ((m = text.match(/^choose an? (.+ you control)$/i))) {
+    const filter = parsePermFilter(m[1]);
+    if (!filter) return undo();
+    ctx.last = { ref: 'CREATED' };
+    return [{ op: 'PICK_ONE', filter }];
+  }
+  if ((m = text.match(/^(?:you may )?tap or untap (target .+)$/i))) {
+    const on = parseRef(m[1], ctx);
+    return one(on && { op: 'TAP_OR_UNTAP', on });
   }
   if ((m = text.match(/^exchange control of (target .+?) and ((?:another )?target .+)$/i))) {
     const a = parseRef(m[1], ctx);

@@ -691,6 +691,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Marcador -1/-1', `${who(op.who, script)} põe ${n} marcador${n === '1' ? '' : 'es'} -1/-1 em uma criatura própria${tail}`];
     }
     case 'EDICT': {
+      if (op.half) return ['Sacrificar', `${who(op.who, script)} sacrifica metade de: ${noun({ ...op.filter, controller: undefined }, true).text}, arredondado para cima`];
       const { n, tail } = amount(op.amount);
       if (op.to === 'HAND') return ['Devolver à mão', `${who(op.who, script)} devolve para a mão ${n} ${noun({ ...op.filter, controller: undefined }, n !== '1').text}${tail}`];
       if (op.upTo) return ['Sacrificar', `você sacrifica quantos quiser: ${noun({ ...op.filter, controller: undefined }, true).text}`];
@@ -766,6 +767,10 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Dar Recapitular', 'uma mágica instantânea ou feitiço do seu cemitério pode ser conjurada de lá neste turno, pelo custo dela'];
     case 'ATTACKER_TOO':
       return ['O atacante faz o mesmo', 'se for seu oponente'];
+    case 'PICK_ONE':
+      return ['Escolha', `uma ${noun({ ...op.filter, controller: undefined }, false).text} sua`];
+    case 'TAP_OR_UNTAP':
+      return ['Virar ou desvirar', refText(op.on, script)];
     case 'LAND_COMBAT':
       return ['Combate adicional', 'suas criaturas desviram no começo dele'];
     case 'BIND_RAISED':

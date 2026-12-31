@@ -53,7 +53,14 @@ export const openDoors = (cardId: string): number | undefined => {
   return m ? Number(m[1]) : undefined;
 };
 
-const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw|awk|r[0-3])$/;
+/** A spell with others from the hand spliced onto it: the ids of those cards follow. */
+export const SPLICE_TAG = '~sp.';
+export const spliceId = (cardId: string, others: string[]): string => `${cardId}${SPLICE_TAG}${others.join('+')}`;
+
+/** A Spree spell with the modes chosen for it: "~m13" is the first and the third. */
+export const spreeId = (cardId: string, modes: number[]): string => `${cardId}~m${modes.map((i) => i + 1).join('')}`;
+
+const VARIANT = /~(?:adv|ovl|fus|bst|fd|cl|ft|etw|awk|r[0-3]|m[1-9]+|sp\.[\w+-]+)$/;
 
 /** An ability given in quotes, read as a card with that text alone (see grants.ts). */
 const GRANT_PREFIX = 'gv!';

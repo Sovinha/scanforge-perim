@@ -1,7 +1,7 @@
 import bracketCardsJson from '@/data/cards.brackets.json';
 import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
-import { isGrant, openDoors, textOfGrant, ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
+import { isGrant, openDoors, SPLICE_TAG, textOfGrant, ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
 import { ALL_CARDS, CARDS_BY_ID } from './catalog';
 import { setDynamicScryfallImage } from './scryfallArt';
 import { creatureManaRule, landColors } from './scryfallCard';
@@ -437,6 +437,19 @@ function variantRecord(cardId: string): DynamicMtgCardRecord | undefined {
   return made;
 }
 
+/** "Splice onto Arcane {1}{R}", "Splice onto Arcane—Sacrifice two Mountains.". */
+export function readSplice(text: string): { onto: string; cost: string } | undefined {
+  const m = text.match(/^Splice onto (Arcane|instant or sorcery)(?: ((?:\{[^}]+\})+)|—([^(\n]+?)\.?)\s*(?:\(.*)?$/im);
+  return m ? { onto: m[1].toLowerCase(), cost: m[2] ?? m[3] } : undefined;
+}
+
+/** The modes of a Spree spell, each with its own cost. */
+export function readSpree(text: string): Array<{ cost: string; text: string }> | undefined {
+  if (!/^Spree\b/im.test(text)) return undefined;
+  const modes = [...text.matchAll(/^\+ ((?:\{[^}]+\})+) — (.+)$/gm)].map((m) => ({ cost: m[1], text: m[2] }));
+  return modes.length > 0 ? modes : undefined;
+}
+
 function makeVariant(cardId: string, frontId: string, front: DynamicMtgCardRecord | undefined): DynamicMtgCardRecord | undefined {
   if (isGrant(cardId)) {
     const card: CardDef = { id: cardId, name: 'Habilidade recebida', colors: ['C'], manaCost: '', cmc: 0, type: 'ENCHANTMENT', keywords: [], rulesId: 'VANILLA_KEYWORDS', realBrlRef: 0, goldPrice: 0, tierCap: 'COMMON', regionTag: 'TOKEN' };
@@ -504,6 +517,32 @@ function makeVariant(cardId: string, frontId: string, front: DynamicMtgCardRecor
     const cost = costs.join('');
     const card: CardDef = { ...printed, id: cardId, name: name.join(' // '), manaCost: cost, cmc: manaValue(cost), colors: costColors(cost, printed.colors), type: types.some((t) => !/instant/i.test(t)) ? 'SORCERY' : 'INSTANT' };
     return { ...same, card, typeLine: types[0], oracleText: `${drop(one)}\n${drop(two)}`, textPt: onePt ? `${drop(onePt)}\n${drop(twoPt)}` : undefined };
+  }
+  if (suffix.startsWith(SPLICE_TAG)) {
+    const others = suffix.slice(SPLICE_TAG.length).split('+').map((id) => dynamicById.get(id));
+    const costs = others.map((o) => readSplice(o?.oracleText ?? '')?.cost);
+    if (!printed.manaCost || costs.some((c) => c === undefined)) return undefined;
+    const strip = (text: string) => text.split('\n').filter((l) => !/^(?:splice|unir) /i.test(l));
+    // What was spliced is said by the spell itself (CR 702.47e), one effect after the other.
+    const said = (o: DynamicMtgCardRecord) => strip(o.oracleText.split(o.exactName).join(front.exactName).replace(/\([^)]*\)/g, '')).join(' ').trim();
+    const extra = costs.filter((c) => !/^\{/.test(c!)).map((c) => `As an additional cost to cast this spell, ${c![0].toLowerCase()}${c!.slice(1)}.\n`);
+    return {
+      ...same,
+      card: { ...printed, id: cardId, manaCost: printed.manaCost + costs.filter((c) => /^\{/.test(c!)).join(''), rulesId: 'VANILLA_KEYWORDS' },
+      oracleText: `${extra.join('')}Choose all —\n• ${strip(front.oracleText).join(' ')}\n${others.map((o) => `• ${said(o!)}`).join('\n')}`,
+      textPt: undefined,
+    };
+  }
+  if (/^~m\d/.test(suffix)) {
+    const all = readSpree(front.oracleText);
+    const picks = [...suffix.slice(2)].map((d) => all?.[Number(d) - 1]);
+    if (picks.length === 0 || picks.some((p) => !p)) return undefined;
+    return {
+      ...same,
+      card: { ...printed, id: cardId, manaCost: printed.manaCost + picks.map((p) => p!.cost).join(''), keywords: printed.keywords.filter((k) => !/spree/i.test(k)), rulesId: 'VANILLA_KEYWORDS' },
+      oracleText: picks.length === 1 ? picks[0]!.text : `Choose all —\n${picks.map((p) => `• ${p!.text}`).join('\n')}`,
+      textPt: undefined,
+    };
   }
   if (suffix === ENTWINE_SUFFIX) {
     const [line, , cost] = front.oracleText.match(/^entwine( |—)([^(\n]+?)\s*(?:\([^\n]*)?$/im) ?? [];

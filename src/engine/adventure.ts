@@ -1,8 +1,9 @@
 import { CARDS_BY_ID } from './catalog';
 import { getCanonicalCardData } from './cardCanonical';
-import { ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, ENTWINE_SUFFIX, frontCardId, FUSE_SUFFIX, halfKind, hasSpellHalf, isAdventureHalf, isBackFace, isOverloaded, isVariant, OVERLOAD_SUFFIX, type HalfKind } from './cardFaces';
-import { getDynamicCardRecord } from './dynamicCards';
+import { ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, ENTWINE_SUFFIX, frontCardId, FUSE_SUFFIX, halfKind, hasSpellHalf, isAdventureHalf, isBackFace, isOverloaded, isVariant, spliceId, spreeId, OVERLOAD_SUFFIX, type HalfKind } from './cardFaces';
+import { getDynamicCardRecord, readSplice, readSpree } from './dynamicCards';
 import { getCardScripts } from './cardScripts';
+import { parseAbilityCost } from './abilityScript';
 import type { CardDef } from './types';
 
 /** The spell as it is when cast for its overload cost; undefined when it has none or the wider text isn't understood. */
@@ -40,6 +41,43 @@ export function getFused(card: CardDef): CardDef | undefined {
 export function getEntwined(card: CardDef): CardDef | undefined {
   const all = isVariant(card.id) ? undefined : CARDS_BY_ID.get(card.id + ENTWINE_SUFFIX);
   return all && getCardScripts(all).spell ? all : undefined;
+}
+
+/** The ways to cast this Spree spell: every set of modes the table runs whole (CR 702.172). */
+export function getSpreeCasts(card: CardDef): Array<{ card: CardDef; modes: number[] }> {
+  if (isVariant(card.id)) return [];
+  const all = readSpree(getDynamicCardRecord(card.id)?.oracleText ?? '');
+  const out: Array<{ card: CardDef; modes: number[] }> = [];
+  for (let mask = 1; all && mask < 1 << all.length; mask += 1) {
+    const modes = all.flatMap((_, i) => (mask & (1 << i) ? [i] : []));
+    const cast = CARDS_BY_ID.get(spreeId(card.id, modes));
+    if (cast && getCardScripts(cast).spell) out.push({ card: cast, modes });
+  }
+  return out.sort((a, b) => a.modes.length - b.modes.length);
+}
+
+export const isSpree = (card: CardDef): boolean => !isVariant(card.id) && readSpree(getDynamicCardRecord(card.id)?.oracleText ?? '') !== undefined;
+
+/** This spell with cards of the hand spliced onto it: one of them, or all together. */
+export function getSpliced(card: CardDef, handIds: string[]): Array<{ card: CardDef; others: CardDef[] }> {
+  const host = getDynamicCardRecord(card.id);
+  if (!host || isVariant(card.id) || !card.manaCost || (card.type !== 'INSTANT' && card.type !== 'SORCERY')) return [];
+  const fits = handIds.filter((id) => {
+    const splice = !isVariant(id) && readSplice(getDynamicCardRecord(id)?.oracleText ?? '');
+    return splice && (splice.onto !== 'arcane' || /\bArcane\b/.test(host.typeLine));
+  });
+  const sets = [...new Set(fits)].map((id) => [id]);
+  if (fits.length > 1) sets.push(fits.slice(0, 6));
+  return sets.flatMap((ids) => {
+    const cast = CARDS_BY_ID.get(spliceId(card.id, ids));
+    return cast && getCardScripts(cast).spell ? [{ card: cast, others: ids.map((id) => CARDS_BY_ID.get(id)!) }] : [];
+  });
+}
+
+/** Whether the table runs what this card adds to another spell. */
+export function splicePlayed(card: CardDef): boolean {
+  const splice = readSplice(getDynamicCardRecord(card.id)?.oracleText ?? '');
+  return Boolean(splice && getCardScripts(card).spell && (/^\{/.test(splice.cost) || parseAbilityCost(splice.cost)));
 }
 
 /** The spell as it is when cast for its awaken cost. */
