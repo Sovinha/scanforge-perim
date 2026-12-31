@@ -3,8 +3,8 @@
 Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR.md` (como o motor é organizado, testes, simulação e cuidados). Responda ao dono do projeto em português simples e curto.
 
 ## Onde estamos
-- Partir de `origin/feat/engine-abilities`. O trabalho da branch `feat/tarefa-0-cartas-completas` já foi juntado nela em 30/12/2026.
-- **Última etapa (30/12/2026): branch `feat/prioridades-efeitos`**, a partir de `feat/engine-abilities`. Falta conferir no PC e juntar. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
+- Partir de `origin/feat/engine-abilities`. As branches `feat/tarefa-0-cartas-completas` e `feat/prioridades-efeitos` já foram juntadas nela em 30/12/2026.
+- **Última etapa (30/12/2026): branch `feat/prioridades-efeitos`**, conferida no PC e juntada. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
 - Medido depois dela: 62,0% das 33.443 cartas válidas completas (12.714 com lacuna); nos decks, 151 de 1.272 ainda têm lacuna. Antes: 61,5%, 12.862 e 163.
 - **Falta Emrakul, the Promised End**: controlar o turno do oponente exige que a mesa deixe o jogador decidir por outro lugar (tela e motor só aceitam `PLAYER`).
 - Aproximações desta etapa:
@@ -15,9 +15,9 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
   - Paradox Haze: a manutenção extra repete os gatilhos de manutenção.
   - Encantar jogador: 18 das 50 cartas ficaram completas; as outras têm efeito próprio.
 - Corrigida ali uma falha antiga achada no simulador: Upheaval duplicava a Aura presa a uma criatura.
-- **Não conferido**: a tela com partida de verdade (contador de velocidade 🏁, escolha do Gemstone Caverns na abertura, bloqueio das cópias da Miríade pelo jogador) e o PvP.
-- Conferido no PC: 45 arquivos de teste e `tsc`, build e cerca de 390 partidas simuladas. Corrigida ali uma falha antiga: cópia de aura sem criatura virava carta no cemitério.
-- O simulador só aceita `STANDARD`, `COMMANDER` ou `COMMANDER_4`. Decks Modern, Pauper e Legacy usam `STANDARD`. Ele acusa "duas lendas iguais" quando Sarkhan, Soul Aflame copia uma lenda: é alarme falso, porque a cópia mantém o nome Sarkhan.
+- Conferido no PC: 46 testes, build e 352 partidas simuladas, 128 delas com decks feitos das 148 cartas novas. O bloqueio da cópia da Miríade do rival ganhou teste. Corrigido na tela: depois de você bloquear, o rival perdia o combate adicional.
+- **Não conferido**: a tela com partida de verdade (contador de velocidade 🏁, escolha do Gemstone Caverns na abertura) e o PvP.
+- O simulador só aceita `STANDARD`, `COMMANDER` ou `COMMANDER_4`. Decks Modern, Pauper e Legacy usam `STANDARD`. Ele acusa "duas lendas iguais" quando Sarkhan, Soul Aflame ou Sunfrill Imitator copiam uma lenda: é alarme falso, porque a cópia mantém o nome próprio.
 
 ## Regras desta etapa
 - Partir de `origin/feat/engine-abilities` atualizada. Enviar para ela ou, se a sessão só puder enviar para uma branch própria, para essa.
@@ -34,7 +34,7 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
-**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Prontas: 0, 0B, 1 e 2B; a 4 está em andamento. Falta também a 2.
+**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Prontas: 0, 0B, 1, 2 e 2B; a 4 está em andamento.
 
 ## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.

@@ -1,6 +1,7 @@
 // Os primeiros efeitos e cartas do PRIORIDADES.md, cada um com carta real.
 import assert from 'node:assert/strict';
 import * as duel from '../arenaDuel';
+import { arenaExecuteSingleAiStep } from '../arenaAutomation';
 import type { ArenaDuelState, ArenaPermanent, SeatId } from '../arenaDuel';
 import { CARDS_BY_ID } from '../catalog';
 import { getUnplayedText } from '../unplayedText';
@@ -84,6 +85,25 @@ const tests: Array<[string, () => void]> = [
     assert.equal(tokens(two).length, 0);
     two = resolve(duel.arenaResolveCombat(duel.arenaAssignBlockers(two, [])));
     assert.deepEqual([two.seats.AI_1.life, two.phase], [15, 'MAIN_2']);
+  }],
+  ['5. Miríade do rival: a cópia que ataca você espera o seu bloqueio', () => {
+    const base = table([on('b', LION)], [on('g', 'Warchief Giant', 'AI_1')], { ...DECK, life: 20 }, { ...DECK, life: 20 });
+    const start: ArenaDuelState = {
+      ...base,
+      activeSeatId: 'AI_1',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+      seatOrder: ['PLAYER', 'AI_1', 'AI_2'],
+      seats: { ...base.seats, AI_2: { ...base.seats.AI_1, seatId: 'AI_2', name: 'Outro', teamId: 'C', battlefield: [], ...DECK } },
+    };
+    const sent = resolve(duel.arenaDeclareAttackers(start, ['g'], 'AI_2'));
+    assert.equal(tokens(sent, 'AI_1').length, 1);
+    const first = arenaExecuteSingleAiStep(sent, 'RESOLVE_COMBAT', 0);
+    assert.deepEqual([first.nextState.phase, first.nextState.combat.defenderSeatId, first.nextStage], ['COMBAT_DECLARE_BLOCKERS', 'PLAYER', 'RESOLVE_COMBAT']);
+    assert.deepEqual([first.nextState.seats.PLAYER.life, first.nextState.seats.AI_2.life], [20, 15]);
+    assert.equal(arenaExecuteSingleAiStep(first.nextState, 'RESOLVE_COMBAT', 0).waitingForPlayer, true, 'espera a decisão');
+    const [copy] = first.nextState.combat.attackers;
+    const end = resolve(duel.arenaResolveCombat(duel.arenaAssignBlockers(first.nextState, [{ attackerId: copy, blockerId: 'b' }])));
+    assert.deepEqual([end.seats.PLAYER.life, get(end, 'b'), tokens(end, 'AI_1').length, end.phase], [20, undefined, 0, 'MAIN_2']);
   }],
   ['8. Encantar jogador: maldições presas a ele', () => {
     const curse = (s: ArenaDuelState, name: string, on: SeatId = 'AI_1') => play(s, name, face(on));

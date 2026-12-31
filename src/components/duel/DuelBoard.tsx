@@ -1643,7 +1643,8 @@ export function DuelBoard() {
     if (isLesson) setLearned((before) => lessonLearned(blocked, before));
     setPlayerBlockPairs([]);
     setSelectedBlockerId(null);
-    setAiStage('END_TURN');
+    // The rival still attacks again if it has an additional combat phase.
+    setAiStage(!resolved.winnerTeam && resolved.phase === 'MAIN_1' ? 'DECLARE_ATTACK' : 'END_TURN');
     setArena(resolved);
   };
 
