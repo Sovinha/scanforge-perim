@@ -3165,7 +3165,7 @@ export function DuelBoard() {
                       tone: ABILITY_PILL_TONE,
                     }
               : canEquipNow
-                ? { text: `⚔️ Equipar ${equipCostNow}`, tone: 'bg-sky-500 text-white' }
+                ? { text: `⚔️ ${equipOffer?.reconfigure ? 'Reconfigurar' : 'Equipar'} ${equipCostNow}`, tone: 'bg-sky-500 text-white' }
                 : canMana && card.type !== 'LAND'
                   ? {
                       text: getManaAbilityLabel(card, manaColorsOf(arena, perm)),

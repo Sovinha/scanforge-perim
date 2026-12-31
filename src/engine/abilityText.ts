@@ -148,7 +148,7 @@ export function getManaAbilityLabel(
   card: CardDef,
   producible: ReadonlyArray<ManaColor>
 ): string {
-  if (card.rulesId === 'TAP_ADD_CC') return '{T}: {C}{C}';
+  if (card.rulesId === 'TAP_ADD_CC') return `{T}: ${getCardRulesText(card).match(/\{T\}: (?:Add |adicione )((?:\{C\}){2,})/i)?.[1] ?? '{C}{C}'}`;
   if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return '{T}: {ANY}{ANY}{ANY}';
   const filter = getManaFilter(card);
   if (filter?.outputs.length === 1) return `{1}, {T}: ${filter.outputs[0].map((c) => `{${c}}`).join('')}`;

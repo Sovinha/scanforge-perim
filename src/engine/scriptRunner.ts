@@ -1298,6 +1298,7 @@ export function runOps(state: ArenaDuelState, first: ScriptRun, ops: RunOp[]): A
     if (next.winnerTeam) return next;
     const known = new Set(permIds(next));
     const asked = Boolean(next.pendingHandReveal || next.pendingScry);
+    const waiting = next.pendingScript;
     let step = runOp(next, run, queue[0]);
     if (queue[0].op === 'ADD_MANA' && queue[0].only && !step.ask) {
       const { seatId } = run;
@@ -1324,7 +1325,11 @@ export function runOps(state: ArenaDuelState, first: ScriptRun, ops: RunOp[]): A
     run = { ...(step.run ?? run), answer: undefined };
     queue = [...(step.more ?? []), ...queue.slice(1)];
     if (!asked && (next.pendingHandReveal || next.pendingScry)) {
-      return queue.length > 0 ? { ...next, pendingScript: { run: { ...run, before: [...known] }, ops: queue, outer: next.pendingScript } } : next;
+      if (queue.length === 0) return next;
+      // What was asked on the way (a creature that enters choosing a color) goes on first, then the rest of this.
+      const rest: PendingScript = { run: { ...run, before: [...known] }, ops: queue, outer: waiting };
+      const after = (p: PendingScript | null | undefined): PendingScript => (!p || p === waiting ? rest : { ...p, outer: after(p.outer) });
+      return { ...next, pendingScript: after(next.pendingScript) };
     }
     const made = permIds(next).filter((id) => !known.has(id));
     next = applyTokenRules(next, made);

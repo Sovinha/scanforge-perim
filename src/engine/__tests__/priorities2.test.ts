@@ -153,11 +153,15 @@ const tests: Array<[string, () => void]> = [
     // Ninjutsu do jogador, agora com botão.
     const ninja = settle(duel.arenaResolveCombat(swap(fight('Ninja of the Deep Hours'))));
     assert.deepEqual([ninja.seats.AI_1.life, cards(ninja)], [18, 2], 'dano, o Leão de volta e uma carta');
+    // Pelo caminho da mesa, que vira os terrenos sozinho.
+    const tableWay = fight('Ninja of the Deep Hours', [], [], { battlefield: [on('l', LION), ...lands('island', 2, 'PLAYER')], manaPool: NO_MANA });
+    const smart = auto.arenaUseHandPlaySmart(tableWay, 'PLAYER', tableWay.seats.PLAYER.hand[0], plays(tableWay)[0]);
+    assert.deepEqual([named(smart, 'Ninja of the Deep Hours').length, get(smart, 'l'), smart.seats.PLAYER.hand.map((h) => h.split('#')[0]), smart.seats.PLAYER.battlefield.filter((p) => p.tapped).length], [1, undefined, [LION], 3]);
     // O dano automático espera quem ainda pode usar.
     const prefs = { ...auto.DEFAULT_AUTOMATION_PREFS, resolveAll: true };
     assert.equal(auto.arenaSmartAutoStep(fight('Ninja of the Deep Hours'), prefs).phase, 'COMBAT_DAMAGE');
     // O rival também troca o atacante livre.
-    const foe = rival(table([], [on('r', LION, 'AI_1'), ...lands('island', 4, 'AI_1')], { ...DECK, life: 20 }, { ...DECK, life: 20 }), 'Ninja of the Deep Hours');
+    const foe = rival(table([], [on('r', LION, 'AI_1'), ...lands('island', 2, 'AI_1')], { ...DECK, life: 20 }, { ...DECK, life: 20 }), 'Ninja of the Deep Hours');
     const his = named(foe, 'Ninja of the Deep Hours', 'AI_1').length;
     assert.equal(his, 1, foe.log.slice(-8).join(' | '));
   }],
@@ -288,7 +292,16 @@ const tests: Array<[string, () => void]> = [
     const his = (sick: boolean) => rival(table([on('w', 'serra-angel')], [on('g', 'Lizard Blades', 'AI_1', { summoningSickness: sick }), on('x', 'serra-angel', 'AI_1'), ...lands('mountain', 2, 'AI_1')], { ...DECK, life: 40 }, DECK));
     assert.deepEqual([get(his(true), 'g')?.equippedToPermId, get(his(false), 'g')?.equippedToPermId], ['x', undefined]);
   }],
+  ['Escolher uma cor ao voltar do cemitério: a pergunta não se perde', () => {
+    let s = play(table([], [], { ...DECK, life: 20, graveyard: [id('Diamond Mare')] }, DECK), 'Reanimate');
+    assert.equal(s.pendingHandReveal?.options?.length, 5);
+    s = settle(s, 1);
+    assert.deepEqual([named(s, 'Diamond Mare')[0].chosenColor, s.pendingScript ?? null, s.seats.PLAYER.life], ['U', null, 18]);
+  }],
   ['9. Virar terreno para mana: mana a mais, em dobro, trocada, dano e outros gatilhos', () => {
+    // Três manas incolores do Monolito; duas do Anel Solar.
+    const rock = (name: string) => duel.arenaTapMana(table([on('r', name)], [], { ...DECK, manaPool: NO_MANA }), 'PLAYER', 'r').seats.PLAYER.manaPool.C;
+    assert.deepEqual([rock('sf_grim-monolith'), rock('sf_mana-vault'), rock('sol-ring')], [3, 3, 2]);
     whole('Mana Flare', 'Manabarbs', 'Overabundance', 'Mana Reflection', 'Contamination', 'High Tide', 'Price of Glory', 'Vorinclex, Voice of Hunger', 'Extraplanar Lens', "Dawn's Reflection", 'Barbflare Gremlin', 'Nissa, Who Shakes the World', 'Nikya of the Old Ways', 'Elvish Guidance', 'Nyxbloom Ancient');
     const make = (land: string, others: ArenaPermanent[], sid: SeatId = 'PLAYER', more: Partial<ArenaDuelState> = {}) => {
       const t = table([...(sid === 'PLAYER' ? [on('g', land)] : []), ...others], sid === 'PLAYER' ? [] : [on('g', land, sid)], { ...DECK, life: 20, manaPool: NO_MANA }, { ...DECK, life: 20, manaPool: NO_MANA });

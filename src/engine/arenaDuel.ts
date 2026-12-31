@@ -7786,9 +7786,10 @@ function tapForMana(
   const swapped = manaInstead(state, perm);
   if (!swapped && card.rulesId === 'TAP_ADD_CC') {
     manaColor = 'C';
-    manaAmount = 2;
-    nextPool.C += 2;
-    desc = '{C}{C}';
+    // Mana Vault and the Monoliths make three.
+    manaAmount = Math.max(2, manaYield(state, perm, 'C').length);
+    nextPool.C += manaAmount;
+    desc = '{C}'.repeat(manaAmount);
   } else if (
     !swapped &&
     dynOracleLow.includes('for each charge counter') &&
@@ -14475,7 +14476,7 @@ function resolveZonePick(state: ArenaDuelState, rev: PendingHandReveal, picked?:
   const id = extractCardId(picked);
   let next: ArenaDuelState = {
     ...state,
-    pendingHandReveal: null,
+    pendingHandReveal: entryQuestion(state),
     seats: { ...state.seats, [owner]: { ...from, [key]: from[key].filter((_, i) => i !== at) } },
   };
   const name = CARDS_BY_ID.get(id)?.name ?? id;
@@ -19728,8 +19729,12 @@ function resolveOwnHandPick(state: ArenaDuelState, rev: PendingHandReveal, index
   );
 }
 
+/** What a card just put onto the battlefield asks ("choose a color") outlives the pick that brought it. */
+const entryQuestion = (state: ArenaDuelState): PendingHandReveal | null =>
+  state.pendingScript && state.pendingHandReveal?.action === 'OWN_OPTION' ? state.pendingHandReveal : null;
+
 function finishOwnHandPick(state: ArenaDuelState, rev: PendingHandReveal): ArenaDuelState {
-  let next: ArenaDuelState = { ...state, pendingHandReveal: null };
+  let next: ArenaDuelState = { ...state, pendingHandReveal: entryQuestion(state) };
   if (rev.action === 'OWN_ZONE' && rev.zone !== 'LOOKED') {
     return rev.zone === 'LIBRARY' && rev.to !== 'LIBRARY_TOP' ? shuffleLibrary(next, rev.targetSeatId) : next;
   }

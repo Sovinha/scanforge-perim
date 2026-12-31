@@ -2206,7 +2206,9 @@ function castWithAutoTap(
   const done = cast(tapped);
   // Cycling and Suspend use no stack: the card just leaves the hand for another zone.
   const away = (s: ArenaDuelState) => s.seats[seatId].graveyard.length + s.seats[seatId].exile.length;
-  if (done.stack.length > state.stack.length || away(done) > away(state) || done.winnerTeam) return done;
+  // Ninjutsu puts it straight onto the battlefield.
+  const played = excludeHandInstanceId !== undefined && state.seats[seatId].hand.includes(excludeHandInstanceId) && !done.seats[seatId].hand.includes(excludeHandInstanceId);
+  if (played || done.stack.length > state.stack.length || away(done) > away(state) || done.winnerTeam) return done;
   return done === tapped ? state : { ...state, log: done.log };
 }
 
@@ -2311,12 +2313,22 @@ const rivalOrMine = (state: ArenaDuelState): boolean =>
   holdsCombatPlay(state, 'PLAYER') && state.seats.PLAYER.hand.some((h) => getHandPlays(state, 'PLAYER', h).some((p) => p.attackerId && !getHandPlayBlock(state, 'PLAYER', h, p)));
 
 /** A rival with an unblocked attacker trades it for something better from its hand (Ninjutsu, Sneak). */
+let judgingSwap = false;
 beforeDamage.rival = (start) => {
+  if (judgingSwap) return start;
   const seatId = start.activeSeatId;
+  // Judged by the table after the damage: a Ninja is worth what it does when it connects.
+  const worth = (s: ArenaDuelState): number => {
+    judgingSwap = true;
+    try {
+      return scorePosition(arenaResolveWholeStack(arenaResolveCombat(s)), seatId);
+    } finally {
+      judgingSwap = false;
+    }
+  };
   let state = start;
   for (let i = 0; i < 3 && state.stack.length === 0; i += 1) {
-    const now = scorePosition(state, seatId);
-    const power = (s: ArenaDuelState) => unblockedAttackers(s, seatId).reduce((sum, p) => sum + arenaGetEffectiveStats(s, p).power, 0);
+    let now: number | undefined;
     let best: { next: ArenaDuelState; gain: number } | undefined;
     for (const handId of state.seats[seatId].hand) {
       for (const play of getHandPlays(state, seatId, handId)) {
@@ -2324,7 +2336,7 @@ beforeDamage.rival = (start) => {
         const used = arenaUseHandPlaySmart(state, seatId, handId, play);
         if (used === state || (play.kind === 'SNEAK' && used.stack.length <= state.stack.length)) continue;
         const next = arenaResolveWholeStack(used);
-        const gain = scorePosition(next, seatId) - now + power(next) - power(state);
+        const gain = worth(next) - (now ??= worth(state));
         if (gain > (best?.gain ?? 1)) best = { next, gain };
       }
     }

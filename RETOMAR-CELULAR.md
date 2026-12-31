@@ -3,8 +3,8 @@
 Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR.md` (como o motor é organizado, testes, simulação e cuidados). Responda ao dono do projeto em português simples e curto.
 
 ## Onde estamos
-- Partir de `origin/feat/engine-abilities`. As branches `feat/tarefa-0-cartas-completas` e `feat/prioridades-efeitos` já foram juntadas nela em 30/12/2026.
-- **Última etapa (31/12/2026): branch `feat/prioridades-efeitos-2`** (parte de `ebeefbb`), **ainda não juntada nem conferida no PC**. Feitos os 10 efeitos da parte 1 e 37 cartas da parte 2 do `PRIORIDADES.md` de então. Testes em `priorities2.test.ts` (efeitos) e `deckStaples.test.ts` (cartas). A lista já foi refeita: seguir a nova.
+- Partir de `origin/feat/engine-abilities`. As branches `feat/tarefa-0-cartas-completas`, `feat/prioridades-efeitos` e `feat/prioridades-efeitos-2` já foram juntadas nela.
+- **Última etapa (31/12/2026): branch `feat/prioridades-efeitos-2`** (parte de `ebeefbb`), **conferida no PC e juntada**. Feitos os 10 efeitos da parte 1 e 37 cartas da parte 2 do `PRIORIDADES.md` de então. Testes em `priorities2.test.ts` (efeitos) e `deckStaples.test.ts` (cartas). A lista já foi refeita: seguir a nova.
 - Medido depois dela: 63,3% das 33.443 cartas válidas completas (12.262 com lacuna); nos decks, 131 de 1.272 ainda têm lacuna. Antes: 62,0%, 12.714 e 151.
 - **Mana com destino certo** ("gaste esta mana só para…"): agora vale de verdade (`manaUse.ts` lê, `manaOnly.ts` paga). Antes, 56 cartas contavam como completas e a mana pagava qualquer coisa (Cavern of Souls, Ancient Ziggurat, Jeweled Lotus).
 - **Mana que custa a própria carta**: Lotus Petal dava mana todo turno sem ser gasta, e terreno de sacrifício (Archaeological Dig) dava qualquer cor de graça. Corrigido.
@@ -23,7 +23,14 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - **Faltou da parte 2**: Tamiyo Field Researcher, Superior Spider-Man, Devourer of Destiny, Archway of Innovation, Drannith Magistrate, Dauthi Voidwalker, Fact or Fiction, Chain of Vapor, Crackle with Power, Grim Hireling, Demonic Consultation, Gisela e outras (todas na lista nova).
 - Corrigido no simulador: ele não contava a carta escondida e acusava "carta sumida".
 - Simulado: 390 partidas com decks normais, de Commander e feitos das cartas novas. Achou o travamento acima, já corrigido; 5 de 80 com cartas novas passaram do turno 30 sem vencedor (mesa parada, sem erro).
-- **Não conferido**: a tela com partida de verdade (botões de Unir, Farra, Sneak, Reconfigurar e Esconderijo) e o PvP.
+- **Conferido no PC (31/12/2026)**: 49 testes, build, simulações e, no navegador, os botões de Reconfigurar, Esconderijo, Farra, Unir, Ninjutsu e Furtivo. PvP na tela ainda não.
+- Corrigido no PC nesta etapa:
+  - Ninjutsu não trocava ninguém pela tela, nem para o rival: `castWithAutoTap` desfazia jogada que não usa a pilha. **Lição: testar jogada da mão também por `arenaUseHandPlaySmart`, sem mana na reserva e com terrenos virando sozinhos, e o rival sem mana para o custo normal.**
+  - O rival compara Ninjutsu e Furtivo pela mesa depois do combate.
+  - Mana Vault, Grim Monolith e Basalt Monolith davam duas manas, não três.
+  - Criatura trazida por outra mágica que pede uma escolha ao entrar (Diamond Mare com Reanimate): a pergunta sumia e o duelo travava; depois vinha duas vezes.
+  - Equipar gastava a Lotus Petal antes dos terrenos.
+  - PvP: a carta de um Esconderijo fora de fase aparecia para o outro jogador.
 - **Etapa anterior (30/12/2026): branch `feat/prioridades-efeitos`**, conferida no PC e juntada. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
 - Medido depois dela: 62,0% das 33.443 cartas válidas completas (12.714 com lacuna); nos decks, 151 de 1.272 ainda têm lacuna. Antes: 61,5%, 12.862 e 163.
 - **Falta Emrakul, the Promised End**: controlar o turno do oponente exige que a mesa deixe o jogador decidir por outro lugar (tela e motor só aceitam `PLAYER`).
