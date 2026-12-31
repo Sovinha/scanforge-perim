@@ -424,6 +424,10 @@ export type ScriptOp =
   | { op: 'CHOOSE_LAND_TYPE' | 'CHOOSE_NAME' }
   /** As it enters; `not`: "a color other than blue". */
   | { op: 'CHOOSE_COLOR'; not?: Color }
+  /** "As ~ enters, choose artifact, creature, enchantment, instant, or sorcery." */
+  | { op: 'CHOOSE_KIND'; kinds: string[] }
+  /** "Any number of target creature cards that each have a different mana value X or less": one for each value, from the top. */
+  | { op: 'RAISE_BY_VALUE'; filter: CardFilter; value: ScriptAmount }
   /** "You may pay any amount of {E}": `then` counts what was paid as X. */
   | { op: 'SWAP_CONTROL'; a: ScriptRef; b: ScriptRef }
   /** Loses all abilities and becomes this creature for good (Oko). */
@@ -671,7 +675,7 @@ const KEYWORDS = [
   'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'defender', 'prowess', 'shroud', 'infect', 'wither',
   'fear', 'intimidate', 'shadow', 'skulk', 'horsemanship', 'changeling', 'flash', 'exalted', 'persist', 'undying',
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk',
-  'protection from (?:white|blue|black|red|green|artifacts|creatures|everything|the chosen color)',
+  'protection from (?:white|blue|black|red|green|artifacts|creatures|everything|the chosen color|each color that\'s not in your commander\'s color identity)',
   'ward (?:\\{[^}]+\\})+', 'ward—pay \\d+ life',
 ];
 export const KW = `(?:${KEYWORDS.join('|')}|¤\\d¤)`;
@@ -742,7 +746,7 @@ export function parsePermFilter(raw: string): PermFilter | null {
   for (let again = true; again; ) {
     again =
       cut(/ (?:that aren't|that isn't|not) of the chosen type$/i, () => (filter.chosen = false)) ||
-      cut(/ of the chosen type$/i, () => (filter.chosen = true)) ||
+      cut(/(?:^| )of the chosen type$/i, () => (filter.chosen = true)) ||
       cut(/ of the chosen color$/i, () => (filter.chosenColor = true)) ||
       cut(/ you control$/i, () => (filter.controller = 'YOU')) ||
       cut(/ enchanted (?:player|opponent) controls$/i, () => (filter.controller = 'CHOSEN')) ||
@@ -870,7 +874,7 @@ export function parseCardFilter(raw: string): CardFilter | null {
     text = text.replace(rx, '').trim();
     apply(m);
   };
-  cut(/ of the chosen type$/i, () => (filter.chosen = true));
+  cut(/(?:^| )of the chosen type$/i, () => (filter.chosen = true));
   cut(/(?:^| )of the chosen color$/i, () => (filter.chosenColor = true));
   cut(/(?:^| )with mana value (\d+|x) or less$/i, (m) => (filter.maxMv = n(m[1])));
   cut(/(?:^| )with mana value (\d+) or greater$/i, (m) => (filter.minMv = Number(m[1])));
@@ -1196,7 +1200,7 @@ function parseRef(raw: string, ctx: Context): ScriptRef | null {
     const of = filter && parsePlayers(theirs[2], ctx);
     return filter && of && keep({ ref: 'EACH', filter, of });
   }
-  const upToX = ctx.hasX ? text.match(/^up to x (other )?target (.+)$/i) : null;
+  const upToX = ctx.hasX ? text.match(/^(?:up to )?x (other )?target (.+)$/i) : null;
   if (upToX) {
     const filter = parsePermFilter(`${upToX[1] ?? ''}${upToX[2]}`);
     return filter && keep({ ref: 'TARGET', slots: [0, 1, 2, 3, 4, 5].flatMap((above) => addTargets(ctx, { filter, optional: true, above })) });
@@ -1563,6 +1567,11 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const who = parsePlayers(rot[1] ?? 'you', ctx);
     const amount = amountOf(rot[2], ctx);
     return who && amount !== null ? [{ op: 'BLIGHT', who, amount }] : undo();
+  }
+  const paired = text.match(/^add \{([WUBRG])\} or \{([WUBRG])\} for each (.+)$/i);
+  if (paired) {
+    const amount = readAmount(`the number of ${paired[3]}`, ctx) ?? readAmount(paired[3], ctx);
+    return amount === null ? undo() : [{ op: 'ADD_MANA', mana: '', amount, pair: [paired[1], paired[2]].map((c) => c.toUpperCase() as Color) }];
   }
   const pair = text.match(/^add (one|two|three|four|five|six|seven|x) mana in any combination of \{([WUBRG])\} and\/or \{([WUBRG])\}$/i);
   if (pair) {
@@ -2995,6 +3004,34 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
     },
   ],
   [/^reveal the top card of your library\. if it's a creature card that shares a creature type with a creature you control, you may cast it without paying its mana cost\. if you don't cast it, put it on the bottom of your library(?:\.|$)/i, () => [{ op: 'CAST_KIN_TOP' }]],
+  [
+    /^exile (x target [^.]+)\. for each \w+ exiled this way, its controller (creates [^.]+)(?:\.|$)/i,
+    (m, ctx) => {
+      const gone = parseSimple(`exile ${m[1]}`, ctx);
+      const on = gone?.[0]?.op === 'EXILE' && gone[0].on.ref === 'TARGET' ? gone[0].on.slots : null;
+      const made = parseAbilityScript(m[2].replace(/^creates/i, 'Create') + '.');
+      if (!gone || !on || !made || made.ops.length !== 1 || made.ops[0].op !== 'TOKEN') return null;
+      const token = made.ops[0];
+      return [...gone, ...on.map((slot): ScriptOp => ({ ...token, who: { controllerOf: { ref: 'TARGET', slots: [slot] } } }))];
+    },
+  ],
+  [
+    /^return from your graveyard to the battlefield any number of target (.+?) cards that each have a different mana value x or less(?:\.|$)/i,
+    (m, ctx) => {
+      const filter = parseCardFilter(m[1]);
+      const value = readAmount('x', ctx);
+      return filter && value !== null ? [{ op: 'RAISE_BY_VALUE', filter, value }] : null;
+    },
+  ],
+  [
+    /^(search your library for an? [^.]+? with mana value x or less), where x is (\d+) plus ([^.]+)\. put that card onto the battlefield, then shuffle(?:\.|$)/i,
+    (m, ctx) => {
+      const base = readAmount(m[3], ctx);
+      const then = parseSimple(`${m[1]}, put it onto the battlefield, then shuffle`, { ...ctx, hasX: true });
+      if (base === null || typeof base === 'number' || !then) return null;
+      return [{ op: 'SET_X', amount: { ...base, plus: (base.plus ?? 0) + Number(m[2]) }, then }];
+    },
+  ],
   [
     /^search your library for a card, exile it face down, then shuffle\. if this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is (\d+) or less\. put the exiled card into your hand if it wasn't cast this way(?:\.|$)/i,
     (m, ctx) => {

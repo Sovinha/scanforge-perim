@@ -185,6 +185,72 @@ const tests: Array<[string, () => void]> = [
     const tax = (tapped: boolean) => duel.getAttackTaxPerCreature(table([on('a', 'Archangel of Tithes', 'PLAYER', { tapped })]), 'PLAYER');
     assert.deepEqual([tax(false), tax(true)], [1, 0]);
   }],
+  ['Auras que tiram as habilidades e transformam a criatura', () => {
+    whole('Darksteel Mutation', "Kenrith's Transformation", 'Frogify', "Kasmina's Transmutation");
+    const worn = (aura: string, host = 'serra-angel') => refreshStatics(duel.runStateBasedActions(refreshStatics(table([on('x', aura, 'PLAYER', { attachedToPermId: 'l' })], [on('l', host, 'AI_1')]))));
+    const look = (s: ArenaDuelState) => {
+      const p = get(s, 'l')!;
+      const { power, toughness } = duel.arenaGetEffectiveStats(s, p);
+      const is = (t: string) => duel.matchesPermFilter(s, 'AI_1', p, { types: [], subtypes: [t] });
+      return { size: [power, toughness], flying: duel.arenaHasKeyword(p, 'flying'), colors: duel.permanentColors(p).join(''), angel: is('Angel'), is };
+    };
+    const live = (aura: string, host?: string) => look(settle(fire(worn(aura, host))));
+    const elk = live("Kenrith's Transformation");
+    assert.deepEqual([elk.size, elk.flying, elk.colors, elk.angel, elk.is('Elk')], [[3, 3], false, 'G', false, true]);
+    const bug = settle(fire(worn('Darksteel Mutation')));
+    assert.deepEqual([look(bug).size, look(bug).flying, duel.arenaHasKeyword(get(bug, 'l')!, 'indestructible'), look(bug).is('Insect')], [[0, 1], false, true, true]);
+    assert.deepEqual([live('Frogify').colors, live("Kasmina's Transmutation").colors], ['U', 'W'], 'sem cor no texto, a cor fica');
+    // Quem gera mana ou tem habilidade ativada para de ter.
+    const elf = settle(fire(worn('Frogify', 'Elvish Mystic')));
+    assert.deepEqual(duel.arenaTapMana({ ...elf, activeSeatId: 'AI_1' }, 'AI_1', 'l').seats.AI_1.manaPool, elf.seats.AI_1.manaPool);
+    // A Aura saiu: volta tudo.
+    const free = settle(fire(refreshStatics(duel.runStateBasedActions(duel.destroyPermanent(bug, 'PLAYER', 'x', 'teste')))));
+    assert.deepEqual([look(free).size, look(free).flying, look(free).angel], [[4, 4], true, true]);
+    // O rival põe na minha criatura, não na dele.
+    const his = rival(table([on('m', 'serra-angel')], [on('o', LION, 'AI_1'), ...lands('forest', 2, 'AI_1')], { ...DECK, life: 40 }, DECK), "Kenrith's Transformation");
+    assert.equal(named(his, "Kenrith's Transformation", 'AI_1')[0]?.attachedToPermId, 'm', his.log.slice(-5).join(' | '));
+  }],
+  ['Eldritch Evolution, Culling Ritual, Curse of the Swine, Gridlock e Agadeem', () => {
+    whole('Eldritch Evolution', 'Culling Ritual', 'Curse of the Swine', 'Gridlock', "Agadeem's Awakening // Agadeem, the Undercrypt");
+    // Sacrifica valor 1 ou 2: busca até +2.
+    const evolve = (fodder: string) => {
+      const s = settle(tryCast(table([on('f', fodder)], [], { deck: ['serra-angel', ...DECK.deck] }), 'Eldritch Evolution'));
+      return [has(s, 'serra-angel'), s.seats.PLAYER.exile.length, Boolean(get(s, 'f'))];
+    };
+    assert.deepEqual([evolve(LION), evolve('Six')], [[0, 1, false], [1, 1, false]]);
+    const cull = settle(tryCast(table([on('a', LION)], [on('b', LION, 'AI_1'), on('c', 'serra-angel', 'AI_1'), on('d', 'forest', 'AI_1')], { ...DECK, manaPool: { ...NO_MANA, B: 2, G: 2 } }), 'Culling Ritual'));
+    const { B, G } = cull.seats.PLAYER.manaPool;
+    assert.deepEqual([Boolean(get(cull, 'a')), Boolean(get(cull, 'b')), Boolean(get(cull, 'c')), Boolean(get(cull, 'd')), B + G], [false, false, true, true, 2]);
+    const withX = (name: string, x: number, theirs: ArenaPermanent[], me = {}) => {
+      const s = hand(table([], theirs, { ...DECK, ...me }), name);
+      return settle(duel.arenaPushSpellToStack(s, 'PLAYER', s.seats.PLAYER.hand[0], theirs[0] ? at('AI_1', theirs[0].instanceId) : undefined, undefined, x));
+    };
+    const foes = () => ['a', 'b', 'c'].map((k) => on(k, 'serra-angel', 'AI_1'));
+    const swine = withX('Curse of the Swine', 2, foes());
+    assert.deepEqual([has(swine, 'serra-angel', 'AI_1'), swine.seats.AI_1.battlefield.filter((p) => p.isToken).length, tokens(swine).length], [1, 2, 0], swine.log.slice(-6).join(' | '));
+    assert.equal(withX('Gridlock', 2, foes()).seats.AI_1.battlefield.filter((p) => p.tapped).length, 2);
+    // Uma de cada valor de mana até X: dois Leões contam uma vez.
+    const back = withX("Agadeem's Awakening // Agadeem, the Undercrypt", 5, [], { graveyard: [LION, LION, 'serra-angel'] });
+    assert.deepEqual([has(back, LION), has(back, 'serra-angel'), back.seats.PLAYER.graveyard.includes(LION)], [1, 1, true], back.log.slice(-6).join(' | '));
+  }],
+  ["Cloud Key e Commander's Plate", () => {
+    whole('Cloud Key', "Commander's Plate");
+    const key = (kind: string) => {
+      const s = table([on('k', 'Cloud Key', 'PLAYER', { chosenType: kind })], [], { ...DECK, manaPool: { ...NO_MANA, W: 4 } });
+      return tryCast(s, 'serra-angel').stack.length;
+    };
+    assert.deepEqual([key('creature'), key('artifact')], [1, 0]);
+    // O rival escolhe o tipo que mais tem.
+    const his = rival(table([], [...lands('plains', 3, 'AI_1')], DECK, { deck: ['serra-angel', 'serra-angel', ...DECK.deck] }), 'Cloud Key');
+    assert.equal(named(his, 'Cloud Key', 'AI_1')[0]?.chosenType, 'creature');
+    // Kutzil é verde e branco: proteção contra azul, preto e vermelho.
+    const plate = (commander?: string) => {
+      const s = table([fighter(), on('p', "Commander's Plate")], [], { ...DECK, ...(commander ? { commanderCardId: id(commander) } : {}) });
+      const p = get(refreshStatics(resolve(duel.arenaEquipArtifact(s, 'PLAYER', 'p', 'l'))), 'l')!;
+      return ['White', 'Blue', 'Black', 'Red', 'Green'].filter((c) => duel.arenaHasKeyword(p, `protection from ${c}`)).join();
+    };
+    assert.deepEqual([plate('Kutzil, Malamet Exemplar'), plate()], ['Blue,Black,Red', '']);
+  }],
   ["Innkeeper's Talent e o rival com as cartas novas", () => {
     whole("Innkeeper's Talent");
     const his = rival(table([], [on('x', 'serra-angel', 'AI_1'), on('y', LION, 'AI_1'), ...lands('plains', 7, 'AI_1')], { ...DECK, life: 40 }, { ...DECK, life: 20 }), 'Approach of the Second Sun');

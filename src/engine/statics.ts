@@ -3,7 +3,7 @@ import { getCardScripts } from './cardScripts';
 import { grantedCards } from './grants';
 import { extractCardId } from './duelTypes';
 import { protectionOf, type StaticAbility } from './staticText';
-import { amountOf, holds, kinOf, looseRun, inChosenColor } from './scriptRunner';
+import { amountOf, holds, kinOf, looseRun, inChosenColor, outsideIdentity } from './scriptRunner';
 import { abilityTurnKey, getArenaPermanentCardDef, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type EquipmentGrant, type SeatId } from './arenaDuel';
 
 /** Grants kept on a permanent under this prefix are worked out again every time something changes. */
@@ -64,9 +64,9 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
         equipCost: 0,
         power: amountOf(state, run, ability.power) - (ability.sets?.power ? printed?.power ?? 0 : 0),
         toughness: amountOf(state, run, ability.toughness) - (ability.sets?.toughness ? printed?.toughness ?? 0 : 0),
-        keywords: inChosenColor(ability.keywords, holderOf(state, seatId, permId)),
+        keywords: outsideIdentity(state, seatId, inChosenColor(ability.keywords, holderOf(state, seatId, permId))),
         losesKeywords: ability.loses ?? [],
-        protectionColors: protectionOf(inChosenColor(ability.keywords, holderOf(state, seatId, permId))).colors,
+        protectionColors: protectionOf(outsideIdentity(state, seatId, inChosenColor(ability.keywords, holderOf(state, seatId, permId)))).colors,
         ...(ability.cantAttack ? { cantAttack: true } : {}),
         ...(ability.cantBlock ? { cantBlock: true } : {}),
       };

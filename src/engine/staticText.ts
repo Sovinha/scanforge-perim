@@ -108,6 +108,10 @@ export const NOT_CREATURE = 'Not A Creature';
 /** "Is a Rogue in addition to its other types". */
 export const TYPE_MARK = 'Type: ';
 export const ALL_COLORS = 'All Colors';
+/** "Loses all abilities and is a blue Frog creature": what it stops being, and the only thing it is. */
+export const LOSES_ALL = 'Loses All Abilities';
+export const ONLY_TYPES = 'Only Types: ';
+export const ONLY_COLORS = 'Only Colors: ';
 export const STAYS_TAPPED = 'Stays Tapped';
 export const NO_ABILITIES = 'No Abilities';
 
@@ -237,7 +241,48 @@ export const OLD_ATTACHED = new RegExp(`^(?:equipped|enchanted) creature ${OLD_P
 /** "Enchanted creature gets +1/+1 for each Forest you control and doesn't untap ...": about what this is attached to. */
 export const readAttachedLine = (raw: string): StaticAbility[] | null => withQuotes(raw, readBareAttached);
 
+const COLOR_WORDS = '(?:white|blue|black|red|green|colorless)(?: and (?:white|blue|black|red|green))?';
+/** Frogify, Darksteel Mutation: an Aura that takes the abilities away, piece by piece. */
+function readUnmaking(raw: string): StaticAbility[] | null {
+  const m = raw.match(/^Enchanted (?:creature|permanent) (.+?)\.?$/);
+  if (!m || !/\bloses? all (?:other )?abilities\b/i.test(raw) || /"|named /.test(raw.replace(/ named [A-Z][\w ]+$|(?<=\d) named [A-Z][\w ]+\.$/, ''))) return null;
+  let text = m[1].replace(/(\d+\/\d+) named [A-Z][\w ]+$/, '$1');
+  const out: StaticAbility = { power: 0, toughness: 0, keywords: [LOSES_ALL], attached: true };
+  while (text) {
+    let f: RegExpMatchArray | null;
+    if ((f = text.match(/^loses all (?:other )?abilities(?:, card types,? and creature types)?/i))) {
+      // Nothing more to note: the mark is there already.
+    } else if ((f = text.match(new RegExp(`^is an? (?:(${COLOR_WORDS}) )?((?:[A-Z][a-z]+ )+)((?:artifact )?creature )?with base power and toughness (\\d+)/(\\d+)( in addition to its other (?:colors and )?types)?`)))) {
+      const types = f[2].trim().split(' ');
+      if (f[6]) out.keywords.push(...[...types, ...(/artifact/.test(f[3] ?? '') ? ['artifact'] : [])].map((t) => TYPE_MARK + t));
+      else out.keywords.push(`${ONLY_TYPES}${[...(f[3] ? f[3].trim().split(' ') : []), '/', ...types].join(' ')}`);
+      if (f[1] && !f[6]) out.keywords.push(`${ONLY_COLORS}${f[1].toLowerCase()}`);
+      [out.power, out.toughness, out.sets] = [Number(f[4]), Number(f[5]), { power: true, toughness: true }];
+    } else if ((f = text.match(/^has base power and toughness (\d+)\/(\d+)/i))) {
+      [out.power, out.toughness, out.sets] = [Number(f[1]), Number(f[2]), { power: true, toughness: true }];
+    } else {
+      f = text.match(new RegExp(`^(?:gets? [+-]\\d+/[+-]\\d+|has (?:${KW_LIST})|can't attack or block|can't attack|can't block|doesn't untap during its controller's untap step)(?=$|,|\\.| and )`, 'i'));
+      const read = f && readBonus(f[0]);
+      if (!f || !read) return null;
+      if (/^gets/i.test(f[0])) {
+        if (out.sets) return null;
+        [out.power, out.toughness] = [read.power, read.toughness];
+      }
+      out.keywords.push(...read.keywords);
+      if (read.cantAttack) out.cantAttack = true;
+      if (read.cantBlock) out.cantBlock = true;
+    }
+    const rest = text.slice(f![0].length);
+    const link = rest.match(/^(?:, and it |\. It | and it |, and |, | and |$)/);
+    if (!link) return null;
+    text = rest.slice(link[0].length);
+  }
+  return [out];
+}
+
 function readBareAttached(raw: string): StaticAbility[] | null {
+  const unmade = readUnmaking(raw);
+  if (unmade) return unmade;
   const like = raw.match(/^as long as (?:equipped|enchanted) creature is (?:an? )?([\w -]+), it (.+)$/i);
   if (like) {
     const wearer = parsePermFilter(`${like[1]} creature`) ?? parsePermFilter(like[1]);

@@ -1,3 +1,4 @@
+import { getCardColorIdentity } from './officialMtgRules';
 import { CARDS_BY_ID } from './catalog';
 import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, frontCardId, frontFaceId, grantId, isBackFace, isFaceDown, openDoors, printedCardId, roomId } from './cardFaces';
 import { extractCardId } from './duelTypes';
@@ -79,7 +80,7 @@ import {
   getEnemySeatIds,
   getEffectiveArenaKeywords,
   canAimAtPlayer,
-  isAllColors,
+  permanentColors,
   isUntouchable,
   manaColorsOf,
   wardCosts,
@@ -540,7 +541,7 @@ function playersOf(state: ArenaDuelState, run: ScriptRun, who: ScriptPlayers): S
 }
 
 const colorsOf = (perm: ArenaPermanent): ManaColor[] =>
-  isAllColors(perm) ? ['W', 'U', 'B', 'R', 'G'] : (perm.tokenColors ?? getArenaPermanentCardDef(perm)?.colors ?? []).filter((c) => c !== 'C');
+  permanentColors(perm);
 
 /** The other creatures on the table that share a creature type with this one. */
 export function kinOf(state: ArenaDuelState, perm: ArenaPermanent): number {
@@ -2809,6 +2810,33 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       say(`nome escolhido, ${cardNames([chosen])}.`);
       return { state: next };
     }
+    case 'CHOOSE_KIND': {
+      const names: Record<string, string> = { artifact: 'Artefato', creature: 'Criatura', enchantment: 'Encantamento', instant: 'Mágica instantânea', sorcery: 'Feitiço', land: 'Terreno', planeswalker: 'Planeswalker' };
+      if (run.answer === undefined && canAsk(next, seatId)) return { state: next, ask: { title: `${card.name}: escolha um tipo`, options: op.kinds.map((k) => ({ label: names[k] ?? k })) } };
+      const own = [...next.seats[seatId].hand, ...next.seats[seatId].deck];
+      const held = (k: string) => own.filter((id) => matchesCardFilter(id, { types: [], subtypes: [], allTypes: [k] })).length;
+      const kind = op.kinds[run.answer ?? -1] ?? [...op.kinds].sort((a, b) => held(b) - held(a))[0];
+      const at = findPerm(next, run.permId);
+      if (at) edit(at.sid, run.permId, (p) => ({ ...p, chosenType: kind }));
+      say(`tipo escolhido, ${(names[kind] ?? kind).toLowerCase()}.`);
+      return { state: next };
+    }
+    case 'RAISE_BY_VALUE': {
+      const value = amount(op.value);
+      if (value < 0) return { state: next };
+      const more: RunOp[] = value > 0 ? [{ ...op, value: value - 1 }] : [];
+      const yard = next.seats[seatId].graveyard;
+      const fits = yard.map((id, at) => ({ id: extractCardId(id), at })).filter(({ id }) => (cardOf(id)?.cmc ?? 0) === value && matchesCardFilter(id, op.filter));
+      if (fits.length === 0) return { state: next, more };
+      if (run.answer === undefined && canAsk(next, seatId)) {
+        return { state: next, ask: { title: `${card.name}: carta de valor de mana ${value}`, options: [...fits.map(({ id }) => ({ label: cardNames([id]), cardId: id })), { label: 'Nenhuma' }] } };
+      }
+      const pick = run.answer === undefined ? [...fits].sort((a, b) => (cardOf(b.id)?.power ?? 0) - (cardOf(a.id)?.power ?? 0))[0] : fits[run.answer];
+      if (!pick) return { state: next, more };
+      next = putCardOntoBattlefield(editSeat(next, seatId, { graveyard: yard.filter((_, i) => i !== pick.at) }), seatId, pick.id);
+      say(`${cardNames([pick.id])} voltou do cemitério.`);
+      return { state: next, more };
+    }
     case 'CHOOSE_COLOR': {
       const self = findPerm(next, run.permId);
       if (!self) return { state: next };
@@ -4137,6 +4165,14 @@ const sideOf = (state: ArenaDuelState, me: SeatId, who: 'YOU' | 'OPPONENT' | 'AN
 
 const COLOR_EN: Record<string, string> = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' };
 /** "Protection from the chosen color" with the color `holder` chose; nothing chosen, nothing given. */
+const OUTSIDE = /each color that's not in your commander's color identity/i;
+/** Commander's Plate: protection from what the commander's identity leaves out; with no commander there is no identity, so nothing. */
+export const outsideIdentity = (state: ArenaDuelState, seatId: SeatId, keywords: string[]): string[] => {
+  if (!keywords.some((k) => OUTSIDE.test(k))) return keywords;
+  const lead = state.seats[seatId].commanderCardId ? cardOf(state.seats[seatId].commanderCardId!) : undefined;
+  const own = lead ? getCardColorIdentity(lead) : undefined;
+  return keywords.flatMap((k) => (!OUTSIDE.test(k) ? [k] : own ? Object.keys(COLOR_EN).filter((c) => ![...own].some((o) => o === c)).map((c) => `Protection From ${COLOR_EN[c]}`) : []));
+};
 export const inChosenColor = (keywords: string[], holder: ArenaPermanent | undefined): string[] =>
   keywords.some((k) => /the chosen color/i.test(k))
     ? keywords.flatMap((k) => (!/the chosen color/i.test(k) ? [k] : holder?.chosenColor ? [k.replace(/the chosen color/i, COLOR_EN[holder.chosenColor])] : []))
@@ -4627,13 +4663,14 @@ export function applyEntersWith(state: ArenaDuelState, seatId: SeatId, perm: Are
   if (!card) return state;
   const scripts = getCardScripts(card);
   const counters = [...scripts.entersWith, ...keywordCounters(card)];
-  if (counters.length === 0 && !scripts.entersTapped && !scripts.entersPrepared && !scripts.choosesType && !scripts.choosesPlayer && !scripts.choosesLandType && !scripts.choosesColor && !scripts.choosesName && !scripts.entryToll && !scripts.enchantPlayer) return state;
+  if (counters.length === 0 && !scripts.entersTapped && !scripts.entersPrepared && !scripts.choosesType && !scripts.choosesPlayer && !scripts.choosesLandType && !scripts.choosesColor && !scripts.choosesKind && !scripts.choosesName && !scripts.entryToll && !scripts.enchantPlayer) return state;
   let next = state;
   if (scripts.entryToll) {
     next = runOps(next, looseRun(seatId, card.id, perm.instanceId), [scripts.entryToll]);
     if (!findPerm(next, perm.instanceId)) return next;
   }
   if (scripts.choosesName) next = runOps(next, looseRun(seatId, card.id, perm.instanceId), [{ op: 'CHOOSE_NAME' }]);
+  if (scripts.choosesKind) next = runOps(next, looseRun(seatId, card.id, perm.instanceId), [{ op: 'CHOOSE_KIND', kinds: scripts.choosesKind }]);
   if (scripts.choosesColor) next = runOps(next, looseRun(seatId, card.id, perm.instanceId), [{ op: 'CHOOSE_COLOR', ...scripts.choosesColor }]);
   if (scripts.choosesLandType) next = runOps(next, looseRun(seatId, card.id, perm.instanceId), [{ op: 'CHOOSE_LAND_TYPE' }]);
   if (scripts.enchantPlayer && !perm.chosenSeat) {

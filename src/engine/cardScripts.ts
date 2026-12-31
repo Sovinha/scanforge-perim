@@ -147,6 +147,7 @@ export interface CardScripts {
   choosesLandType?: boolean;
   /** "As this enters, choose a color (other than blue)." */
   choosesColor?: { not?: Color };
+  choosesKind?: string[];
   /** "As this enters, choose a card name." */
   choosesName?: boolean;
   /** "If this would enter, ... instead. If you do, put it onto the battlefield." */
@@ -1144,6 +1145,11 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     if (paint) {
       out.choosesColor = paint[2] ? { not: COLORS[paint[2].toLowerCase()] } : {};
       if (paint[1]) out.entersTapped = true;
+      return done();
+    }
+    const kinds = line.match(/^as ~ enters(?: the battlefield)?, choose ((?:artifact|creature|enchantment|instant|sorcery|planeswalker|land)(?:(?:, or |, | or )(?:artifact|creature|enchantment|instant|sorcery|planeswalker|land))+)\.?$/i);
+    if (kinds) {
+      out.choosesKind = kinds[1].toLowerCase().split(/, or |, | or /);
       return done();
     }
     if (/^as ~ enters(?: the battlefield)?, choose a basic land type\./i.test(line)) {

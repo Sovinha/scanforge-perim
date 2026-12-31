@@ -836,6 +836,10 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Entrar em campo', `${describeCost(op.cost)}; se não, vai ao cemitério`];
     case 'CHOOSE_NAME':
       return ['Escolher um nome', 'escolha o nome de uma carta'];
+    case 'CHOOSE_KIND':
+      return ['Escolher tipo', 'você escolhe um tipo de card'];
+    case 'RAISE_BY_VALUE':
+      return ['Voltar do cemitério', `uma carta para cada valor de mana até o limite, do seu cemitério para o campo`];
     case 'CHOOSE_COLOR':
       return ['Escolher uma cor', op.not ? 'diferente da própria' : 'ao entrar'];
     case 'CHOOSE_LAND_TYPE':

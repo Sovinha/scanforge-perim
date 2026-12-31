@@ -5,7 +5,7 @@
  * questions exported here.
  */
 import { grantedMana, grantedTexts } from './grants';
-import { NO_ABILITIES } from './staticText';
+import { LOSES_ALL, NO_ABILITIES } from './staticText';
 import { COLORS, NUMBERS, parseAbilityScript, parseCardFilter, parsePermFilter, readAmount, readCondition, readPrintedShields, type CardFilter, type PermFilter, type ScriptAmount, type ScriptCondition, type ScriptOp } from './abilityScript';
 import { CARDS_BY_ID } from './catalog';
 import type { Shield } from './preventionText';
@@ -405,7 +405,11 @@ export const namedTax = (state: ArenaDuelState, cardId: string): number =>
 
 /** What takes away the abilities of this permanent. */
 export const mutedBy = (state: ArenaDuelState, perm: ArenaPermanent): string[] =>
-  live(state, 'MUTE').filter(({ seatId, perm: holder, rule }) => matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)).map(({ perm: holder }) => holder.instanceId);
+  [
+    ...live(state, 'MUTE').filter(({ seatId, perm: holder, rule }) => matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)).map(({ perm: holder }) => holder.instanceId),
+    // An Aura that takes them away: its mark is among what the permanent has been given.
+    ...state.seatOrder.flatMap((sid) => state.seats[sid].battlefield).filter((aura) => aura.attachedToPermId === perm.instanceId && !aura.silenced && Object.entries(perm.attachedGrants ?? {}).some(([key, g]) => key.includes(aura.instanceId) && g.keywords.includes(LOSES_ALL))).map((aura) => aura.instanceId),
+  ];
 
 /** Whether `entered` makes the abilities of `holder` trigger. */
 export const entersSilently = (state: ArenaDuelState, holder: SeatId, entered: ArenaPermanent): boolean =>

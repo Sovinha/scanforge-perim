@@ -72,7 +72,7 @@ import { getCardColorIdentity } from './officialMtgRules';
 import { readManaBonus, type ManaBonus } from './staticText';
 import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
-import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
+import { ONLY_COLORS, ONLY_TYPES, TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
 import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack, getSpliced, getSpreeCasts, isSpree } from './adventure';
 import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, openDoors, printedCardId, roomId } from './cardFaces';
@@ -369,7 +369,7 @@ export function getArenaSpellTargetKind(
   if (getCardScripts(card).enchantYard) return 'NONE';
   // Auras ("Enchant creature") require a creature target when cast.
   if (getPermanentSubtype(card) === 'AURA') {
-    const oracle = getFullOracleText(card).toLowerCase();
+    const oracle = getCardRulesText(card).toLowerCase();
     if (
       /enchant creature (?:you don't control|an opponent controls)|encantar criatura que você não controla/i.test(
         oracle
@@ -505,7 +505,7 @@ function getAuraAim(card: CardDef): ScriptTarget | undefined {
   if (enchant === undefined) return undefined;
   // Not understood: nothing is a legal choice, so it stays in hand.
   if (enchant === null) return {};
-  return { filter: enchant, mood: HOSTILE_AURA.test(getFullOracleText(card)) ? 'BAD' : 'GOOD' };
+  return { filter: enchant, mood: HOSTILE_AURA.test(getCardRulesText(card)) ? 'BAD' : 'GOOD' };
 }
 
 /** The first thing a card read from its text aims at. */
@@ -1941,6 +1941,14 @@ export function getEnemySeatIds(state: ArenaDuelState, seatId: SeatId): SeatId[]
 
 /** A mark left by a static ability (see staticText.ts). */
 const grantsMark = (perm: ArenaPermanent, mark: string): boolean => Object.values(perm.attachedGrants ?? {}).some((g) => g.keywords.includes(mark));
+/** What an Aura says it is and nothing else, after the given label. */
+const onlyMark = (perm: ArenaPermanent, label: string): string | undefined => allMarks(perm).findLast((k) => k.startsWith(label))?.slice(label.length);
+export const permanentColors = (perm: ArenaPermanent): ManaColor[] => {
+  if (isAllColors(perm)) return ['W', 'U', 'B', 'R', 'G'];
+  const only = onlyMark(perm, ONLY_COLORS);
+  if (only) return only.split(' and ').flatMap((c) => ({ white: ['W' as const], blue: ['U' as const], black: ['B' as const], red: ['R' as const], green: ['G' as const] })[c] ?? []);
+  return (perm.tokenColors ?? getArenaPermanentCardDef(perm)?.colors ?? []).filter((c) => c !== 'C');
+};
 export const isAllColors = (perm: ArenaPermanent): boolean => grantsMark(perm, ALL_COLORS);
 
 export function isPermanentCurrentlyCreature(
@@ -2958,6 +2966,10 @@ export function getEffectiveArenaKeywords(perm: ArenaPermanent): string[] {
     kw.add('First Strike');
   }
   for (const k of perm.silenced?.flatMap((x) => x.keywords) ?? []) kw.delete(k);
+  // "Has indestructible and loses all other abilities": what the same Aura gives stays.
+  for (const { while: by } of perm.silenced ?? []) {
+    for (const [key, g] of Object.entries(perm.attachedGrants ?? {})) if (by !== 'TURN' && key.includes(by)) for (const k of g.keywords) kw.add(k);
+  }
   return Array.from(kw);
 }
 
@@ -14156,6 +14168,13 @@ function ownTypeWords(perm: ArenaPermanent): string {
   const def = getArenaPermanentCardDef(perm);
   const printed = getCanonicalCardData(id)?.typeLine ?? getDynamicCardRecord(id)?.typeLine ?? '';
   const token = perm.isToken ? `${def && isEquipmentCard(def) ? 'equipment ' : ''}${perm.tokenSubtype ?? ''} ${id.replace(/^token-|[\d-]+/g, ' ')} ${(perm.tokenKeywords ?? []).join(' ')}` : '';
+  const only = onlyMark(perm, ONLY_TYPES);
+  if (only) {
+    // Without a card type of its own ("is a Citizen"), only the creature types change.
+    const [card, subtypes] = only.split('/');
+    const front = printed.split('//')[0].split(/[—–]/)[0] || def?.type || '';
+    return `${/legendary/i.test(printed) ? 'legendary ' : ''}${card.trim() || front} ${subtypes}`.toLowerCase();
+  }
   const chosen = perm.chosenType && def && /\bis the chosen type\b/i.test(getFullOracleText(def)) ? perm.chosenType : '';
   return `${chosen} ${printed.split('//')[0] || def?.type || ''} ${def?.type ?? ''} ${def?.keywords.join(' ') ?? ''} ${token} ${perm.copying?.types?.join(' ') ?? ''} ${[...(perm.addedTypes ?? []), ...(perm.shaped?.types ?? []), ...allMarks(perm).flatMap((k) => (k.startsWith(TYPE_MARK) ? [k.slice(TYPE_MARK.length)] : []))].join(' ')}`.toLowerCase();
 }
@@ -14194,7 +14213,7 @@ export function matchesPermFilter(
   const mv = def?.cmc ?? 0;
   // The old catalog writes the mana a land makes as its colour; a land has none (CR 202.2).
   const landOnly = def?.type === 'LAND' && !getDynamicCardRecord(def.id) && !perm.tokenColors;
-  const colors: ManaColor[] = isAllColors(perm) ? ['W', 'U', 'B', 'R', 'G'] : landOnly ? [] : (perm.tokenColors ?? def?.colors ?? []).filter((c) => c !== 'C');
+  const colors: ManaColor[] = landOnly && !onlyMark(perm, ONLY_COLORS) && !isAllColors(perm) ? [] : permanentColors(perm);
   // An X nobody chose is 0 (CR 107.3).
   const num = (value: number | 'X') => (value === 'X' ? 0 : value);
   const worn = (key: 'equippedToPermId' | 'attachedToPermId') =>
