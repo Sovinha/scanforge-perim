@@ -1,3 +1,4 @@
+import { plansOnly } from './manaUse';
 import { parseAlternativeCost, readCondition } from './abilityScript';
 import { faceUpCost, getUnsupportedAbilities, getZoneAbilities } from './activatedAbilities';
 import { parseEscapeCost } from './mtgAdvancedMechanics';
@@ -128,6 +129,7 @@ const landEntry = (line: string): boolean => {
 };
 
 function played(card: CardDef, line: string, raw: string): boolean {
+  if (/^[^:]*\{T\}[^:]*: Add [^\n]+ Spend this mana only /i.test(line) && !plansOnly(line)) return false;
   if (/^start your engines!$/i.test(line)) return true;
   if (/^overload /i.test(line)) return getOverloaded(card) !== undefined;
   if (/^(?:disturb \{|aftermath$)/i.test(line)) return true;

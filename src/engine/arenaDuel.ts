@@ -94,6 +94,7 @@ import {
 import { isCardBannedInFormat } from './banlist';
 import { isCardComplete } from './cardIntake';
 import { getCardRulesText } from './cardRules';
+import { labelMana, onlyFor, spentSafely, usableMana } from './manaOnly';
 import { HAS, grantedTexts } from './grants';
 import { reachedText } from './stationText';
 import {
@@ -1258,6 +1259,8 @@ export interface StackAbility {
 }
 
 export interface StackItem {
+  /** Paid with mana that keeps it from being countered (Delighted Halfling). */
+  safe?: boolean;
   id: string;
   kind: 'SPELL' | 'COMMANDER' | 'ABILITY';
   /** Only for kind ABILITY: it is not a card, so it never goes to any zone afterwards. */
@@ -3528,10 +3531,11 @@ export function arenaResolveManaPayment(
   extraGeneric = 0,
   casterSeatId?: SeatId
 ): ManaPayment | null {
+  const usable = usableMana(state, pool, card, casterSeatId);
   for (const option of getManaCostOptions(card, state, extraGeneric, casterSeatId)) {
     if (option.life > 0 && casterSeatId && state.seats[casterSeatId].life <= option.life) continue;
-    const paid = payManaCostOption(pool, option);
-    if (paid) return { pool: paid, life: option.life, delve: option.delve };
+    const paid = payManaCostOption(usable.pool, option);
+    if (paid) return { pool: usable.settle(paid), life: option.life, delve: option.delve };
   }
   return null;
 }
@@ -3581,6 +3585,7 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
   if (card.id === 'aether-vial-scanner') return false;
   if (card.id === 'springleaf-drum') return Boolean(pickDrumCreature(state, perm));
   if (makesManaWithoutTapping(card)) return false;
+  if (givesItself(card)) return true;
   if (card.rulesId === 'TAP_ADD_CC') return true;
   if (card.rulesId === 'SACRIFICE_ADD_THREE_ANY_COLOR') return true;
   if (card.rulesId === 'TAP_ADD_G') return true;
@@ -7336,6 +7341,37 @@ export function getFilterOutputs(state: ArenaDuelState, perm: ArenaPermanent): M
   return filter.pays.some((c) => pool[c] > 0) || findFilterFeeder(state, perm, filter) ? filter.outputs : [];
 }
 
+/** "{T}, Sacrifice this artifact: Add one mana of any color": made once, and the card is gone. */
+interface LastMana {
+  /** What it still makes just by tapping. */
+  free: ManaColor[];
+  /** Mana of the sacrifice for each color, when there is no other way to tap it. */
+  gives: (color: ManaColor) => ManaColor[];
+  colors: ManaColor[];
+}
+const LAST_MANA = new Map<string, LastMana | null>();
+function lastMana(card: CardDef): LastMana | null {
+  const known = LAST_MANA.get(card.id);
+  if (known !== undefined) return known;
+  const text = getDynamicCardRecord(card.id)?.oracleText;
+  const m = text ? stripReminder(text).match(/^\{T\}, Sacrifice this (?:land|artifact|creature|enchantment): Add (?:((?:\{[WUBRGC]\})+)|(one|two|three) mana of any (?:one )?color)\./im) : null;
+  let out: LastMana | null = null;
+  if (m) {
+    const plain = [...stripReminder(text!).matchAll(/^\{T\}: Add ([^.\n]+)/gim)].map((l) => l[1]).join();
+    const free = /any (?:one )?color/i.test(plain) ? [...WUBRG_ORDER] : ([...WUBRG_ORDER, 'C'] as ManaColor[]).filter((c) => plain.includes(`{${c}}`));
+    const symbols = [...(m[1] ?? '').matchAll(/\{(.)\}/g)].map((s) => s[1] as ManaColor);
+    const n = { one: 1, two: 2, three: 3 }[(m[2] ?? 'one').toLowerCase()] ?? 1;
+    out = { free, colors: symbols.length > 0 ? [...new Set(symbols)] : [...WUBRG_ORDER], gives: (c) => (symbols.length > 0 ? symbols : Array.from({ length: n }, () => c)) };
+  }
+  LAST_MANA.set(card.id, out);
+  return out;
+}
+/** The sacrifice is its only mana, so tapping it for mana is that. A land with a mana of its own keeps the two apart. */
+export const givesItself = (card: CardDef): LastMana | null => {
+  const last = lastMana(card);
+  return last && last.free.length === 0 && card.type !== 'LAND' ? last : null;
+};
+
 /** "Sacrifice a creature: Add {C}{C}" and nothing about {T}: the card itself never taps for mana. */
 function makesManaWithoutTapping(card: CardDef): boolean {
   const text = getDynamicCardRecord(card.id)?.oracleText;
@@ -7445,6 +7481,14 @@ export function getProducibleManaColors(
   }
 }
 
+/** What the mana of this color from this permanent is for, when it can't pay for everything. */
+export function manaLabel(state: ArenaDuelState, perm: ArenaPermanent, color: ManaColor): ReturnType<typeof onlyFor> {
+  const card = getArenaPermanentCardDef(perm);
+  if (!card || state.rulesMode !== 'OFFICIAL_MTG' || (perm.addedTypes ?? []).some((t) => LAND_COLOR[t] === color)) return undefined;
+  const text = stripReminder(getCardRulesText(card));
+  return /spend this mana only/i.test(text) ? onlyFor(text.replace(/^\{T\}, Sacrifice [^:\n]+: Add/gim, '{T}: Add'), color, { type: perm.chosenType, color: perm.chosenColor }) : undefined;
+}
+
 /** Colors this permanent can make now: the printed ones and what the table adds to it. */
 export function manaColorsOf(state: ArenaDuelState, perm: ArenaPermanent): ManaColor[] {
   const own = ownManaColors(state, perm);
@@ -7474,7 +7518,8 @@ function ownManaColors(state: ArenaDuelState, perm: ArenaPermanent): ManaColor[]
   if (LUCKY_LAND.test(oracle)) return tableMana(state, perm, perm.counters.charge > 0 ? [...WUBRG_ORDER] : ['C']);
   // "Max speed — {T}: Add {R}{R}" and nothing else to tap for.
   if (/^max speed — \{T\}: Add/im.test(oracle) && !/^\{T\}: Add/m.test(oracle) && speedOf(state, perm.controller) < 4) return tableMana(state, perm, []);
-  const printed = perm.isToken && perm.cardId === 'token-land-any' ? [...WUBRG_ORDER] : getCardScripts(card).choosesLandType ? [] : getProducibleManaColors(card, perm);
+  const last = perm.isToken ? null : lastMana(card);
+  const printed = perm.isToken && perm.cardId === 'token-land-any' ? [...WUBRG_ORDER] : getCardScripts(card).choosesLandType ? [] : last ? (givesItself(card)?.colors ?? last.free) : getProducibleManaColors(card, perm);
   const added = (perm.addedTypes ?? []).flatMap((t) => LAND_COLOR[t] ?? []).filter((c) => !printed.includes(c));
   return tableMana(state, perm, added.length > 0 ? [...printed, ...added] : printed);
 }
@@ -7487,11 +7532,13 @@ const MANA_WORDS: Record<string, number> = { two: 2, three: 3, four: 4, five: 5 
 export function manaYield(state: ArenaDuelState, perm: ArenaPermanent, color: ManaColor): ManaColor[] {
   const card = getArenaPermanentCardDef(perm);
   if (!card || perm.isToken || getManaFilter(card)) return [color];
+  const last = givesItself(card);
+  if (last) return last.gives(color);
   if (perm.imprinted && /if a card is exiled with [^,]+, add \{C\}\{C\} instead/i.test(getFullOracleText(card))) return ['C', 'C'];
   if (perm.counters.plusOne > 0 && getFullOracleText(card).match(LANDS_COULD)?.[3]) return [color, color, color];
   let best: ManaColor[] = [color];
   const manaText = stripReminder(getFullOracleText(card));
-  for (const m of manaText.matchAll(/(?:^|\n)\{T\}: Add (?:((?:\{[WUBRGC]\})+)(?: for each ([^.\n]+?)| or \{[WUBRGC]\}[^.\n]*)?|(two|three|four|five) mana of any one color)\.(?=$|\n| (?:~|This \w+) deals 1 damage to you| Activate only if you have max speed\.)/gi)) {
+  for (const m of manaText.matchAll(/(?:^|\n)\{T\}: Add (?:((?:\{[WUBRGC]\})+)(?: for each ([^.\n]+?)| or \{[WUBRGC]\}[^.\n]*)?|(two|three|four|five) mana of any one color)\.(?=$|\n| (?:~|This \w+) deals 1 damage to you| Activate only if you have max speed\.| Spend this mana only )/gi)) {
     if (/^ Activate only if you have max speed/.test(manaText.slice((m.index ?? 0) + m[0].length)) && speedOf(state, perm.controller) < 4) continue;
     const symbols = [...(m[1] ?? '').matchAll(/\{(.)\}/g)].map((s) => s[1].toUpperCase() as ManaColor);
     if (m[1] && !symbols.includes(color)) continue;
@@ -7760,6 +7807,7 @@ function tapForMana(
     sacrificed = true;
   } else {
     const made = manaMade(state, perm, manaColor);
+    if (!perm.isToken && givesItself(card)) sacrificed = true;
     // "{G} for each creature you control with defender" can be nothing at all.
     if (made.length === 0) return state;
     for (const c of made) nextPool[c] += 1;
@@ -7767,6 +7815,7 @@ function tapForMana(
     desc = made.map((c) => `{${c}}`).join('');
   }
 
+  const label = manaLabel(state, perm, manaColor);
   const tapped = emitEvent(
     {
       ...state,
@@ -7774,7 +7823,7 @@ function tapForMana(
         ...state.seats,
         [seatId]: {
           ...seat,
-          manaPool: nextPool,
+          manaPool: label ? labelMana(seat.manaPool, nextPool, label) : nextPool,
           battlefield: sacrificed
             ? seat.battlefield.filter((p) => p.instanceId !== permanentInstanceId)
             : seat.battlefield.map((p) =>
@@ -8102,7 +8151,7 @@ function getCounterRestriction(card: CardDef, text = getFullOracleText(card)) {
 export function isStackItemCounterable(state: ArenaDuelState, item: StackItem): boolean {
   const def = CARDS_BY_ID.get(item.cardId);
   if (!def || state.rulesMode !== 'OFFICIAL_MTG') return true;
-  if (/this spell can't be countered/i.test(getFullOracleText(def)) || isSpellSafe(state, item.controller, item.cardId)) return false;
+  if (item.safe || /this spell can't be countered/i.test(getFullOracleText(def)) || isSpellSafe(state, item.controller, item.cardId)) return false;
   return !(
     state.turnFlags.uncounterableCreaturesBySeat?.[item.controller] &&
     def.type === 'CREATURE' &&
@@ -8389,6 +8438,8 @@ export function arenaPushSpellToStack(
       return { ...state, log: [...state.log, `⚠️ ${card.name}: com X = ${chosenX} esse alvo não serve.`] };
     }
   } else if (xs > 0) {
+    const usable = usableMana(state, paidPool, card, seatId);
+    paidPool = usable.pool;
     const spare = isWarded(state, seatId, target) ? ALL_MANA.find((c) => paidPool[c] > 0) : undefined;
     const floating = ALL_MANA.reduce((sum, c) => sum + paidPool[c], 0) - (spare ? 1 : 0);
     chosenX = Math.max(0, Math.floor(floating / xs));
@@ -8400,6 +8451,7 @@ export function arenaPushSpellToStack(
       paidPool = { ...paidPool, [c]: paidPool[c] - take };
       need -= take;
     }
+    paidPool = usable.settle(paidPool);
     if (script && target && !isLegalPick(state, { seatId, card, permId: '', x: chosenX }, script.targets[0], target)) {
       return { ...state, log: [...state.log, `⚠️ ${card.name}: com X = ${chosenX} esse alvo não serve.`] };
     }
@@ -8418,6 +8470,7 @@ export function arenaPushSpellToStack(
     ...(chosenModeIndex !== undefined ? { chosenModeIndex } : {}),
     ...(chosenX !== undefined ? { xValue: chosenX } : {}),
     mana: ALL_MANA.flatMap((c) => Array.from({ length: Math.max(0, seat.manaPool[c] - paidPool[c]) }, () => c)),
+    ...(spentSafely(seat.manaPool, paidPool) ? { safe: true } : {}),
     ...(kicker ? { kicked: true } : {}),
     ...(extra?.discard ? { discardedAt: seat.graveyard.length } : {}),
     ...(seat.helpers && getPayHelper(card) === 'CONVOKE' ? { convokers: seat.helpers } : {}),
@@ -9171,7 +9224,7 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
     let extraCharge = 0;
     let poolAfter = next.seats[seatId].manaPool;
     if (mk) {
-      const total = Object.values(poolAfter).reduce((a, b) => a + b, 0);
+      const total = ALL_MANA.reduce((sum, c) => sum + poolAfter[c], 0);
       const kicks = Math.min(20, Math.floor(total / mk.kickCost));
       if (kicks > 0) {
         extraCharge = kicks;

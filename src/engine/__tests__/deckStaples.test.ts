@@ -251,6 +251,56 @@ const tests: Array<[string, () => void]> = [
     };
     assert.deepEqual([plate('Kutzil, Malamet Exemplar'), plate()], ['Blue,Black,Red', '']);
   }],
+  ['Mana que custa a própria carta: Lotus Petal e Crystal Vein', () => {
+    whole('Lotus Petal', 'Crystal Vein');
+    const petal = duel.arenaTapMana(table([on('p', 'Lotus Petal')], [], { ...DECK, manaPool: NO_MANA }), 'PLAYER', 'p', 'R');
+    assert.deepEqual([petal.seats.PLAYER.manaPool.R, get(petal, 'p'), petal.seats.PLAYER.graveyard], [1, undefined, [id('Lotus Petal')]], 'uma vez só');
+    // O terreno vira para {C} e fica; o sacrifício por {C}{C} é outra habilidade.
+    const vein = table([on('v', 'Crystal Vein')], [], { ...DECK, manaPool: NO_MANA });
+    const tapped = duel.arenaTapMana(vein, 'PLAYER', 'v', 'C');
+    const gone = settle(use(vein, 'v', 'Crystal Vein'));
+    assert.deepEqual([tapped.seats.PLAYER.manaPool.C, Boolean(get(tapped, 'v')), gone.seats.PLAYER.manaPool.C, Boolean(get(gone, 'v'))], [1, true, 2, false]);
+    // O rival gasta a pétala só quando os terrenos não bastam.
+    const his = (n: number) => rival(table([], [on('p', 'Lotus Petal', 'AI_1'), ...lands('forest', n, 'AI_1')], { ...DECK, life: 40 }, DECK), 'Elvish Mystic');
+    assert.deepEqual([has(his(1), 'Lotus Petal', 'AI_1'), has(his(0), 'Lotus Petal', 'AI_1'), has(his(0), 'Elvish Mystic', 'AI_1')], [1, 0, 1]);
+  }],
+  ['Mana com destino certo: "gaste esta mana só para…"', () => {
+    whole('Ancient Ziggurat', 'Giada, Font of Hope', 'Castle Garenbrig', 'Delighted Halfling', 'Eldrazi Temple', 'Jeweled Lotus', 'Cavern of Souls');
+    const tap = (name: string, color: 'W' | 'U' | 'B' | 'R' | 'G' | 'C', me = {}, extra: Partial<ArenaPermanent> = {}) =>
+      duel.arenaTapMana(table([on('m', name, 'PLAYER', extra)], [], { ...DECK, manaPool: NO_MANA, ...me }), 'PLAYER', 'm', color);
+    const casts = (s: ArenaDuelState, name: string, target?: Parameters<typeof tryCast>[2]) => tryCast(s, name, target).stack.length;
+    // Zigurate: {R} paga criatura, não o Choque.
+    const zig = tap('Ancient Ziggurat', 'R');
+    assert.deepEqual([zig.seats.PLAYER.manaPool.R, casts(zig, 'shock', face('AI_1'))], [1, 0]);
+    assert.equal(casts(tap('Ancient Ziggurat', 'G'), 'Elvish Mystic'), 1);
+    // Mana livre junto: só ela paga a outra mágica, e a marcada continua lá.
+    const both = tap('Ancient Ziggurat', 'G', { manaPool: { ...NO_MANA, R: 1 } });
+    const shocked = tryCast(both, 'shock', face('AI_1'));
+    assert.deepEqual([shocked.stack.length, casts(resolve(shocked), 'Elvish Mystic'), casts(resolve(shocked), "Archdruid's Charm")], [1, 1, 0]);
+    // Halfling: lendária, e a mágica não pode ser anulada.
+    const lead = tryCast(tap('Delighted Halfling', 'G', { manaPool: { ...NO_MANA, C: 2, W: 1 } }), 'Kutzil, Malamet Exemplar');
+    assert.deepEqual([lead.stack.length, duel.isStackItemCounterable(lead, lead.stack[0])], [1, false], lead.log.at(-1));
+    const plain = tryCast(table([], [], DECK), 'Kutzil, Malamet Exemplar');
+    assert.equal(duel.isStackItemCounterable(plain, plain.stack[0]), true);
+    // Templo: duas para Eldrazi incolor; para o resto, uma.
+    const temple = tap('Eldrazi Temple', 'C');
+    assert.deepEqual([temple.seats.PLAYER.manaPool.C, casts(temple, 'Champion\'s Helm'), casts(tap('Eldrazi Temple', 'C'), 'Jeweled Lotus')], [2, 0, 1]);
+    // Castelo: seis verdes, só para criatura (ou habilidade de criatura).
+    const castle = resolve(use(table([on('m', 'Castle Garenbrig')], [], { ...DECK, manaPool: { ...NO_MANA, G: 4 } }), 'm', 'Castle Garenbrig'));
+    assert.deepEqual([castle.seats.PLAYER.manaPool.G, casts(castle, "Archdruid's Charm"), casts(castle, 'Elvish Mystic')], [6, 0, 1], castle.log.slice(-3).join(' | '));
+    // Lótus: três de uma cor, só para o comandante.
+    const lotus = settle(use(table([on('m', 'Jeweled Lotus')], [], { ...DECK, manaPool: NO_MANA, commanderCardId: id('Kutzil, Malamet Exemplar') }), 'm', 'Jeweled Lotus'));
+    const made = Object.values(lotus.seats.PLAYER.manaPool).filter((n) => typeof n === 'number').reduce((a, b) => a + b, 0);
+    assert.deepEqual([made, casts(lotus, 'Champion\'s Helm')], [3, 0], lotus.log.slice(-3).join(' | '));
+    // Caverna: criatura do tipo escolhido.
+    const cave = (type: string) => casts(tap('Cavern of Souls', 'G', {}, { chosenType: type }), 'Elvish Mystic');
+    assert.deepEqual([cave('Elf'), cave('Goblin')], [1, 0]);
+    // O rival só conta com ela para o que serve: um Zigurate não ajuda a Aura.
+    const his = (name: string) => rival(table([on('t', 'serra-angel')], [on('z', 'Ancient Ziggurat', 'AI_1'), ...lands('forest', 1, 'AI_1')], { ...DECK, life: 40 }, DECK), name);
+    assert.deepEqual([has(his("Kenrith's Transformation"), "Kenrith's Transformation", 'AI_1'), has(his('Goblin Piker'), 'Goblin Piker', 'AI_1')], [0, 1]);
+    const elf = rival(table([], [on('z', 'Ancient Ziggurat', 'AI_1')], { ...DECK, life: 40 }, DECK), 'Elvish Mystic');
+    assert.equal(has(elf, 'Elvish Mystic', 'AI_1'), 1);
+  }],
   ["Innkeeper's Talent e o rival com as cartas novas", () => {
     whole("Innkeeper's Talent");
     const his = rival(table([], [on('x', 'serra-angel', 'AI_1'), on('y', LION, 'AI_1'), ...lands('plains', 7, 'AI_1')], { ...DECK, life: 40 }, { ...DECK, life: 20 }), 'Approach of the Second Sun');

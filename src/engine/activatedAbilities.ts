@@ -454,7 +454,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       const costPart = line.slice(0, colonIdx).trim();
       const effectPart = line.slice(colonIdx + 1).replace(/\u0001/g, '\n').trim();
       // Mana from tapping is dealt with by the lands and mana rocks; "Sacrifice a creature: Add {C}{C}" is an ability like any other.
-      const freeMana = isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && (stage > 0 || !/\{T\}/.test(costPart));
+      const freeMana = isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && (stage > 0 || !/\{T\}/.test(costPart) || /, sacrifice this (?:land|artifact|creature|enchantment)$/i.test(costPart));
       // "{T}: Add {G} for each Elf you control" and mana with strings attached: nobody runs them on a creature yet.
       if (card.type === 'CREATURE' && costPart === '{T}' && isPureManaAbility(effectPart) && getDynamicCardRecord(card.id) && !creatureManaRule(`{T}: ${effectPart.replace(/\.?$/, '.')}`)) {
         unsupported.push({ cost: costPart, text: effectPart });

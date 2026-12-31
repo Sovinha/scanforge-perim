@@ -479,7 +479,7 @@ export type ScriptOp =
   | { op: 'PREVENTION'; shields: Shield[]; until: 'TURN' | 'NEXT_TURN' }
   /** The spell printed on it can be cast as a copy, once (or no longer can). */
   | { op: 'PREPARE'; on: ScriptRef; off?: boolean }
-  | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
+  | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[]; /** "Spend this mana only to ..." */ only?: string }
   /** "Each opponent attacking that player does the same". */
   | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
   /** Hideaway N (CR 702.75): one of the top cards goes face down to exile under this permanent. */
@@ -679,6 +679,11 @@ const KEYWORDS = [
   'ward (?:\\{[^}]+\\})+', 'ward—pay \\d+ life',
 ];
 export const KW = `(?:${KEYWORDS.join('|')}|¤\\d¤)`;
+let manaUseReader: (only: string) => unknown = () => null;
+/** See manaOnly.ts, which reads filters with this file. */
+export const setManaUseReader = (read: (only: string) => unknown): void => {
+  manaUseReader = read;
+};
 let manaBonusReader: (line: string) => unknown = () => null;
 /** The reader of mana bonuses lives with the static texts, which import this file. */
 export const setManaBonusReader = (read: (line: string) => unknown): void => {
@@ -1567,6 +1572,11 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const who = parsePlayers(rot[1] ?? 'you', ctx);
     const amount = amountOf(rot[2], ctx);
     return who && amount !== null ? [{ op: 'BLIGHT', who, amount }] : undo();
+  }
+  const many = text.match(new RegExp(`^add (${NUM}) \\{([WUBRGC])\\}$`, 'i'));
+  if (many) {
+    const amount = amountOf(many[1], ctx);
+    return amount === null ? undo() : [{ op: 'ADD_MANA', mana: `{${many[2].toUpperCase()}}`, amount }];
   }
   const paired = text.match(/^add \{([WUBRG])\} or \{([WUBRG])\} for each (.+)$/i);
   if (paired) {
@@ -3030,6 +3040,13 @@ const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp
       const then = parseSimple(`${m[1]}, put it onto the battlefield, then shuffle`, { ...ctx, hasX: true });
       if (base === null || typeof base === 'number' || !then) return null;
       return [{ op: 'SET_X', amount: { ...base, plus: (base.plus ?? 0) + Number(m[2]) }, then }];
+    },
+  ],
+  [
+    /^(add [^.]+)\. spend this mana only ([^.]+?)(?:\.|$)/i,
+    (m, ctx) => {
+      const made = parseSimple(m[1], ctx);
+      return made?.length === 1 && made[0].op === 'ADD_MANA' && manaUseReader(m[2]) ? [{ ...made[0], only: m[2] }] : null;
     },
   ],
   [

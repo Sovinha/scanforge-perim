@@ -1,4 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
+import { manaFits, usableMana } from './manaOnly';
 import { extractCardId, type DuelPhase } from './duelTypes';
 import {
   makeAbilityCostCard,
@@ -77,7 +78,9 @@ import {
   getProducibleManaColors,
   manaColorsOf,
   lifeToPay,
+  givesItself,
   manaGiven,
+  manaLabel,
   manaPain,
   arenaPlayYardLand,
   canPlayYardLand,
@@ -1427,13 +1430,17 @@ interface ManaSourceCandidate {
   amount: number;
   isCreature: boolean;
   preciousScore: number;
+  /** Gone once used (Lotus Petal): the last thing to reach for. */
+  once?: boolean;
 }
 
 
 function getPermanentManaOutput(
   state: ArenaDuelState,
-  perm: ArenaPermanent
-): { colors: ManaColor[]; amount: number; isCreature: boolean } | null {
+  perm: ArenaPermanent,
+  /** What it would pay for. */
+  payee: CardDef
+): { colors: ManaColor[]; amount: number; isCreature: boolean; once?: boolean } | null {
   if (!arenaCanTapMana(state, perm)) return null;
   if (perm.isToken && perm.cardId === 'token-land-any') {
     return { colors: ['W', 'U', 'B', 'R', 'G'], amount: 1, isCreature: false };
@@ -1448,12 +1455,21 @@ function getPermanentManaOutput(
   const produced = manaColorsOf(state, perm);
   // At 1 life the automatic tap never uses mana that deals damage.
   const onlyColorless = getManaFilter(card) || (state.seats[perm.controller].life <= 1 && coloredManaHurts(card));
-  const colors = onlyColorless ? produced.filter((c) => c === 'C') : produced;
+  const colors = (onlyColorless ? produced.filter((c) => c === 'C') : produced).filter((c) => {
+    const label = manaLabel(state, perm, c);
+    return !label || Boolean(label.free) || manaFits(state, label.only, payee, perm.controller);
+  });
   if (colors.length === 0) return null;
   const perCharge = /add[^.\n]*\{c\}[^.\n]*for each charge counter/i.test(getFullOracleText(card));
   if (perCharge && !(perm.counters?.charge > 0)) return null;
   // The least any of its colors gives: a plan never counts on mana that may not come.
-  const least = Math.min(...colors.map((c) => manaGiven(state, perm, c).filter((made) => made === c).length));
+  const least = Math.min(
+    ...colors.map((c) => {
+      const given = manaGiven(state, perm, c).filter((made) => made === c).length;
+      const label = manaLabel(state, perm, c);
+      return label?.free && !manaFits(state, label.only, payee, perm.controller) ? Math.min(given, label.free) : given;
+    })
+  );
   if (least <= 0) return null;
   const pain = manaPain(state, perm);
   if (pain > 0 && state.seats[perm.controller].life <= pain * 2) return null;
@@ -1463,6 +1479,7 @@ function getPermanentManaOutput(
     amount: card.rulesId === 'TAP_ADD_CC' ? Math.max(2, least) : perCharge ? perm.counters.charge : least,
     // Springleaf Drum also taps a creature, so it is as precious as a mana creature.
     isCreature: card.type === 'CREATURE' || card.id === 'springleaf-drum',
+    once: !perm.isToken && givesItself(card) !== null,
   };
 }
 
@@ -1493,6 +1510,7 @@ export function planSmartAutoTap(
 ): SmartAutoTapPlan {
   const seat = state.seats[seatId];
   if (!seat) return { canAfford: false, tapPermanentIds: [], tapChoices: [] };
+  const floating = usableMana(state, seat.manaPool, card, seatId).pool;
 
   const extraGeneric = options?.extraGeneric ?? 0;
 
@@ -1500,7 +1518,7 @@ export function planSmartAutoTap(
   const costOptions = getManaCostOptions(card, state, extraGeneric, seatId).filter(
     (o) => o.life === 0 || seat.life > o.life
   );
-  if (costOptions.some((o) => o.life === 0 && payManaCostOption(seat.manaPool, o))) {
+  if (costOptions.some((o) => o.life === 0 && payManaCostOption(floating, o))) {
     return { canAfford: true, tapPermanentIds: [], tapChoices: [] };
   }
 
@@ -1536,7 +1554,7 @@ export function planSmartAutoTap(
   const colorSupply: Record<ManaColor, number> = { W: 0, U: 0, B: 0, R: 0, G: 0, C: 0 };
   const rawSources: ManaSourceCandidate[] = [];
   for (const perm of seat.battlefield) {
-    const out = getPermanentManaOutput(state, perm);
+    const out = getPermanentManaOutput(state, perm, card);
     if (!out) continue;
     for (const c of out.colors) {
       colorSupply[c] += out.amount;
@@ -1547,6 +1565,7 @@ export function planSmartAutoTap(
       amount: out.amount,
       isCreature: out.isCreature,
       preciousScore: 0,
+      once: out.once,
     });
   }
 
@@ -1574,14 +1593,14 @@ export function planSmartAutoTap(
     );
     const flexibilityPenalty = Math.max(0, src.colors.length - 1) * 3.5;
     const creaturePenalty = src.isCreature ? 2.5 : 0;
-    src.preciousScore = maxScarcity * 10 + flexibilityPenalty + creaturePenalty + (helping.has(src.permId) ? 100 : 0);
+    src.preciousScore = maxScarcity * 10 + flexibilityPenalty + creaturePenalty + (helping.has(src.permId) ? 100 : 0) + (src.once ? 60 : 0);
   }
 
   // Same cost options the payment itself uses: mana-only ones come first, then life.
   for (const option of costOptions) {
-    const plan = planForCostOption(option, seat.manaPool, rawSources, colorSupply);
+    const plan = planForCostOption(option, floating, rawSources, colorSupply);
     if (!plan) continue;
-    const simPool = { ...seat.manaPool };
+    const simPool = { ...floating };
     for (const c of plan) {
       simPool[c.color] += rawSources.find((s) => s.permId === c.permId)?.amount ?? 0;
     }
@@ -1595,7 +1614,7 @@ export function planSmartAutoTap(
     return filter ? [{ permId: perm.instanceId, ...filter }] : [];
   });
   for (const option of filters.length > 0 ? costOptions : []) {
-    const plan = planWithManaFilters(option, seat.manaPool, rawSources, colorSupply, filters);
+    const plan = planWithManaFilters(option, floating, rawSources, colorSupply, filters);
     if (plan) return { canAfford: true, tapPermanentIds: plan.map((c) => c.permId), tapChoices: plan };
   }
   return { canAfford: false, tapPermanentIds: [], tapChoices: [] };

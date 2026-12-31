@@ -1,3 +1,4 @@
+import { labelMana } from './manaOnly';
 import { getCardColorIdentity } from './officialMtgRules';
 import { CARDS_BY_ID } from './catalog';
 import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, frontCardId, frontFaceId, grantId, isBackFace, isFaceDown, openDoors, printedCardId, roomId } from './cardFaces';
@@ -1297,7 +1298,11 @@ export function runOps(state: ArenaDuelState, first: ScriptRun, ops: RunOp[]): A
     if (next.winnerTeam) return next;
     const known = new Set(permIds(next));
     const asked = Boolean(next.pendingHandReveal || next.pendingScry);
-    const step = runOp(next, run, queue[0]);
+    let step = runOp(next, run, queue[0]);
+    if (queue[0].op === 'ADD_MANA' && queue[0].only && !step.ask) {
+      const { seatId } = run;
+      step = { ...step, state: editSeat(step.state, seatId, { manaPool: labelMana(next.seats[seatId].manaPool, step.state.seats[seatId].manaPool, { only: queue[0].only }) }) };
+    }
     if (step.ask) {
       return {
         ...step.state,
