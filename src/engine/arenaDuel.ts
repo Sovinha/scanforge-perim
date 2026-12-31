@@ -16299,7 +16299,12 @@ function payEquip(state: ArenaDuelState, seatId: SeatId, equip: ArenaPermanent, 
     if (offer.mana) {
       // Equip is an activated ability, not a spell: no spell tax counts.
       const stub: CardDef = { ...makeCostStub('equip_cost', offer.mana), type: 'CREATURE' };
-      for (const source of state.seats[seatId].battlefield) {
+      // Lands first; what only pays for some things, or is gone once used (Lotus Petal), comes last.
+      const late = (p: ArenaPermanent) => {
+        const def = getArenaPermanentCardDef(p);
+        return (p.isToken || (def && givesItself(def)) ? 4 : 0) + (def && /spend this mana only/i.test(getCardRulesText(def)) ? 2 : 0) + (isPermanentCurrentlyCreature(state, p) ? 1 : 0);
+      };
+      for (const source of [...state.seats[seatId].battlefield].sort((a, b) => late(a) - late(b))) {
         if (arenaCanPayMana(next.seats[seatId].manaPool, stub, next) !== null) break;
         if (source.instanceId !== equip.instanceId && source.instanceId !== target.instanceId && arenaCanTapMana(next, source)) next = arenaTapMana(next, seatId, source.instanceId);
       }

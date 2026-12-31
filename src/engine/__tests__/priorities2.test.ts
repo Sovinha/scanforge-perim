@@ -252,6 +252,9 @@ const tests: Array<[string, () => void]> = [
     const [blade] = tokens(mabel);
     const armed = refreshStatics(resolve(duel.arenaEquipArtifact(mabel, 'PLAYER', blade.instanceId, named(mabel, 'Mabel, Heir to Cragflame')[0].instanceId)));
     assert.equal(duel.arenaGetEffectiveStats(armed, named(armed, 'Mabel, Heir to Cragflame')[0]).power, card('Mabel, Heir to Cragflame').power! + 1);
+    // O preço sai dos terrenos: a Lotus Petal, que só dá mana uma vez, só entra quando falta.
+    const petal = (n: number) => { const t = resolve(duel.arenaEquipArtifact(table([on('o', 'Lotus Petal'), on('g', "Dragoon's Lance"), on('l', LION), ...lands('plains', n, 'PLAYER')], [], { ...DECK, manaPool: NO_MANA }), 'PLAYER', 'g', 'l')); return [worn(t), Boolean(get(t, 'o'))]; };
+    assert.deepEqual([petal(4), petal(3)], [['l', true], ['l', false]]);
     // O rival equipa quem tem o preço que ele pode pagar.
     const foe = rival(table([], [on('g', 'Robe of the Archmagi', 'AI_1'), on('x', 'serra-angel', 'AI_1'), on('z', 'Prodigal Pyromancer', 'AI_1'), ...lands('mountain', 1, 'AI_1')], { ...DECK, life: 20 }, DECK));
     assert.equal(worn(foe), 'z', foe.log.slice(-6).join(' | '));
@@ -332,6 +335,8 @@ const tests: Array<[string, () => void]> = [
     assert.deepEqual([bridge.hidden, bridge.tapped, s.seats.PLAYER.deck.length, s.seats.PLAYER.exile, [...s.seats.PLAYER.deck.slice(-3)].sort()], [[{ cardId: 'serra-angel', owner: 'PLAYER' }], true, 43, [], ['forest', 'plains', 'shock']]);
     assert.ok(!s.log.some((l) => /Serra/.test(l)));
     assert.equal(JSON.stringify(hideFaceDown(s, 'AI_1')).includes('serra-angel'), false, 'o outro jogador só vê o verso');
+    const out = { ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: [], phasedOut: s.seats.PLAYER.battlefield } } };
+    assert.deepEqual([JSON.stringify(hideFaceDown(out, 'AI_1')).includes('serra-angel'), JSON.stringify(hideFaceDown(out, 'PLAYER')).includes('serra-angel')], [false, true], 'nem fora de fase');
     // {G}, {T}: só com 10 de força somada.
     const keeps = (name: string, hidden: string, others: ArenaPermanent[], me = {}, foe = {}) =>
       table([on('b', name, 'PLAYER', { hidden: [{ cardId: hidden, owner: 'PLAYER' }] }), ...others], [], { ...DECK, manaPool: LOTS, ...me }, { ...DECK, ...foe });
