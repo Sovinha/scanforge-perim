@@ -2,15 +2,19 @@
  * Why the lines listed by rules-coverage.ts aren't read: the sentences, trigger events and conditions
  * the reader refuses, the most common first.
  *   npx tsx scripts/rules-gaps.ts <out1.json> [out2.json ...]
+ * With CARDS=<cards.json> OUT=PRIORIDADES.md it writes instead the order of work, by how much each card is played.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { parseAbilityCost, parseAbilityScript, readCondition } from '../src/engine/abilityScript';
 import { parseEvent } from '../src/engine/cardScripts';
+import { classifyMissing, MISSING_KINDS } from '../src/engine/pendingCards';
+import { priorities } from './priorities';
 
-const KINDS = ['evento', 'condição', 'custo', 'frase'] as const;
+const KINDS = ['mecânica', 'evento', 'condição', 'custo', 'frase'] as const;
 /** What each piece holds back: cards where it is the only thing missing, and all of them. */
 const found = new Map<string, { alone: number; all: number; card: string }>();
 let ofCard = new Set<string>();
+const pieces = new Map<string, { keys: string[]; lines: string[] }>();
 const note = (kind: (typeof KINDS)[number], text: string, _card: string) => {
   ofCard.add(`${kind}\t${text.replace(/\{\d+\}/g, '{#}').replace(/\b\d+\b/g, '#').replace(/\b(?:white|blue|black|red|green)\b/g, 'COR').replace(/\{[WUBRG]\}/g, '{M}').trim()}`);
 };
@@ -44,6 +48,12 @@ for (const file of process.argv.slice(2)) {
         else effect(line.slice(cut.index + 2), name);
         continue;
       }
+      // A mechanic with a name is one job, whatever its cost on each card.
+      const mechanic = /^enchant player$/i.test(line) ? 'Enchant player' : classifyMissing(line, '');
+      if (!(mechanic in MISSING_KINDS)) {
+        note('mecânica', mechanic, name);
+        continue;
+      }
       const paid = line.match(/^([^."]+): (.+)$/s);
       if (paid && !/^[+−–-]?(?:\d+|X)$/.test(paid[1])) {
         if (!parseAbilityCost(paid[1])) note('custo', paid[1], name);
@@ -56,11 +66,13 @@ for (const file of process.argv.slice(2)) {
       const was = found.get(key) ?? { alone: 0, all: 0, card: name };
       found.set(key, { alone: was.alone + (ofCard.size === 1 ? 1 : 0), all: was.all + 1, card: ofCard.size === 1 && was.alone === 0 ? name : was.card });
     }
+    pieces.set(name, { keys: [...ofCard], lines });
     ofCard = new Set();
   }
 }
+if (process.env.CARDS) writeFileSync(process.env.OUT ?? 'PRIORIDADES.md', priorities(pieces, process.env.CARDS));
 const top = Number(process.env.TOP ?? 120);
-for (const kind of KINDS) {
+for (const kind of process.env.CARDS ? [] : KINDS) {
   const list = [...found].filter(([key]) => key.startsWith(`${kind}\t`)).sort((a, b) => b[1].alone - a[1].alone || b[1].all - a[1].all);
   console.log(`\n== ${kind}: ${list.length} diferentes (cartas que só esperam por ela / todas)`);
   for (const [key, { alone, all, card }] of list.slice(0, top)) console.log(`${alone}/${all}`, key.slice(kind.length + 1, 200), '|', card);

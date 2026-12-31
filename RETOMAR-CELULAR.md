@@ -61,6 +61,8 @@ Teste: `duelReports.test.ts`.
 Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `comboWatch.ts`, `ComboAlert.tsx` e o teste `creatureWalkers.test.ts`. Juntar dá conflito em 6 arquivos: `scripts/fuzz-duels.ts` e, em `src/engine`, `abilityScript.ts`, `arenaDuel.ts`, `cardScripts.ts`, `scriptRunner.ts` e `staticText.ts`. A correção do ataque de planeswalkers já existe aqui por outro caminho: manter a daqui e trazer o combo. Usar os testes de lá para ver se falta mais alguma coisa.
 
 ## Tarefa 4: ensinar os efeitos que faltam
+**Seguir `PRIORIDADES.md`**, que ordena os efeitos pelo uso das cartas: primeiro a parte 1 (efeitos que servem a várias cartas), de cima para baixo, e depois a parte 2 (cartas muito usadas com texto próprio). Ao fim de cada leva, refazer a lista com os comandos que estão no fim dela. Os números abaixo são de antes e servem só de consulta.
+
 `CARTAS-FALTANDO.md` só cobre decks de torneio e Commander. Os boosters trazem qualquer carta, então escolher pela regra que conserta mais cartas de uma vez. Contagem de 30/12 (cartas com a regra faltando / cartas em que só falta isso), aproximada:
 - Backup 25/20, Myriad 19/16, Prototype 21/15, Assist 15/14, Reconfigure 21/12, Cumulative upkeep 17/12, Umbra armor 15/12, Cipher 12/12, Specialize 17/11, Sneak 27/10, Emerge 14/10, Banding 13/10.
 - Várias cartas, mas com mais de uma coisa faltando: Kicker 43, Mutate 34, Saddle 32, Level up 25, Soulbond 24, Spree 21.
