@@ -1,18 +1,18 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Layers, Lock, Swords, Trophy } from 'lucide-react';
+import { Check, Heart, Layers, Lock, Swords, Trophy } from 'lucide-react';
 import {
   CAREER_TOUR_CUT,
   CAREER_TOUR_STAGES,
-  describeCareerBoon,
+  describeCareerTourMythics,
   describeCareerTourPlace,
   getCareerDeckPower,
   getCareerEventOpponent,
   getCareerEventTerms,
   getCareerTour,
-  getCareerTourBoons,
   getCareerTourEvent,
+  getCareerTourExtraLife,
   getCareerTourPrize,
   getCareerTourView,
   isCareerTourStarted,
@@ -129,6 +129,7 @@ function NextDuel({ save, view, onStart, onResumeMatch, onOpenDeck }: Omit<Caree
   const rival = getCareerEventOpponent(save, event);
   const rating = rateCareerOpponent(rival, save.formatId);
   const poor = save.gold < terms.entryCost;
+  const extraLife = getCareerTourExtraLife(save, event) ?? 0;
   const { phase, games, me, stage, alive } = view;
   const wins = games.filter(Boolean).length;
   return (
@@ -146,6 +147,11 @@ function NextDuel({ save, view, onStart, onResumeMatch, onOpenDeck }: Omit<Caree
           {rating.shape.colors.map((c) => <MtgManaIcon key={c} color={c} size="md" />)}
         </span>
         <FightBadge level={terms.difficulty} formatId={save.formatId} />
+        {extraLife > 0 && (
+          <span className="inline-flex items-center gap-1.5">
+            <Heart className="h-4 w-4 text-rose-400" aria-hidden="true" /> {(save.formatId === 'COMMANDER' ? 40 : 20) + extraLife} de vida, {extraLife} a mais que você
+          </span>
+        )}
         <span>Vencer paga <Gold value={terms.rewardGold} /></span>
       </div>
       <p className="mt-3 max-w-[62ch] text-[15px] leading-relaxed text-slate-100">
@@ -241,7 +247,7 @@ function Table({ view, busy, onQuit }: { view: CareerTourView; busy: boolean; on
 }
 
 function Prizes({ save, stage }: { save: CareerSave; stage: number }) {
-  const { name, fee, win, bonus } = CAREER_TOUR_STAGES[stage];
+  const { name, fee, win, bonus, mythics } = CAREER_TOUR_STAGES[stage];
   return (
     <section className={PANEL}>
       <SectionTitle aside={`Inscrição ${getCareerEventTerms(save, { ...getCareerTourEvent(save), entryCost: fee }).entryCost}`}>Prêmios: {name}</SectionTitle>
@@ -254,7 +260,7 @@ function Prizes({ save, stage }: { save: CareerSave; stage: number }) {
               <span className="flex flex-wrap items-center gap-x-4 text-slate-100">
                 <Gold value={prize.gold} />
                 <span>{boostersText(prize.boosters)}</span>
-                {place === 1 && <span className="inline-flex items-center gap-1.5 text-[#f2cf84]"><Trophy className="h-4 w-4" aria-hidden="true" /> Troféu e {describeCareerBoon(getCareerTourBoons(stage, 1)[1])}</span>}
+                {place === 1 && <span className="inline-flex items-center gap-1.5 text-[#f2cf84]"><Trophy className="h-4 w-4" aria-hidden="true" /> Troféu e {describeCareerTourMythics(mythics)}</span>}
               </span>
             </li>
           );

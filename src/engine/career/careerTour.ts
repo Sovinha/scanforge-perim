@@ -39,10 +39,14 @@ export interface CareerTourStage {
   prizes: readonly [CareerTourPrize, CareerTourPrize, CareerTourPrize];
   /** Percentage of extra Gold on a later win for whoever goes on. */
   bonus: number;
+  /** Mythics the champion takes, one on each later win. */
+  mythics: number;
   /** Level of the first and of the last round. */
   levels: readonly [DuelDifficulty, DuelDifficulty];
   /** Deck strength of the first and of the last round, as floors of the tower. Above 50 is the best the format allows. */
   floors: readonly [number, number];
+  /** Life the rivals have over the player: decks and play have a ceiling, and the ladder goes past it. */
+  life: number;
   field: ReadonlyArray<Rival>;
 }
 
@@ -53,12 +57,14 @@ export const CAREER_TOUR_STAGES: ReadonlyArray<CareerTourStage> = [
     name: 'Torneio do Bairro',
     short: 'Bairro',
     art: 'Gavony Township',
-    fee: 30,
-    win: 40,
-    prizes: [prize(300, 5), prize(180, 3), prize(120, 2)],
-    bonus: 25,
-    levels: [2, 3],
-    floors: [8, 17],
+    fee: 50,
+    win: 70,
+    prizes: [prize(600, 10), prize(350, 6), prize(220, 4)],
+    bonus: 50,
+    mythics: 1,
+    levels: [3, 4],
+    floors: [18, 32],
+    life: 0,
     field: [
       ['career-cast-vesper', ['mill-br', 'rean-b']],
       ['career-cast-quill', ['fly-wu', 'tokens-w']],
@@ -71,12 +77,14 @@ export const CAREER_TOUR_STAGES: ReadonlyArray<CareerTourStage> = [
     name: 'Campeonato da Cidade',
     short: 'Cidade',
     art: 'Mercadian Bazaar',
-    fee: 60,
-    win: 55,
-    prizes: [prize(600, 10), prize(350, 6), prize(220, 4)],
-    bonus: 40,
-    levels: [3, 4],
-    floors: [20, 32],
+    fee: 100,
+    win: 100,
+    prizes: [prize(1200, 20), prize(700, 12), prize(450, 8)],
+    bonus: 80,
+    mythics: 1,
+    levels: [4, 5],
+    floors: [34, 46],
+    life: 3,
     field: [
       ['career-cast-zelia', ['ramp-g', 'tokens-gw']],
       ['career-cast-teodoro', ['ctrl-wu', 'mid-wb']],
@@ -91,32 +99,36 @@ export const CAREER_TOUR_STAGES: ReadonlyArray<CareerTourStage> = [
     name: 'Campeonato Regional',
     short: 'Regional',
     art: 'Grand Coliseum',
-    fee: 100,
-    win: 75,
-    prizes: [prize(1200, 18), prize(700, 10), prize(450, 7)],
-    bonus: 60,
-    levels: [5, 5],
-    floors: [32, 44],
+    fee: 180,
+    win: 140,
+    prizes: [prize(2500, 35), prize(1500, 20), prize(900, 14)],
+    bonus: 120,
+    mythics: 2,
+    levels: [5, 6],
+    floors: [48, 60],
+    life: 7,
     field: [
       ['career-tour-tibalt', ['mill-br', 'aggro-rw'], 'Tibalt', 'Tibalt, Rakish Instigator'],
-      ['career-tour-rowan', ['burn-ur', 'combo-ur'], 'Rowan Kenrith', 'Rowan Kenrith'],
-      ['career-tour-samut', ['aggro-rg', 'mid-rg'], 'Samut', 'Samut, Tyrant Smasher'],
+      ['career-tour-rowan', ['aggro-rw', 'burn-ur'], 'Rowan Kenrith', 'Rowan Kenrith'],
+      ['career-tour-samut', ['mid-rg', 'tokens-gw'], 'Samut', 'Samut, Tyrant Smasher'],
       ['career-tour-angrath', ['rean-b', 'mill-br'], 'Angrath', 'Angrath, Captain of Chaos'],
-      ['career-tour-kiora', ['ramp-ug', 'ramp-g'], 'Kiora', 'Kiora, Behemoth Beckoner'],
+      ['career-tour-izoni', ['mid-bg', 'rean-bg'], 'Izoni', 'Izoni, Thousand-Eyed'],
       ['career-tour-dovin', ['fly-wu', 'ctrl-wu'], 'Dovin Baan', 'Dovin, Hand of Control'],
-      ['career-tour-saheeli', ['combo-ur', 'burn-ur'], 'Saheeli Rai', 'Saheeli, Sublime Artificer'],
+      ['career-tour-saheeli', ['combo-ur', 'ctrl-ub'], 'Saheeli Rai', 'Saheeli, Sublime Artificer'],
     ],
   },
   {
     name: 'Campeonato Nacional',
     short: 'Nacional',
     art: 'Sunhome, Fortress of the Legion',
-    fee: 160,
-    win: 100,
-    prizes: [prize(2200, 30), prize(1300, 18), prize(800, 12)],
-    bonus: 80,
+    fee: 300,
+    win: 200,
+    prizes: [prize(5000, 60), prize(3000, 36), prize(1800, 24)],
+    bonus: 160,
+    mythics: 3,
     levels: [6, 6],
-    floors: [44, 56],
+    floors: [62, 74],
+    life: 10,
     field: [
       ['career-tour-domri', ['mid-rg', 'aggro-rg'], 'Domri Rade', 'Domri, Anarch of Bolas'],
       ['career-tour-daretti', ['mill-br', 'combo-ur'], 'Daretti', 'Daretti, Ingenious Iconoclast'],
@@ -133,12 +145,14 @@ export const CAREER_TOUR_STAGES: ReadonlyArray<CareerTourStage> = [
     name: 'Campeonato Mundial',
     short: 'Mundial',
     art: 'Karakas',
-    fee: 250,
-    win: 140,
-    prizes: [prize(5000, 60), prize(2800, 35), prize(1800, 24)],
-    bonus: 100,
+    fee: 500,
+    win: 300,
+    prizes: [prize(12000, 120), prize(7000, 70), prize(4500, 48)],
+    bonus: 200,
+    mythics: 5,
     levels: [6, 6],
-    floors: [58, 75],
+    floors: [76, 90],
+    life: 14,
     field: [
       ['career-pw-garruk', ['mid-rg', 'ramp-g']],
       ['career-pw-nissa', ['ramp-ug', 'tokens-gw']],
@@ -398,11 +412,28 @@ export function getCareerTourPrize(save: Pick<CareerSave, 'hardness'>, stage: nu
   return { gold: Math.round(gold * getCareerHardness(save).prize), boosters };
 }
 
-/** Bonuses for a later win: everyone who goes on gets the Gold, the champion also a mythic. */
+/** Bonuses for later wins: everyone who goes on gets the Gold, the champion also the mythics. */
 export function getCareerTourBoons(stage: number, place: number): CareerBoon[] {
   if (place > CAREER_TOUR_CUT) return [];
   const gold: CareerBoon = { floor: 0, kind: 'GOLD', amount: CAREER_TOUR_STAGES[stage].bonus };
-  return place === 1 ? [gold, { floor: 0, kind: 'MYTHIC', amount: 1 }] : [gold];
+  const mythics = place === 1 ? CAREER_TOUR_STAGES[stage].mythics : 0;
+  return [gold, ...Array.from({ length: mythics }, (): CareerBoon => ({ floor: 0, kind: 'MYTHIC', amount: 1 }))];
+}
+
+export const describeCareerTourMythics = (n: number): string => (n === 1 ? '1 mítica garantida' : `${n} míticas garantidas, uma por vitória`);
+
+/** "+120% de Gold e 2 míticas garantidas, uma por vitória" */
+export function describeCareerTourBoons(boons: ReadonlyArray<CareerBoon>): string {
+  const mythics = boons.filter((b) => b.kind === 'MYTHIC').length;
+  return [...boons.filter((b) => b.kind !== 'MYTHIC').map(describeCareerBoon), ...(mythics > 0 ? [describeCareerTourMythics(mythics)] : [])].join(' e ');
+}
+
+/** Extra life of the next rival: more in the semifinal, and more again in the final. */
+export function getCareerTourExtraLife(save: CareerSave, event: CareerEventDef): number | undefined {
+  if (event.type !== 'TOUR') return undefined;
+  const { stage, phase } = getCareerTourView(save);
+  const life = stage.life + (stage.life === 0 || phase === 'ROUND' ? 0 : phase === 'SEMI' ? 2 : 4);
+  return life * (save.formatId === 'COMMANDER' ? 2 : 1) || undefined;
 }
 
 export interface CareerTourOutcome {
@@ -484,7 +515,7 @@ function closeCareerTour(save: CareerSave, { place, champion, prize: won, boons 
     : world
       ? 'Você é campeão mundial. O circuito recomeça no Bairro, com rivais mais fortes.'
       : `Você está classificado para o ${CAREER_TOUR_STAGES[nextStage].name}.`;
-  const extra = boons.length > 0 ? ` Guardado para a sua próxima vitória: ${boons.map(describeCareerBoon).join(' e ')}.` : '';
+  const extra = boons.length > 0 ? ` Guardado para as suas próximas vitórias: ${describeCareerTourBoons(boons)}.` : '';
   return pushCareerEmail(
     next,
     {

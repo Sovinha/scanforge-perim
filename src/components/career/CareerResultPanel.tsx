@@ -5,7 +5,7 @@ import { describeCareerEditionPrize } from '@/engine/career/careerEditions';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { describeCareerBoon } from '@/engine/career/careerTower';
-import { CAREER_TOUR_CUT, CAREER_TOUR_STAGES, describeCareerTourPlace } from '@/engine/career/careerTour';
+import { CAREER_TOUR_CUT, CAREER_TOUR_STAGES, describeCareerTourBoons, describeCareerTourPlace } from '@/engine/career/careerTour';
 import { listBoons } from './TowerPoster';
 import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
 
@@ -22,7 +22,7 @@ function TourResult({ won, tour }: { won: boolean; tour: NonNullable<CareerMatch
         <p>
           {finished.place > 1 && `O título foi de ${finished.champion}. `}
           {passed ? `Prêmio nas mensagens: ${finished.prize!.gold} Gold e ${finished.prize!.boosters} boosters.` : `Só os ${CAREER_TOUR_CUT} primeiros passam. Dá para tentar de novo.`}
-          {finished.boons.length > 0 && ` Guardado para a próxima vitória: ${listBoons(finished.boons)}.`}
+          {finished.boons.length > 0 && ` Guardado para as próximas vitórias: ${describeCareerTourBoons(finished.boons)}.`}
         </p>
       ) : phase === 'ROUND' ? (
         <p>

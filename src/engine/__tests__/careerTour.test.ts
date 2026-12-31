@@ -41,7 +41,7 @@ const ok = (name: string) => console.log(`  ✔ ${name}`);
     for (const turn of [0, 1]) assert.equal(new Set(s.field.map((r) => r[1][turn])).size, s.field.length, `${s.short}: deck repetido`);
     const before = CAREER_TOUR_STAGES[i - 1];
     if (!before) continue;
-    assert.ok(s.fee > before.fee && s.win > before.win && s.levels[0] >= before.levels[1] && s.floors[0] >= before.floors[0] && s.bonus > before.bonus);
+    assert.ok(s.fee > before.fee && s.win > before.win && s.levels[0] >= before.levels[1] && s.floors[0] >= before.floors[0] && s.bonus > before.bonus && s.life > before.life && s.mythics >= before.mythics);
     s.prizes.forEach((p, k) => assert.ok(p.gold > before.prizes[k].gold && p.boosters > before.prizes[k].boosters));
     assert.ok(s.prizes[0].gold > s.prizes[1].gold && s.prizes[1].gold > s.prizes[2].gold);
   }
@@ -65,7 +65,12 @@ const ok = (name: string) => console.log(`  ✔ ${name}`);
 
 {
   const first = play(base, true);
-  assert.equal(first.pending.entryCost, 30);
+  assert.equal(first.pending.entryCost, CAREER_TOUR_STAGES[0].fee);
+  assert.equal(first.pending.rivalLife, undefined);
+  const life = (tour: Partial<CareerTour>, save = base) => startCareerEvent(at(tour, save), getCareerTourEvent(at(tour, save)).id, now).save!.pendingMatch!.rivalLife;
+  const nine = Array(9).fill(true);
+  assert.deepEqual([life({ stage: 4 }), life({ stage: 4, results: nine }), life({ stage: 4, results: nine, semi: [true, true] })], [14, 16, 18], 'a vida extra sobe na semifinal e na final');
+  assert.equal(life({ stage: 4 }, { ...createCareerSave({ formatId: 'COMMANDER', basicDeckId: 'AGGRO', seed: 77, now }), gold: 9000 }), 28);
   assert.equal(first.pending.type, 'TOUR');
   assert.equal(first.trophy, undefined, 'vencer uma rodada não é título');
   assert.deepEqual(getCareerTour(first.save).results, [true]);
@@ -103,6 +108,7 @@ const champions: number[] = [];
   const tour = getCareerTour(save);
   assert.deepEqual([tour.cycle, tour.stage, tour.attempt, tour.best], [1, 0, 0, 4]);
   assert.deepEqual(tour.titles, [1, 1, 1, 1, 1]);
+  assert.ok(save.boons!.filter((b) => b.kind === 'MYTHIC').length >= CAREER_TOUR_STAGES[4].mythics, 'as míticas do Mundial ficam guardadas');
   const power = (s: CareerSave) => rateCareerOpponent(getCareerEventOpponent(s, getCareerTourEvent(s)), 'STANDARD').overall;
   assert.ok(power(at({ cycle: 5 })) > power(base), 'o circuito novo tem rivais mais fortes');
   ok(`campeão de tudo em ${duels} duelos: prêmio, troféu e circuito novo mais forte`);
@@ -116,7 +122,7 @@ const champions: number[] = [];
   assert.ok(tour.last!.place > CAREER_TOUR_CUT && tour.last!.champion !== 'Você');
   assert.equal(save.inbox!.find((m) => m.subject.startsWith('Torneio do Bairro'))!.rewardGold, undefined);
   assert.equal(save.boons?.length ?? 0, 0);
-  assert.equal(getCareerTourEvent(save).entryCost, 30);
+  assert.equal(getCareerTourEvent(save).entryCost, CAREER_TOUR_STAGES[0].fee);
   assert.notEqual(getCareerTourView(save).rival.deck!.id, getCareerTourView(base).rival.deck!.id, 'na nova tentativa os rivais trocam de deck');
   ok('fora dos quatro primeiros: sem prêmio, mesmo degrau e nova inscrição');
 }
@@ -137,7 +143,7 @@ const champions: number[] = [];
   assert.equal(final.tour!.finished!.place, 2);
   assert.equal(final.trophy, undefined);
   assert.equal(getCareerTour(final.save).stage, 2);
-  assert.deepEqual(final.save.boons, [{ floor: 0, kind: 'GOLD', amount: 40 }]);
+  assert.deepEqual(final.save.boons, [{ floor: 0, kind: 'GOLD', amount: CAREER_TOUR_STAGES[1].bonus }]);
   const world = at({ stage: 4, results: Array(9).fill(true) });
   const lost = play(play(world, false).save, false).save;
   assert.deepEqual([getCareerTour(lost).stage, getCareerTour(lost).attempt, getCareerTour(lost).cycle], [4, 1, 0], 'só o título fecha o Mundial');
@@ -215,11 +221,12 @@ for (const formatId of ['STANDARD', 'PAUPER', 'MODERN', 'COMMANDER'] as MtgForma
     lines.push(`${Math.min(...all)}-${Math.max(...all)}`);
   }
   console.log(`    ${formatId.padEnd(9)} força dos rivais por campeonato: ${lines.join(' | ')}`);
-  assert.ok(averages.every((a, i) => i === 0 || a > averages[i - 1]), averages.join(' '));
+  // Near the ceiling of a format (Pauper) two fields may tie: there the extra life makes the difference.
+  assert.ok(averages.every((a, i) => i === 0 || a > averages[i - 1] - 0.5) && averages[4] > averages[0] + 1, averages.join(' '));
   assert.ok(levels.every((l, i) => i === 0 || l >= levels[i - 1]), levels.join(' '));
   ok(`${formatId}: decks legais, diferentes e cada vez mais fortes`);
 }
 
-assert.deepEqual(getCareerTourPrize({ hardness: 'LEGEND' }, 4, 1), { gold: 7000, boosters: 60 });
+assert.deepEqual(getCareerTourPrize({ hardness: 'LEGEND' }, 4, 1), { gold: 16_800, boosters: 120 });
 assert.equal(getCareerTourPrize({}, 4, 5), null);
 console.log('\n=== TODOS OS TESTES DOS TORNEIOS PASSARAM ===');

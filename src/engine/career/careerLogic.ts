@@ -63,7 +63,7 @@ import {
   getCareerTowerOpponent,
   getNextCareerBoons,
 } from './careerTower';
-import { getCareerTourEvent, getCareerTourOpponent, recordCareerTour } from './careerTour';
+import { getCareerTourEvent, getCareerTourExtraLife, getCareerTourOpponent, recordCareerTour } from './careerTour';
 import {
   advanceCareerCup,
   bookCareerGold,
@@ -553,7 +553,7 @@ export function startCareerEvent(
   const pendingMatch: NonNullable<CareerSave['pendingMatch']> = {
     eventId: event.id,
     type: event.type,
-    rivalLife: getCareerStoryBoss(refreshed, event.id)?.extraLife ?? getCareerTowerExtraLife(refreshed, event),
+    rivalLife: getCareerStoryBoss(refreshed, event.id)?.extraLife ?? getCareerTowerExtraLife(refreshed, event) ?? getCareerTourExtraLife(refreshed, event),
     tableEffects: getCareerTowerEffects(refreshed, event),
     label: event.label,
     arenaFormat: event.arenaFormat,

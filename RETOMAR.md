@@ -125,4 +125,5 @@ Teste `priorities.test.ts`. Peças novas:
 - O save guarda só os resultados do jogador (`save.tour`); os dos outros saem da semente. Mudar a ordem dos rivais ou os decks muda a tabela de campeonatos em andamento.
 - Os prêmios de colocação chegam por mensagem. O bônus de Gold e a mítica garantida usam os mesmos bônus guardados da Torre.
 - Sem ser campeão, o Mundial se repete. Com o título, o circuito recomeça no Bairro com rivais mais fortes.
-- Medido com o deck inicial jogado pelo computador no nível 5 (cerca de 190 jogos por campeonato, Standard e Modern): vence 67%, 69%, 62%, 53% e 42%.
+- A partir da Cidade os rivais têm vida extra (3, 7, 10 e 14; mais 2 na semifinal e 4 na final; o dobro no Commander), porque deck e nível já batem no teto do formato.
+- Medido com o deck inicial jogado pelo computador no nível 5 (150 a 300 jogos por campeonato, Standard e Modern): vence 64%, 55%, 43%, 46% e 36%.
