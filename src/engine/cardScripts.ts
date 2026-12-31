@@ -56,7 +56,7 @@ type Watch = { self: true; or?: PermFilter } | { attached: true; orSelf?: boolea
 /** `cursed`: only when it is about the player this Aura is attached to. */
 export type TriggerEvent = { cursed?: boolean } & (
   | {
-      on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE' | 'MONSTROUS' | 'FACE_UP';
+      on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE' | 'MONSTROUS' | 'FACE_UP' | 'TAPPED_FOR_MANA';
       what: Watch;
       batch?: boolean;
       alone?: boolean;
@@ -508,6 +508,9 @@ function readEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^(.+?) (?:enters? or )?(?:is|are) turned face up$/i))) {
     return read(m[1], (what) => [...(/ or is /i.test(text) ? [{ on: 'ENTERS' as const, what }] : []), { on: 'FACE_UP', what, batch }]);
   }
+  if ((m = text.match(/^(?:(you|an opponent|a player) taps? (an? .+?)|(an? .+?) is tapped) for mana$/i))) {
+    return read(m[3] ?? `${m[2]}${/^you$/i.test(m[1]) ? ' you control' : /^an/i.test(m[1]) ? ' an opponent controls' : ''}`, (what) => [{ on: 'TAPPED_FOR_MANA', what }], 'EVENT');
+  }
   if ((m = text.match(/^(.+?) becomes? (tapped|untapped)$/i))) return read(m[1], (what) => [{ on: m![2].toUpperCase() as 'TAPPED' | 'UNTAPPED', what, batch }]);
   if ((m = text.match(/^one or more \+1\/\+1 counters are put on (.+)$/i))) {
     const what = watch(m[1]);
@@ -861,16 +864,17 @@ function linkExploit(lines: string[]): void {
 
 /** "You get an emblem with "Creatures you control get +2/+2."" */
 function readEmblem(out: CardScripts, text: string, id: string): AbilityScript | null {
-  const m = text.match(/^([^"“]+\. )?you get an emblem with ["“]([^"“”]+)["”]\.?$/i);
+  const m = text.match(/^([^"“]+\. )?you get an emblem with ["“]([^"“”]+)["”]\.?( [^"“”]+\.)?$/i);
   const first = m?.[1] ? parseAbilityScript(m[1]) : null;
-  if (!m || (m[1] && !first)) return null;
+  const last = m?.[3] ? parseAbilityScript(m[3].trim()) : null;
+  if (!m || (m[1] && !first) || (m[3] && (!last || last.targets.length > 0))) return null;
   const body = m[2].replace(/\bthis emblem\b/gi, '~');
   const trigger = parseTriggerLine(body, id);
   const statics = trigger ? null : readStaticLine(body);
   const rule = /^you have no maximum hand size\.?$/i.test(body);
   if (!trigger && !rule && !readPrintedShields(body) && !statics?.every((s) => s.filter)) return null;
   out.emblems.push({ text: body, ...(trigger ? { trigger } : {}), ...(statics ? { statics } : {}) });
-  return makeScript([...(first?.ops ?? []), { op: 'EMBLEM', text: body }], first?.targets ?? []);
+  return makeScript([...(first?.ops ?? []), { op: 'EMBLEM', text: body }, ...(last?.ops ?? [])], first?.targets ?? []);
 }
 
 /** The trigger behind an id, on the card or on an emblem it gave. */

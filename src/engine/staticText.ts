@@ -12,6 +12,7 @@ import {
   parsePermFilter,
   readAmount,
   readCondition,
+  setManaBonusReader,
   singular,
   titleCase,
   withQuotes,
@@ -264,10 +265,43 @@ export interface ManaBonus {
   made?: ManaColor | 'CHOSEN';
   /** Whoever taps it, not only the controller of the bonus. */
   anyone?: boolean;
+  /** That much of it. */
+  times?: ScriptAmount;
+  /** Damage it deals to whoever tapped it. */
+  hurts?: number;
+  /** Only a permanent with the name of the exiled card. */
+  sameName?: boolean;
   condition?: ScriptCondition;
 }
 
+/** "Whenever a player taps a land for mana, that player adds one mana of any type that land produced." */
+function readTableBonus(raw: string): ManaBonus | null {
+  let text = raw.trim().replace(/\.$/, '');
+  const hurts = text.match(/(?:, and ~|\. then that land) deals (\d+) damage to (?:the|that) player$/i);
+  if (hurts) text = text.slice(0, hurts.index);
+  const m = text.match(/^whenever (?:(a player taps|you tap) an? (.+?) for mana|an? (.+?) is tapped for mana), (if .+?, )?(?:that player adds|its controller adds|add) (.+)$/i);
+  if (!m) return null;
+  const lens = /^land with the same name as the exiled card$/i.test(m[3] ?? '');
+  const source = lens ? { types: ['land' as const], subtypes: [] } : parsePermFilter(m[2] ?? m[3]);
+  const condition = m[4] ? readCondition(m[4].replace(/^if /i, '').replace(/, $/, '')) : undefined;
+  if (!source || condition === null) return null;
+  const symbols = [...(m[5].match(/^(?:an additional )?((?:\{[WUBRGC]\})+)$/i)?.[1] ?? '').matchAll(/\{(.)\}/g)].map((s) => s[1].toUpperCase() as ManaColor);
+  const adds = symbols.length > 0 ? symbols : /^(?:an additional )?one mana of any type that (?:land|permanent|artifact token) produced$/i.test(m[5]) ? ('SAME' as const) : null;
+  if (!adds) return null;
+  return { source, adds, ...(/^you tap$/i.test(m[1] ?? '') ? {} : { anyone: true }), ...(hurts ? { hurts: Number(hurts[1]) } : {}), ...(lens ? { sameName: true } : {}), ...(condition ? { condition } : {}) };
+}
+
 export function readManaBonus(raw: string): ManaBonus | null {
+  return readOwnBonus(raw) ?? readTableBonus(raw);
+}
+
+function readOwnBonus(raw: string): ManaBonus | null {
+  const many = raw.match(/^(whenever enchanted (?:land|forest) is tapped for mana, its controller adds an additional )(?:(two) mana in any combination of colors|((?:\{[WUBRGC]\})+) for each (.+?))\.?$/i);
+  if (many) {
+    const each = many[4] ? readAmount(`the number of ${many[4]}`) : 2;
+    const base = readOwnBonus(`${many[1].replace(/an additional $/i, '')}${many[3] ? `an additional ${many[3]}` : 'one mana of any color'}.`);
+    return base && each !== null ? { ...base, times: each } : null;
+  }
   const monarch = / while you're the monarch,/i.test(raw);
   const text = raw.trim().replace(/\.$/, '').replace(/ while you're the monarch,/i, ',');
   const m = text.match(/^whenever (enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana|you tap an? (.+?) for (mana|\{[WUBRGC]\})), (?:its controller adds|add) (?:an additional )?((?:\{[WUBRGC]\})+|one mana of any color|one mana of the chosen color|one mana of any type that (?:land|permanent) produced)$/i);
@@ -296,3 +330,5 @@ export function protectionOf(keywords: string[]): { colors: ManaColor[]; everyth
   }
   return out;
 }
+
+setManaBonusReader(readManaBonus);

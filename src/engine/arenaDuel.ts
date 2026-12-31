@@ -68,7 +68,8 @@ import {
 import { refreshStatics, STATIC_KEY } from './statics';
 import { combatIsSure, incoming, type LiveShield } from './prevention';
 import { readEquip, type EquipOffer } from './equip';
-import { asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { readManaBonus, type ManaBonus } from './staticText';
+import { manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -1440,6 +1441,8 @@ export interface ArenaDuelState {
     flashBySeat?: Partial<Record<SeatId, boolean>>;
     /** Equip abilities activated this turn. */
     equipsBySeat?: Partial<Record<SeatId, number>>;
+    /** High Tide: mana bonuses that last until end of turn. */
+    manaBonus?: Array<{ seatId: SeatId; line: string }>;
     noCombatDamage?: boolean;
     /** Players who can't gain life this turn. */
     noGain?: SeatId[];
@@ -7405,6 +7408,11 @@ export function getProducibleManaColors(
 
 /** Colors this permanent can make now: the printed ones and what the table adds to it. */
 export function manaColorsOf(state: ArenaDuelState, perm: ArenaPermanent): ManaColor[] {
+  const own = ownManaColors(state, perm);
+  return own.length > 0 ? manaInstead(state, perm)?.adds ?? own : own;
+}
+
+function ownManaColors(state: ArenaDuelState, perm: ArenaPermanent): ManaColor[] {
   const card = getArenaPermanentCardDef(perm);
   if (!card) return [];
   const oracle = getFullOracleText(card);
@@ -7523,31 +7531,101 @@ export function arenaTapMana(
   return next === state ? state : addManaBonus(state, next, seatId, permanentInstanceId);
 }
 
+/** What the table adds to mana that was just made, and the damage that comes with it. */
+function manaExtras(state: ArenaDuelState, seatId: SeatId, tapped: ArenaPermanent, made: ManaColor[]): { extra: ManaColor[]; hurts: Array<{ by: string; amount: number }> } {
+  const extra: ManaColor[] = [];
+  const hurts: Array<{ by: string; amount: number }> = [];
+  if (made.length === 0) return { extra, hurts };
+  // "Twice as much of that mana instead": the extra ones are added to it afterwards.
+  const times = manaTimes(state, tapped);
+  for (let i = 1; i < times; i += 1) extra.push(...made);
+  const add = (sid: SeatId, bonus: ManaBonus, holder?: ArenaPermanent) => {
+    const hit =
+      bonus.source === 'ENCHANTED'
+        ? holder?.attachedToPermId === tapped.instanceId
+        : (sid === seatId || bonus.anyone === true) && matchesPermFilter(state, sid, tapped, bonus.source, holder?.instanceId ?? '');
+    if (!hit) return;
+    const wanted = bonus.made === 'CHOSEN' ? holder?.chosenColor : bonus.made;
+    if (bonus.made && !(wanted && made.includes(wanted))) return;
+    if (bonus.adds === 'CHOSEN' && !holder?.chosenColor) return;
+    if (bonus.sameName && !(holder?.imprinted && getArenaPermanentCardDef(tapped)?.name === CARDS_BY_ID.get(extractCardId(holder.imprinted.cardId))?.name)) return;
+    const run = looseRun(sid, holder ? extractCardId(holder.cardId) : '', holder?.instanceId);
+    if (bonus.condition && !holds(state, run, bonus.condition)) return;
+    const one: ManaColor[] =
+      bonus.adds === 'CHOSEN' ? [holder!.chosenColor!]
+        : bonus.adds === 'SAME' ? [made[0]]
+          : bonus.adds === 'ANY' ? [made.find((c) => c !== 'C') ?? pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], state.seats[seatId])]
+            : bonus.adds;
+    const n = bonus.times === undefined ? 1 : amountOf(state, run, bonus.times);
+    for (let i = 0; i < n; i += 1) extra.push(...one);
+    if (bonus.hurts && holder) hurts.push({ by: getArenaPermanentCardDef(holder)?.name ?? '', amount: bonus.hurts });
+  };
+  for (const sid of state.seatOrder) {
+    for (const holder of state.seats[sid].battlefield) {
+      const card = getArenaPermanentCardDef(holder);
+      for (const bonus of card ? getCardScripts(card).manaBonus : []) add(sid, bonus, holder);
+    }
+  }
+  for (const { seatId: sid, line } of state.turnFlags.manaBonus ?? []) {
+    const bonus = readManaBonus(line);
+    if (bonus) add(sid, bonus);
+  }
+  return { extra, hurts };
+}
+
 function addManaBonus(before: ArenaDuelState, after: ArenaDuelState, seatId: SeatId, permId: string): ArenaDuelState {
   const tapped = before.seats[seatId].battlefield.find((p) => p.instanceId === permId);
   const [was, now] = [before.seats[seatId].manaPool, after.seats[seatId].manaPool];
-  const made = ALL_MANA.filter((c) => now[c] > was[c]);
+  const made = ALL_MANA.flatMap((c) => Array.from({ length: Math.max(0, now[c] - was[c]) }, () => c));
   if (!tapped || made.length === 0) return after;
-  const pool = { ...now };
-  const extra: ManaColor[] = [];
-  for (const sid of before.seatOrder) {
-    for (const holder of before.seats[sid].battlefield) {
-      const card = getArenaPermanentCardDef(holder);
-      for (const bonus of card ? getCardScripts(card).manaBonus : []) {
-        const hit = bonus.source === 'ENCHANTED' ? holder.attachedToPermId === permId : (sid === seatId || bonus.anyone === true) && matchesPermFilter(before, sid, tapped, bonus.source, holder.instanceId);
-        const wanted = bonus.made === 'CHOSEN' ? holder.chosenColor : bonus.made;
-        if (!hit || (bonus.made && !(wanted && made.includes(wanted))) || (bonus.adds === 'CHOSEN' && !holder.chosenColor) || (bonus.condition && !holds(before, looseRun(sid, card!.id, holder.instanceId), bonus.condition))) continue;
-        extra.push(...(bonus.adds === 'CHOSEN' ? [holder.chosenColor!] : bonus.adds === 'SAME' ? [made[0]] : bonus.adds === 'ANY' ? [made.find((c) => c !== 'C') ?? pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], before.seats[seatId])] : bonus.adds));
-      }
-    }
+  const { extra, hurts } = manaExtras(before, seatId, tapped, made);
+  let next = after;
+  if (extra.length > 0) {
+    const pool = { ...now };
+    for (const c of extra) pool[c] += 1;
+    next = {
+      ...next,
+      seats: { ...next.seats, [seatId]: { ...next.seats[seatId], manaPool: pool } },
+      log: [...next.log, `✨ Mana adicional: ${extra.map((c) => `{${c}}`).join('')}.`],
+    };
   }
-  if (extra.length === 0) return after;
-  for (const c of extra) pool[c] += 1;
-  return {
-    ...after,
-    seats: { ...after.seats, [seatId]: { ...after.seats[seatId], manaPool: pool } },
-    log: [...after.log, `✨ Mana adicional: ${extra.map((c) => `{${c}}`).join('')}.`],
-  };
+  for (const { by, amount } of hurts) next = checkArenaWinner(applyHpDelta(next, seatId, -amount, by));
+  // Manabarbs, Price of Glory: noted now, on the stack after what is being paid for.
+  return watchesManaTaps(before) ? noteEvent(next, { on: 'TAPPED_FOR_MANA', seatId, perm: lastKnown(next, seatId, next.seats[seatId].battlefield.find((p) => p.instanceId === permId) ?? tapped) }) : next;
+}
+
+const manaTapTriggers = (state: ArenaDuelState) =>
+  state.seatOrder.flatMap((sid) =>
+    state.seats[sid].battlefield.flatMap((holder) => {
+      const card = getArenaPermanentCardDef(holder);
+      return (card ? getCardScripts(card).triggers : []).flatMap((t) => t.events.flatMap((e) => (e.on === 'TAPPED_FOR_MANA' ? [{ sid, holder, trigger: t, event: e }] : [])));
+    })
+  );
+const watchesManaTaps = (state: ArenaDuelState): boolean => manaTapTriggers(state).length > 0;
+
+/** Mana this permanent really gives when tapped for one color, table included. */
+export const manaGiven = (state: ArenaDuelState, perm: ArenaPermanent, color: ManaColor): ManaColor[] => {
+  const made = manaMade(state, perm, color);
+  return [...made, ...manaExtras(state, perm.controller, perm, made).extra];
+};
+
+/** Life lost for tapping it for mana (Manabarbs, Overabundance). */
+export const manaPain = (state: ArenaDuelState, perm: ArenaPermanent): number => {
+  const seatId = perm.controller;
+  const now = manaExtras(state, seatId, perm, ['C']).hurts.reduce((n, h) => n + h.amount, 0);
+  return manaTapTriggers(state).reduce((n, { sid, holder, trigger, event }) => {
+    const about = 'filter' in event.what && matchesPermFilter(state, sid, perm, event.what.filter, holder.instanceId);
+    const hits = trigger.script.ops.reduce((k, op) => k + (op.op === 'DAMAGE' && op.to === 'EVENT' && typeof op.amount === 'number' ? op.amount : 0), 0);
+    return about ? n + hits : n;
+  }, now);
+};
+
+/** What it makes by itself, unless the table says it makes something else. */
+function manaMade(state: ArenaDuelState, perm: ArenaPermanent, color: ManaColor): ManaColor[] {
+  const swap = manaInstead(state, perm);
+  if (!swap) return manaYield(state, perm, color);
+  const most = swap.one ? 1 : Math.max(0, ...ownManaColors(state, perm).map((c) => manaYield(state, perm, c).length));
+  return Array.from({ length: most }, () => color);
 }
 
 function tapForMana(
@@ -7619,12 +7697,14 @@ function tapForMana(
   const dynRec = getDynamicCardRecord(card.id);
   const dynOracleLow = (dynRec?.oracleText ?? '').toLowerCase();
 
-  if (card.rulesId === 'TAP_ADD_CC') {
+  const swapped = manaInstead(state, perm);
+  if (!swapped && card.rulesId === 'TAP_ADD_CC') {
     manaColor = 'C';
     manaAmount = 2;
     nextPool.C += 2;
     desc = '{C}{C}';
   } else if (
+    !swapped &&
     dynOracleLow.includes('for each charge counter') &&
     /add[^.\n]*\{c\}/i.test(dynRec?.oracleText ?? '')
   ) {
@@ -7640,7 +7720,7 @@ function tapForMana(
     desc = `{${manaColor}}{${manaColor}}{${manaColor}}`;
     sacrificed = true;
   } else {
-    const made = manaYield(state, perm, manaColor);
+    const made = manaMade(state, perm, manaColor);
     // "{G} for each creature you control with defender" can be nothing at all.
     if (made.length === 0) return state;
     for (const c of made) nextPool[c] += 1;
@@ -7679,7 +7759,7 @@ function tapForMana(
       manaAmount,
     }
   );
-  if (manaColor !== 'C' && coloredManaHurts(card)) return checkArenaWinner(applyHpDelta(tapped, seatId, -1, card.name));
+  if (manaColor !== 'C' && coloredManaHurts(card) && !(swapped && tapsForColorless(card))) return checkArenaWinner(applyHpDelta(tapped, seatId, -1, card.name));
   // Noted, not put on the stack: what it triggers waits until the spell being paid for is cast (CR 603.3).
   return sacrificed ? noteEvent(tapped, { on: 'SACRIFICES', seatId, perm: lastKnown(state, seatId, perm) }) : tapped;
 }

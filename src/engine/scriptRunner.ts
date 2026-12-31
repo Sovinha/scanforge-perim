@@ -804,6 +804,8 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return flip(state.phase === 'MAIN_1' || state.phase === 'MAIN_2', cond.not);
     case 'ATTACKED_THIS_TURN':
       return flip(source?.attackedOn === abilityTurnKey(state), cond.not);
+    case 'EVENT_TURN':
+      return flip(state.activeSeatId === run.event?.seatId, cond.not);
     case 'YOUR_TURN':
       return flip(state.activeSeatId === run.seatId, cond.not);
     case 'KICKED':
@@ -2491,6 +2493,10 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const sid = next.activeSeatId;
       return { state: next.seats[sid].teamId === next.seats[seatId].teamId ? next : runOps(next, looseRun(sid, card.id), op.then) };
     }
+    case 'MANA_BONUS':
+      next = { ...next, turnFlags: { ...next.turnFlags, manaBonus: [...(next.turnFlags.manaBonus ?? []), { seatId, line: op.line }] } };
+      say('os terrenos geram mana adicional até o final do turno.');
+      return { state: next };
     case 'UNATTACH':
       if (findPerm(next, run.permId)?.perm.equippedToPermId) {
         edit(seatId, run.permId, (p) => ({ ...p, equippedToPermId: undefined }));

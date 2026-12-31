@@ -35,6 +35,10 @@ export type TableRule =
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
   /** Creatures whose {T} abilities, or attacks at some player, don't wait a turn (Thousand-Year Elixir). */
+  /** "If you tap a permanent for mana, it produces twice as much of that mana instead." */
+  | { rule: 'MANA_TIMES'; filter: PermFilter; times: number }
+  /** "If a land is tapped for mana, it produces {B} instead of any other type and amount." */
+  | { rule: 'MANA_INSTEAD'; filter: PermFilter; adds: ManaColor[]; one?: boolean }
   | { rule: 'AS_IF_HASTE'; filter: PermFilter; to: 'ABILITIES' | 'ATTACK' }
   /** Another price for equipping: "Equipment you control have equip {1}", "you may pay {0} ... the first ... each turn". */
   | { rule: 'EQUIP'; mana: string; filter?: PermFilter; first?: 'TURN' | 'YOUR_TURN' }
@@ -111,6 +115,10 @@ function readRule(raw: string): TableRule[] | null {
     return [{ rule: 'NO_CAST', who: /player/i.test(m[1]) ? 'ALL' : 'OPPONENTS', filter, perTurn: NUMBERS[m[2].toLowerCase()] }];
   }
   if (/^(?:each opponent|your opponents) can cast spells only any time they could cast a sorcery$/i.test(text)) return [{ rule: 'NO_CAST', who: 'OPPONENTS', sorcery: true }];
+  if ((m = text.match(/^you can't cast (.+?) spells$/i))) {
+    const filter = parseCardFilter(m[1]);
+    return filter && [{ rule: 'NO_CAST', who: 'YOU', filter }];
+  }
   if ((m = text.match(/^(.+?) ?spells( with .+?)? can't be cast$/i))) {
     const filter = parseCardFilter(`${m[1]}${m[2] ?? ''}`);
     return filter && [{ rule: 'NO_CAST', who: 'ALL', filter }];
@@ -210,6 +218,14 @@ function readRule(raw: string): TableRule[] | null {
     if (!filter || condition === null || /\b(?:enchanted|equipped|target)\b|^(?:~|it)$/i.test(m[2])) return null;
     const adds = /any color/i.test(m[3]) ? WUBRG : [...m[3].matchAll(/\{(.)\}/g)].map((x) => x[1].toUpperCase() as ManaColor);
     return [{ rule: 'MANA', filter, adds, ...(condition ? { condition } : {}) }];
+  }
+  if ((m = text.match(/^if you tap an? (.+?) for mana, it produces (twice|three times) as much of that mana instead$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'MANA_TIMES', filter, times: /twice/i.test(m[2]) ? 2 : 3 }];
+  }
+  if ((m = text.match(/^if an? (.+?) (?:you control )?is tapped for mana, it produces (\{[WUBRG]\}|colorless mana|mana of a color of your choice) instead of any other type( and amount)?$/i))) {
+    const filter = permFilter(`${m[1]}${/ you control is tapped/i.test(text) ? ' you control' : ''}`);
+    return filter && [{ rule: 'MANA_INSTEAD', filter, adds: /your choice/i.test(m[2]) ? WUBRG : [/colorless/i.test(m[2]) ? 'C' : (m[2][1].toUpperCase() as ManaColor)], ...(m[3] ? { one: true } : {}) }];
   }
   if ((m = text.match(/^nonbasic lands are (Plains|Islands|Swamps|Mountains|Forests)$/i))) {
     return [{ rule: 'ONLY_MANA', filter: { types: ['land'], subtypes: [], nonbasic: true }, adds: [BASIC[m[1].toLowerCase().replace(/(?<!plain)s$/, '')]] }];
@@ -516,6 +532,13 @@ export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: Mana
   }
   return out;
 }
+
+/** How many times over this permanent makes its mana, and what it has to make instead of its own. */
+export const manaTimes = (state: ArenaDuelState, perm: ArenaPermanent): number =>
+  live(state, 'MANA_TIMES').reduce((n, { seatId, perm: holder, rule }) => (seatId === perm.controller && matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId) ? n * rule.times : n), 1);
+
+export const manaInstead = (state: ArenaDuelState, perm: ArenaPermanent): { adds: ManaColor[]; one?: boolean } | undefined =>
+  live(state, 'MANA_INSTEAD').filter(({ seatId, perm: holder, rule }) => matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)).at(-1)?.rule;
 
 /** Whether it acts as though it had haste: for its {T} abilities, or to attack `target` (nobody in particular: someone it may attack). */
 export const asIfHaste = (state: ArenaDuelState, perm: ArenaPermanent, to: 'ABILITIES' | 'ATTACK', target?: SeatId): boolean =>

@@ -475,6 +475,8 @@ export type ScriptOp =
   | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
   /** "Each opponent attacking that player does the same". */
   | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
+  /** "Until end of turn, whenever a player taps an Island for mana, that player adds an additional {U}." */
+  | { op: 'MANA_BONUS'; line: string }
   /** Reconfigure: what it is comes off the creature it was on. */
   | { op: 'UNATTACH' }
   /** "Choose a creature you control": no target; what follows talks about it. */
@@ -542,7 +544,7 @@ export type ScriptCondition =
   | { is: 'COMPARE'; amount: ScriptAmount; min?: ScriptAmount; max?: ScriptAmount }
   /** What the top card of your library is, seen as the effect runs. */
   | { is: 'TOP_CARD'; filter: CardFilter }
-  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
+  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'EVENT_TURN' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
   /** Cast from a graveyard; and "it isn't that player's turn". */
   | { is: 'FROM_YARD' | 'THEIR_TURN' | 'PREPARED'; not?: boolean }
   /** The player attacked has the most life; an opponent was dealt damage this turn. */
@@ -644,6 +646,11 @@ const KEYWORDS = [
   'ward (?:\\{[^}]+\\})+', 'ward—pay \\d+ life',
 ];
 export const KW = `(?:${KEYWORDS.join('|')}|¤\\d¤)`;
+let manaBonusReader: (line: string) => unknown = () => null;
+/** The reader of mana bonuses lives with the static texts, which import this file. */
+export const setManaBonusReader = (read: (line: string) => unknown): void => {
+  manaBonusReader = read;
+};
 export const KW_LIST = `${KW}(?:(?:, and |, | and )${KW})*`;
 export const titleCase = (text: string) => text.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 export const keywordsOf = (list: string) => [...list.toLowerCase().matchAll(new RegExp(KW, 'g'))].map((m) => titleCase(m[0]));
@@ -2323,6 +2330,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   if (/^it's your turn$/i.test(text)) return { is: 'YOUR_TURN' };
   // Eminence: the ability only works from those two places, so it is there.
   if (/^~ is in the command zone or on the battlefield$/i.test(text)) return { is: 'COMPARE', amount: 1, min: 1 };
+  if (/^it's (not )?that player's turn$/i.test(text)) return { is: 'EVENT_TURN', ...(/not/i.test(text) ? { not: true } : {}) };
   if (/^it's not your turn$/i.test(text)) return { is: 'YOUR_TURN', not: true };
   if ((m = text.match(/^x is (\d+) or (more|less|greater)$/i))) {
     const amount = ctx.x ?? (ctx.hasX ? ({ of: 'X', times: 1 } as const) : null);
@@ -2905,6 +2913,7 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
 
 /** Whole paragraphs that only make sense read together. */
 const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp[] | null]> = [
+  [/^until end of turn, (whenever (?:a player taps|you tap) an? [^,.]+ for mana, [^.]+)(?:\.|$)/i, (m) => (manaBonusReader(m[1]) ? [{ op: 'MANA_BONUS', line: m[1] }] : null)],
   [/^there's an additional combat phase after this phase\. at the beginning of that combat, untap all creatures you control(?:\.|$)/i, () => [{ op: 'LAND_COMBAT' }]],
   [
     /^choose target (nonland permanent) card in your graveyard\. if you haven't cast a spell this turn, you may cast that card\. if you do, you can't cast additional spells this turn(?:\.|$)/i,

@@ -5,6 +5,8 @@ import * as auto from '../arenaAutomation';
 import type { ArenaDuelState, ArenaPermanent, SeatId } from '../arenaDuel';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { CARDS_BY_ID } from '../catalog';
+import { fireScriptEvents } from '../scriptRunner';
+import { tableCastBlock } from '../tableRules';
 import { refreshStatics } from '../statics';
 import { getUnplayedText } from '../unplayedText';
 import { at, cast, count, face, get, hand, id, IDS, isToken, LION, on, play, resolve, seat, settle, table, tryCast } from './helpers/realCards';
@@ -16,6 +18,7 @@ const card = (name: string) => CARDS_BY_ID.get(id(name))!;
 const NAME = new Map([...IDS].map(([name, cardId]) => [cardId, name]));
 const named = (s: ArenaDuelState, name: string, sid: SeatId = 'PLAYER') => s.seats[sid].battlefield.filter((p) => p.cardId === id(name));
 const tokens = (s: ArenaDuelState, sid: SeatId = 'PLAYER') => s.seats[sid].battlefield.filter(isToken);
+const fire = (s: ArenaDuelState) => settle(fireScriptEvents(s));
 const ability = (name: string, which = 0) => parseCardActivatedAbilities(card(name))[which];
 const use = (s: ArenaDuelState, key: string, name: string, which = 0, target?: Parameters<typeof play>[2], sid: SeatId = 'PLAYER') =>
   duel.arenaActivateCardAbility(s, sid, key, ability(name, which).id, target);
@@ -280,6 +283,44 @@ const tests: Array<[string, () => void]> = [
     // O rival não tira do ataque quem já pode atacar; recém-chegada, ela arma quem pode.
     const his = (sick: boolean) => rival(table([on('w', 'serra-angel')], [on('g', 'Lizard Blades', 'AI_1', { summoningSickness: sick }), on('x', 'serra-angel', 'AI_1'), ...lands('mountain', 2, 'AI_1')], { ...DECK, life: 40 }, DECK));
     assert.deepEqual([get(his(true), 'g')?.equippedToPermId, get(his(false), 'g')?.equippedToPermId], ['x', undefined]);
+  }],
+  ['9. Virar terreno para mana: mana a mais, em dobro, trocada, dano e outros gatilhos', () => {
+    whole('Mana Flare', 'Manabarbs', 'Overabundance', 'Mana Reflection', 'Contamination', 'High Tide', 'Price of Glory', 'Vorinclex, Voice of Hunger', 'Extraplanar Lens', "Dawn's Reflection", 'Barbflare Gremlin', 'Nissa, Who Shakes the World', 'Nikya of the Old Ways', 'Elvish Guidance', 'Nyxbloom Ancient');
+    const make = (land: string, others: ArenaPermanent[], sid: SeatId = 'PLAYER', more: Partial<ArenaDuelState> = {}) => {
+      const t = table([...(sid === 'PLAYER' ? [on('g', land)] : []), ...others], sid === 'PLAYER' ? [] : [on('g', land, sid)], { ...DECK, life: 20, manaPool: NO_MANA }, { ...DECK, life: 20, manaPool: NO_MANA });
+      return duel.arenaTapMana({ ...t, ...more }, sid, 'g');
+    };
+    const pool = (s: ArenaDuelState, sid: SeatId = 'PLAYER') => (Object.entries(s.seats[sid].manaPool) as Array<[string, number]>).filter(([, n]) => n > 0).map(([c, n]) => `${c}${n}`).join('');
+    const both = (name: string) => [pool(make('forest', [on('x', name)])), pool(make('forest', [on('x', name)], 'AI_1'), 'AI_1')];
+    assert.deepEqual([both('Mana Flare'), both('Mana Reflection'), both('Nyxbloom Ancient'), both('Contamination')], [['G2', 'G2'], ['G2', 'G1'], ['G3', 'G1'], ['B1', 'B1']]);
+    assert.equal(pool(make('forest', [on('x', 'Mana Flare'), on('y', 'Mana Reflection')])), 'G3', 'dobra o do terreno; o bônus vem depois');
+    assert.equal(pool(make('Ancient Tomb', [on('x', 'Contamination')])), 'B1', 'tipo e quantidade');
+    // Dano na hora (habilidade de mana) e gatilho na pilha (Manabarbs).
+    const over = make('forest', [on('x', 'Overabundance')]);
+    assert.deepEqual([pool(over), over.seats.PLAYER.life], ['G2', 19]);
+    assert.equal(fire(make('forest', [on('x', 'Manabarbs')], 'AI_1')).seats.AI_1.life, 19);
+    const gremlin = (tapped: boolean) => make('forest', [on('x', 'Barbflare Gremlin', 'PLAYER', { tapped })], 'AI_1');
+    assert.deepEqual([pool(gremlin(true), 'AI_1'), gremlin(true).seats.AI_1.life, pool(gremlin(false), 'AI_1'), gremlin(false).seats.AI_1.life], ['G2', 19, 'G1', 20]);
+    // Fora do próprio turno, o terreno é destruído.
+    const glory = (turn: SeatId) => Boolean(get(fire(make('forest', [on('x', 'Price of Glory')], 'PLAYER', { activeSeatId: turn })), 'g'));
+    assert.deepEqual([glory('PLAYER'), glory('AI_1')], [true, false]);
+    // Vorinclex: o dobro para mim; o terreno do rival não desvira.
+    const hunger = fire(make('forest', [on('x', 'Vorinclex, Voice of Hunger')], 'AI_1'));
+    assert.deepEqual([both('Vorinclex, Voice of Hunger'), hunger.seats.AI_1.battlefield[0].skipsUntap], [['G2', 'G1'], true]);
+    // Aura: duas manas; uma por Elfo.
+    const aura = (name: string, ...others: ArenaPermanent[]) => pool(make('forest', [on('x', name, 'PLAYER', { attachedToPermId: 'g' }), ...others]));
+    assert.deepEqual([aura("Dawn's Reflection"), aura('Elvish Guidance', on('e1', 'Elvish Mystic'), on('e2', 'Elvish Mystic'))], ['G3', 'G3']);
+    // Lente: só o terreno de mesmo nome.
+    const lens = (land: string) => pool(make(land, [on('x', 'Extraplanar Lens', 'PLAYER', { imprinted: { cardId: 'forest', owner: 'PLAYER' } })]));
+    assert.deepEqual([lens('forest'), lens('island')], ['G2', 'U1']);
+    // High Tide: até o fim do turno, para todos.
+    const tide = play(table([on('g', 'island')], [], { ...DECK, manaPool: { ...NO_MANA, U: 1 } }), 'High Tide');
+    assert.equal(pool(duel.arenaTapMana({ ...tide, seats: { ...tide.seats, PLAYER: { ...tide.seats.PLAYER, manaPool: NO_MANA } } }, 'PLAYER', 'g')), 'U2');
+    assert.equal(count(tryCast(table([on('n', 'Nikya of the Old Ways')], [], DECK), 'High Tide'), 'PLAYER'), 1);
+    assert.ok(tableCastBlock(table([on('n', 'Nikya of the Old Ways')], []), 'PLAYER', card('High Tide')));
+    // O rival conta com a mana a mais (4 terrenos valem 8) e, com pouca vida, não vira terreno que fere.
+    const his = (name: string, life: number) => named(rival(table([], [on('x', name, 'AI_1'), ...lands('plains', 3, 'AI_1')], { ...DECK, life: 20 }, { ...DECK, life }), 'serra-angel'), 'serra-angel', 'AI_1').length;
+    assert.deepEqual([his('Mana Flare', 20), his('Manabarbs', 20), his('Overabundance', 20), his('Overabundance', 2)], [1, 0, 1, 0]);
   }],
 ];
 let bad = 0;

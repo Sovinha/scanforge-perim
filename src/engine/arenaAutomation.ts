@@ -76,7 +76,8 @@ import {
   arenaTapMana,
   getProducibleManaColors,
   manaColorsOf,
-  manaYield,
+  manaGiven,
+  manaPain,
   arenaPlayYardLand,
   canPlayYardLand,
   getManaFilter,
@@ -1431,12 +1432,14 @@ function getPermanentManaOutput(
   const perCharge = /add[^.\n]*\{c\}[^.\n]*for each charge counter/i.test(getFullOracleText(card));
   if (perCharge && !(perm.counters?.charge > 0)) return null;
   // The least any of its colors gives: a plan never counts on mana that may not come.
-  const least = Math.min(...colors.map((c) => manaYield(state, perm, c).filter((made) => made === c).length));
+  const least = Math.min(...colors.map((c) => manaGiven(state, perm, c).filter((made) => made === c).length));
   if (least <= 0) return null;
+  const pain = manaPain(state, perm);
+  if (pain > 0 && state.seats[perm.controller].life <= pain * 2) return null;
 
   return {
     colors,
-    amount: card.rulesId === 'TAP_ADD_CC' ? 2 : perCharge ? perm.counters.charge : least,
+    amount: card.rulesId === 'TAP_ADD_CC' ? Math.max(2, least) : perCharge ? perm.counters.charge : least,
     // Springleaf Drum also taps a creature, so it is as precious as a mana creature.
     isCreature: card.type === 'CREATURE' || card.id === 'springleaf-drum',
   };
