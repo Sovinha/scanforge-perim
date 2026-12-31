@@ -62,7 +62,7 @@ Medida: das 33.443 cartas válidas do Magic, as que funcionam por inteiro subira
 - Opções das mágicas modais agora aparecem em português.
 - Testes com cartas reais: `commonPhrases`, `keywordRules`, `lateKeywords`, `faceDown`, `cardFaces`, `grantedAbilities`, `zonePlay`, `prevention`.
 - `scripts/rules-coverage.ts` mede todas as cartas; `scripts/rules-gaps.ts` mostra as frases que mais faltam.
-- Aproximações: o jogador escolhido e quem recebe o Presente saem sozinhos (só importa com 3 ou mais jogadores); Miríade não faz nada no 1 contra 1; "qualquer jogador pode ativar" vale só para o dono; as condições sobre cartas preditas não são lidas.
+- Aproximações: o jogador escolhido e quem recebe o Presente saem sozinhos (só importa com 3 ou mais jogadores); "qualquer jogador pode ativar" vale só para o dono; as condições sobre cartas preditas não são lidas.
 
 ## Só carta completa chega ao jogador (30/12/2026)
 `isCardComplete` (`src/engine/cardIntake.ts`) decide toda carta nova e os decks dos rivais. Todo caminho novo que entregue carta deve usar essa regra; na carreira, `getCareerNewCardPool`. `getCareerCardPool` continua valendo para o que o jogador já tem. Depois de ensinar cartas novas, refazer o total do álbum no PC: `npx tsx scripts/sync-album-totals.ts`.
@@ -102,3 +102,11 @@ As 161 que restam são quase todas de efeito único. Grupos com mais de uma: cad
 - Cada publicação (git, main, servidor) precisa de autorização própria.
 - No servidor, não mexer no `scanforge-bot`, no `.env.local` nem no login por senha do SSH.
 - Não rodar testes junto com o build.
+
+## Prioridades, primeira leva (30/12/2026)
+Teste `priorities.test.ts`. Peças novas:
+- **Fichas**: regra `TOKENS` em `tableRules.ts` (dobrar, trocar, somar uma, somar uma por ficha), aplicada por `applyTokenRules`; `arenaTokenMultiplier` agora olha o tipo da ficha.
+- **Velocidade**: `seat.speed`, `speedOf`. `spellOutSpeed` reescreve "Max speed — X" por extenso, e cada leitor lê como condição. Regra da mesa com condição própria: mapa `WHEN`.
+- **Encantar jogador**: `perm.chosenSeat` com `onPlayer`; eventos com `cursed` só valem para esse jogador; filtro `controller: 'CHOSEN'`.
+- **Compras**: regra `DRAWS` (dobrar, roubar, virar Tesouro). **Entrar pagando**: `ENTRY_TOLL`. **Armadura de umbra**: `umbraOn`. **Transmutar**: `ZONE_KEYWORDS`. **Miríade**: `combat.aside`.
+- **Cartas**: Animate Dead, Conduit of Worlds, Moraug, Ashaya, Banner of Kinship, Birgi, Braids, Gemstone Caverns e Incubation Druid. Reflecting Pool e parecidas agora só dão as cores que os terrenos da mesa fazem.

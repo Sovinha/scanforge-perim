@@ -1084,7 +1084,8 @@ function removePermanent(
 }
 
 const bouncePermanent = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent) =>
-  removePermanent(state, sid, perm, (owner, id) => ({ hand: [...owner.hand, id] }), true);
+  // An Aura may have gone with what it was on.
+  !state.seats[sid].battlefield.some((p) => p.instanceId === perm.instanceId) ? state : removePermanent(state, sid, perm, (owner, id) => ({ hand: [...owner.hand, id] }), true);
 
 /** Moves a permanent to another player's side of the table. */
 export function changeControl(state: ArenaDuelState, permId: string, to: SeatId, until?: ArenaPermanent['controlUntil']): ArenaDuelState {
@@ -2943,7 +2944,8 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const found = perms(op.on);
       // "When this dies, return it to its owner's hand": by then it is a card in the graveyard.
       if (found.length === 0) next = fromGraveyard(next, run, op.on, 'HAND');
-      for (const { sid, perm } of found) {
+      // All at once: Auras first, before they lose what they are on.
+      for (const { sid, perm } of [...found].sort((a, b) => Number(Boolean(b.perm.attachedToPermId)) - Number(Boolean(a.perm.attachedToPermId)))) {
         next = bouncePermanent(next, sid, perm);
         say(`${nameOf(perm)} voltou para a mão de ${next.seats[perm.owner ?? sid].name}.`);
       }

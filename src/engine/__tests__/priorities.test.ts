@@ -251,6 +251,10 @@ const tests: Array<[string, () => void]> = [
     assert.deepEqual(duel.manaColorsOf(s(0), get(s(0), 'd')!), ['W', 'U']);
     assert.deepEqual([duel.manaYield(s(0), get(s(0), 'd')!, 'U'), duel.manaYield(s(1), get(s(1), 'd')!, 'U')], [['U'], ['U', 'U', 'U']]);
   }],
+  ['Upheaval devolve a Aura uma vez só', () => {
+    const s = play(table([on('l', LION)], [on('a', 'Pacifism', 'AI_1', { attachedToPermId: 'l' })], DECK, { ...DECK, hand: [] }), 'Upheaval');
+    assert.deepEqual([cards(s), s.seats.AI_1.hand, s.seats.AI_1.graveyard], [1, [id('Pacifism')], []]);
+  }],
   ['O registro diz o tipo certo do gatilho', () => {
     const kinds = (s: ArenaDuelState) => s.log.filter((l) => l.includes('[Trigger')).map((l) => l.match(/\[Trigger ?(\w*)\]/)![1]);
     assert.deepEqual(kinds(play(table([on('m', 'Umbra Mystic')], [], DECK), 'Gastal Raider')), ['ETB']);

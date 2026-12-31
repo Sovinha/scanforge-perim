@@ -4,7 +4,18 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 
 ## Onde estamos
 - Partir de `origin/feat/engine-abilities`. O trabalho da branch `feat/tarefa-0-cartas-completas` já foi juntado nela em 30/12/2026.
-- Medido no PC em 30/12: 61,5% das 33.443 cartas válidas completas (12.862 com lacuna); nos decks, 163 de 1.272 ainda têm lacuna.
+- **Última etapa (30/12/2026): branch `feat/prioridades-efeitos`**, a partir de `feat/engine-abilities`. Falta conferir no PC e juntar. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
+- Medido depois dela: 62,0% das 33.443 cartas válidas completas (12.714 com lacuna); nos decks, 151 de 1.272 ainda têm lacuna. Antes: 61,5%, 12.862 e 163.
+- **Falta Emrakul, the Promised End**: controlar o turno do oponente exige que a mesa deixe o jogador decidir por outro lugar (tela e motor só aceitam `PLAYER`).
+- Aproximações desta etapa:
+  - Miríade (3 ou mais jogadores): as cópias resolvem o combate contra os outros oponentes logo depois do combate principal, não ao mesmo tempo, e não atacam planeswalker. São sempre criadas.
+  - Velocidade: sobe na hora em que o oponente perde vida, sem passar pela pilha.
+  - Conduit of Worlds: a carta escolhida pode ser conjurada até o fim do turno, enquanto nenhuma outra mágica for conjurada.
+  - Animate Dead: a carta do cemitério é escolhida ao entrar, não ao conjurar.
+  - Paradox Haze: a manutenção extra repete os gatilhos de manutenção.
+  - Encantar jogador: 18 das 50 cartas ficaram completas; as outras têm efeito próprio.
+- Corrigida ali uma falha antiga achada no simulador: Upheaval duplicava a Aura presa a uma criatura.
+- **Não conferido**: a tela com partida de verdade (contador de velocidade 🏁, escolha do Gemstone Caverns na abertura, bloqueio das cópias da Miríade pelo jogador) e o PvP.
 - Conferido no PC: 45 arquivos de teste e `tsc`, build e cerca de 390 partidas simuladas. Corrigida ali uma falha antiga: cópia de aura sem criatura virava carta no cemitério.
 - O simulador só aceita `STANDARD`, `COMMANDER` ou `COMMANDER_4`. Decks Modern, Pauper e Legacy usam `STANDARD`. Ele acusa "duas lendas iguais" quando Sarkhan, Soul Aflame copia uma lenda: é alarme falso, porque a cópia mantém o nome Sarkhan.
 
@@ -44,9 +55,9 @@ The Big Score (13 cartas completas) e March of the Machine: The Aftermath (11) n
 - As habilidades de nível que ficavam caladas (Transwarp Hub, planetas, Eternity Elevator) funcionam e só aparecem com as cargas.
 - Falta: o computador ainda não usa Estacionar.
 
-## Tarefa 2: ajustes pequenos do mesmo duelo
-- O registro usa "Trigger CAST" também para entrar em campo e atacar. Mostrar o tipo certo.
-- Texto em português do K't'inga: "uma ou Klingons alvo e/ou Guerreiros que você controla ganham voar" deveria ser "um ou dois Klingons e/ou Guerreiros alvo que você controla ganham voar". Corrigir a frase geral ("one or two target ..."), não só a carta.
+## Tarefa 2: ajustes pequenos do mesmo duelo (FEITA em 30/12/2026)
+- O registro mostra o tipo certo do gatilho (`KIND_OF` em `arenaDuel.ts`): ETB, ATTACK, DEATH, UPKEEP, END_STEP, COMBAT_DMG e CAST. Os outros saem só como `[Trigger]`.
+- "Um ou dois ... e/ou ... alvo" corrigido na regra geral (`oneOrTwo` em `scripts/portuguesePolish.ts`) e nas 7 cartas atingidas em `cardsPt.json.gz`.
 - Azusa (1★) atacou com ficha 1/1 contra bloqueador bem maior, até com 1 de vida. Pode ser proposital no nível fácil: **não mudar** sem resposta do dono.
 
 ## Tarefa 2B: falhas do duelo contra Kangee (FEITA em 30/12/2026, mesma branch)
