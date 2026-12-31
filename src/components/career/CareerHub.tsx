@@ -35,7 +35,7 @@ import { WeeklyBoard } from './WeeklyBoard';
 import { NextWinBonus, TowerPoster } from './TowerPoster';
 import { PvpPoster } from './PvpPoster';
 import { CupPoster, Finances, SeasonGoals, SponsorPicker } from './CareerSeason';
-import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
+import { FightBadge, Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
 interface CareerHubProps {
   save: CareerSave;
@@ -68,16 +68,17 @@ function eventButtonLabel(save: CareerSave, cost: number, verb = 'Jogar'): strin
 }
 
 /** What a scout would whisper: how strong the deck is and which colours it plays. */
-function OpponentDeck({ save, opponent }: { save: CareerSave; opponent: ReturnType<typeof getCareerEventOpponent> }) {
+function OpponentDeck({ save, opponent, level }: { save: CareerSave; opponent: ReturnType<typeof getCareerEventOpponent>; level: number }) {
   const rating = rateCareerOpponent(opponent, save.formatId);
   return (
-    <span className="flex items-center gap-2.5">
+    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
       <PowerBadge size="sm" value={rating.overall} />
       <span className="flex gap-0.5">
         {rating.shape.colors.map((c) => (
           <MtgManaIcon key={c} color={c} size="sm" />
         ))}
       </span>
+      <FightBadge level={level} formatId={save.formatId} />
     </span>
   );
 }
@@ -122,7 +123,7 @@ export function EventPoster({ save, event, onStart }: { save: CareerSave; event:
         />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-white">{opponent.name}</p>
-          <OpponentDeck save={save} opponent={opponent} />
+          <OpponentDeck save={save} opponent={opponent} level={terms.difficulty} />
         </div>
       </div>
       <div className="mb-3 min-h-9">
@@ -161,7 +162,7 @@ export function BossPoster({ save, event, onStart }: { save: CareerSave; event: 
           <p className="mt-1 text-[13px] text-slate-300 [text-shadow:0_1px_6px_#000]">{nemesis.stage}. O deck dele melhora junto com o seu.</p>
           <div className="mt-2.5 flex items-center gap-4 text-lg">
             <RewardChips reward={{ gold: terms.rewardGold, boosters: 1 }} />
-            <OpponentDeck save={save} opponent={opponent} />
+            <OpponentDeck save={save} opponent={opponent} level={terms.difficulty} />
           </div>
         </div>
         {lock ? (

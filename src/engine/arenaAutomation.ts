@@ -496,6 +496,95 @@ function chooseLandToPlay(seat: ArenaDuelState['seats'][SeatId]): string | undef
   return lands.reduce((best, id) => (value(id) > value(best) ? id : best));
 }
 
+/** What casting this now changes on the table, played out on a copy. */
+function castGain(state: ArenaDuelState, seatId: SeatId, handId: string): number {
+  const cast = arenaPushSpellToStackSmart(state, seatId, handId, undefined);
+  return cast.stack.length > state.stack.length ? scorePosition(arenaResolveWholeStack(cast), seatId) - scorePosition(state, seatId) : 0;
+}
+
+function staysAfterCast(state: ArenaDuelState, seatId: SeatId, handId: string): boolean {
+  const done = arenaResolveWholeStack(arenaPushSpellToStackSmart(state, seatId, handId, undefined));
+  return done.seats[seatId].battlefield.some((p) => extractCardId(p.cardId) === extractCardId(handId));
+}
+
+/** A sweeper in the hand is worth more now than after our own commander is on the table. */
+function sweepsFirst(state: ArenaDuelState, seatId: SeatId): boolean {
+  const creatures = (s: ArenaDuelState) => getEnemySeatIds(state, seatId).reduce((n, sid) => n + s.seats[sid].battlefield.filter((p) => isPermanentCurrentlyCreature(s, p)).length, 0);
+  const before = creatures(state);
+  if (before < 2) return false;
+  return state.seats[seatId].hand.some((hid) => {
+    const card = CARDS_BY_ID.get(extractCardId(hid));
+    if (!card || !getSpellScript(card) || !planSmartAutoTap(state, seatId, card, { excludeHandInstanceId: hid }).canAfford) return false;
+    const plan = chooseScriptCast(state, seatId, hid);
+    if (!plan || plan.gain < 4) return false;
+    return creatures(arenaResolveWholeStack(arenaPushSpellToStackSmart(state, seatId, hid, plan.target, plan.modeIndex, plan.xValue))) <= before - 2;
+  });
+}
+
+/** Tries a few attacks on a copy, blocks included, and weighs what comes back on the next turn. */
+function planAttack(state: ArenaDuelState, seatId: SeatId, target: SeatId, ready: ReadonlyArray<ArenaPermanent>, usual: string[]): string[] {
+  const outcome = (ids: string[]): number => {
+    let after = state;
+    if (ids.length > 0) {
+      const declared = arenaDeclareAttackers(state, ids, target, chooseAiPlaneswalkerTargets(state, ids, target));
+      if (declared === state) return -Infinity;
+      const open = arenaResolveWholeStack(declared);
+      after = open.phase === 'COMBAT_DECLARE_BLOCKERS' ? arenaResolveWholeStack(arenaResolveCombat(arenaAssignBlockers(open, arenaChooseSmartBlockers(open, target)))) : open;
+    }
+    if (after.winnerTeam) return scorePosition(after, seatId);
+    const me = after.seats[seatId];
+    const guards = me.battlefield.filter((p) => isPermanentCurrentlyCreature(after, p) && !p.tapped).length;
+    const back = getEnemySeatIds(after, seatId)
+      .flatMap((sid) => after.seats[sid].battlefield.filter((p) => isPermanentCurrentlyCreature(after, p)))
+      .map((p) => arenaGetEffectiveStats(after, p).power)
+      .sort((a, b) => b - a)
+      .slice(guards)
+      .reduce((n, power) => n + Math.max(0, power), 0);
+    return scorePosition(after, seatId) - (back >= me.life ? 60 : back * 0.3);
+  };
+  const all = ready.map((p) => p.instanceId);
+  let best = usual;
+  let top = outcome(usual);
+  const attempt = (ids: string[]) => {
+    const value = outcome(ids);
+    if (value > top) [best, top] = [ids, value];
+  };
+  attempt([]);
+  attempt(all);
+  // Then one creature in or out at a time, the few that matter most.
+  for (const p of [...ready].sort((a, b) => arenaGetEffectiveStats(state, b).power - arenaGetEffectiveStats(state, a).power).slice(0, 6)) {
+    attempt(best.includes(p.instanceId) ? best.filter((id) => id !== p.instanceId) : [...best, p.instanceId]);
+  }
+  return best;
+}
+
+/**
+ * What a steady deck does before spending everything on its biggest card: a mana stone while something
+ * in the hand is still too expensive and, from level 4 on, a spell that leaves the counterspell paid for.
+ */
+export function pickPlannedCast(state: ArenaDuelState, seatId: SeatId, castable: ReadonlyArray<string>): string | undefined {
+  const seat = state.seats[seatId];
+  const cardOf = (hid: string) => CARDS_BY_ID.get(extractCardId(hid))!;
+  const sources = seat.battlefield.filter((p) => {
+    const card = CARDS_BY_ID.get(extractCardId(p.cardId));
+    return card && getProducibleManaColors(card).length > 0;
+  }).length;
+  const waiting = [...seat.hand.map(cardOf), ...(seat.commanderInZone && seat.commanderCardId ? [CARDS_BY_ID.get(seat.commanderCardId)!] : [])];
+  if (waiting.some((c) => c && c.type !== 'LAND' && c.cmc > sources)) {
+    const stone = castable
+      .filter((hid) => cardOf(hid).type === 'ARTIFACT' && cardOf(hid).cmc <= 3 && getProducibleManaColors(cardOf(hid)).length > 0)
+      .sort((a, b) => cardOf(a).cmc - cardOf(b).cmc)[0];
+    if (stone) return stone;
+  }
+  if (state.difficulty < 4) return undefined;
+  const answer = seat.hand.map(cardOf).filter((c) => c && isPureCounterspell(c)).sort((a, b) => a.cmc - b.cmc)[0];
+  if (!answer) return undefined;
+  return castable
+    .filter((hid) => !isPureCounterspell(cardOf(hid)))
+    .sort((a, b) => cardOf(b).cmc - cardOf(a).cmc)
+    .find((hid) => planSmartAutoTap(state, seatId, cardOf(hid), { excludeHandInstanceId: hid, extraGeneric: answer.cmc + (/\{X\}/i.test(cardOf(hid).manaCost) ? 2 : 0) }).canAfford);
+}
+
 /**
  * Executes ONE visible, readable step of the active AI seat's turn so the player
  * can clearly watch every land drop, spell cast, Mugic, attack declaration, and
@@ -593,6 +682,7 @@ export function arenaExecuteSingleAiStep(
       const cmdCard = cmdId ? CARDS_BY_ID.get(cmdId) : undefined;
       if (
         cmdCard &&
+        !(state.difficulty >= 4 && sweepsFirst(working, seatId)) &&
         working.seats[seatId].commanderInZone &&
         working.activeSeatId === seatId &&
         (working.phase === 'MAIN_1' || working.phase === 'MAIN_2') &&
@@ -689,6 +779,8 @@ export function arenaExecuteSingleAiStep(
           // Nor a removal spell when only our own creatures could take it.
           const kind = getArenaSpellTargetKind(c, { rulesMode: working.rulesMode });
           if (kind !== 'ENEMY_CREATURE_OR_FACE' && spellReachesOwnSide(c, kind) && !chooseAiSpellTarget(working, seatId, c, getEnemySeatIds(working, seatId)[0], undefined)) return false;
+          // Paid on the way in (Mox Diamond): without that it goes straight to the graveyard.
+          if (getCardScripts(c).entryToll && !staysAfterCast(working, seatId, hid)) return false;
           // "When this enters, ... target" with nothing to aim at is a wasted card.
           if (c.type !== 'CREATURE' && entersWithoutTarget(working, seatId, c)) return false;
           // Non-suicidal AI: never pay 3 life for Bitter Triumph if life <= 3!
@@ -748,7 +840,11 @@ export function arenaExecuteSingleAiStep(
           // 3. Otherwise, at 3★+, play highest-impact / highest-CMC card on curve
           if (!castable) {
             if (state.difficulty >= 3) {
-              castable = [...castableCandidates].sort((a, b) => {
+              const gains = new Map(state.difficulty >= 4 ? castableCandidates.map((hid) => [hid, planned.get(hid)?.gain ?? castGain(working, seatId, hid)]) : []);
+              castable = pickPlannedCast(working, seatId, castableCandidates) ?? [...castableCandidates].sort((a, b) => {
+                // The strongest play for this table, not just the most expensive one.
+                const better = (gains.get(b) ?? 0) - (gains.get(a) ?? 0);
+                if (better !== 0) return better;
                 const ca = CARDS_BY_ID.get(extractCardId(a));
                 const cb = CARDS_BY_ID.get(extractCardId(b));
                 return (cb?.cmc ?? 0) - (ca?.cmc ?? 0);
@@ -979,6 +1075,8 @@ export function arenaExecuteSingleAiStep(
             ab,
             target
           );
+          // Giving up a creature or anything else has to be worth it.
+          if (activated !== state && activated.seats[seatId].battlefield.length < seat.battlefield.length && scorePosition(arenaResolveWholeStack(activated), seatId) <= scorePosition(state, seatId)) continue;
           if (activated !== state) {
             return {
               nextState: { ...activated, turnFlags: { ...activated.turnFlags, rivalAbilities: abilitiesUsed + 1 } },
@@ -1113,8 +1211,10 @@ export function arenaExecuteSingleAiStep(
     const activeSeatNow = state.seats[seatId];
     const enemiesCombat = getEnemySeatIds(state, seatId);
     if (enemiesCombat.length > 0) {
+      // Brackets 1 and 2: the table stays alive instead of ganging up on whoever is behind.
+      const gentle = state.difficulty <= 2 && state.mtgFormat === 'COMMANDER' ? -1 : 1;
       const targetDefSeat = [...enemiesCombat].sort(
-        (a, b) => state.seats[a].life - state.seats[b].life
+        (a, b) => (state.seats[a].life - state.seats[b].life) * gentle
       )[0];
       const readyPerms = activeSeatNow.battlefield.filter(
         (p) =>
@@ -1193,6 +1293,8 @@ export function arenaExecuteSingleAiStep(
           })
           .map((p) => p.instanceId);
       }
+
+      if (state.difficulty >= 4 && !isLikelyLethal && !llmGuidance?.attackPlan) chosenAttackers = planAttack(state, seatId, targetDefSeat, readyPerms, chosenAttackers);
 
       if (chosenAttackers.length > 0 || arenaForcedAttackers(state, seatId) > 0) {
         const declared = arenaDeclareAttackers(

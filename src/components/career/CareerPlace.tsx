@@ -42,7 +42,7 @@ import { CareerTrades } from './CareerTrades';
 import { TowerPoster } from './TowerPoster';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { WeeklyBoard } from './WeeklyBoard';
-import { Gold, ProgressBar, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
+import { FightBadge, Gold, ProgressBar, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
 
 export const PLACE_ART: Record<CareerPlaceId, string> = {
   PLAZA: 'Transguild Promenade',
@@ -255,6 +255,7 @@ function StoryBossPoster({ save, boss, onStart }: { save: CareerSave; boss: Care
       <p className="mt-2 text-[13px] text-slate-300">{boss.chapter.title}</p>
       <div className="my-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-200">
         <PowerBadge size="sm" value={rateCareerOpponent(foe, save.formatId).overall} />
+        <FightBadge level={terms.difficulty} formatId={save.formatId} />
         <span>+{boss.extraLife} de vida</span>
         {!boss.beaten && <span className="text-sky-200">1 {describeCareerEditionPrize(boss.setCode, save.formatId)}</span>}
       </div>

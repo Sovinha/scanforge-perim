@@ -1,4 +1,5 @@
 import artCropIds from '@/data/artCropIds.json';
+import bracketCards from '@/data/cards.brackets.json';
 import legendCards from '@/data/cards.legends.json';
 import standardCards from '@/data/cards.standard.json';
 import manifest from '@/data/cardImageManifest.json';
@@ -12,7 +13,7 @@ import { TOKEN_IMAGE_URLS } from './tokenArt';
 export function siteArtPaths(): string[] {
   const urls = new Set<string>(TOKEN_IMAGE_URLS);
   // These files hold full addresses, wherever they are.
-  for (const file of [manifest, standardCards, legendCards]) {
+  for (const file of [manifest, standardCards, legendCards, bracketCards]) {
     for (const m of JSON.stringify(file).matchAll(/https:\/\/cards\.scryfall\.io\/[^"\\]+/g)) urls.add(m[0]);
   }
   for (const id of [...Object.values(artCropIds), ...Object.values(editionArtIds)]) urls.add(getScryfallArtCropById(id));

@@ -33,7 +33,7 @@ import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { getColorsMana } from '@/components/ui/manaTheme';
 import { CareerDialog } from './CareerDialog';
-import { Gold, PANEL, RewardChips, SectionTitle } from './careerUi';
+import { FightBadge, Gold, PANEL, RewardChips, SectionTitle } from './careerUi';
 
 function Face({ id, size }: { id: string; size: string }) {
   const avatar = useGameStore((s) => s.playerAvatarId);
@@ -98,6 +98,7 @@ export function RoundPoster({ save, onStart, onOpenTable }: { save: CareerSave; 
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] text-slate-100 [text-shadow:0_1px_6px_#000]">
             <DeckLine deck={first.deck} />
             <PowerBadge size="sm" value={rating.overall} />
+            <FightBadge level={terms.difficulty} formatId={save.formatId} />
             <span>
               Vale 3 pontos e <Gold value={terms.rewardGold} />
             </span>

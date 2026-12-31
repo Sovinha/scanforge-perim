@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
-import { Coins, PackageOpen, Star } from 'lucide-react';
+import { Coins, PackageOpen, Star, Swords } from 'lucide-react';
 import { NamePlate } from '@/components/ui/ManaPentagon';
+import { getFightLevel } from '@/engine/commanderBrackets';
+import type { MtgFormatId } from '@/engine/formats';
 import { CAREER_LEAGUES, type CareerReward } from '@/engine/career/careerProgress';
 
 export const RARITY_LABEL: Record<string, string> = {
@@ -105,6 +107,17 @@ export function Stars({ value }: { value: number }) {
       {Array.from({ length: value }, (_, i) => (
         <Star key={i} className="h-3.5 w-3.5 fill-[#f2cf84] text-[#f2cf84]" aria-hidden="true" />
       ))}
+    </span>
+  );
+}
+
+/** The level of a fight in one line: the official bracket in Commander, the level of the duel elsewhere. */
+export function FightBadge({ level, formatId }: { level: number; formatId: MtgFormatId }) {
+  const fight = getFightLevel(level, formatId);
+  return (
+    <span title={fight.description} className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md bg-black/70 px-2 py-0.5 text-[13px] font-semibold text-[#fbeecb] ring-1 ring-[#c99a45]/60">
+      <Swords className="h-3.5 w-3.5 text-[#f2cf84]" aria-hidden="true" />
+      {fight.label}
     </span>
   );
 }

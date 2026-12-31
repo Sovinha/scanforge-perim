@@ -85,7 +85,9 @@ import {
 import { resolveCareerMatch } from '@/engine/career/careerLogic';
 import { loadCareerSave, saveCareerSave } from '@/engine/career/careerStorage';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
-import { buildCareerOpponentDeck, getCareerAiProfile, getCareerTableMates } from '@/engine/career/careerOpponents';
+import { getCareerAiProfile } from '@/engine/career/careerOpponents';
+import { buildCareerTableDeck, getCareerTableMates } from '@/engine/career/careerTableDeck';
+import { getFightLevel } from '@/engine/commanderBrackets';
 import { getCareerPartner } from '@/engine/career/careerCast';
 import { CareerResultPanel } from '@/components/career/CareerResultPanel';
 import { DuelResult } from '@/components/duel/DuelResult';
@@ -1359,11 +1361,7 @@ export function DuelBoard() {
                 name: ref.name,
                 title: ref.title,
                 aiProfile: getCareerAiProfile(ref.style),
-                deckCardIds: buildCareerOpponentDeck(
-                  ref,
-                  careerPending.mtgFormat,
-                ),
-                commanderCardId: ref.commander,
+                ...buildCareerTableDeck(ref, careerPending.mtgFormat),
                 rewardGold: careerPending.rewardGold,
               };
             })()
@@ -3667,6 +3665,11 @@ export function DuelBoard() {
                 <p className="truncate font-display text-xs font-bold text-white">
                   {seat.name}
                 </p>
+                {isCareerMode && !seat.isHuman && (
+                  <p className="truncate text-[11px] font-semibold text-[#f0cb7f]" title={getFightLevel(arena.difficulty, arena.mtgFormat ?? 'STANDARD').description}>
+                    {getFightLevel(arena.difficulty, arena.mtgFormat ?? 'STANDARD').label}
+                  </p>
+                )}
                 {(commanderCard || totalCmdDmgTaken > 0 || seat.poisonCounters > 0 || Boolean(seat.speed)) && (
                   <div className="flex items-center gap-1.5 font-mono text-[9px] text-slate-300">
                     {commanderCard && (

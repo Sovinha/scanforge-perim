@@ -29,7 +29,7 @@ import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine
 import { GameButton } from '@/components/ui/GameControls';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { CareerDialog } from './CareerDialog';
-import { Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
+import { FightBadge, Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
 const SPONSOR_ART: Record<CareerSponsorId, string> = {
   SAFE: 'Smothering Tithe',
@@ -154,8 +154,9 @@ export function CupPoster({ save, onStart }: { save: CareerSave; onStart: (event
                   : `Abre daqui a ${cup.opensIn} dias.`}
         </p>
         {event && opponent && !closed && (
-          <span className="flex items-center gap-4">
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <PowerBadge size="sm" value={rateCareerOpponent(opponent, save.formatId).overall} />
+            <FightBadge level={getCareerEventTerms(save, event).difficulty} formatId={save.formatId} />
             <GameButton variant="primary" size="lg" onClick={() => onStart(event.id)}>
               Jogar por {getCareerEventTerms(save, event).rewardGold}
             </GameButton>

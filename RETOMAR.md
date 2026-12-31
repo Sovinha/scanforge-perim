@@ -110,3 +110,11 @@ Teste `priorities.test.ts`. Peças novas:
 - **Encantar jogador**: `perm.chosenSeat` com `onPlayer`; eventos com `cursed` só valem para esse jogador; filtro `controller: 'CHOSEN'`.
 - **Compras**: regra `DRAWS` (dobrar, roubar, virar Tesouro). **Entrar pagando**: `ENTRY_TOLL`. **Armadura de umbra**: `umbraOn`. **Transmutar**: `ZONE_KEYWORDS`. **Miríade**: `combat.aside`.
 - **Cartas**: Animate Dead, Conduit of Worlds, Moraug, Ashaya, Banner of Kinship, Birgi, Braids, Gemstone Caverns e Incubation Druid. Reflecting Pool e parecidas agora só dão as cores que os terrenos da mesa fazem.
+
+## Brackets do Commander no modo carreira (31/12/2026, branch `feat/brackets-carreira`)
+- Regra seguida: a atualização oficial de 14/12/2026 (magic.wizards.com, "Commander Brackets Beta Update"). Nomes de agora: 1 Exhibition, 2 Battlecruiser, 3 Clash, 4 High-Power, 5 Unlimited.
+- Limites e listas: `src/data/commanderBrackets.json` e `src/engine/commanderBrackets.ts`. O deck do rival nasce em `src/engine/career/careerTableDeck.ts`; o jeito de jogar por nível fica em `src/engine/arenaAutomation.ts`.
+- Cartas só do rival: `src/data/cards.brackets.json`. Não aparecem no mercado, na coleção nem na busca até o jogador tirar uma num booster. Só entra carta que o motor lê por completo.
+- Quando o motor aprender efeitos novos, rodar `npx tsx scripts/sync-game-changers.ts` (precisa de acesso ao Scryfall). Faltam 14 dos 59 Game Changers: Drannith Magistrate, Humility, Gifts Ungiven, Intuition, Narset Parter of Veils, Thassa's Oracle, Ad Nauseam, Demonic Consultation, Necropotence, Opposition Agent, Tainted Pact, Tergrid, Sylvan Primordial e Lion's Eye Diamond.
+- Medido em simulação: 5 contra 1, 89%; 5 contra 3, 57%; 4 contra 2, 55%; 4 contra 3, cerca de 52%; 3 contra 2, 54%; 2 contra 1, 71%. A ordem está certa, mas os vizinhos ainda são próximos.
+- Combo de duas cartas não é procurado na leitura do deck. Fora do Commander, a tela mostra o nível do rival, porque Bracket só existe no Commander.

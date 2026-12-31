@@ -2,15 +2,16 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Target } from 'lucide-react';
-import { getCareerDeckPower, getCareerPartner, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
+import { buildCareerTableDeck, expandCareerDeck, getCareerDeckPower, getCareerPartner, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
 import { CARDS_BY_ID } from '@/engine/catalog';
+import { getBracket, getFightLevel, readDeckBracket } from '@/engine/commanderBrackets';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
 import { NextWinBonus } from './TowerPoster';
-import { Gold, Stars } from './careerUi';
+import { FightBadge, Gold } from './careerUi';
 
 interface CareerMatchIntroProps {
   save: CareerSave;
@@ -49,7 +50,13 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
       : TABLE_NOTE[pending.arenaFormat];
   const mine = getCareerDeckPower(save);
   const theirs = pending.opponent ? rateCareerOpponent(pending.opponent, save.formatId) : null;
-  const leader = pending.opponent?.commander ? CARDS_BY_ID.get(pending.opponent.commander) : undefined;
+  const isCommander = save.formatId === 'COMMANDER';
+  const level = isCommander ? (pending.opponent?.difficulty ?? pending.difficulty) : pending.difficulty;
+  const table = pending.opponent && isCommander ? buildCareerTableDeck(pending.opponent, save.formatId) : undefined;
+  const changers = (table?.gameChangers ?? []).map((id) => CARDS_BY_ID.get(id)!.name);
+  const myBracket = isCommander ? readDeckBracket([...expandCareerDeck(save.deck).main, ...(save.deck.commanderCardId ? [save.deck.commanderCardId] : [])]) : undefined;
+  const leaderId = table?.commanderCardId ?? pending.opponent?.commander;
+  const leader = leaderId ? CARDS_BY_ID.get(leaderId) : undefined;
   const ace = pending.opponent ? getCareerOpponentAce(pending.opponent, save.formatId) : undefined;
   const gap = theirs ? mine - theirs.overall : 0;
 
@@ -107,12 +114,20 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
           <span>
             Prêmio <Gold value={pending.rewardGold} />
           </span>
-          <Stars value={pending.difficulty} />
+          <FightBadge level={level} formatId={save.formatId} />
           {note && <span className="text-sm">{note}</span>}
         </div>
+        <p className="mt-2 text-[15px] text-slate-100">{getFightLevel(level, save.formatId).description}</p>
+        {myBracket && (
+          <p className="mt-1 text-sm text-slate-300">
+            {myBracket.minimum === 2
+              ? 'Pelas cartas, seu deck fica nos Brackets 1 e 2.'
+              : `Pelas cartas, seu deck é de Bracket ${myBracket.minimum} (${getBracket(myBracket.minimum).name}) ou mais.`}
+          </p>
+        )}
         {theirs && (
-          <p className="mt-2 text-sm text-slate-300">
-            {gap >= 5 ? 'Seu deck é mais forte. O favoritismo é seu.' : gap <= -5 ? 'O deck adversário é mais forte. Jogue com cuidado e segure as respostas.' : 'Decks equilibrados: quem jogar melhor leva.'}
+          <p className="mt-1 text-sm text-slate-300">
+            {myBracket && level >= 3 && level > myBracket.minimum ? 'O deck dele é de um Bracket acima do seu. Jogue com cuidado e segure as respostas.' : gap >= 5 ? 'Seu deck é mais forte. O favoritismo é seu.' : gap <= -5 ? 'O deck adversário é mais forte. Jogue com cuidado e segure as respostas.' : 'Decks equilibrados: quem jogar melhor leva.'}
           </p>
         )}
         {leader && (
@@ -123,6 +138,11 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
         {ace && ace.id !== leader?.id && (
           <p className="mt-1 text-sm text-slate-300">
             Carta mais forte dele: <strong className="text-white">{ace.name}</strong>
+          </p>
+        )}
+        {changers.length > 0 && (
+          <p className="mx-auto mt-1 max-w-xl text-sm text-slate-300">
+            Game Changers no deck dele ({changers.length}): <span className="text-white">{changers.join(', ')}</span>
           </p>
         )}
         {pending.tableEffects && <p className="mt-3 text-[15px] text-[#f2cf84]">Esta mesa tem regras próprias. Elas se revelam quando o duelo começar.</p>}

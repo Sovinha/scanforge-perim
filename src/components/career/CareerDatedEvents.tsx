@@ -20,7 +20,7 @@ import {
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
-import { Gold, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
+import { FightBadge, Gold, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
 const untilOpen = (days: number) => (days === 1 ? 'Abre amanhã' : `Abre em ${days} dias`);
 const untilEnd = (days: number) => (days === 0 ? 'Último dia' : days === 1 ? 'Termina amanhã' : `Faltam ${days} dias`);
@@ -93,6 +93,7 @@ export function WeekendPoster({ save, onStart }: { save: CareerSave; onStart: (e
                         <Heart key={i} className={`h-4 w-4 ${i < CAREER_WEEKEND_LOSSES - run.losses ? 'fill-rose-400 text-rose-400' : 'text-slate-500'}`} aria-hidden="true" />
                       ))}
                     </p>
+                    {terms && <FightBadge level={terms.difficulty} formatId={save.formatId} />}
                   </div>
                 </div>
                 <GameButton variant={poor ? 'secondary' : 'primary'} size="lg" disabled={poor} onClick={() => onStart(event.id)}>

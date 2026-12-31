@@ -4,7 +4,6 @@ import { bodyValue, fillDeckPlan, fitToPower, getCardRole, planSize, type DeckPl
 import { getCardPower, getDeckShape, rateCardList, splitBasicLands, type ColorKey, type DeckRating } from '../deckRating';
 import { getCareerNewCardPool } from './careerPool';
 import { MTG_FORMATS_BY_ID, type MtgFormatId } from '../formats';
-import type { StoryCharacterDef } from '../storyCampaign';
 import type { AiProfile, CardDef, ManaColor } from '../types';
 
 export interface CareerOpponentDef {
@@ -208,46 +207,11 @@ export function buildCareerOpponentDeck(
   return [...entries, ...lands].flatMap(({ cardId, qty }) => Array.from({ length: qty }, () => cardId));
 }
 
-/** Who fills the other seats of a team or four player table: same level, other styles. */
-export function getCareerTableMates(
-  opponent: CareerOpponentDef,
-  formatId: MtgFormatId,
-  partner?: CareerOpponentDef
-): { ally: StoryCharacterDef; rivals: StoryCharacterDef[] } {
-  const tier = Math.max(1, Math.min(5, Math.round(opponent.difficulty)));
-  const own = Math.max(0, OPPONENT_STYLES.indexOf(opponent.style as (typeof OPPONENT_STYLES)[number]));
-  const stranger = (offset: number) => getCareerOpponent((tier - 1) * 10 + ((own + offset) % 10));
-  const seat = (mate: CareerOpponentDef, avatarTint: string): StoryCharacterDef => {
-    return {
-      id: mate.id,
-      name: mate.name,
-      title: mate.title,
-      scryfallPortraitName: '',
-      aiProfile: getCareerAiProfile(mate.style),
-      avatarTint,
-      commanderCardId: '',
-      deckCardIds: buildCareerOpponentDeck(mate, formatId),
-    };
-  };
-  return {
-    ally: seat(partner ?? stranger(5), '#34d399'),
-    rivals: [seat(stranger(3), '#f97316'), seat(stranger(7), '#facc15')],
-  };
-}
-
 /** How the AI pilots each style. */
 export function getCareerAiProfile(style: string): AiProfile {
   if (style === 'Controle' || style === 'Mill') return 'CONTROL';
   if (style === 'Ramp') return 'RAMP';
   return style === 'Combo' ? 'COMBO' : 'AGGRO';
-}
-
-/** The strongest card of the deck: what the player should be ready for. */
-export function getCareerOpponentAce(opponent: CareerOpponentDef, formatId: MtgFormatId): CardDef | undefined {
-  const cards = new Set(buildCareerOpponentDeck(opponent, formatId));
-  return getCareerNewCardPool(formatId)
-    .filter((c) => c.type !== 'LAND' && cards.has(c.id))
-    .sort((a, b) => getCardPower(b) - getCardPower(a) || b.cmc - a.cmc || a.id.localeCompare(b.id))[0];
 }
 
 const RATINGS = new Map<string, DeckRating>();

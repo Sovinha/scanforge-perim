@@ -1,3 +1,4 @@
+import { toBracket } from '../commanderBrackets';
 import { isCardComplete } from '../cardIntake';
 import { ALL_CARDS, CARDS_BY_ID } from '../catalog';
 import { extractCardId } from '../duelTypes';
@@ -464,11 +465,18 @@ function pickSeasonNpc(key: string, rngSeed: number, difficulty: number): string
   return near[Math.floor(careerRandom((hash ^ rngSeed) >>> 0, 0) * near.length)].id;
 }
 
-/** Who is waiting at the table. Changes after every duel, so it can be shown beforehand. */
-export function getCareerEventOpponent(
-  save: CareerSave,
-  event: CareerEventDef
-): NonNullable<NonNullable<CareerSave['pendingMatch']>['opponent']> {
+type TableOpponent = NonNullable<NonNullable<CareerSave['pendingMatch']>['opponent']>;
+
+/**
+ * Who is waiting at the table. Changes after every duel, so it can be shown beforehand.
+ * In Commander the deck and the way it is played share one level: the bracket shown to the player.
+ */
+export function getCareerEventOpponent(save: CareerSave, event: CareerEventDef): TableOpponent {
+  const opponent = drawEventOpponent(save, event);
+  return save.formatId === 'COMMANDER' ? { ...opponent, difficulty: toBracket(getCareerEventTerms(save, event).difficulty) } : opponent;
+}
+
+function drawEventOpponent(save: CareerSave, event: CareerEventDef): TableOpponent {
   const { difficulty } = getCareerEventTerms(save, event);
   const boss = event.type === 'STORY_BOSS' ? getCareerStoryBoss(save, event.id) : undefined;
   if (boss) return { ...getCareerBossOpponent(save, boss), difficulty };

@@ -36,9 +36,10 @@ const STANDARD_SETS = new Set(DATA.standardSets.map((code) => code.toLowerCase()
 /** Whether the edition is in Standard today. */
 export const isStandardSet = (setCode: string): boolean => STANDARD_SETS.has(setCode.toLowerCase());
 
-function exactNameOf(cardId: string): string {
-  return (getDynamicCardRecord(cardId)?.exactName ?? getCanonicalEnglishName(cardId) ?? '').toLowerCase();
-}
+/** English name of the card, '' when it isn't a real one. */
+export const getExactCardName = (cardId: string): string => getDynamicCardRecord(cardId)?.exactName ?? getCanonicalEnglishName(cardId) ?? '';
+
+const exactNameOf = (cardId: string): string => getExactCardName(cardId).toLowerCase();
 
 /** Whether the official banlist of the format names this card. */
 export function isCardBannedInFormat(cardId: string, format: string): boolean {

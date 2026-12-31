@@ -1,3 +1,4 @@
+import bracketCardsJson from '@/data/cards.brackets.json';
 import legendCardsJson from '@/data/cards.legends.json';
 import standardCardsJson from '@/data/cards.standard.json';
 import { isGrant, openDoors, textOfGrant, ADVENTURE_SUFFIX, AWAKEN_SUFFIX, BACK_SUFFIX, BESTOW_SUFFIX, CLOAK_SUFFIX, ENTWINE_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, frontCardId, FUSE_SUFFIX, hasSpellHalf, isBackFace, isVariant, TEXT_TOKEN, textOfHalf } from './cardFaces';
@@ -163,6 +164,13 @@ const STORAGE_KEY = 'scanforge-dynamic-cards-v1';
 /** Real cards that ship with the site, so every format has enough of its own. */
 const BUILT_IN = [...standardCardsJson, ...legendCardsJson] as unknown as DynamicMtgCardRecord[];
 const BUILT_IN_IDS: ReadonlySet<string> = new Set(BUILT_IN.map((r) => r.card.id));
+/**
+ * Cards the Commander rivals bring at the higher brackets. Until the player gets one, it is in nobody's
+ * catalogue: not in the market, the starter decks or the collection.
+ */
+const RIVAL_ONLY = bracketCardsJson as unknown as DynamicMtgCardRecord[];
+const hiddenIds = new Set<string>();
+export const getRivalOnlyCards = (): ReadonlyArray<DynamicMtgCardRecord> => RIVAL_ONLY;
 export const isBuiltInCard = (cardId: string): boolean => BUILT_IN_IDS.has(cardId);
 
 /** Goes up when the player's own cards change, so lists on screen know to look again. */
@@ -262,6 +270,7 @@ export function registerDynamicCards(
     dynamicById.set(rec.card.id, mergedRec);
     indexAliases(mergedRec);
 
+    if (hiddenIds.delete(rec.card.id)) (CARDS_BY_ID as Map<string, CardDef>).delete(rec.card.id);
     if (!CARDS_BY_ID.has(rec.card.id)) {
       (CARDS_BY_ID as Map<string, CardDef>).set(rec.card.id, mergedRec.card);
       ALL_CARDS.push(mergedRec.card);
@@ -288,7 +297,7 @@ export function registerDynamicCards(
 /** Cards kept from before the site had their Portuguese wording. */
 export function cardsWithoutPortuguese(): string[] {
   return [...dynamicById.values()]
-    .filter((r) => !r.textPt && r.oracleText && !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN) && r.card.name === r.exactName.split(' // ')[0])
+    .filter((r) => !hiddenIds.has(r.card.id) && !r.textPt && r.oracleText && !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN) && r.card.name === r.exactName.split(' // ')[0])
     .map((r) => r.exactName);
 }
 
@@ -323,7 +332,7 @@ export function applyPortuguese(found: Record<string, CardPt>): void {
 
 function saveDynamicCards(): void {
   if (typeof window !== 'undefined') {
-    const serialized = JSON.stringify(Array.from(dynamicById.values()).filter((r) => !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN)));
+    const serialized = JSON.stringify(Array.from(dynamicById.values()).filter((r) => !hiddenIds.has(r.card.id) && !BUILT_IN_IDS.has(r.card.id) && !isBackFace(r.card.id) && !r.card.id.startsWith(TEXT_TOKEN)));
     const approxBytes = serialized.length;
     if (approxBytes > DYNAMIC_STORAGE_SOFT_CAP_BYTES && approxBytes > lastPersistedApproxBytes) {
       // Soft cap: keep this session's cards in memory instead of silently
@@ -352,7 +361,7 @@ function saveDynamicCards(): void {
 export function unregisterDynamicCards(ids: string[]): void {
   let changed = false;
   for (const id of ids) {
-    if (!dynamicById.has(id) || BUILT_IN_IDS.has(id)) continue;
+    if (!dynamicById.has(id) || BUILT_IN_IDS.has(id) || hiddenIds.has(id)) continue;
     for (const face of [id, id + BACK_SUFFIX]) {
       dynamicById.delete(face);
       (CARDS_BY_ID as Map<string, CardDef>).delete(face);
@@ -361,9 +370,21 @@ export function unregisterDynamicCards(ids: string[]): void {
     if (idx >= 0) ALL_CARDS.splice(idx, 1);
     changed = true;
   }
+  hideRivalCards(ids);
   if (changed) {
     dynamicAliasToCardId.clear();
-    for (const rec of dynamicById.values()) indexAliases(rec);
+    for (const rec of dynamicById.values()) if (!hiddenIds.has(rec.card.id)) indexAliases(rec);
+  }
+}
+
+/** Known to the table, but to no list and no search by name. */
+function hideRivalCards(ids?: ReadonlyArray<string>): void {
+  for (const rec of RIVAL_ONLY) {
+    if (dynamicById.has(rec.card.id) || (ids && !ids.includes(rec.card.id))) continue;
+    dynamicById.set(rec.card.id, rec);
+    (CARDS_BY_ID as Map<string, CardDef>).set(rec.card.id, rec.card);
+    hiddenIds.add(rec.card.id);
+    setDynamicScryfallImage(rec.card.id, rec.exactName, { small: rec.imageSmall, normal: rec.imageNormal, artCrop: rec.imageArtCrop });
   }
 }
 
@@ -546,7 +567,8 @@ export function resolveDynamicAliasCard(rawName: string): CardDef | undefined {
 }
 
 export function getAllDynamicCards(): DynamicMtgCardRecord[] {
-  return Array.from(dynamicById.values());
+  return Array.from(dynamicById.values()).filter((r) => !hiddenIds.has(r.card.id));
 }
 
 registerDynamicCards(BUILT_IN, false);
+hideRivalCards();

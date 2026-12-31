@@ -22,7 +22,7 @@ import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { PageHero } from '@/components/ui/PageHero';
-import { Gold, PANEL, ProgressBar, SectionTitle, Stars } from './careerUi';
+import { Gold, PANEL, FightBadge, ProgressBar, SectionTitle } from './careerUi';
 
 interface CareerTowerProps {
   save: CareerSave;
@@ -163,7 +163,7 @@ function NextGuardian({ save, onStart, onResumeMatch, onOpenDeck }: Omit<CareerT
           <span className="inline-flex items-center gap-1.5">
             <Heart className="h-4 w-4 text-rose-400" aria-hidden="true" /> {baseLife + extraLife} de vida
           </span>
-          <Stars value={terms.difficulty} />
+          <FightBadge level={terms.difficulty} formatId={save.formatId} />
         </div>
         <p className="mt-3 text-[15px] leading-relaxed text-slate-100">
           Vencer paga <Gold value={terms.rewardGold} /> agora e guarda <strong className="text-[#f2cf84]">{describeCareerBoon(floor.boon)}</strong> para a próxima vitória fora da Torre.

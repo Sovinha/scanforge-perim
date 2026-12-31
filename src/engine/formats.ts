@@ -303,14 +303,18 @@ function pickNpcCommander(own: ReadonlyArray<CardDef>, usable: ReadonlyArray<Car
     return (h % 1000) / 500;
   };
   let best: { id: string; score: number } | undefined;
+  // Read once: comparing every leader with every card would read the same texts thousands of times.
+  const identities = new Map(usable.map((c) => [c.id, [...getCardIdentityColors(c)]]));
+  const within = (card: CardDef, identity: ReadonlySet<Exclude<ManaColor, 'C'>>) =>
+    (identities.get(card.id) ?? [...getCardIdentityColors(card)]).every((c) => identity.has(c));
   for (const candidate of usable) {
     if (!isLegalCommanderCard(candidate.id)) continue;
     const identity = getCardIdentityColors(candidate);
-    const enough = usable.filter((c) => c.id !== candidate.id && isWithinColorIdentity(c, identity)).length >= spells;
+    const enough = usable.filter((c) => c.id !== candidate.id && within(c, identity)).length >= spells;
     const score =
       (enough ? 1000 : 0) +
       (candidate.id === preferred ? 500 : 0) +
-      own.filter((c) => isWithinColorIdentity(c, identity)).length * 4 +
+      own.filter((c) => within(c, identity)).length * 4 +
       [...identity].filter((c) => colors.has(c)).length * 3 +
       getCardPower(candidate) / 100 +
       fancy(candidate.id);
@@ -352,13 +356,15 @@ export function buildLegalNpcDeckForFormat(
   }
 
   const planned = Math.round(targetSize * 0.6) + (isCommander ? 2 : 0);
-  const usable = ALL_CARDS.filter((c) => c.type !== 'LAND' && canPlay(c));
+  let playable: CardDef[] | undefined;
+  // Reading the whole catalogue is slow, and a finished list never needs it.
+  const usable = () => (playable ??= ALL_CARDS.filter((c) => c.type !== 'LAND' && canPlay(c)));
   const own = legal.filter((c) => c.type !== 'LAND');
   const commanderCardId = !isCommander
     ? undefined
     : leads && legal.length >= targetSize
       ? preferredCommanderId
-      : pickNpcCommander(own, usable, planned, preferredCommanderId);
+      : pickNpcCommander(own, usable(), planned, preferredCommanderId);
   const commander = commanderCardId ? CARDS_BY_ID.get(commanderCardId) : undefined;
   const identity = commander && getCardIdentityColors(commander);
   const allowed = (card: CardDef) => card.id !== commanderCardId && (!identity || isWithinColorIdentity(card, identity));
@@ -387,11 +393,11 @@ export function buildLegalNpcDeckForFormat(
   const creatureShare = own.length > 0 ? own.filter((c) => c.type === 'CREATURE').length / own.length : 0.6;
   const averageCost = own.length > 0 ? own.reduce((sum, c) => sum + c.cmc, 0) / own.length : 3;
   const plan = NPC_PLANS[creatureShare < 0.45 ? 'CONTROL' : averageCost < 2.4 ? 'FAST' : 'BALANCED'];
-  let pool = usable.filter((c) => allowed(c) && inColors(c, colors));
+  let pool = usable().filter((c) => allowed(c) && inColors(c, colors));
   for (const extra of ['G', 'W', 'B', 'R', 'U']) {
     if (identity || pool.length * format.maxCopies >= planned) break;
     colors.add(extra);
-    pool = usable.filter((c) => inColors(c, colors));
+    pool = usable().filter((c) => inColors(c, colors));
   }
   const suits = commander ? commanderFit(commander) : () => 0;
   // One copy of each card: without this cut, every deck of a pair of colours would play the same ones.
