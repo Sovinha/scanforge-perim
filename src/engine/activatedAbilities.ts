@@ -54,6 +54,8 @@ export type ActivatedTargetMode =
 export interface ParsedActivatedAbility {
   /** Gained from this chapter of the Saga on. */
   chapter?: number;
+  /** Boast: once a turn, or twice with Birgi. */
+  boast?: boolean;
   id: string;
   costText: string;
   effectText: string;
@@ -519,6 +521,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
           limits?.ownTurn ??
           (/activate only during your turn|ative apenas durante o seu turno/i.test(effectPart) || undefined),
         oncePerTurn: boast || limits?.oncePerTurn,
+        ...(boast ? { boast } : {}),
         once: exhaust || limits?.once || undefined,
         cost,
         script: script ?? undefined,

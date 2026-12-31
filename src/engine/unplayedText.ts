@@ -1,7 +1,7 @@
 import { parseAlternativeCost, readCondition } from './abilityScript';
 import { faceUpCost, getUnsupportedAbilities, getZoneAbilities } from './activatedAbilities';
 import { parseEscapeCost } from './mtgAdvancedMechanics';
-import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS, HAND_MANA, SELF_EXILE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, SELF_EXILE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
@@ -89,6 +89,7 @@ const tableLine = (line: string): boolean =>
   /^if this card is in your opening hand, you may begin the game with it on the battlefield\.?$/i.test(line) ||
   /^as ~ enters(?: the battlefield)?, you may reveal an? .+? card from your hand\. if you don't, (?:~|it) enters(?: the battlefield)? tapped\.?$/i.test(line) ||
   /^creatures can't attack you(?: or (?:a )?planeswalkers? you control)? unless their controller pays \{\d+\} for each (?:creature they control that's attacking you|of those creatures)\.?$/i.test(line) ||
+  LUCKY_START.test(line) ||
   /^auras attached to permanents you control have umbra armor\.?$/i.test(line) ||
   /^~ enters tapped unless your opponents control eight or more lands\.?$/i.test(line);
 

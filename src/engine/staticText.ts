@@ -152,6 +152,9 @@ function readBareStatic(raw: string): StaticAbility[] | null {
   if (needs) return parsePermFilter(needs[1]) && [{ power: 0, toughness: 0, keywords: [`Needs Defender With: ${needs[1]}`] }];
   if (/^all creatures able to block ~ do so$/i.test(text)) return [{ power: 0, toughness: 0, keywords: ['Lure'] }];
   if (/^creatures with power less than ~'s power can't block (?:it|~)$/i.test(text)) return [{ power: 0, toughness: 0, keywords: ["Can't Be Blocked By Lesser Power"] }];
+  if (/^each creature you control gets \+1\/\+0 for each time it has attacked this turn$/i.test(text)) {
+    return [{ power: { of: 'ATTACKS_MADE', times: 1 }, toughness: 0, keywords: [], filter: { types: ['creature'], subtypes: [], controller: 'YOU' } }];
+  }
   if (/^each creature gets \+1\/\+1 for each other creature on the battlefield that shares at least one creature type with it$/i.test(text)) {
     return [{ power: { of: 'KIN', times: 1 }, toughness: { of: 'KIN', times: 1 }, keywords: [], filter: { types: ['creature'], subtypes: [] } }];
   }

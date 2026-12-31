@@ -10,7 +10,7 @@ import { NUMBERS, parseAbilityScript, parseCardFilter, parsePermFilter, readAmou
 import { CARDS_BY_ID } from './catalog';
 import type { Shield } from './preventionText';
 import { getCardRulesText } from './cardRules';
-import { nameSourceAsTilde, stripReminder } from './cardScripts';
+import { getCardScripts, nameSourceAsTilde, stripReminder } from './cardScripts';
 import { extractCardId } from './duelTypes';
 import { getArenaPermanentCardDef, matchesCardFilter, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type SeatId } from './arenaDuel';
 import { amountOf, holds, looseRun, ofChosenType } from './scriptRunner';
@@ -20,7 +20,7 @@ type Who = 'YOU' | 'OPPONENTS' | 'ALL';
 export type AgainCause = 'ATTACK' | 'ENTERS' | 'DIES' | 'SPELL';
 
 export type TableRule =
-  | { rule: 'NO_CAST'; who: Who; filter?: CardFilter; yourTurn?: boolean; perTurn?: number; sorcery?: boolean }
+  | { rule: 'NO_CAST'; who: Who; filter?: CardFilter; yourTurn?: boolean; perTurn?: number; sorcery?: boolean; /** Only the player it is attached to. */ cursed?: boolean }
   | { rule: 'SAFE_SPELLS'; filter: CardFilter }
   | { rule: 'NO_ACTIVATE'; filter: PermFilter; yourTurn?: boolean; mana: boolean }
   | { rule: 'NO_ENTER_TRIGGERS'; filter: PermFilter; who: Who }
@@ -33,7 +33,9 @@ export type TableRule =
   | { rule: 'LIFE_LOSS'; times: number }
   | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean; /** Only what is dealt to the player this Aura is attached to. */ cursed?: boolean }
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
-  | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean }
+  | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
+  /** Birgi: boast works twice a turn. */
+  | { rule: 'BOAST_TWICE' }
   | { rule: 'ONLY_MANA'; filter: PermFilter; adds: ManaColor[] }
   /** The card named as this entered: its abilities are locked, or casting it costs more. */
   | { rule: 'NAMED'; lock?: 'ALL' | 'NOT_MANA'; tax?: number }
@@ -206,6 +208,12 @@ function readRule(raw: string): TableRule[] | null {
   if ((m = text.match(/^each land( you control)? is an? (Plains|Island|Swamp|Mountain|Forest) in addition to its other(?: land)? types$/i))) {
     return [{ rule: 'MANA', types: true, filter: { types: ['land'], subtypes: [], ...(m[1] ? { controller: 'YOU' as const } : {}) }, adds: [BASIC[m[2].toLowerCase()]] }];
   }
+  if ((m = text.match(/^(nontoken creatures you control) are (Plains|Island|Swamp|Mountain|Forest) lands in addition to their other types$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'MANA', types: true, lands: true, filter, adds: [BASIC[m[2].toLowerCase()]] }];
+  }
+  if (/^creatures you control can boast twice during each of your turns rather than once$/i.test(text)) return [{ rule: 'BOAST_TWICE' }];
+  if (/^enchanted player can't cast more than one spell each turn$/i.test(text)) return [{ rule: 'NO_CAST', who: 'ALL', perTurn: 1, cursed: true }];
   if (/^lands you control are every basic land type in addition to their other(?: land)? types$/i.test(text)) {
     return [{ rule: 'MANA', types: true, filter: { types: ['land'], subtypes: [], controller: 'YOU' }, adds: WUBRG }];
   }
@@ -288,8 +296,10 @@ const nameOf = (perm: ArenaPermanent) => perm.tokenName ?? getArenaPermanentCard
 
 /** Why this seat can't cast the card now, in the words shown to the player; null when it can. */
 export function tableCastBlock(state: ArenaDuelState, seatId: SeatId, card: CardDef): string | null {
+  if (state.turnFlags.lastSpellOf?.includes(seatId)) return 'Você não pode conjurar mais mágicas neste turno.';
+  if (getCardScripts(card).enchantYard && !state.seatOrder.some((sid) => state.seats[sid].graveyard.some((id) => matchesCardFilter(id, { types: ['creature'], subtypes: [] })))) return `${card.name}: não há card de criatura em nenhum cemitério.`;
   for (const { seatId: holder, perm, rule } of live(state, 'NO_CAST')) {
-    if (!reaches(state, rule.who, holder, seatId)) continue;
+    if (!reaches(state, rule.who, holder, seatId) || (rule.cursed && perm.chosenSeat !== seatId)) continue;
     if (rule.yourTurn && state.activeSeatId !== holder) continue;
     if (rule.filter && !matchesCardFilter(card.id, ofChosenType(rule.filter, perm))) continue;
     if (rule.sorcery) {
@@ -485,6 +495,12 @@ export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: Mana
   return out;
 }
 
+/** Whether something on the table turns other permanents into lands. */
+export const makesLands = (state: ArenaDuelState): boolean => live(state, 'MANA').some(({ rule }) => rule.lands);
+
+/** How many times a turn a creature of this player can boast. */
+export const boastsPerTurn = (state: ArenaDuelState, seatId: SeatId): number => (live(state, 'BOAST_TWICE').some((l) => l.seatId === seatId) ? 2 : 1);
+
 let asking = false;
 /** Basic land types the table gives this land ("each land is a Forest ..."). */
 export function tableLandTypes(state: ArenaDuelState, perm: ArenaPermanent): string {
@@ -496,7 +512,7 @@ export function tableLandTypes(state: ArenaDuelState, perm: ArenaPermanent): str
     if (only) return only.rule.adds.map((c) => LAND_NAME[c]).join(' ');
     return live(state, 'MANA')
       .filter(({ seatId, perm: holder, rule }) => rule.types && matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId))
-      .flatMap(({ rule }) => rule.adds.map((c) => LAND_NAME[c]))
+      .flatMap(({ rule }) => [...(rule.lands ? ['Land'] : []), ...rule.adds.map((c) => LAND_NAME[c])])
       .join(' ');
   } finally {
     asking = false;

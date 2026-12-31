@@ -94,8 +94,12 @@ function mapCardType(typeLine: string): CardType {
   return 'ENCHANTMENT';
 }
 
+/** "{T}: Add one mana of any type that a land you control could produce", with or without Incubation Druid's three. */
+export const LANDS_COULD = /^\{T\}: Add one mana of any (type|color) that a (land you control|land an opponent controls) could produce\.(?: If (?:this creature|~|[A-Z][\w' ]+) has a \+1\/\+1 counter on it, add (three) mana of that type instead\.)?$/im;
+
 /** The colors of a creature's own "{T}: Add {G}" / "{G} or {W}" / "one mana of any color"; null when it has none. */
 export function tapManaOfCreature(oracleText: string): ManaColor[] | null {
+  if (LANDS_COULD.test(oracleText)) return ['W', 'U', 'B', 'R', 'G', 'C'];
   const lines = oracleText
     .replace(/ *\([^)]*\)/g, '')
     .replace(/^Max speed — (?=\{T\}: Add)/gm, '')

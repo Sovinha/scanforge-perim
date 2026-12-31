@@ -4,7 +4,7 @@ import { grantedCards } from './grants';
 import { extractCardId } from './duelTypes';
 import { protectionOf, type StaticAbility } from './staticText';
 import { amountOf, holds, kinOf, looseRun } from './scriptRunner';
-import { getArenaPermanentCardDef, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type EquipmentGrant, type SeatId } from './arenaDuel';
+import { abilityTurnKey, getArenaPermanentCardDef, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type EquipmentGrant, type SeatId } from './arenaDuel';
 
 /** Grants kept on a permanent under this prefix are worked out again every time something changes. */
 export const STATIC_KEY = 'static:';
@@ -76,9 +76,10 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
           // An effect that sets the size takes the place of the printed "*".
           if (!hit || (ability.sets && perm.basePower !== undefined)) continue;
           // Coat of Arms: a number for each creature.
-          const kin = typeof ability.power === 'object' && ability.power.of === 'KIN' ? kinOf(state, perm) : 0;
+          const own = typeof ability.power === 'object' ? ability.power.of : undefined;
+          const kin = own === 'KIN' ? kinOf(state, perm) : own === 'ATTACKS_MADE' && perm.attacks?.turn === abilityTurnKey(state) ? perm.attacks.times : 0;
           if (kin > 0) {
-            grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, { ...grant, power: kin, toughness: kin }]]);
+            grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, { ...grant, power: kin, toughness: own === 'KIN' ? kin : 0 }]]);
             continue;
           }
           grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, grant]]);

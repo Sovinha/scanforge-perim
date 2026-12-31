@@ -14,6 +14,20 @@ const ON_IT: Record<string, string> = { Ferocity: 'nela', 'Mighty Emergence': 'n
 const typeNames = (words: string) => words.split(' ').map((w) => TYPES[w.toLowerCase()] ?? w).join(' ');
 const lower = (s: string) => s[0].toLowerCase() + s.slice(1);
 
+/** "One or two target A and/or B": the translator lost the number, or left "alvo" in the middle. */
+const FEMALE = /^(?:criaturas?|permanentes?|espaçonaves?|auras?|sagas?|mágicas?)$/i;
+const oneOrTwo = (text: string) =>
+  text
+    // "uma ou criatura alvo e/ou Espaçonave de seu cemitério": cards, one or two of them.
+    .replace(/\b(u|U)ma? ou (?!duas\b|dois\b|mais\b|ambos\b|ambas\b)([\wÀ-ú'’-]+[^s\W]) alvo e\/ou ([\wÀ-ú'’-]+)(?= d[eo]s? )/g, (_, u, a, b) => `${u}m ou dois cards de ${a} e/ou ${b} alvo`)
+    // "uma ou Klingons alvo e/ou Guerreiros que você controla", "uma ou duas outras Veículos e/ou criaturas que".
+    .replace(/\b(u|U)ma? ou (?:duas |dois )?(outr[ao]s )?(?!mais\b|ambos\b|ambas\b)([\wÀ-ú'’-]+s)( alvo)? e\/ou ([\wÀ-ú'’-]+s)( alvo)?(?= que| ganha| recebe|[.,])/g, (all, u, other, a, _x, b) => {
+      const female = FEMALE.test(a);
+      return /cards?$/.test(a) ? all : `${u}${female ? 'ma ou duas' : 'm ou dois'} ${other ? (female ? 'outras ' : 'outros ') : ''}${a} e/ou ${b} alvo`;
+    })
+    .replace(/\bcada uma ou duas (?=[^.]*\balvo\b)/g, 'cada uma de uma ou duas ')
+    .replace(/\bcada um ou dois alvos\b/g, 'cada um de um ou dois alvos');
+
 export function polishPortuguese(name: string, text: string): string {
   let out = text
     // "crie uma ficha de criatura branca 1/1 Glimmer ficha de criatura encantamento"
@@ -23,6 +37,7 @@ export function polishPortuguese(name: string, text: string): string {
     // "crie uma preta e vermelha 3/1 Graveborn ficha de criatura", "crie duas branca 1/1 Tribble fichas de criatura"
     .replace(new RegExp(`\\b([Cc]rie|cria) (?:(uma|duas|três|X) )?(?:(${COLORS}) )?(\\d+/\\d+) (${NAME}) (fichas?) de criatura( artefato| encantamento)?`, 'g'), (_, verb, n, c, pt, kind, word, extra = '') => `${verb} ${n ?? (word === 'ficha' ? 'uma' : name === 'Sengir Autocrat' ? 'três' : 'as')} ${word} de criatura${extra} ${kind}${c ? ` ${c}` : ''} ${pt}`)
     .replace(new RegExp(`(fichas? de criatura(?: artefato| encantamento)?) (${NAME})(?= (?:${COLOR}|\\d+/\\d+))`, 'g'), (_, head, words) => `${head} ${typeNames(words)}`);
+  out = oneOrTwo(out);
   if (ON_IT[name]) out = out.replace(/(pode colocar (?:um|dois) marcador(?:es)? \+1\/\+1)\.?$/m, `$1 ${ON_IT[name]}.`);
   return out;
 }

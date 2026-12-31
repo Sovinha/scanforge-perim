@@ -251,7 +251,7 @@ function auditDuplicateTriggers(state: ArenaDuelState, add: AddFinding): void {
   const history = state.triggerHistory ?? [];
   const groups = new Map<string, TriggerEvent[]>();
   for (const t of history) {
-    if (!UNIQUE_TRIGGER_KINDS.has(t.kind)) continue;
+    if (!UNIQUE_TRIGGER_KINDS.has(t.kind) || t.repeats) continue;
     if (!t.sourcePermId) continue; // without a perm id we cannot distinguish legal copies
     const key = `${t.kind}|${t.turn ?? '?'}|${t.phase ?? '?'}|${t.seatName}|${t.sourcePermId}`;
     const list = groups.get(key) ?? [];

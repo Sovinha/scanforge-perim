@@ -134,6 +134,8 @@ const tests: Array<[string, () => void]> = [
   ['Fichas em português na ordem certa', () => {
     assert.equal(polishPortuguese('x', 'Verde 1/1 Splinter ficha de criatura.'), 'Crie uma ficha de criatura Splinter verde 1/1.');
     assert.equal(polishPortuguese('x', 'crie uma ficha de criatura Ally branca 1/1.'), 'crie uma ficha de criatura Aliado branca 1/1.');
+    assert.equal(polishPortuguese('x', 'uma ou Klingons alvo e/ou Guerreiros que você controla ganham voar.'), 'um ou dois Klingons e/ou Guerreiros alvo que você controla ganham voar.');
+    assert.equal(polishPortuguese('x', 'Vire uma ou duas criaturas alvo.'), 'Vire uma ou duas criaturas alvo.');
     assert.equal(polishPortuguese('Mighty Emergence', 'você pode colocar dois marcadores +1/+1.'), 'você pode colocar dois marcadores +1/+1 nela.');
   }],
 ];

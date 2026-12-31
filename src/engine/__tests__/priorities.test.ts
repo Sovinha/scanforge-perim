@@ -5,7 +5,8 @@ import type { ArenaDuelState, ArenaPermanent, SeatId } from '../arenaDuel';
 import { CARDS_BY_ID } from '../catalog';
 import { getUnplayedText } from '../unplayedText';
 import { refreshStatics } from '../statics';
-import { at, cast, count, face, get, hand, id, isToken, LION, on, play, resolve, seat, settle, table } from './helpers/realCards';
+import { parseCardActivatedAbilities } from '../activatedAbilities';
+import { at, tryCast, cast, count, face, get, hand, id, isToken, LION, on, play, resolve, seat, settle, table } from './helpers/realCards';
 import { LOTS, NO_MANA } from './helpers/duelTrace';
 
 const DECK = { deck: Array.from({ length: 40 }, () => 'plains') };
@@ -165,6 +166,106 @@ const tests: Array<[string, () => void]> = [
     assert.equal(get(human, 'd')!.counters?.charge ?? 0, 1);
     const goblin = play(table([door], [], DECK), 'Goblin Piker');
     assert.equal(get(goblin, 'd')!.counters?.charge ?? 0, 0);
+  }],
+  ['Animate Dead traz a criatura de qualquer cemitério e a leva junto quando sai', () => {
+    const none = tryCast(table([], [], DECK), 'Animate Dead');
+    assert.equal(none.stack.length, 0, 'sem criatura em cemitério não dá');
+    const s = play(table([], [], DECK, { graveyard: ['serra-angel'] }), 'Animate Dead');
+    const angel = s.seats.PLAYER.battlefield.find((p) => p.cardId === 'serra-angel')!;
+    assert.ok(angel, s.log.slice(-4).join(' | '));
+    assert.deepEqual([duel.arenaGetEffectiveStats(refreshStatics(s), get(refreshStatics(s), angel.instanceId)!).power, s.seats.AI_1.graveyard.length], [3, 0]);
+    const aura = s.seats.PLAYER.battlefield.find((p) => p.cardId === id('Animate Dead'))!;
+    assert.equal(aura.attachedToPermId, angel.instanceId);
+    const gone = play(s, 'Disenchant', at('PLAYER', aura.instanceId));
+    assert.deepEqual([count(gone, 'PLAYER'), gone.seats.AI_1.graveyard], [0, ['serra-angel']], 'volta ao cemitério do dono');
+  }],
+  ['Conduit of Worlds: uma mágica do cemitério, e só ela', () => {
+    const start = table([on('c', 'Conduit of Worlds')], [], { ...DECK, graveyard: [LION, 'shock'] });
+    const use = (s: ArenaDuelState) => settle(duel.arenaActivateCardAbility(s, 'PLAYER', 'c', parseCardActivatedAbilities(CARDS_BY_ID.get(id('Conduit of Worlds'))!)[0].id));
+    const lent = use(start);
+    const cast1 = duel.arenaCastFromGraveyard(lent, 'PLAYER', 0, 'ESCAPE');
+    assert.equal(cast1.stack.length, 1, cast1.log.at(-1));
+    const done = resolve(cast1);
+    assert.equal(done.seats.PLAYER.battlefield.length, 2);
+    assert.equal(tryCast(done, LION).stack.length, 0, 'mais nenhuma mágica neste turno');
+    assert.equal(duel.arenaCastFromGraveyard(start, 'PLAYER', 0, 'ESCAPE'), start, 'sem a habilidade não dá');
+    const late = use(play(start, 'Divination'));
+    assert.equal(duel.arenaCastFromGraveyard(late, 'PLAYER', 0, 'ESCAPE').stack.length, 0, 'já tinha conjurado');
+  }],
+  ['Moraug: terreno dá outro combate, e atacar de novo aumenta', () => {
+    const fight = (s: ArenaDuelState) => {
+      const declared = resolve(duel.arenaDeclareAttackers(resolve(duel.arenaBeginCombat(s)), ['m'], 'AI_1'));
+      return resolve(duel.arenaResolveCombat(duel.arenaAssignBlockers(declared, [])));
+    };
+    const start = table([on('m', 'Moraug, Fury of Akoum')], [], { ...DECK, landsPlayedThisTurn: 0 }, { ...DECK, life: 40 });
+    let s = landFrom({ ...start, phase: 'MAIN_1' }, 'plains');
+    s = fight(s);
+    assert.deepEqual([s.seats.AI_1.life, s.phase], [33, 'MAIN_1'], '6 + 1 por ter atacado');
+    s = fight({ ...s, seats: { ...s.seats, PLAYER: { ...s.seats.PLAYER, battlefield: s.seats.PLAYER.battlefield.map((p) => ({ ...p, tapped: false })) } } });
+    assert.deepEqual([s.seats.AI_1.life, s.phase], [25, 'MAIN_2']);
+    s = landFrom(seat(s, 'PLAYER', { landsPlayedThisTurn: 0 }), 'plains');
+    assert.equal(s.phase, 'MAIN_1');
+    assert.equal(get(duel.arenaBeginCombat(s), 'm')!.tapped, false, 'desvira no começo do combate');
+  }],
+  ['Ashaya: criaturas são Florestas', () => {
+    const s = refreshStatics(table([on('a', 'Ashaya, Soul of the Wild'), on('l', LION), on('f', 'plains')]));
+    const land = (key: string) => duel.matchesPermFilter(s, 'PLAYER', get(s, key)!, { types: [], subtypes: ['Forest'] }) && duel.matchesPermFilter(s, 'PLAYER', get(s, key)!, { types: ['land'], subtypes: [] });
+    assert.deepEqual([land('a'), land('l'), land('f')], [true, true, false]);
+    assert.ok(duel.manaColorsOf(s, get(s, 'l')!).includes('G'));
+    assert.equal(duel.arenaGetEffectiveStats(s, get(s, 'a')!).power, 3);
+  }],
+  ['Banner of Kinship conta as criaturas do tipo escolhido', () => {
+    const s = refreshStatics(play(table([on('a', LION), on('b', LION)], [], DECK), 'Banner of Kinship'));
+    const banner = s.seats.PLAYER.battlefield.find((p) => p.cardId === id('Banner of Kinship'))!;
+    assert.deepEqual([banner.counters.charge, duel.arenaGetEffectiveStats(s, get(s, 'a')!).power], [2, 4], banner.chosenType);
+  }],
+  ['Birgi: gabar-se duas vezes', () => {
+    const [boast] = parseCardActivatedAbilities(CARDS_BY_ID.get(id('Fearless Liberator'))!);
+    const times = (...extra: string[]) => {
+      let s = table([on('g', 'Fearless Liberator'), ...extra.map((n, i) => on(`e${i}`, n))], [], DECK, DECK);
+      s = resolve(duel.arenaDeclareAttackers({ ...s, phase: 'COMBAT_DECLARE_ATTACKERS' }, ['g'], 'AI_1'));
+      for (let i = 0; i < 4; i += 1) s = resolve(duel.arenaActivateCardAbility(seat(s, 'PLAYER', { manaPool: LOTS }), 'PLAYER', 'g', boast.id));
+      return tokens(s).length;
+    };
+    assert.deepEqual([times(), times('Birgi, God of Storytelling // Harnfel, Horn of Bounty')], [1, 2]);
+  }],
+  ['Braids: sacrifício igual, ou 2 de vida e uma carta', () => {
+    const end = (theirs: ArenaPermanent[], pick: number[]) =>
+      settle(duel.arenaBeginEndStep({ ...table([on('b', 'Braids, Arisen Nightmare'), on('l', 'plains')], theirs, { ...DECK, life: 20 }, { ...DECK, life: 20 }), phase: 'MAIN_2' }), ...pick);
+    const paid = end([on('x', 'plains', 'AI_1')], [0, 0]);
+    assert.deepEqual([paid.seats.AI_1.life, cards(paid), count(paid, 'PLAYER'), count(paid, 'AI_1')], [18, 1, 1, 1], paid.log.slice(-5).join(' | '));
+    const no = end([], [1]);
+    assert.deepEqual([no.seats.AI_1.life, cards(no), count(no, 'PLAYER')], [20, 0, 2]);
+  }],
+  ['Gemstone Caverns: só quem não começa, com marcador, exilando uma carta', () => {
+    const open = (starts: SeatId, pick: number) => settle(duel.beginWithLeylines({ ...hand(table([]), 'Gemstone Caverns', 'shock'), startingSeatId: starts }, 'PLAYER'), pick);
+    const s = open('AI_1', 1);
+    assert.deepEqual([cards(s), s.seats.PLAYER.exile, count(s, 'PLAYER')], [0, ['shock'], 1]);
+    assert.equal(duel.manaColorsOf(s, s.seats.PLAYER.battlefield[0]).length, 5);
+    assert.deepEqual([cards(open('PLAYER', 1)), cards(open('AI_1', 0))], [2, 2]);
+    const plain = table([on('g', 'Gemstone Caverns')]);
+    assert.deepEqual(duel.manaColorsOf(plain, get(plain, 'g')!), ['C']);
+  }],
+  ['Incubation Druid: mana dos seus terrenos, três com marcador', () => {
+    const s = (plusOne: number) => table([on('d', 'Incubation Druid', 'PLAYER', { counters: { ...on('z', LION).counters, plusOne } }), on('i', 'island'), on('p', 'plains')], [on('m', 'mountain', 'AI_1')]);
+    assert.deepEqual(duel.manaColorsOf(s(0), get(s(0), 'd')!), ['W', 'U']);
+    assert.deepEqual([duel.manaYield(s(0), get(s(0), 'd')!, 'U'), duel.manaYield(s(1), get(s(1), 'd')!, 'U')], [['U'], ['U', 'U', 'U']]);
+  }],
+  ['O registro diz o tipo certo do gatilho', () => {
+    const kinds = (s: ArenaDuelState) => s.log.filter((l) => l.includes('[Trigger')).map((l) => l.match(/\[Trigger ?(\w*)\]/)![1]);
+    assert.deepEqual(kinds(play(table([on('m', 'Umbra Mystic')], [], DECK), 'Gastal Raider')), ['ETB']);
+    const ship = resolve(duel.arenaDeclareAttackers({ ...table([on('g', 'Warchief Giant'), on('v', 'Curse of Vitality', 'PLAYER', { chosenSeat: 'AI_1', onPlayer: true })], [], DECK), phase: 'COMBAT_DECLARE_ATTACKERS' }, ['g'], 'AI_1'));
+    assert.deepEqual([...new Set(kinds(ship))], ['ATTACK']);
+    const cast = play(table([on('d', 'Door of Destinies', 'PLAYER', { chosenType: 'human' })], [], DECK), LION);
+    assert.deepEqual(kinds(cast), ['CAST']);
+    const drew = play(table([on('s', 'Aether Syphon')], [], { ...DECK, speed: 4 }, DECK), 'Divination');
+    assert.deepEqual([...new Set(kinds(drew))], ['']);
+  }],
+  ['Curse of Exhaustion: uma mágica por turno para quem está encantado', () => {
+    const s = play(table([], [], DECK, DECK), 'Curse of Exhaustion', face('AI_1'));
+    const once = { ...s, activeSeatId: 'AI_1' as SeatId, turnFlags: { ...s.turnFlags, spellsCastBySeat: { AI_1: 1, PLAYER: 1 } } };
+    assert.equal(tryCast(once, 'shock', face('PLAYER'), 'AI_1').stack.length, 0);
+    assert.equal(tryCast(once, 'shock', face('AI_1')).stack.length, 1);
   }],
 ];
 let bad = 0;

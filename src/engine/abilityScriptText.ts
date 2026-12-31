@@ -222,6 +222,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de criaturas que morreram neste turno';
     case 'LIFE_GAINED':
       return 'a vida que você ganhou neste turno';
+    case 'ATTACKS_MADE':
+      return 'as vezes que ela atacou neste turno';
     case 'SPEED':
       return 'a sua velocidade';
     case 'LIFE_LOST':
@@ -764,6 +766,16 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Dar Recapitular', 'uma mágica instantânea ou feitiço do seu cemitério pode ser conjurada de lá neste turno, pelo custo dela'];
     case 'ATTACKER_TOO':
       return ['O atacante faz o mesmo', 'se for seu oponente'];
+    case 'LAND_COMBAT':
+      return ['Combate adicional', 'suas criaturas desviram no começo dele'];
+    case 'BIND_RAISED':
+      return ['Prende', 'a esta Aura a criatura que voltou'];
+    case 'LEND_CARD':
+      return ['Conjurar do cemitério', `${cardText(op.filter)}, se for a única mágica do turno`];
+    case 'MATCH_SACRIFICE':
+      return ['Cada oponente', 'sacrifica algo do mesmo tipo, ou perde 2 de vida e você compra uma carta'];
+    case 'CAVERNS':
+      return ['Começar no campo', 'exilando uma carta da mão'];
     case 'MYRIAD':
       return ['Miríade', 'uma cópia atacando cada outro oponente'];
     case 'ENTRY_TOLL':

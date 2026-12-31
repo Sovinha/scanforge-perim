@@ -161,6 +161,8 @@ export type AmountKind =
   | 'LIFE_GAINED'
   | 'LIFE_LOST'
   | 'SPEED'
+  /** Worked out for each creature: how many times it attacked this turn. */
+  | 'ATTACKS_MADE'
   | 'OPPONENT_HAND'
   | 'OPPONENT_POISON'
   | 'OPPONENT_LIFE'
@@ -467,6 +469,16 @@ export type ScriptOp =
   | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
   /** "Each opponent attacking that player does the same". */
   | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
+  /** Moraug: `EXTRA_COMBAT` after this phase, with creatures untapping as it begins. */
+  | { op: 'LAND_COMBAT' }
+  /** Animate Dead: goes on the creature it just raised, or to the graveyard. */
+  | { op: 'BIND_RAISED' }
+  /** Conduit of Worlds: one card of the graveyard may be cast, if it is the only spell of the turn. */
+  | { op: 'LEND_CARD'; filter: CardFilter }
+  /** Braids: every opponent gives up something of the same type as what was just sacrificed, or pays for it. */
+  | { op: 'MATCH_SACRIFICE' }
+  /** Gemstone Caverns: begins on the table for a card of the hand. */
+  | { op: 'CAVERNS'; handId: string }
   /** Copies of the source attacking every other opponent. */
   | { op: 'MYRIAD' }
   /** What has to be given up for this to enter at all. */
@@ -2846,6 +2858,20 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
 
 /** Whole paragraphs that only make sense read together. */
 const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp[] | null]> = [
+  [/^there's an additional combat phase after this phase\. at the beginning of that combat, untap all creatures you control(?:\.|$)/i, () => [{ op: 'LAND_COMBAT' }]],
+  [
+    /^choose target (nonland permanent) card in your graveyard\. if you haven't cast a spell this turn, you may cast that card\. if you do, you can't cast additional spells this turn(?:\.|$)/i,
+    (m) => {
+      const filter = parseCardFilter(m[1]);
+      return filter && [{ op: 'LEND_CARD', filter }];
+    },
+  ],
+  [
+    /^you may sacrifice (an artifact, creature, enchantment, land, or planeswalker)\. if you do, each opponent may sacrifice a permanent of their choice that shares a card type with it\. for each opponent who doesn't, that player loses 2 life and you draw a card(?:\.|$)/i,
+    (m) => [{ op: 'MAY', then: [{ op: 'EDICT', who: 'YOU', filter: { types: ['artifact', 'creature', 'enchantment', 'land', 'planeswalker'], subtypes: [] }, amount: 1 }, { op: 'MATCH_SACRIFICE' }], else: [], text: `you may sacrifice ${m[1]}` }],
+  ],
+  [/^return the enchanted creature card and hold on to it(?:\.|$)/i, () => [{ op: 'MOVE_CARD', from: 'ANY_GRAVEYARD', to: 'BATTLEFIELD', filter: { types: ['creature'], subtypes: [] }, amount: 1 }, { op: 'BIND_RAISED' }]],
+  [/^the creature it held is sacrificed(?:\.|$)/i, () => [{ op: 'SACRIFICE', on: { ref: 'ATTACHED' } }]],
   [
     /^target instant or sorcery card in your graveyard gains flashback until end of turn\. the flashback cost is equal to its mana cost(?:\.|$)/i,
     () => [{ op: 'GRANT_FLASHBACK' }],

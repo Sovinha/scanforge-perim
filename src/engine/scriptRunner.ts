@@ -113,6 +113,8 @@ import {
   type SeatId,
   type StackItem,
   harmsPlayer,
+  applyEquipmentGrant,
+  parseEquipmentGrant,
 } from './arenaDuel';
 
 /**
@@ -131,6 +133,8 @@ export interface LastKnown {
 
 /** What happened, for the trigger that is answering to it. */
 export interface ScriptEventInfo {
+  /** What happened. */
+  on?: string;
   perm?: LastKnown;
   /** The other player involved: attacked, damaged, whose turn it is, who cast the spell. */
   seatId?: SeatId;
@@ -207,6 +211,7 @@ export type RunOp =
   | ScriptOp
   | { op: 'BLIGHT_ONE'; seatId: SeatId; amount: number }
   | { op: 'KEEP'; seatId: SeatId; pool: PermFilter; keep: Array<{ filter: PermFilter; amount: number }>; kept: string[] }
+  | { op: 'MATCH_ONE'; seatId: SeatId; types: string[] }
   | { op: 'GIVE_UP'; seatId: SeatId; filter: PermFilter; left: number; to?: 'HAND'; upTo?: boolean }
   | { op: 'PICK'; slot: number; target: ScriptTarget; ops: ScriptOp[] }
   | { op: 'CONNIVED'; seatId: SeatId; permId: string; graveyard: number }
@@ -660,6 +665,7 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
       }
       // Worked out for each permanent (see statics.ts).
       case 'KIN':
+      case 'ATTACKS_MADE':
         return 0;
       case 'YARD_MVS':
         return new Set(seat.graveyard.map((id) => cardOf(extractCardId(id))?.cmc ?? 0)).size;
@@ -2472,6 +2478,71 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const sid = next.activeSeatId;
       return { state: next.seats[sid].teamId === next.seats[seatId].teamId ? next : runOps(next, looseRun(sid, card.id), op.then) };
     }
+    case 'LAND_COMBAT': {
+      const flags = next.turnFlags;
+      const later = next.phase === 'MAIN_1';
+      next = { ...next, phase: 'MAIN_1', turnFlags: { ...flags, untapCombats: (flags.untapCombats ?? 0) + 1, ...(later ? { moreCombats: (flags.moreCombats ?? 0) + 1 } : {}) } };
+      say('haverá uma fase de combate adicional.');
+      return { state: next };
+    }
+    case 'BIND_RAISED': {
+      const [host] = perms({ ref: 'CREATED' });
+      if (host && findPerm(next, run.permId)) {
+        edit(seatId, run.permId, (p) => ({ ...p, attachedToPermId: host.perm.instanceId }));
+        edit(host.sid, host.perm.instanceId, (p) => applyEquipmentGrant(p, parseEquipmentGrant(card), run.permId));
+      }
+      else next = killArenaCreature(next, seatId, run.permId, 'sem criatura', false, true, true);
+      return { state: next };
+    }
+    case 'LEND_CARD': {
+      const pool = next.seats[seatId].graveyard.map((id) => extractCardId(id)).filter((id, i, all) => all.indexOf(id) === i && cardOf(id)?.type !== 'LAND' && matchesCardFilter(id, op.filter));
+      if (pool.length === 0) return { state: next };
+      if ((next.turnFlags.spellsCastBySeat?.[seatId] ?? 0) > 0) {
+        say('você já conjurou uma mágica neste turno.');
+        return { state: next };
+      }
+      if (run.answer === undefined && pool.length > 1 && canAsk(next, seatId)) return { state: next, ask: { title: 'Que card do cemitério você quer conjurar?', options: pool.map((id) => ({ label: cardNames([id]), cardId: id })) } };
+      const best = [...pool].sort((a, b) => (cardOf(b)?.cmc ?? 0) - (cardOf(a)?.cmc ?? 0));
+      const cardId = run.answer === undefined ? best[0] : (pool[run.answer] ?? pool[0]);
+      next = { ...next, turnFlags: { ...next.turnFlags, lentCard: { seatId, cardId } } };
+      say(`${cardNames([cardId])} pode ser conjurado do cemitério, como a única mágica do turno.`);
+      return { state: next };
+    }
+    case 'MATCH_SACRIFICE': {
+      const { paid } = run;
+      if (!paid) return { state: next };
+      const types = ['artifact', 'creature', 'enchantment', 'land', 'planeswalker', 'battle'].filter((type) => matchesPermFilter(state, seatId, paid.perm, { types: [type], subtypes: [] }));
+      return { state: next, more: getEnemySeatIds(next, seatId).map((sid): RunOp => ({ op: 'MATCH_ONE', seatId: sid, types })) };
+    }
+    case 'MATCH_ONE': {
+      const foe = next.seats[op.seatId];
+      const pool = foe.battlefield
+        .filter((p) => op.types.some((type) => matchesPermFilter(next, op.seatId, p, { types: [type], subtypes: [] })))
+        .sort((a, b) => permanentValue(next, a) - permanentValue(next, b));
+      if (pool.length > 0 && run.answer === undefined && canAsk(next, op.seatId)) {
+        return { state: next, ask: { seatId: op.seatId, title: 'Sacrificar algo do mesmo tipo, ou perder 2 de vida?', options: [...pool.map((p) => ({ label: optionName(next, p), cardId: extractCardId(p.cardId) })), { label: 'Não sacrificar' }] } };
+      }
+      // By themselves they only give up a token, or whatever keeps them alive.
+      const victim = run.answer !== undefined ? pool[run.answer] : pool[0] && (pool[0].isToken || foe.life <= 2) ? pool[0] : undefined;
+      if (victim) return { state: killArenaCreature(next, op.seatId, victim.instanceId, 'sacrifício', false, true, true) };
+      return { state: applyHpDelta(next, op.seatId, -2, card.name), more: [{ op: 'DRAW', who: 'YOU', amount: 1 }] };
+    }
+    case 'CAVERNS': {
+      const { hand } = next.seats[seatId];
+      const pool = hand.filter((id) => id !== op.handId);
+      if (!hand.includes(op.handId) || pool.length === 0) return { state: next };
+      if (run.answer === undefined && canAsk(next, seatId)) {
+        return { state: next, ask: { title: `Começar o jogo com ${card.name} no campo? Escolha a carta da mão que será exilada.`, options: [{ label: 'Não começar com ela' }, ...pool.map((id) => ({ label: cardNames([extractCardId(id)]), cardId: extractCardId(id) }))] } };
+      }
+      if (run.answer === 0) return { state: next };
+      const worst = [...pool].sort((a, b) => (cardOf(extractCardId(b))?.cmc ?? 0) - (cardOf(extractCardId(a))?.cmc ?? 0))[0];
+      const gone = run.answer === undefined ? worst : (pool[run.answer - 1] ?? pool[0]);
+      const perm: ArenaPermanent = { ...emblemPerm(seatId, `ap_${seatId.toLowerCase()}_${next.nextInstanceSeq}`, card.id), counters: { ...emptyCounters(), charge: 1 } };
+      next = { ...next, nextInstanceSeq: next.nextInstanceSeq + 1 };
+      next = editSeat(next, seatId, { hand: hand.filter((id) => id !== op.handId && id !== gone), exile: [...next.seats[seatId].exile, extractCardId(gone)], battlefield: [...next.seats[seatId].battlefield, perm] });
+      next = { ...next, log: [...next.log, `🌟 ${next.seats[seatId].name} começou o jogo com ${card.name} no campo de batalha e exilou uma carta da mão.`] };
+      return { state: next };
+    }
     case 'MYRIAD': {
       const self = findPerm(next, run.permId) ?? run.source;
       const { defenderSeatId } = next.combat;
@@ -4116,6 +4187,7 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
         }
         if (event.on === 'ENTERS' && event.perm && entersSilently(next, sid, event.perm.perm)) continue;
         const info: ScriptEventInfo = {
+          on: event.on === 'HITS_PLAYER' && !event.combat ? undefined : event.on,
           perm: event.perm,
           seatId: event.otherSeatId ?? event.seatId,
           amount,
@@ -4175,7 +4247,7 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
         counters: emptyCounters(),
         cast: { kicked: next.stack.find((s) => s.id === event.stackId)?.kicked },
       };
-      next = queueScript(next, event.seatId, stub, undefined, card, trigger.id, { seatId: event.seatId, cardId: event.cardId, stackId: event.stackId });
+      next = queueScript(next, event.seatId, stub, undefined, card, trigger.id, { on: event.on, seatId: event.seatId, cardId: event.cardId, stackId: event.stackId });
     }
   }
   return next;

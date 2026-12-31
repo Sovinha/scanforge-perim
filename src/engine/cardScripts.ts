@@ -166,6 +166,8 @@ export interface CardScripts {
   enchant?: PermFilter | null;
   /** "Enchant player": what it is attached to is a player. */
   enchantPlayer?: 'ANY' | 'OPPONENT';
+  /** "Enchant creature card in a graveyard" (Animate Dead). */
+  enchantYard?: boolean;
   /** "You may cast creature spells as though they had flash." */
   flashFor: CardFilter[];
   /** "As an additional cost to cast this spell, ...": charged with the mana. */
@@ -915,6 +917,13 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   });
   linkExile(lines);
   linkExploit(lines);
+  const grave = /\baura\b/.test(type) ? lines.findIndex((l) => /^enchant creature card in a graveyard\.?$/i.test(l)) : -1;
+  const raises = grave < 0 ? -1 : lines.findIndex((l) => /^when ~ enters, if it's on the battlefield, it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with (?:~|this aura|\u00ac)\."/i.test(l) && /return enchanted creature card to the battlefield under your control and attach ~ to it\. when ~ leaves the battlefield, that creature's controller sacrifices it\.?$/i.test(l));
+  if (raises >= 0) {
+    out.enchantYard = true;
+    lines[grave] = 'When ~ leaves the battlefield, the creature it held is sacrificed.';
+    lines[raises] = 'When ~ enters, return the enchanted creature card and hold on to it.';
+  }
   const wraps = /\baura\b/.test(type) ? lines.find((l) => /^enchant /i.test(l)) : undefined;
   if (wraps) {
     const player = wraps.match(/^enchant (player|opponent)\.?$/i)?.[1];
@@ -1120,6 +1129,13 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     if (/^as ~ enters(?: the battlefield)?, choose (?:a player|an opponent)\.?$/i.test(line)) {
       out.choosesPlayer = true;
       return keep.push(printed[i]);
+    }
+    const banner = line.match(/^as ~ enters(?: the battlefield)?, choose a creature type\. (~ enters with .+)$/i);
+    const bannerCounters = banner && parseEntersWith(banner[1]);
+    if (bannerCounters) {
+      out.choosesType = true;
+      out.entersWith.push(bannerCounters);
+      return done();
     }
     if (/^as ~ enters(?: the battlefield)?, choose a creature type\.?$/i.test(line)) {
       out.choosesType = true;
