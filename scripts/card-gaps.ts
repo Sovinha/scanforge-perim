@@ -6,7 +6,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { compileScryfallCard } from '../src/engine/scryfallCard';
-import { registerDynamicCards } from '../src/engine/dynamicCards';
+import { readSpree, registerDynamicCards } from '../src/engine/dynamicCards';
 import { getCardScripts } from '../src/engine/cardScripts';
 import { getUnplayedText } from '../src/engine/unplayedText';
 
@@ -43,7 +43,7 @@ for (const raw of JSON.parse(readFileSync(cardsFile, 'utf8')) as Raw[]) {
   kept.push(raw);
   registerDynamicCards([rec], false);
   const scripts = getCardScripts(rec.card);
-  const wholeSpell = (rec.card.type === 'INSTANT' || rec.card.type === 'SORCERY') && !scripts.spell;
+  const wholeSpell = (rec.card.type === 'INSTANT' || rec.card.type === 'SORCERY') && !scripts.spell && !readSpree(rec.oracleText ?? ''); // Spree: each mode is read apart
   const lines = [...new Set([...(wholeSpell ? [raw.oracle_text ?? raw.card_faces?.[0]?.oracle_text ?? ''] : []), ...scripts.unread, ...getUnplayedText(rec.card)])];
   if (lines.length === 0) continue;
   const use = uses.get(key)!;

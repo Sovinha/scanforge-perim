@@ -142,7 +142,7 @@ function census(s: ArenaDuelState): Map<string, number> {
   };
   for (const sid of s.seatOrder) {
     const seat = s.seats[sid];
-    [...seat.deck, ...seat.hand, ...seat.graveyard, ...seat.exile].forEach(add);
+    [...seat.deck, ...seat.hand, ...seat.graveyard, ...seat.exile, ...seat.battlefield.flatMap((p) => (p.hidden ?? []).map((h) => h.cardId))].forEach(add);
     if (seat.commanderInZone && seat.commanderCardId) add(seat.commanderCardId);
     [...seat.battlefield, ...(seat.phasedOut ?? [])].filter((p) => !p.isToken).forEach((p) => add(real(p)));
   }

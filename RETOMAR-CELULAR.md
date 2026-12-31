@@ -4,7 +4,21 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 
 ## Onde estamos
 - Partir de `origin/feat/engine-abilities`. As branches `feat/tarefa-0-cartas-completas` e `feat/prioridades-efeitos` já foram juntadas nela em 30/12/2026.
-- **Última etapa (30/12/2026): branch `feat/prioridades-efeitos`**, conferida no PC e juntada. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
+- **Última etapa (31/12/2026): branch `feat/prioridades-efeitos-2`** (parte de `ebeefbb`), **ainda não juntada nem conferida no PC**. Feitos os 10 efeitos da parte 1 e 27 cartas da parte 2 do `PRIORIDADES.md` de então. Testes em `priorities2.test.ts` (efeitos) e `deckStaples.test.ts` (cartas). A lista já foi refeita: seguir a nova.
+- Medido depois dela: 63,0% das 33.443 cartas válidas completas (12.362 com lacuna); nos decks, 133 de 1.272 ainda têm lacuna. Antes: 62,0%, 12.714 e 151.
+- O rival agora também usa habilidade de terreno que não seja de mana (War Room, Mosswort Bridge) e conta com a mana a mais da mesa.
+- Aproximações desta etapa:
+  - Splice e Spree só em carta baixada (com texto oficial), não nas do catálogo antigo.
+  - Sneak e Ninjutsu do rival acontecem direto antes do dano: não dá para responder.
+  - Esconderijo (Hideaway): a carta fica guardada com a permanente, não na pilha do exílio; só vai para o exílio visível quando a permanente sai.
+  - Manabarbs e parecidas: o gatilho vai para a pilha quando algo acontece depois de virar o terreno, não na hora.
+  - "Você não perde mana entre etapas": a mesa só esvazia a mana no fim do turno; a regra vale ali.
+  - Oferta tentadora: o rival sempre aceita.
+- **Faltou da parte 2**: Tamiyo Field Researcher, Agadeem's Awakening, Superior Spider-Man, Devourer of Destiny, Archway of Innovation, Darksteel Mutation, Dauthi Voidwalker, Drannith Magistrate, Fact or Fiction e outras (todas na lista nova). Giada, Delighted Halfling e Castle Garenbrig dependem de "gaste esta mana só para…", que o motor ainda não separa.
+- Corrigido no simulador: ele não contava a carta escondida e acusava "carta sumida".
+- Simulado: 175 partidas (90 com decks feitos das cartas novas, 60 `STANDARD`, 25 `COMMANDER_4`), todas até o fim, sem falha.
+- **Não conferido**: a tela com partida de verdade (botões de Unir, Farra, Sneak, Reconfigurar e Esconderijo) e o PvP.
+- **Etapa anterior (30/12/2026): branch `feat/prioridades-efeitos`**, conferida no PC e juntada. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
 - Medido depois dela: 62,0% das 33.443 cartas válidas completas (12.714 com lacuna); nos decks, 151 de 1.272 ainda têm lacuna. Antes: 61,5%, 12.862 e 163.
 - **Falta Emrakul, the Promised End**: controlar o turno do oponente exige que a mesa deixe o jogador decidir por outro lugar (tela e motor só aceitam `PLAYER`).
 - Aproximações desta etapa:
