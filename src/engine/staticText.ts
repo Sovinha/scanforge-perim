@@ -243,6 +243,8 @@ function readBareAttached(raw: string): StaticAbility[] | null {
     .replace(/gets an additional /i, 'gets ');
   // "It" and "its" would be taken for the card itself.
   if (/\b(?:it|it's|its(?! controller's untap| activated abilities can't| other (?:creature |card )?types))\b/i.test(line)) return null;
+  const set = line.match(new RegExp(`^(?:[Ee]nchanted|[Ee]quipped) creature has base power and toughness (\\d+)/(\\d+)(?:(?:, has|,? and has| and) (${KW_LIST}))?(?:,? and is an? ([A-Z][a-z]+) in addition to its other (?:creature )?types)?\\.?$`));
+  if (set) return [{ power: Number(set[1]), toughness: Number(set[2]), sets: { power: true, toughness: true }, keywords: [...(set[3] ? keywordsOf(set[3]) : []), ...(set[4] ? [`${TYPE_MARK}${set[4]}`] : [])], attached: true }];
   const at = line.search(/\b(?:enchanted|equipped) /i);
   const front = line.slice(0, at);
   // Only a condition may come first, and it has to be about something else.

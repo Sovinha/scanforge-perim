@@ -1935,6 +1935,10 @@ export function isPermanentCurrentlyCreature(
   perm: ArenaPermanent
 ): boolean {
   if (hasMark(perm, NOT_CREATURE)) return false;
+  if (perm.equippedToPermId) {
+    const gear = getArenaPermanentCardDef(perm);
+    if (gear && hasReconfigure(gear)) return false;
+  }
   if (perm.isToken) {
     if (perm.isCreatureForever) return true;
     const netCounters =
@@ -12956,8 +12960,13 @@ export function getPlaneswalkerAbilities(
   }
 }
 
+/** An Equipment that is a creature until it is attached to another one (CR 702.151). */
+const RECONFIGURE = /^reconfigure\b/im;
+export const hasReconfigure = (card: CardDef): boolean => card.type === 'CREATURE' && RECONFIGURE.test(getDynamicCardRecord(card.id)?.oracleText ?? '');
+
 export function isEquipmentCard(card: CardDef): boolean {
   if (card.rulesId === 'EQUIPPED_PLUS_X_0_PER_ARTIFACT') return true;
+  if (hasReconfigure(card)) return true;
   if (card.type !== 'ARTIFACT') return false;
   const dyn = getDynamicCardRecord(card.id);
   if (dyn?.typeLine?.toLowerCase().includes('equipment')) return true;
@@ -16227,6 +16236,9 @@ export function arenaAiAutoEquip(
       (p) => p.instanceId !== eq.instanceId && isPermanentCurrentlyCreature(next, p)
     );
     if (candidates.length === 0) continue;
+    // A creature that can fight is worth more on its own feet than on another's back.
+    const gear = getArenaPermanentCardDef(eqNow);
+    if (gear && hasReconfigure(gear) && (arenaCanAttack(eqNow, next) || !candidates.some((p) => arenaCanAttack(p, next)))) continue;
     const [first, ...others] = [...candidates].sort((a, b) => {
       const sa = arenaGetEffectiveStats(next, a);
       const sb = arenaGetEffectiveStats(next, b);

@@ -867,6 +867,8 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return flip(state.monarchSeatId === run.seatId, cond.not);
     case 'BEFORE_COMBAT':
       return state.phase === 'MAIN_1' && !state.turnFlags.attackedBySeat?.[state.activeSeatId];
+    case 'ATTACHED':
+      return flip(Boolean(source?.equippedToPermId ?? source?.attachedToPermId), cond.not);
     case 'FIRST_COMBAT':
       return (state.turnFlags.combats ?? 1) <= 1;
     case 'IN_COMBAT':
@@ -2489,6 +2491,12 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const sid = next.activeSeatId;
       return { state: next.seats[sid].teamId === next.seats[seatId].teamId ? next : runOps(next, looseRun(sid, card.id), op.then) };
     }
+    case 'UNATTACH':
+      if (findPerm(next, run.permId)?.perm.equippedToPermId) {
+        edit(seatId, run.permId, (p) => ({ ...p, equippedToPermId: undefined }));
+        say('foi desanexada e volta a ser criatura.');
+      }
+      return { state: next };
     case 'PICK_ONE': {
       const pool = everyPerm(next).filter(({ perm }) => matchesPermFilter(next, seatId, perm, op.filter, run.permId)).sort((a, b) => permanentValue(next, b.perm) - permanentValue(next, a.perm));
       if (pool.length === 0) return { state: next, run: { ...run, created: [] } };

@@ -110,8 +110,12 @@ function isPlaneswalkerLoyaltyLine(line: string): boolean {
   return /^[+−-]\d+\s*:|^0\s*:/.test(line.trim());
 }
 
+/** Reconfigure is two abilities: attaching is done like Equip, coming off is written out here. */
+const withUnattach = (text: string): string =>
+  text.replace(/^Reconfigure(?: |—Pay )((?:\{[^}]+\})+)(.*)$/im, 'Reconfigure $1$2\n$1: Unattach ~. Activate only as a sorcery and only if ~ is attached to a creature.');
+
 function isEquipLine(line: string): boolean {
-  return readEquip(line.trim()) !== null || /^equip\b/i.test(line.trim());
+  return /^reconfigure\b/i.test(line.trim()) || readEquip(line.trim()) !== null || /^equip\b/i.test(line.trim());
 }
 
 function stripReminderText(text: string): string {
@@ -421,9 +425,9 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
   const oracle = (getDynamicCardOracleText(card.id)?.split('\n//\n')[0] ?? getCardRulesText(card) ?? '').replace(/\n(?=•)/g, '\u0001');
   // The catalog's own wording is not always official text, so the older reader still covers it.
   const catalogText = !getDynamicCardOracleText(card.id) && !getCanonicalCardData(card.id)?.oracleText;
-  if (out.length === 0 && oracle.includes(':')) {
+  if (out.length === 0 && (oracle.includes(':') || /^reconfigure\b/im.test(oracle))) {
     // Split on newlines OR sentence boundaries before an activated cost like "{1}{R}, Sacrifice..."
-    const normalized = stripReminderText(oracle).replace(
+    const normalized = withUnattach(stripReminderText(oracle)).replace(
       /\.\s+(\{[0-9WUBRGCT]+\})/gi,
       '\n$1'
     );

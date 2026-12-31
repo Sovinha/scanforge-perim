@@ -415,6 +415,8 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return 'a carta do topo do seu grimório for do tipo pedido';
     case 'BEFORE_COMBAT':
       return 'for antes do combate';
+    case 'ATTACHED':
+      return `${not}estiver anexada a uma criatura`;
     case 'FIRST_COMBAT':
       return 'for a primeira fase de combate do turno';
     case 'IN_COMBAT':
@@ -769,6 +771,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Dar Recapitular', 'uma mágica instantânea ou feitiço do seu cemitério pode ser conjurada de lá neste turno, pelo custo dela'];
     case 'ATTACKER_TOO':
       return ['O atacante faz o mesmo', 'se for seu oponente'];
+    case 'UNATTACH':
+      return ['Desanexar', 'volta a ser só ela'];
     case 'PICK_ONE':
       return ['Escolha', `uma ${noun({ ...op.filter, controller: undefined }, false).text} sua`];
     case 'TAP_OR_UNTAP':

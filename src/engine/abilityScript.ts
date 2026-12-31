@@ -475,6 +475,8 @@ export type ScriptOp =
   | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
   /** "Each opponent attacking that player does the same". */
   | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
+  /** Reconfigure: what it is comes off the creature it was on. */
+  | { op: 'UNATTACH' }
   /** "Choose a creature you control": no target; what follows talks about it. */
   | { op: 'PICK_ONE'; filter: PermFilter }
   /** "Tap or untap target permanent." */
@@ -540,7 +542,7 @@ export type ScriptCondition =
   | { is: 'COMPARE'; amount: ScriptAmount; min?: ScriptAmount; max?: ScriptAmount }
   /** What the top card of your library is, seen as the effect runs. */
   | { is: 'TOP_CARD'; filter: CardFilter }
-  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
+  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
   /** Cast from a graveyard; and "it isn't that player's turn". */
   | { is: 'FROM_YARD' | 'THEIR_TURN' | 'PREPARED'; not?: boolean }
   /** The player attacked has the most life; an opponent was dealt damage this turn. */
@@ -1671,6 +1673,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     return one(who && { op: 'MILL', who, amount: { of: 'LIBRARY', times: 1, half: m[2].toUpperCase() as 'UP' | 'DOWN' } });
   }
   if ((m = text.match(/^return one or two target (.+? cards)(?: each)?( with .+?)? from your graveyard to (.+)$/i))) return parseSimple(`return up to two target ${m[1]}${m[2] ?? ''} from your graveyard to ${m[3]}`, ctx);
+  if (/^unattach ~$/i.test(text)) return [{ op: 'UNATTACH' }];
   if ((m = text.match(/^exchange control of two target (.+)$/i))) {
     const filter = parsePermFilter(m[1]);
     const [a, b] = filter ? addTargets(ctx, { filter }, 2) : [];
@@ -2395,6 +2398,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     return amount === null ? null : { is: 'COMPARE', amount, min: 1 };
   }
   if (/^(?:this spell|~|it) was kicked$/i.test(text) || /^(?:this spell|~|it) was bargained$/i.test(text)) return { is: 'KICKED' };
+  if (/^~ is(n't)? attached to a creature$/i.test(text)) return { is: 'ATTACHED', ...(/n't/i.test(text) ? { not: true } : {}) };
   if (/^it's the first combat phase of the turn$/i.test(text)) return { is: 'FIRST_COMBAT' };
   if (/^it's your combat phase$/i.test(text)) return { is: 'ALL', of: [{ is: 'YOUR_TURN' }, { is: 'IN_COMBAT' }] };
   if (/^it was sneaked this turn$/i.test(text)) return { is: 'ALL', of: [{ is: 'KICKED' }, { is: 'MATCHES', ref: { ref: 'SELF' }, filter: { types: [], subtypes: [], enteredThisTurn: true } }] };

@@ -252,6 +252,35 @@ const tests: Array<[string, () => void]> = [
     const foe = rival(table([], [on('g', 'Robe of the Archmagi', 'AI_1'), on('x', 'serra-angel', 'AI_1'), on('z', 'Prodigal Pyromancer', 'AI_1'), ...lands('mountain', 1, 'AI_1')], { ...DECK, life: 20 }, DECK));
     assert.equal(worn(foe), 'z', foe.log.slice(-6).join(' | '));
   }],
+  ['8. Reconfigurar: criatura que vira Equipamento e volta', () => {
+    whole('Lizard Blades', 'Rabbit Battery', 'Simian Sling', 'Komainu Battle Armor', 'Belt of Giant Strength');
+    const s = table([on('g', 'Rabbit Battery', 'PLAYER', { summoningSickness: false }), on('l', LION)], [on('f', LION, 'AI_1')], { ...DECK, life: 20, manaPool: { ...NO_MANA, R: 2 } }, { ...DECK, life: 20 });
+    const alive = (t: ArenaDuelState, key = 'g') => duel.isPermanentCurrentlyCreature(t, get(t, key)!);
+    const size = (t: ArenaDuelState, key: string) => { const p = duel.arenaGetEffectiveStats(refreshStatics(t), get(refreshStatics(t), key)!); return [p.power, p.toughness]; };
+    assert.deepEqual([alive(s), duel.equipTargets(s, 'PLAYER', 'g').length], [true, 1], 'nunca nela mesma');
+    const on1 = resolve(duel.arenaEquipArtifact(s, 'PLAYER', 'g', 'l'));
+    assert.deepEqual([get(on1, 'g')!.equippedToPermId, alive(on1), size(on1, 'l'), duel.arenaCanAttack(get(on1, 'g')!, on1)], ['l', false, [3, 2], false]);
+    // Pelo mesmo preço ela sai; solta, a opção não existe.
+    const off = resolve(use(on1, 'g', 'Rabbit Battery'));
+    assert.deepEqual([get(off, 'g')!.equippedToPermId, alive(off), size(off, 'l'), off.seats.PLAYER.manaPool.R], [undefined, true, [2, 1], 0]);
+    assert.equal(use(s, 'g', 'Rabbit Battery').stack.length, 0);
+    // Quem a usa morreu: volta a ser criatura.
+    const lost = refreshStatics(duel.runStateBasedActions({ ...on1, seats: { ...on1.seats, PLAYER: { ...on1.seats.PLAYER, battlefield: on1.seats.PLAYER.battlefield.filter((p) => p.instanceId !== 'l') } } }));
+    assert.deepEqual([get(lost, 'g')!.equippedToPermId, alive(lost)], [undefined, true]);
+    // "Esta criatura ou a equipada fica bloqueada: 1 de dano no defensor."
+    const sling = (worn: boolean, who: string) => {
+      const t = table([on('g', 'Simian Sling', 'PLAYER', worn ? { equippedToPermId: 'l' } : {}), on('l', LION)], [on('f', LION, 'AI_1')], DECK, { ...DECK, life: 20 });
+      const a = attack(refreshStatics(t), [who]);
+      return settle(duel.arenaAssignBlockers({ ...a, phase: 'COMBAT_DECLARE_BLOCKERS' }, [{ attackerId: who, blockerId: 'f' }])).seats.AI_1.life;
+    };
+    assert.deepEqual([sling(false, 'g'), sling(true, 'l'), sling(false, 'l')], [19, 19, 20]);
+    // Cinto: 10/10 de base, mais os marcadores.
+    const belt = refreshStatics(table([on('g', 'Belt of Giant Strength', 'PLAYER', { equippedToPermId: 'l' }), on('l', LION, 'PLAYER', { counters: { plusOne: 1, minusOne: 0, shield: 0, loyalty: 0, charge: 0 } })], []));
+    assert.deepEqual(size(belt, 'l'), [11, 11]);
+    // O rival não tira do ataque quem já pode atacar; recém-chegada, ela arma quem pode.
+    const his = (sick: boolean) => rival(table([on('w', 'serra-angel')], [on('g', 'Lizard Blades', 'AI_1', { summoningSickness: sick }), on('x', 'serra-angel', 'AI_1'), ...lands('mountain', 2, 'AI_1')], { ...DECK, life: 40 }, DECK));
+    assert.deepEqual([get(his(true), 'g')?.equippedToPermId, get(his(false), 'g')?.equippedToPermId], ['x', undefined]);
+  }],
 ];
 let bad = 0;
 for (const [name, run] of tests) {

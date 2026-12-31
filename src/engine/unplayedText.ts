@@ -138,6 +138,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
   if (/^entwine\b/i.test(line)) return getEntwined(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^fuse$/i.test(line)) return getFused(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^(?:[A-Z][^"{}.:—]{1,40} — )?equip(?:—| )/i.test(line) && !/^equip abilities/i.test(line)) return readEquip(line) !== null;
+  if (/^reconfigure\b/i.test(line)) return readEquip(line) !== null;
   if (/^splice onto /i.test(line)) return splicePlayed(card);
   if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;

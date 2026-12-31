@@ -77,6 +77,12 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
           const hit = ability.attached ? perm.instanceId === on : ability.filter ? matchesPermFilter(state, seatId, perm, ability.filter, permId) : perm.instanceId === permId;
           // An effect that sets the size takes the place of the printed "*".
           if (!hit || (ability.sets && perm.basePower !== undefined)) continue;
+          // "Equipped creature has base power and toughness 10/10": counted from the size of who wears it.
+          if (ability.attached && ability.sets) {
+            const base = perm.isToken ? { power: perm.tokenPower ?? 0, toughness: perm.tokenToughness ?? 0 } : { power: getArenaPermanentCardDef(perm)?.power ?? 0, toughness: getArenaPermanentCardDef(perm)?.toughness ?? 0 };
+            grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, { ...grant, power: amountOf(state, run, ability.power) - base.power, toughness: amountOf(state, run, ability.toughness) - base.toughness }]]);
+            continue;
+          }
           // Coat of Arms: a number for each creature.
           const own = typeof ability.power === 'object' ? ability.power.of : undefined;
           const kin = own === 'KIN' ? kinOf(state, perm) : own === 'ATTACKS_MADE' && perm.attacks?.turn === abilityTurnKey(state) ? perm.attacks.times : 0;
