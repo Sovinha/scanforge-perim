@@ -7,12 +7,13 @@ import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { CARDS_BY_ID } from '../catalog';
 import { refreshStatics } from '../statics';
 import { getUnplayedText } from '../unplayedText';
-import { at, cast, count, face, get, hand, id, isToken, LION, on, play, resolve, seat, settle, table, tryCast } from './helpers/realCards';
+import { at, cast, count, face, get, hand, id, IDS, isToken, LION, on, play, resolve, seat, settle, table, tryCast } from './helpers/realCards';
 import { LOTS, NO_MANA } from './helpers/duelTrace';
 
 const DECK = { deck: Array.from({ length: 40 }, () => 'plains') };
 const cards = (s: ArenaDuelState, sid: SeatId = 'PLAYER') => s.seats[sid].hand.length;
 const card = (name: string) => CARDS_BY_ID.get(id(name))!;
+const NAME = new Map([...IDS].map(([name, cardId]) => [cardId, name]));
 const named = (s: ArenaDuelState, name: string, sid: SeatId = 'PLAYER') => s.seats[sid].battlefield.filter((p) => p.cardId === id(name));
 const tokens = (s: ArenaDuelState, sid: SeatId = 'PLAYER') => s.seats[sid].battlefield.filter(isToken);
 const ability = (name: string, which = 0) => parseCardActivatedAbilities(card(name))[which];
@@ -215,6 +216,41 @@ const tests: Array<[string, () => void]> = [
     // O rival escolhe a cor das cartas dele.
     const foe = rival(table([], [on('p', 'island', 'AI_1')], DECK, { deck: Array.from({ length: 20 }, () => 'shock') }), 'Sea Gate', 'shock');
     assert.equal(named(foe, 'Sea Gate', 'AI_1')[0]?.chosenColor, 'R', foe.log.slice(-5).join(' | '));
+  }],
+  ['7. Equipar: nome próprio, preço por tipo, vida, sacrifício e regras da mesa', () => {
+    whole("Dragoon's Lance", "Dark Knight's Greatsword", 'Robe of the Archmagi', 'Dissection Tools', 'Steelclaw Lance', 'Leonin Shikari', 'Bruenor Battlehammer', 'Puresteel Paladin', 'Astor, Bearer of Blades', 'Mabel, Heir to Cragflame');
+    const gear = (name: string, mana: number, others: ArenaPermanent[] = [], me = {}) => table([on('g', name), on('l', LION), ...others], [], { ...DECK, life: 20, manaPool: { ...NO_MANA, C: mana }, ...me });
+    const equip = (s: ArenaDuelState, who = 'l', sid: SeatId = 'PLAYER') => resolve(duel.arenaEquipArtifact(s, sid, 'g', who));
+    const worn = (s: ArenaDuelState) => get(s, 'g')?.equippedToPermId;
+    const left = (s: ArenaDuelState) => Object.values(s.seats.PLAYER.manaPool).reduce((a, b) => a + b, 0);
+    const price = (s: ArenaDuelState, who = 'l') => duel.describeEquip(duel.equipOffers(s, 'PLAYER', card(s.seats.PLAYER.battlefield[0].cardId.startsWith('sf_') ? NAME.get(s.seats.PLAYER.battlefield[0].cardId)! : ''), get(s, 'g'), get(s, who))[0]);
+    // "Gae Bolg — Equip {4}".
+    assert.deepEqual([worn(equip(gear("Dragoon's Lance", 3))), worn(equip(gear("Dragoon's Lance", 4)))], [undefined, 'l']);
+    // 3 de vida, uma vez por turno.
+    const sword = equip(gear("Dark Knight's Greatsword", 0, [on('m', LION)]));
+    assert.deepEqual([worn(sword), sword.seats.PLAYER.life, worn(equip(sword, 'm'))], ['l', 17, 'l']);
+    // Mago paga {1}; os outros, {4}.
+    const wizard = [on('w', 'Goblin Piker'), on('z', 'Prodigal Pyromancer')];
+    assert.deepEqual([worn(equip(gear('Robe of the Archmagi', 1, wizard), 'z')), worn(equip(gear('Robe of the Archmagi', 1, wizard), 'w')), price(gear('Robe of the Archmagi', 1, wizard), 'z')], ['z', undefined, '{1}']);
+    // Sacrificar uma criatura, e não {1}.
+    const cut = equip(gear('Dissection Tools', 5, [on('t', LION)]));
+    assert.deepEqual([worn(cut), count(cut, 'PLAYER'), left(cut)], ['l', 2, 5]);
+    // A mesa muda o preço e a hora.
+    const free = equip(gear("Dragoon's Lance", 0, [on('b', 'Bruenor Battlehammer')]));
+    assert.deepEqual([worn(free), worn(equip(free, 'b'))], ['l', 'l'], 'só a primeira do turno');
+    const metal = (n: number) => worn(equip(gear("Dragoon's Lance", 0, [on('p', 'Puresteel Paladin'), ...Array.from({ length: n }, (_, i) => on(`o${i}`, 'Ornithopter'))])));
+    assert.deepEqual([metal(1), metal(2)], [undefined, 'l']);
+    assert.equal(worn(equip(gear("Dragoon's Lance", 1, [on('a', 'Astor, Bearer of Blades')]))), 'l');
+    const foeTurn = (extra: ArenaPermanent[]) => duel.equipTargets({ ...gear("Dragoon's Lance", 4, extra), activeSeatId: 'AI_1' }, 'PLAYER', 'g').length;
+    assert.deepEqual([foeTurn([]), foeTurn([on('s', 'Leonin Shikari')])], [0, 2]);
+    // Ficha de Equipamento com "equip {2}".
+    const mabel = play(table([], [], DECK), 'Mabel, Heir to Cragflame');
+    const [blade] = tokens(mabel);
+    const armed = refreshStatics(resolve(duel.arenaEquipArtifact(mabel, 'PLAYER', blade.instanceId, named(mabel, 'Mabel, Heir to Cragflame')[0].instanceId)));
+    assert.equal(duel.arenaGetEffectiveStats(armed, named(armed, 'Mabel, Heir to Cragflame')[0]).power, card('Mabel, Heir to Cragflame').power! + 1);
+    // O rival equipa quem tem o preço que ele pode pagar.
+    const foe = rival(table([], [on('g', 'Robe of the Archmagi', 'AI_1'), on('x', 'serra-angel', 'AI_1'), on('z', 'Prodigal Pyromancer', 'AI_1'), ...lands('mountain', 1, 'AI_1')], { ...DECK, life: 20 }, DECK));
+    assert.equal(worn(foe), 'z', foe.log.slice(-6).join(' | '));
   }],
 ];
 let bad = 0;

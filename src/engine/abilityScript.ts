@@ -1301,7 +1301,7 @@ function parseTokens(raw: string, ctx: Context): ScriptOp[] | null {
     return [{ op: 'ARTIFACT_TOKEN', amount, kind: plain[1].toUpperCase(), tapped, who }];
   }
   // "a colorless artifact token named Munitions with §0§": no size, only abilities.
-  const thing = body.match(new RegExp(`^(${COLORS_LIST}) artifact tokens? named ([A-Z][\\w' -]*?) with §(\\d)§$`));
+  const thing = body.match(new RegExp(`^(?:legendary )?(${COLORS_LIST}) artifact tokens? named ([A-Z][\\w' -]*?) with §(\\d)§$`));
   if (thing) {
     ctx.last = { ref: 'CREATED' };
     const colors = thing[1] === 'colorless' ? [] : [COLORS[thing[1]]];
@@ -2132,7 +2132,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const on = parseRef(m[1], ctx);
     return one(on && { op: 'ATTACH', on });
   }
-  if ((m = text.match(/^attach (?:it|that equipment|(target equipment(?: you control)?)) to (target .+)$/i)) && (m[1] || ctx.last)) {
+  if ((m = text.match(/^attach (?:it|that equipment|(target equipment(?: you control)?)) to (~|(?:up to one )?target .+)$/i)) && (m[1] || ctx.last)) {
     const what = m[1] ? parseRef(m[1].replace(/equipment/i, 'Equipment'), ctx) : ctx.last;
     const on = what && parseRef(m[2], ctx);
     return one(on && what && { op: 'ATTACH', on, what });
@@ -3778,6 +3778,8 @@ export function parseAbilityScript(raw: string, opts: ReadOptions = {}): Ability
     .replace(TOKEN_AFTERWARDS, '$1 with $2"$3\nWhen this token leaves the battlefield, it $4"')
     .replace(/\b(search your library for up to x [^.,]+), where x is ([^.]+?), (put [^.]+)/i, '$1, $3, where x is $2')
     .replace(/\bdraw half x cards, rounded (up|down)/gi, 'draw cards equal to half X, rounded $1')
+    .replace(/\bcreate ([A-Z][\w' -]+), a legendary ((?:\w+ )?Equipment artifact token)/g, 'create a legendary $2 named $1')
+    .replace(/(\bEquipment artifact token(?: named [A-Z][\w' -]+?)?) with ((?:["“][^"”]+["”](?:,? and |,? )?)+)equip (\{\d+\})/g, (_, head: string, said: string, cost: string) => `${head.replace(/^Equipment /, '')} with "${[...said.matchAll(/["“]([^"”]+)["”]/g)].map((q) => q[1].replace(/[.,]?$/, '.')).join('\n')}\nEquip ${cost}"`)
     .replace(/\bcreate ([A-Z][\w' -]+), a legendary (\d+\/\d+ [^.]*?creature token)/g, 'create a legendary $2 named $1')
     .replace(/( creature token)( named [A-Z][\w' -]+?) with ([a-z, ]+)(?=\.|$)/g, '$1$2 with $3');
   // "It gains "If it would leave the battlefield, exile it instead"" is the older sentence without the quotes.

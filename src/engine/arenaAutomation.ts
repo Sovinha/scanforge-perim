@@ -94,6 +94,7 @@ import {
   arenaCastAdventurer,
   arenaUseHandPlay,
   waitsToTap,
+  crewCost,
   beforeDamage,
   holdsCombatPlay,
   unblockedAttackers,
@@ -2885,7 +2886,7 @@ export function arenaCanCrewVehicle(
   if (!seat || seat.eliminated) return false;
   const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
   if (!card || getPermanentSubtype(card) !== 'VEHICLE') return false;
-  const crewNeed = getVehicleCrewCost(card);
+  const crewNeed = crewCost(state, seatId, card);
   const availPower = seat.battlefield
     .filter(
       (p) =>

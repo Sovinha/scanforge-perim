@@ -49,6 +49,7 @@ import {
   noteEvent,
   payCastCost,
   payUnusualCosts,
+  payAbilityCost,
   returnToHand,
   applyTokenRules,
   speedOf,
@@ -66,7 +67,8 @@ import {
 } from './scriptRunner';
 import { refreshStatics, STATIC_KEY } from './statics';
 import { combatIsSure, incoming, type LiveShield } from './prevention';
-import { asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { readEquip, type EquipOffer } from './equip';
+import { asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -1436,6 +1438,8 @@ export interface ArenaDuelState {
     silenced?: Partial<Record<SeatId, 'ALL' | 'NONCREATURE'>>;
     /** Whose spells can all be cast as though they had flash this turn. */
     flashBySeat?: Partial<Record<SeatId, boolean>>;
+    /** Equip abilities activated this turn. */
+    equipsBySeat?: Partial<Record<SeatId, number>>;
     noCombatDamage?: boolean;
     /** Players who can't gain life this turn. */
     noGain?: SeatId[];
@@ -13131,40 +13135,97 @@ export function parseEquipmentGrant(card: CardDef): EquipmentGrant {
  * metalcraft {0}, Fervent Champion -{1}, etc.).
  */
 export const getEquipmentEquipCost = (state: ArenaDuelState, seatId: SeatId, equipCard: CardDef, target?: ArenaPermanent): number =>
-  baseEquipCost(state, seatId, equipCard, target) + arenaAbilityTax(state, seatId);
+  Math.min(...equipOffers(state, seatId, equipCard, undefined, target).map((o) => manaValueOf(o.mana)), 99);
 
-function baseEquipCost(
-  state: ArenaDuelState,
-  seatId: SeatId,
-  equipCard: CardDef,
-  /** Who it goes on. Without it, the lowest price among the choices. */
-  target?: ArenaPermanent
-): number {
-  let cost = parseEquipmentGrant(equipCard).equipCost;
-  if (cost <= 0) return 0;
+const EQUIPS = new Map<string, EquipOffer[]>();
+/** What is printed about equipping with this card. */
+function printedEquips(card: CardDef): EquipOffer[] {
+  let out = EQUIPS.get(card.id);
+  if (!out) {
+    const lines = nameSourceAsTilde(card, stripReminder(getFullOracleText(card))).split('\n').map((l) => readEquip(l.trim()));
+    out = lines.flatMap((o) => o ?? []);
+    // Older cards, whose text is written some other way.
+    if (out.length === 0 && !/^reconfigure\b/im.test(getFullOracleText(card))) out = [{ mana: `{${parseEquipmentGrant(card).equipCost}}` }];
+    EQUIPS.set(card.id, out);
+  }
+  return out;
+}
+
+/** Less generic mana: "{3}{R}" with 2 less is "{1}{R}". */
+const lessGeneric = (mana: string, less: number): string =>
+  mana.replace(/\{(\d+)\}/g, (_, n: string) => {
+    const left = Math.max(0, Number(n) - less);
+    less = Math.max(0, less - Number(n));
+    return left > 0 ? `{${left}}` : '';
+  });
+
+export interface EquipPrice extends EquipOffer {
+  /** Tells one way of paying from another, to know which was used this turn. */
+  key: string;
+}
+
+/** The ways of equipping with this now, with what the table changes in the price. Without `target`, for any creature at all. */
+export function equipOffers(state: ArenaDuelState, seatId: SeatId, card: CardDef, equip?: ArenaPermanent, target?: ArenaPermanent): EquipPrice[] {
   const seat = state.seats[seatId];
-  if (!seat) return cost;
-  const artifacts = arenaCountArtifacts(state, seatId);
+  if (!seat) return [];
+  const permId = equip?.instanceId ?? '';
+  const tax = arenaAbilityTax(state, seatId);
+  let off = 0;
   for (const p of seat.battlefield) {
     const c = getArenaPermanentCardDef(p);
-    if (!c) continue;
-    const oracle = getFullOracleText(c);
-    if (/equip abilities you activate[^.\n]*cost \{0\}/i.test(oracle)) {
-      if (/three or more artifacts|3 or more artifacts/i.test(oracle)) {
-        if (artifacts >= 3) return 0;
-      } else {
-        return 0;
-      }
-    }
-    const lessMatch = oracle.match(/equip abilities you activate(?: that target ([^.\n]+?))? cost \{(\d+)\} less/i);
-    const onto = lessMatch?.[1];
-    const counts = !onto || !target || /^a creature you control$/i.test(onto) || target.instanceId === (/^enchanted creature$/i.test(onto) ? p.attachedToPermId : p.instanceId);
-    if (lessMatch && counts) {
-      cost = Math.max(0, cost - Number.parseInt(lessMatch[2], 10));
-    }
+    const oracle = c ? getFullOracleText(c) : '';
+    if (/equip abilities you activate[^.\n]*cost \{0\}/i.test(oracle) && (!/three or more artifacts|3 or more artifacts/i.test(oracle) || arenaCountArtifacts(state, seatId) >= 3)) off = 99;
+    const lessMatch = oracle.match(/equip abilities you activate( of other equipment)?(?: that target ([^.\n]+?))? cost \{(\d+)\} less/i);
+    if (!lessMatch || (lessMatch[1] && p.instanceId === permId)) continue;
+    if (/^during your turn, [^\n]*equip abilities you activate/im.test(oracle) && state.activeSeatId !== seatId) continue;
+    const onto = lessMatch[2];
+    if (!onto || !target || /^a creature you control$/i.test(onto) || target.instanceId === (/^enchanted creature$/i.test(onto) ? p.attachedToPermId : p.instanceId)) off += Number(lessMatch[3]);
   }
-  return cost;
+  const run = looseRun(seatId, card.id, permId);
+  const all: EquipPrice[] = [...printedEquips(card).map((o, i) => ({ ...o, key: `equip${i}` })), ...equipRules(state, seatId).map((o, i) => ({ ...o, key: `equipR${i}` }))];
+  return all.flatMap((offer) => {
+    if (offer.filter && target && !matchesPermFilter(state, seatId, target, offer.filter, permId)) return [];
+    if (offer.filter && !target && !seat.battlefield.some((p) => matchesPermFilter(state, seatId, p, offer.filter!, permId))) return [];
+    if (offer.once && equip?.usedAbilities?.[offer.key] === abilityTurnKey(state)) return [];
+    const { less } = offer;
+    let saved = off;
+    if (less && !(less.condition && !holds(state, run, less.condition))) {
+      const colors = target ? (target.tokenColors ?? getArenaPermanentCardDef(target)?.colors ?? []).filter((c) => c !== 'C').length : 0;
+      const times = less.by === 'POWER' ? (target ? arenaGetEffectiveStats(state, target).power : 0)
+        : less.by === 'COLORS' ? colors
+        : less.by === 'PLUS_COUNTERS' ? (target?.counters.plusOne ?? 0)
+        : less.amount !== undefined ? amountOf(state, run, less.amount) : 1;
+      saved += less.each * Math.max(0, times);
+    }
+    const mana = lessGeneric(offer.mana, saved) + (tax > 0 ? `{${tax}}` : '');
+    return [{ ...offer, mana }];
+  }).sort((a, b) => equipPain(a) - equipPain(b));
 }
+
+/** Mana first, and as little of it as possible; then life, cards, permanents. */
+const equipPain = (o: EquipOffer): number => (o.cost ? 10 + o.cost.life + (o.cost.sacrifice ? 20 : 0) + o.cost.discard * 15 : 0) + manaValueOf(o.mana);
+
+/** The power it takes to crew this Vehicle now. */
+export const crewCost = (state: ArenaDuelState, seatId: SeatId, card: CardDef): number => Math.min(getVehicleCrewCost(card), crewRule(state, seatId));
+
+/** In words: "{2}", "Pagar 3 de vida". */
+export const describeEquip = (offer: EquipOffer): string => {
+  const rest = offer.cost ? describeCost(offer.cost) : '';
+  return [offer.mana || (rest ? '' : '{0}'), rest].filter(Boolean).join(' + ');
+};
+
+/** Whether this player may equip now: a sorcery's timing, or an instant's with Leonin Shikari. */
+export const canEquipNow = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  !state.winnerTeam && ((state.activeSeatId === seatId && state.stack.length === 0 && (state.phase === 'MAIN_1' || state.phase === 'MAIN_2')) || equipsAnytime(state, seatId));
+
+/** Creatures this Equipment can go to now, for a price its controller can pay. */
+export const equipTargets = (state: ArenaDuelState, seatId: SeatId, permId: string): string[] => {
+  const equip = state.seats[seatId].battlefield.find((p) => p.instanceId === permId);
+  if (!equip || !canEquipNow(state, seatId)) return [];
+  return state.seats[seatId].battlefield
+    .filter((p) => p.instanceId !== permId && p.instanceId !== equip.equippedToPermId && isPermanentCurrentlyCreature(state, p) && arenaEquipArtifact(state, seatId, permId, p.instanceId).stack.length > state.stack.length)
+    .map((p) => p.instanceId);
+};
 
 const PRINTED_PROTECTION = new Map<string, string[]>();
 function printedProtection(perm: ArenaPermanent): string[] {
@@ -13951,7 +14012,7 @@ function ownTypeWords(perm: ArenaPermanent): string {
   const id = extractCardId(perm.cardId);
   const def = getArenaPermanentCardDef(perm);
   const printed = getCanonicalCardData(id)?.typeLine ?? getDynamicCardRecord(id)?.typeLine ?? '';
-  const token = perm.isToken ? `${perm.tokenSubtype ?? ''} ${id.replace(/^token-|[\d-]+/g, ' ')} ${(perm.tokenKeywords ?? []).join(' ')}` : '';
+  const token = perm.isToken ? `${def && isEquipmentCard(def) ? 'equipment ' : ''}${perm.tokenSubtype ?? ''} ${id.replace(/^token-|[\d-]+/g, ' ')} ${(perm.tokenKeywords ?? []).join(' ')}` : '';
   const chosen = perm.chosenType && def && /\bis the chosen type\b/i.test(getFullOracleText(def)) ? perm.chosenType : '';
   return `${chosen} ${printed.split('//')[0] || def?.type || ''} ${def?.type ?? ''} ${def?.keywords.join(' ') ?? ''} ${token} ${perm.copying?.types?.join(' ') ?? ''} ${[...(perm.addedTypes ?? []), ...(perm.shaped?.types ?? []), ...allMarks(perm).flatMap((k) => (k.startsWith(TYPE_MARK) ? [k.slice(TYPE_MARK.length)] : []))].join(' ')}`.toLowerCase();
 }
@@ -15820,7 +15881,7 @@ function crewVehicle(
   const card = CARDS_BY_ID.get(extractCardId(vehicle.cardId));
   if (!card || getPermanentSubtype(card) !== 'VEHICLE') return state;
 
-  const crewNeed = getVehicleCrewCost(card);
+  const crewNeed = crewCost(state, seatId, card);
   const candidates = seat.battlefield
     .filter(
       (p) =>
@@ -15993,62 +16054,55 @@ export function arenaEquipArtifact(
   const equipCard = CARDS_BY_ID.get(extractCardId(equip.cardId));
   if (!equipCard || !isEquipmentCard(equipCard)) return state;
   if (!isPermanentCurrentlyCreature(working, target)) return state;
-  // Equip is activated only as a sorcery (702.6a).
-  if (!freeAttach && state.stack.length > 0) return state;
-
-  // Official Equip: validate and pay the full parsed cost (reduced by Puresteel/Fervent).
-  // freeAttach is used by Sigarda's Aid-style ETB triggers (no Equip cost).
-  const equipCost = freeAttach ? 0 : getEquipmentEquipCost(working, seatId, equipCard, target);
-  if (equipCost > 0) {
-    // Equip is an activated ability, not a spell — bypass the Thalia noncreature tax.
-    const costStub: CardDef = {
-      ...makeCostStub('equip_cost', `{${equipCost}}`),
-      type: 'CREATURE',
-    };
-    if (arenaCanPayMana(seat.manaPool, costStub, working) === null) {
-      const sources = seat.battlefield.filter(
-        (p) => p.instanceId !== equipmentPermId && arenaCanTapMana(working, p)
-      );
-      for (const source of sources) {
-        working = arenaTapMana(working, seatId, source.instanceId);
-        seat = working.seats[seatId];
-        if (arenaCanPayMana(seat.manaPool, costStub, working) !== null) break;
-      }
-    }
-    const paidPool = arenaCanPayMana(seat.manaPool, costStub, working);
-    if (!paidPool) {
-      return {
-        ...state,
-        log: [
-          ...state.log,
-          `⚠️ ${seat.name} não tem mana para pagar Equipar {${equipCost}} de ${equipCard.name}.`,
-        ],
-      };
-    }
-    working = {
-      ...working,
-      seats: {
-        ...working.seats,
-        [seatId]: { ...working.seats[seatId], manaPool: paidPool },
-      },
-    };
-    seat = working.seats[seatId];
-  }
-
   if (freeAttach) return attachEquipment(working, seatId, equip, target, '');
+  // Equip is activated only as a sorcery (702.6a).
+  if (state.stack.length > 0 && !equipsAnytime(state, seatId)) return state;
+  const paid = payEquip(state, seatId, equip, equipCard, target);
+  if (!paid) {
+    const least = equipOffers(state, seatId, equipCard, equip, target)[0];
+    return { ...state, log: [...state.log, `⚠️ ${seat.name} não consegue pagar Equipar${least ? ` (${describeEquip(least)})` : ''} de ${equipCard.name}.`] };
+  }
+  const { offer } = paid;
+  working = paid.state;
+  const word = offer.reconfigure ? 'Reconfigurar' : 'Equipar';
   return pushAbility(
-    {
-      ...working,
-      log: [...working.log, `⚔️ ${seat.name} ativou Equipar {${equipCost}} de ${equipCard.name}.`],
-    },
-    {
-      controller: seatId,
-      card: equipCard,
-      target: { seatId, permanentId: targetCreaturePermId },
-      label: `Equipar {${equipCost}}`,
-    },
-    { type: 'EQUIP', sourcePermId: equipmentPermId, amount: equipCost }
+    { ...working, log: [...working.log, `⚔️ ${seat.name} ativou ${word} (${describeEquip(offer)}) de ${equipCard.name}.`] },
+    { controller: seatId, card: equipCard, target: { seatId, permanentId: targetCreaturePermId }, label: `${word} ${describeEquip(offer)}` },
+    { type: 'EQUIP', sourcePermId: equipmentPermId, amount: manaValueOf(offer.mana) }
   );
+}
+
+/** Pays the easiest of the prices for this creature, tapping what it takes; null when none can be paid. */
+function payEquip(state: ArenaDuelState, seatId: SeatId, equip: ArenaPermanent, card: CardDef, target: ArenaPermanent): { state: ArenaDuelState; offer: EquipPrice } | null {
+  const { isHuman } = state.seats[seatId];
+  for (const offer of equipOffers(state, seatId, card, equip, target)) {
+    // By itself a rival never gives up a card, or most of its life, for this.
+    if (!isHuman && offer.cost && (offer.cost.sacrifice || offer.cost.discard > 0 || offer.cost.discardHand || offer.cost.life * 4 > state.seats[seatId].life)) continue;
+    if (offer.cost && costBlock(state, seatId, equip.instanceId, offer.cost)) continue;
+    let next = state;
+    if (offer.mana) {
+      // Equip is an activated ability, not a spell: no spell tax counts.
+      const stub: CardDef = { ...makeCostStub('equip_cost', offer.mana), type: 'CREATURE' };
+      for (const source of state.seats[seatId].battlefield) {
+        if (arenaCanPayMana(next.seats[seatId].manaPool, stub, next) !== null) break;
+        if (source.instanceId !== equip.instanceId && source.instanceId !== target.instanceId && arenaCanTapMana(next, source)) next = arenaTapMana(next, seatId, source.instanceId);
+      }
+      const pool = arenaCanPayMana(next.seats[seatId].manaPool, stub, next);
+      if (!pool) continue;
+      next = { ...next, seats: { ...next.seats, [seatId]: { ...next.seats[seatId], manaPool: pool } } };
+    }
+    if (offer.cost) {
+      // Whoever is going to wear it isn't what gets sacrificed for it.
+      const gone = offer.cost.sacrifice ? costPicks(next, seatId, equip.instanceId, offer.cost.sacrifice, target.instanceId) : [];
+      const paid = gone && !gone.some((p) => p.instanceId === target.instanceId) ? payAbilityCost(next, seatId, equip.instanceId, card, { ...offer.cost, sacrifice: undefined }) : null;
+      if (!paid) continue;
+      next = gone!.reduce((s, p) => killArenaCreature(s, seatId, p.instanceId, 'sacrifício', false, true, true), paid);
+    }
+    if (offer.once) next = setPermanent(next, seatId, equip.instanceId, (p) => ({ ...p, usedAbilities: { ...p.usedAbilities, [offer.key]: abilityTurnKey(state) } }));
+    const done = next.turnFlags.equipsBySeat?.[seatId] ?? 0;
+    return { state: { ...next, turnFlags: { ...next.turnFlags, equipsBySeat: { ...next.turnFlags.equipsBySeat, [seatId]: done + 1 } } }, offer };
+  }
+  return null;
 }
 
 function resolveEquip(state: ArenaDuelState, item: StackItem): ArenaDuelState {
@@ -16173,16 +16227,19 @@ export function arenaAiAutoEquip(
       (p) => p.instanceId !== eq.instanceId && isPermanentCurrentlyCreature(next, p)
     );
     if (candidates.length === 0) continue;
-    const best = [...candidates].sort((a, b) => {
+    const [first, ...others] = [...candidates].sort((a, b) => {
       const sa = arenaGetEffectiveStats(next, a);
       const sb = arenaGetEffectiveStats(next, b);
       const ta = alreadyEquipped.has(a.instanceId) ? 1 : 0;
       const tb = alreadyEquipped.has(b.instanceId) ? 1 : 0;
       return ta - tb || sb.power - sa.power || sb.toughness - sa.toughness;
-    })[0];
-    const after = arenaEquipArtifact(next, seatId, eq.instanceId, best.instanceId);
-    // The next Equipment waits for this activation to resolve (sorcery timing).
-    if (after.stack.length > next.stack.length) return after;
+    });
+    // The price may only be for some of them ("Equip Wizard {1}").
+    for (const best of [first, ...others]) {
+      const after = arenaEquipArtifact(next, seatId, eq.instanceId, best.instanceId);
+      // The next Equipment waits for this activation to resolve (sorcery timing).
+      if (after.stack.length > next.stack.length) return after;
+    }
   }
   return next;
 }

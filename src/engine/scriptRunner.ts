@@ -983,6 +983,11 @@ export function payUnusualCosts(state: ArenaDuelState, seatId: SeatId, permId: s
   return next;
 }
 
+/** Pays everything a cost asks for besides mana, or nothing at all (null). */
+export function payAbilityCost(state: ArenaDuelState, seatId: SeatId, permId: string, card: CardDef, cost: AbilityCost): ArenaDuelState | null {
+  return payAll(state, looseRun(seatId, card.id, permId), cost, seatId, card.name)?.state ?? null;
+}
+
 /** "{1} for each age counter on it": the same cost, so many times over. */
 export const costTimes = (cost: AbilityCost, n: number): AbilityCost => ({
   ...cost,

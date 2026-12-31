@@ -1,3 +1,4 @@
+import { readEquip } from './equip';
 import { grantedCards } from './grants';
 import { readStation, STATION_LEVEL } from './stationText';
 import { creatureManaRule } from './scryfallCard';
@@ -110,7 +111,7 @@ function isPlaneswalkerLoyaltyLine(line: string): boolean {
 }
 
 function isEquipLine(line: string): boolean {
-  return /^equip\b/i.test(line.trim());
+  return readEquip(line.trim()) !== null || /^equip\b/i.test(line.trim());
 }
 
 function stripReminderText(text: string): string {

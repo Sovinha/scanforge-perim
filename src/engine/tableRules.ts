@@ -36,6 +36,11 @@ export type TableRule =
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
   /** Creatures whose {T} abilities, or attacks at some player, don't wait a turn (Thousand-Year Elixir). */
   | { rule: 'AS_IF_HASTE'; filter: PermFilter; to: 'ABILITIES' | 'ATTACK' }
+  /** Another price for equipping: "Equipment you control have equip {1}", "you may pay {0} ... the first ... each turn". */
+  | { rule: 'EQUIP'; mana: string; filter?: PermFilter; first?: 'TURN' | 'YOUR_TURN' }
+  | { rule: 'EQUIP_ANYTIME'; yourTurn?: boolean }
+  /** "Vehicles you control have crew 1." */
+  | { rule: 'CREW'; power: number }
   /** Birgi: boast works twice a turn. */
   | { rule: 'BOAST_TWICE' }
   | { rule: 'ONLY_MANA'; filter: PermFilter; adds: ManaColor[] }
@@ -76,7 +81,9 @@ const DAMAGE_LINE =
 
 /** What one printed line changes for the table; null when it is some other kind of line. */
 export function readTableRule(raw: string): TableRule[] | null {
-  const lead = raw.match(/^as long as (you have max speed), (.+)$/i);
+  // "Equipment you control have equip {0} as long as you control three or more artifacts."
+  const last = raw.replace(/^[A-Z][\w']* — /, '').match(/^((?:equipment you control have equip) .+?) as long as (.+?)\.?$/i);
+  const lead = last ? [raw, last[2], last[1]] : (raw.match(/^as long as (you have max speed), (.+)$/i) ?? raw.match(/^as long as ([^,]+), (you may pay \{0\} rather than pay the equip cost .+)$/i));
   const condition = lead && readCondition(lead[1]);
   const found = condition ? readRule(lead[2]) : null;
   if (!condition || !found) return readRule(raw);
@@ -219,6 +226,13 @@ function readRule(raw: string): TableRule[] | null {
     return filter && [{ rule: 'AS_IF_HASTE', filter, to: 'ABILITIES' }];
   }
   if (/^all creatures can attack your opponents and planeswalkers your opponents control as though those creatures had haste$/i.test(text)) return [{ rule: 'AS_IF_HASTE', filter: { types: ['creature'], subtypes: [] }, to: 'ATTACK' }];
+  if ((m = text.match(/^equipment you control have equip (?:([A-Z]\w+) )?((?:\{[^}]+\})+)$/i))) {
+    const filter = m[1] ? permFilter(m[1]) : undefined;
+    return filter === null ? null : [{ rule: 'EQUIP', mana: m[2], ...(filter ? { filter } : {}) }];
+  }
+  if ((m = text.match(/^you may pay \{0\} rather than pay the equip cost of the first equip ability you activate (each turn|during each of your turns)$/i))) return [{ rule: 'EQUIP', mana: '', first: /each turn/i.test(m[1]) ? 'TURN' : 'YOUR_TURN' }];
+  if ((m = text.match(/^(during your turn, )?you may activate equip abilities any time you could cast an instant$/i))) return [{ rule: 'EQUIP_ANYTIME', ...(m[1] ? { yourTurn: true } : {}) }];
+  if ((m = text.match(/^vehicles you control have crew (\d+)$/i))) return [{ rule: 'CREW', power: Number(m[1]) }];
   if (/^creatures you control can boast twice during each of your turns rather than once$/i.test(text)) return [{ rule: 'BOAST_TWICE' }];
   if (/^your opponents can't cast spells of the chosen color$/i.test(text)) return [{ rule: 'NO_CAST', who: 'OPPONENTS', filter: { types: [], subtypes: [], chosenColor: true } }];
   if (/^enchanted player can't cast more than one spell each turn$/i.test(text)) return [{ rule: 'NO_CAST', who: 'ALL', perTurn: 1, cursed: true }];
@@ -514,6 +528,20 @@ export const asIfHaste = (state: ArenaDuelState, perm: ArenaPermanent, to: 'ABIL
 
 /** Whether something on the table turns other permanents into lands. */
 export const makesLands = (state: ArenaDuelState): boolean => live(state, 'MANA').some(({ rule }) => rule.lands);
+
+/** Prices for equipping that come from the table. */
+export const equipRules = (state: ArenaDuelState, seatId: SeatId): Array<{ mana: string; filter?: PermFilter }> =>
+  live(state, 'EQUIP').flatMap(({ seatId: holder, rule }) => {
+    const used = state.turnFlags.equipsBySeat?.[seatId] ?? 0;
+    if (holder !== seatId || (rule.first && used > 0) || (rule.first === 'YOUR_TURN' && state.activeSeatId !== seatId)) return [];
+    return [{ mana: rule.mana, ...(rule.filter ? { filter: rule.filter } : {}) }];
+  });
+
+/** The least power that crews a Vehicle of this player, whatever is printed on it. */
+export const crewRule = (state: ArenaDuelState, seatId: SeatId): number => Math.min(99, ...live(state, 'CREW').filter((l) => l.seatId === seatId).map((l) => l.rule.power));
+
+export const equipsAnytime = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  live(state, 'EQUIP_ANYTIME').some(({ seatId: holder, rule }) => holder === seatId && (!rule.yourTurn || state.activeSeatId === seatId));
 
 /** How many times a turn a creature of this player can boast. */
 export const boastsPerTurn = (state: ArenaDuelState, seatId: SeatId): number => (live(state, 'BOAST_TWICE').some((l) => l.seatId === seatId) ? 2 : 1);

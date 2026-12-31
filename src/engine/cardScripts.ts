@@ -42,7 +42,7 @@ import {
   type ScriptPlayers,
   type ScriptRef,
   COLORS, type Color } from './abilityScript';
-import { readAttachedLine, readManaBonus, readStaticLine, type ManaBonus, type StaticAbility } from './staticText';
+import { OLD_ATTACHED, readAttachedLine, readManaBonus, readStaticLine, type ManaBonus, type StaticAbility } from './staticText';
 
 /**
  * What a card does, read line by line from its official text: the effect of a spell, triggered
@@ -1195,6 +1195,7 @@ setOwnTextReader((text) => text.split('\n').every(readsTokenLine));
 function readsTokenLine(text: string): boolean {
   const line = text.replace(/\bthis (?:token|creature)\b/gi, '~').trim();
   if (isKeywordLine(line) || parseTriggerLine(line, 'token') || readStaticLine(line)) return true;
+  if (OLD_ATTACHED.test(line) || readAttachedLine(line)) return true;
   if (/^\{T\}: Add (?:\{[WUBRGC]\}|one mana of any color)\.?$/i.test(line) || /^~ can block only creatures with flying\.?$/i.test(line)) return true;
   const paid = line.match(/^([^:]+): (.+)$/);
   const limits = paid && splitLimits(paid[2]);

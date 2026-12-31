@@ -44,7 +44,11 @@ import {
   getAbilityTargets,
   getArenaPermanentCardDef,
   getArenaSpellTargetKind,
-  getEquipmentEquipCost,
+  canEquipNow,
+  describeEquip,
+  equipOffers,
+  equipTargets,
+  crewCost,
   getEscapeCost,
   getTopPlay,
   getFlashbackCost,
@@ -328,7 +332,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
         });
       }
     }
-    if (arenaCanCrewVehicle(state, 'PLAYER', perm)) simple('crew', `Tripular ${getVehicleCrewCost(card)}`, 'crew', undefined, 'Vira criaturas suas para o veículo atacar ou bloquear.');
+    if (arenaCanCrewVehicle(state, 'PLAYER', perm)) simple('crew', `Tripular ${crewCost(state, 'PLAYER', card)}`, 'crew', undefined, 'Vira criaturas suas para o veículo atacar ou bloquear.');
     const level = arenaGetNextClassLevel(state, 'PLAYER', perm);
     if (level?.canAfford) simple('class', `Subir para o nível ${level.level}`, 'level_up', level.manaCost);
     const token = perm.isToken ? getActivatableTokenSpec(perm.cardId) : null;
@@ -357,22 +361,20 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       });
     }
     if (isEquipmentCard(card)) {
-      const cost = getEquipmentEquipCost(state, 'PLAYER', card);
-      const wearers = me.battlefield.filter((p) => p.instanceId !== perm.equippedToPermId && isPermanentCurrentlyCreature(state, p));
-      const blocked = !free
-        ? 'Só na sua fase principal, com a pilha vazia.'
-        : wearers.length === 0
-          ? 'Nenhuma criatura sua para equipar.'
-          : cost > 0 && !arenaCanAffordWithAutoTap(state, 'PLAYER', makeCostStub('equip_cost', `{${cost}}`))
-            ? 'Falta mana.'
-            : undefined;
+      const offer = equipOffers(state, 'PLAYER', card, perm)[0];
+      const wearers = equipTargets(state, 'PLAYER', permId);
+      const blocked = wearers.length > 0
+        ? undefined
+        : !canEquipNow(state, 'PLAYER')
+          ? 'Só na sua fase principal, com a pilha vazia.'
+          : 'Nenhuma criatura para equipar, ou falta mana.';
       out.push({
         id: 'equip',
-        cost: `{${cost}}`,
-        title: 'Equipar',
+        cost: offer ? describeEquip(offer) : '{0}',
+        title: offer?.reconfigure ? 'Reconfigurar' : 'Equipar',
         blocked,
         run: () =>
-          pickTarget(`Equipar ${card.name} em qual criatura?`, wearers.map((p) => ({ seatId: 'PLAYER', permanentId: p.instanceId })), false, (t) =>
+          pickTarget(`Equipar ${card.name} em qual criatura?`, wearers.map((permanentId) => ({ seatId: 'PLAYER', permanentId })), false, (t) =>
             act({ action: 'equip', permId, targetPermId: t!.permanentId })
           ),
       });

@@ -13,6 +13,7 @@ import { readAttachedLine, readStaticLine } from './staticText';
 import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getOverloaded, splicePlayed } from './adventure';
 import { readFlashback, readZonePermit, TOP_SEEN } from './zonePlay';
 import { readTableRule } from './tableRules';
+import { readEquip } from './equip';
 import type { CardDef } from './types';
 
 /**
@@ -136,6 +137,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
   if (/^encore\b/i.test(line)) return getZoneAbilities(card).some((a) => a.shortLabel === 'Bis');
   if (/^entwine\b/i.test(line)) return getEntwined(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
   if (/^fuse$/i.test(line)) return getFused(CARDS_BY_ID.get(frontCardId(card.id)) ?? card) !== undefined;
+  if (/^(?:[A-Z][^"{}.:—]{1,40} — )?equip(?:—| )/i.test(line) && !/^equip abilities/i.test(line)) return readEquip(line) !== null;
   if (/^splice onto /i.test(line)) return splicePlayed(card);
   if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;

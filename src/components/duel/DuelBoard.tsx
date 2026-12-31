@@ -137,7 +137,10 @@ import {
   NO_ABILITY_TAX,
   arenaCanBlock,
   arenaCanTapMana,
-  getEquipmentEquipCost,
+  describeEquip,
+  equipOffers,
+  equipTargets,
+  crewCost,
   canCastSpellAtTarget,
   spellReachesOwnSide,
   cardFromZone,
@@ -2748,7 +2751,7 @@ export function DuelBoard() {
         ? selectedAttackers.filter((id) => planeswalkerAttacks[id] === perm.instanceId).length
         : 0;
       const isValidEquipTarget =
-        isHumanSeat && card.type === 'CREATURE' && Boolean(pendingEquip);
+        isHumanSeat && pendingEquip !== null && equipTargets(arena, 'PLAYER', pendingEquip.permId).includes(perm.instanceId);
 
       const handlePermClick = () => {
         if (isPreGamePending) return;
@@ -2942,28 +2945,11 @@ export function DuelBoard() {
             )
           : [];
 
-      const equipTargetCreature = isPlayerMain
-        ? seat.battlefield.find(
-            (p) =>
-              p.instanceId !== perm.instanceId &&
-              getArenaPermanentCardDef(p)?.type === 'CREATURE'
-          )
-        : undefined;
-
-      const equipCostNow = isEquipmentCard(card)
-        ? getEquipmentEquipCost(arena, 'PLAYER', card)
-        : 0;
-      const availableMana =
-        Object.values(seat.manaPool).reduce((a, b) => a + b, 0) +
-        seat.battlefield.filter(
-          (p) => p.instanceId !== perm.instanceId && arenaCanTapMana(arena, p)
-        ).length;
-
-      const canEquipNow =
-        isPlayerMain &&
-        isEquipmentCard(card) &&
-        Boolean(equipTargetCreature) &&
-        availableMana >= equipCostNow;
+      // Who it can go to, for a price that can be paid now.
+      const wearers = isHumanSeat && isEquipmentCard(card) && !isPreGamePending ? equipTargets(arena, 'PLAYER', perm.instanceId) : [];
+      const equipOffer = wearers.length > 0 ? equipOffers(arena, 'PLAYER', card, perm)[0] : undefined;
+      const equipCostNow = equipOffer ? describeEquip(equipOffer) : '{0}';
+      const canEquipNow = wearers.length > 0;
 
       function tapForMana() {
         const producible = manaColorsOf(arena!, perm);
@@ -3002,7 +2988,7 @@ export function DuelBoard() {
       if (canCrewNow) {
         activations.push({
           id: 'crew',
-          title: `Tripular ${getVehicleCrewCost(card)}`,
+          title: `Tripular ${crewCost(arena, 'PLAYER', card)}`,
           detail: 'Vira criaturas suas para o veículo atacar ou bloquear.',
           run: act(() => arenaCrewVehicle(arena, 'PLAYER', perm.instanceId)),
         });
@@ -3072,14 +3058,11 @@ export function DuelBoard() {
       if (canEquipNow) {
         activations.push({
           id: 'equip',
-          cost: `{${equipCostNow}}`,
-          title: 'Equipar',
+          cost: equipCostNow,
+          title: equipOffer?.reconfigure ? 'Reconfigurar' : 'Equipar',
           run: () => {
-            const wearers = seat.battlefield.filter(
-              (p) => p.instanceId !== perm.instanceId && getArenaPermanentCardDef(p)?.type === 'CREATURE'
-            );
             if (wearers.length === 1) {
-              act(() => arenaEquipArtifact(arena, 'PLAYER', perm.instanceId, wearers[0].instanceId))();
+              act(() => arenaEquipArtifact(arena, 'PLAYER', perm.instanceId, wearers[0]))();
             } else {
               playSfx('CLICK');
               setPendingEquip({ permId: perm.instanceId, cardName: card.name });
@@ -3137,7 +3120,7 @@ export function DuelBoard() {
           ? { text: '⚔️ Atacar', tone: 'bg-orange-500/95 text-white' }
           : canCrewNow
             ? {
-                text: `🚗 Tripular ${getVehicleCrewCost(card)}`,
+                text: `🚗 Tripular ${crewCost(arena, 'PLAYER', card)}`,
                 tone: 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white',
               }
             : nextClassLevel?.canAfford
@@ -3178,7 +3161,7 @@ export function DuelBoard() {
                       tone: ABILITY_PILL_TONE,
                     }
               : canEquipNow
-                ? { text: `⚔️ Equipar {${equipCostNow}}`, tone: 'bg-sky-500 text-white' }
+                ? { text: `⚔️ Equipar ${equipCostNow}`, tone: 'bg-sky-500 text-white' }
                 : canMana && card.type !== 'LAND'
                   ? {
                       text: getManaAbilityLabel(card, manaColorsOf(arena, perm)),

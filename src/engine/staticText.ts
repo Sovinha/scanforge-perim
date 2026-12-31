@@ -229,7 +229,7 @@ function readBareStatic(raw: string): StaticAbility[] | null {
 const OLD_WORD = '(?:flying|deathtouch|double strike|first strike|trample|lifelink|vigilance|haste|hexproof|shroud|indestructible|reach|menace|protection from (?:white|blue|black|red|green|everything)(?: and from (?:white|blue|black|red|green))?)';
 const OLD_PIECE = `(?:gets? [+-]\\d+/[+-]\\d+|(?:has |have )?${OLD_WORD}|can't attack or block|can't attack|can't block)`;
 /** What \`parseEquipmentGrant\` already gives the wearer. */
-const OLD_ATTACHED = new RegExp(`^(?:equipped|enchanted) creature ${OLD_PIECE}(?:(?:,? and |, )${OLD_PIECE})*\\.?$`, 'i');
+export const OLD_ATTACHED = new RegExp(`^(?:equipped|enchanted) creature ${OLD_PIECE}(?:(?:,? and |, )${OLD_PIECE})*\\.?$`, 'i');
 
 /** "Enchanted creature gets +1/+1 for each Forest you control and doesn't untap ...": about what this is attached to. */
 export const readAttachedLine = (raw: string): StaticAbility[] | null => withQuotes(raw, readBareAttached);

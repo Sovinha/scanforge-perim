@@ -31,6 +31,7 @@ import {
   arenaCrewVehicle,
   arenaDeclareAttackers,
   arenaEquipArtifact,
+  canEquipNow,
   arenaPassTurn,
   arenaPlayLand,
   arenaResolveCombat,
@@ -777,10 +778,10 @@ function play(room: PvpRoom, slot: Slot, body: PvpAction): ArenaDuelState | stri
       return used === s ? 'Esta habilidade não pode ser usada assim.' : used;
     }
     case 'equip': {
-      if (!main || !target?.permanentId || perm?.equippedToPermId === target.permanentId) return 'Não dá para equipar agora.';
+      if (!canEquipNow(s, me) || !target?.permanentId || perm?.equippedToPermId === target.permanentId) return 'Não dá para equipar agora.';
       const next = arenaEquipArtifact(s, me, permId, target.permanentId);
       // It waits on the stack like any ability; without the mana nothing goes there.
-      return next.stack.length > 0 ? next : 'Não dá para equipar agora.';
+      return next.stack.length > s.stack.length ? next : 'Não dá para equipar agora.';
     }
     case 'crew':
       return did(arenaCrewVehicle(s, me, permId), 'Falta poder para tripular.');
