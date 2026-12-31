@@ -7834,7 +7834,7 @@ function tapForMana(
           graveyard: sacrificed ? [...seat.graveyard, card.id] : seat.graveyard,
         },
       },
-      log: logManaTap(state.log, seat.name, desc, card.name),
+      log: label ? [...logManaTap(state.log, seat.name, desc, card.name), `🔒 A mana de ${card.name} só paga o que a carta diz.`] : logManaTap(state.log, seat.name, desc, card.name),
     },
     {
       type: 'TAP_LAND',

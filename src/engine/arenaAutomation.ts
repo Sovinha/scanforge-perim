@@ -1378,6 +1378,9 @@ export function arenaExecuteSingleAiStep(
         next = arenaAssignBlockers(state, blockers);
       }
       next = arenaResolveCombat(next);
+    } else if (state.phase === 'COMBAT_DECLARE_BLOCKERS') {
+      // Caltrops: every attacker died on the way, and the combat is over (CR 508.8).
+      next = { ...state, phase: 'MAIN_2', combat: { ...state.combat, attackers: [], blockers: [] } };
     }
     return {
       nextState: next,

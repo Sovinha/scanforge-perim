@@ -4,8 +4,11 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 
 ## Onde estamos
 - Partir de `origin/feat/engine-abilities`. As branches `feat/tarefa-0-cartas-completas` e `feat/prioridades-efeitos` já foram juntadas nela em 30/12/2026.
-- **Última etapa (31/12/2026): branch `feat/prioridades-efeitos-2`** (parte de `ebeefbb`), **ainda não juntada nem conferida no PC**. Feitos os 10 efeitos da parte 1 e 27 cartas da parte 2 do `PRIORIDADES.md` de então. Testes em `priorities2.test.ts` (efeitos) e `deckStaples.test.ts` (cartas). A lista já foi refeita: seguir a nova.
-- Medido depois dela: 63,0% das 33.443 cartas válidas completas (12.362 com lacuna); nos decks, 133 de 1.272 ainda têm lacuna. Antes: 62,0%, 12.714 e 151.
+- **Última etapa (31/12/2026): branch `feat/prioridades-efeitos-2`** (parte de `ebeefbb`), **ainda não juntada nem conferida no PC**. Feitos os 10 efeitos da parte 1 e 37 cartas da parte 2 do `PRIORIDADES.md` de então. Testes em `priorities2.test.ts` (efeitos) e `deckStaples.test.ts` (cartas). A lista já foi refeita: seguir a nova.
+- Medido depois dela: 63,3% das 33.443 cartas válidas completas (12.262 com lacuna); nos decks, 131 de 1.272 ainda têm lacuna. Antes: 62,0%, 12.714 e 151.
+- **Mana com destino certo** ("gaste esta mana só para…"): agora vale de verdade (`manaUse.ts` lê, `manaOnly.ts` paga). Antes, 56 cartas contavam como completas e a mana pagava qualquer coisa (Cavern of Souls, Ancient Ziggurat, Jeweled Lotus).
+- **Mana que custa a própria carta**: Lotus Petal dava mana todo turno sem ser gasta, e terreno de sacrifício (Archaeological Dig) dava qualquer cor de graça. Corrigido.
+- Corrigido: o rival parava o turno para sempre quando todos os atacantes dele morriam antes do dano (Caltrops), e punha em criatura própria Aura ruim que também tem efeito bom (Kenrith's Transformation).
 - O rival agora também usa habilidade de terreno que não seja de mana (War Room, Mosswort Bridge) e conta com a mana a mais da mesa.
 - Aproximações desta etapa:
   - Splice e Spree só em carta baixada (com texto oficial), não nas do catálogo antigo.
@@ -14,9 +17,12 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
   - Manabarbs e parecidas: o gatilho vai para a pilha quando algo acontece depois de virar o terreno, não na hora.
   - "Você não perde mana entre etapas": a mesa só esvazia a mana no fim do turno; a regra vale ali.
   - Oferta tentadora: o rival sempre aceita.
-- **Faltou da parte 2**: Tamiyo Field Researcher, Agadeem's Awakening, Superior Spider-Man, Devourer of Destiny, Archway of Innovation, Darksteel Mutation, Dauthi Voidwalker, Drannith Magistrate, Fact or Fiction e outras (todas na lista nova). Giada, Delighted Halfling e Castle Garenbrig dependem de "gaste esta mana só para…", que o motor ainda não separa.
+  - "X alvos": quem conjura pode escolher menos que X; o motor não recusa.
+  - Agadeem's Awakening: as cartas são escolhidas ao resolver, uma para cada valor de mana, não como alvos.
+  - Eldrazi Temple: das duas manas, uma continua livre se a outra pagar um Eldrazi.
+- **Faltou da parte 2**: Tamiyo Field Researcher, Superior Spider-Man, Devourer of Destiny, Archway of Innovation, Drannith Magistrate, Dauthi Voidwalker, Fact or Fiction, Chain of Vapor, Crackle with Power, Grim Hireling, Demonic Consultation, Gisela e outras (todas na lista nova).
 - Corrigido no simulador: ele não contava a carta escondida e acusava "carta sumida".
-- Simulado: 175 partidas (90 com decks feitos das cartas novas, 60 `STANDARD`, 25 `COMMANDER_4`), todas até o fim, sem falha.
+- Simulado: 390 partidas com decks normais, de Commander e feitos das cartas novas. Achou o travamento acima, já corrigido; 5 de 80 com cartas novas passaram do turno 30 sem vencedor (mesa parada, sem erro).
 - **Não conferido**: a tela com partida de verdade (botões de Unir, Farra, Sneak, Reconfigurar e Esconderijo) e o PvP.
 - **Etapa anterior (30/12/2026): branch `feat/prioridades-efeitos`**, conferida no PC e juntada. Feitos os 10 primeiros efeitos e 9 das 10 primeiras cartas do `PRIORIDADES.md` de então, e a Tarefa 2 (teste `priorities.test.ts`). A lista já foi refeita: seguir a nova, do começo.
 - Medido depois dela: 62,0% das 33.443 cartas válidas completas (12.714 com lacuna); nos decks, 151 de 1.272 ainda têm lacuna. Antes: 61,5%, 12.862 e 163.

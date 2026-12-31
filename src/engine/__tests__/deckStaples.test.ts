@@ -251,6 +251,11 @@ const tests: Array<[string, () => void]> = [
     };
     assert.deepEqual([plate('Kutzil, Malamet Exemplar'), plate()], ['Blue,Black,Red', '']);
   }],
+  ['Todos os atacantes do rival morreram antes do dano: o turno segue', () => {
+    const s = { ...table([], [on('a', LION, 'AI_1')], { ...DECK, life: 20 }, DECK), activeSeatId: 'AI_1' as SeatId, phase: 'COMBAT_DECLARE_BLOCKERS' as const };
+    const step = auto.arenaExecuteSingleAiStep({ ...s, combat: { ...s.combat, defenderSeatId: 'PLAYER', attackers: [], blockers: [] } }, 'RESOLVE_COMBAT', 0);
+    assert.deepEqual([step.nextStage, step.nextState.phase, step.nextState.seats.PLAYER.life], ['END_TURN', 'MAIN_2', 20]);
+  }],
   ['Mana que custa a própria carta: Lotus Petal e Crystal Vein', () => {
     whole('Lotus Petal', 'Crystal Vein');
     const petal = duel.arenaTapMana(table([on('p', 'Lotus Petal')], [], { ...DECK, manaPool: NO_MANA }), 'PLAYER', 'p', 'R');

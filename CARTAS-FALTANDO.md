@@ -1,6 +1,6 @@
 # Cartas que ainda faltam
 
-133 de 1272 cartas com alguma linha que o jogo ainda não faz. As mais usadas vêm primeiro.
+131 de 1272 cartas com alguma linha que o jogo ainda não faz. As mais usadas vêm primeiro.
 
 Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`: não edite à mão, rode de novo. O texto é só o trecho que ainda não funciona; `||` separa trechos.
 
@@ -56,7 +56,6 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Folk Hero** (1 deck, 1 cópia; Commander): Commander creatures you own have "Whenever you cast a spell that shares a creature type with this creature, draw a card. This ability triggers only once each turn."
 - [ ] **From the Rubble** (1 deck, 1 cópia; Commander): At the beginning of your end step, return target creature card of the chosen type from your graveyard to the battlefield with a finality counter on it.
 - [ ] **G'raha Tia, Scion Reborn** (1 deck, 1 cópia; Commander): Throw Wide the Gates — Whenever you cast a noncreature spell, you may pay X life, where X is that spell's mana value. If you do, create a 1/1 colorless Hero creature token and put X +1/+1 counters on it. Do this only once each turn.
-- [ ] **Giada, Font of Hope** (1 deck, 1 cópia; Commander): {T}: Add {W}. Spend this mana only to cast an Angel spell.
 - [ ] **Gisela, the Broken Blade** (1 deck, 1 cópia; Commander): At the beginning of your end step, if you both own and control ~ and a creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares. || At the beginning of your end step, if you both own and control Gisela and a creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares.
 - [ ] **Gluntch, the Bestower** (1 deck, 1 cópia; Commander): At the beginning of your end step, choose a player. They put two +1/+1 counters on a creature they control. Choose a second player to draw a card. Then choose a third player to create two Treasure tokens.
 - [ ] **Goblin Recruiter** (1 deck, 1 cópia; Commander): When ~ enters, search your library for any number of Goblin cards, reveal them, then shuffle and put those cards on top in any order. || When this creature enters, search your library for any number of Goblin cards, reveal them, then shuffle and put those cards on top in any order.
@@ -73,7 +72,6 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Ixhel, Scion of Atraxa** (1 deck, 1 cópia; Commander): Corrupted — At the beginning of your end step, each opponent who has three or more poison counters exiles the top card of their library face down. You may look at and play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast those spells.
 - [ ] **Jarad, Golgari Lich Lord** (1 deck, 1 cópia; Commander): Sacrifice a Swamp and a Forest: Return this card from your graveyard to your hand.
 - [ ] **Kaalia, Zenith Seeker** (1 deck, 1 cópia; Commander): When ~ enters, look at the top six cards of your library. You may reveal an Angel card, a Demon card, and/or a Dragon card from among them and put them into your hand. Put the rest on the bottom of your library in a random order. || When Kaalia enters, look at the top six cards of your library. You may reveal an Angel card, a Demon card, and/or a Dragon card from among them and put them into your hand. Put the rest on the bottom of your library in a random order.
-- [ ] **Klauth, Unrivaled Ancient** (1 deck, 1 cópia; Commander): Whenever ~ attacks, add X mana in any combination of colors, where X is the total power of attacking creatures. Spend this mana only to cast spells. Until end of turn, you don't lose this mana as steps and phases end. || Whenever Klauth attacks, add X mana in any combination of colors, where X is the total power of attacking creatures. Spend this mana only to cast spells. Until end of turn, you don't lose this mana as steps and phases end.
 - [ ] **Kotis, Sibsig Champion** (1 deck, 1 cópia; Commander): Whenever one or more creatures you control enter, if one or more of them entered from a graveyard or was cast from a graveyard, put two +1/+1 counters on ~. || Whenever one or more creatures you control enter, if one or more of them entered from a graveyard or was cast from a graveyard, put two +1/+1 counters on Kotis.
 - [ ] **Kwain, Itinerant Meddler** (1 deck, 1 cópia; Commander): {T}: Each player may draw a card, then each player who drew a card this way gains 1 life.
 - [ ] **Lord of the Nazgûl** (1 deck, 1 cópia; Commander): Wraiths you control have protection from Ring-bearers.

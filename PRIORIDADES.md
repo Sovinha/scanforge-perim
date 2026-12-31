@@ -2,7 +2,7 @@
 
 Gerado por `scripts/rules-gaps.ts` (comando no fim). Não editar à mão.
 
-12362 cartas têm efeito faltando. 11628 delas valem em algum formato do site (Standard, Pauper, Commander, Modern ou Legacy), e só essas contam aqui. 791 são muito usadas (5 pontos ou mais).
+12262 cartas têm efeito faltando. 11528 delas valem em algum formato do site (Standard, Pauper, Commander, Modern ou Legacy), e só essas contam aqui. 775 são muito usadas (5 pontos ou mais).
 
 **Pontos de cada carta**: 5 por deck do projeto que a usa, mais a posição no EDHREC (10 entre as 1.000 mais usadas, 5 até 3.000, 2 até 10.000, 0,2 depois). O efeito soma os pontos das cartas que ele libera. Nas mecânicas com nome, a carta que ainda precisa de outra coisa soma um terço.
 
@@ -20,14 +20,14 @@ Gerado por `scripts/rules-gaps.ts` (comando no fim). Não editar à mão.
 | 7 | Frase: Treasures you control have "{T}, Sacrifice ~: Add two mana of any one color." | 15 | 1 | 1 | Goldspan Dragon; Alchemist's Talent |
 | 8 | Mecânica: Web-slinging | 15 | 7 | 3 | Spider-Sense; Silk, Web Weaver; Spider-Man India; Spider-Man, Brooklyn Visionary |
 | 9 | Gatilho: When ~ dies or is put into exile from the battlefield | 14 | 3 | 2 | God-Eternal Bontu; God-Eternal Oketra; God-Eternal Rhonas; Ilharg, the Raze-Boar |
-| 10 | Frase: As ~ enters, choose Khans or Dragons. | 13 | 5 | 0 | Outpost Siege; Citadel Siege; Frontier Siege; Monastery Siege |
-| 11 | Frase: it deals that much damage to each other opponent. | 12 | 4 | 1 | Kediss, Emberclaw Familiar; Super State; Hydra Omnivore; Grenzo's Ruffians |
-| 12 | Condição: you would draw a card while your library has no cards in it | 12 | 2 | 3 | Laboratory Maniac; Out of the Tombs; Jace, Wielder of Mysteries; Living Conundrum |
-| 13 | Gatilho: Whenever you tap ~ for mana | 12 | 2 | 0 | Forbidden Orchard; Zhur-Taa Druid |
-| 14 | Frase: Enchanted creature loses all abilities and is a COR Elk creature with base power and toughness #/#. | 12 | 2 | 0 | Kenrith's Transformation; Trickster's Elk |
+| 10 | Gatilho: Whenever you expend # | 13 | 11 | 0 | Bakersbane Duo; Muerra, Trash Tactician; Pyreswipe Hawk; Teapot Slinger |
+| 11 | Frase: As ~ enters, choose Khans or Dragons. | 13 | 5 | 0 | Outpost Siege; Citadel Siege; Frontier Siege; Monastery Siege |
+| 12 | Frase: it deals that much damage to each other opponent. | 12 | 4 | 1 | Kediss, Emberclaw Familiar; Super State; Hydra Omnivore; Grenzo's Ruffians |
+| 13 | Condição: you would draw a card while your library has no cards in it | 12 | 2 | 3 | Laboratory Maniac; Out of the Tombs; Jace, Wielder of Mysteries; Living Conundrum |
+| 14 | Gatilho: Whenever you tap ~ for mana | 12 | 2 | 0 | Forbidden Orchard; Zhur-Taa Druid |
 | 15 | Frase: Put this card from your hand onto the battlefield. | 12 | 2 | 0 | Talon Gates of Madara; Urban Retreat |
-| 16 | Mecânica: Prototype | 11 | 15 | 4 | Cradle Clearcutter; Frogmyr Enforcer; Skitterbeam Battalion; Steel Seraph |
-| 17 | Gatilho: Whenever you expend # | 11 | 10 | 1 | Bakersbane Duo; Pyreswipe Hawk; Teapot Slinger; Trailtracker Scout |
+| 16 | Frase: … If you don't put the card into your hand, you may put it into your graveyard. | 11 | 6 | 0 | Gathering Stone; Archghoul of Thraben; Sarinth Steelseeker; Territory Culler |
+| 17 | Mecânica: Prototype | 11 | 15 | 4 | Cradle Clearcutter; Frogmyr Enforcer; Skitterbeam Battalion; Steel Seraph |
 | 18 | Mecânica: Kicker | 11 | 2 | 37 | Dwarven Landslide; Prohibit; Inscription of Abundance; Orim's Chant |
 | 19 | Frase: Equipped creature gets +#/+# and loses flying. | 10 | 3 | 0 | Colossus Hammer; Magebane Armor; Starforged Sword |
 | 20 | Gatilho: Whenever an opponent plays a land | 10 | 2 | 1 | Burgeoning; Dirtcowl Wurm; Hidden Stag |
@@ -43,14 +43,14 @@ Gerado por `scripts/rules-gaps.ts` (comando no fim). Não editar à mão.
 | 30 | Condição: ~ isn't a creature | 9 | 2 | 2 | Great Hall of the Biblioplex; Iron Man Armor; Romulan Bird-of-Prey; Sarcophagus, Ship of the Dead |
 | 31 | Frase: … At the beginning of that turn's end step, you lose the game. | 9 | 3 | 0 | Final Fortune; Last Chance; Warrior's Oath |
 | 32 | Mecânica: Spectacle | 9 | 8 | 3 | Light Up the Stage; Skewer the Critics; Blade Juggler; Dead Revels |
-| 33 | Frase: … Spend this mana only to | 8 | 6 | 3 | Automated Artificer; Cryptic Trilobite; Omen Hawker; Shang-Chi, Master of Kung Fu |
-| 34 | Mecânica: Soulbond | 8 | 0 | 24 | Tandem Lookout; Deadeye Navigator; Doom Weaver; Mirage Phalanx |
-| 35 | Frase: venture into the dungeon. | 8 | 12 | 12 | Midnight Pathlighter; Thorough Investigation; Triumphant Adventurer; Clattering Skeletons |
-| 36 | Gatilho: Whenever ~ becomes unattached from a permanent | 7 | 4 | 0 | Grafted Exoskeleton; Grafted Wargear; Captain's Hook; Stitcher's Graft |
-| 37 | Gatilho: Whenever a creature deals combat damage to you | 7 | 4 | 1 | The Cabbage Merchant; Teysa, Envoy of Ghosts; Contested War Zone; Hixus, Prison Warden |
-| 38 | Mecânica: Read ahead | 7 | 5 | 5 | Love Song of Night and Day; The Cruelty of Gix; The Weatherseed Treaty; Braids's Frightful Return |
-| 39 | Gatilho: Whenever a player attacks you | 7 | 2 | 1 | Archnemesis; Suppressor Skyguard; Mirkwood Trapper |
-| 40 | Gatilho: Whenever you cycle or discard another card | 7 | 3 | 0 | Archfiend of Ifnir; Curator of Mysteries; Horror of the Broken Lands |
+| 33 | Mecânica: Soulbond | 8 | 0 | 24 | Tandem Lookout; Deadeye Navigator; Doom Weaver; Mirage Phalanx |
+| 34 | Frase: venture into the dungeon. | 8 | 12 | 12 | Midnight Pathlighter; Thorough Investigation; Triumphant Adventurer; Clattering Skeletons |
+| 35 | Gatilho: Whenever ~ becomes unattached from a permanent | 7 | 4 | 0 | Grafted Exoskeleton; Grafted Wargear; Captain's Hook; Stitcher's Graft |
+| 36 | Gatilho: Whenever a creature deals combat damage to you | 7 | 4 | 1 | The Cabbage Merchant; Teysa, Envoy of Ghosts; Contested War Zone; Hixus, Prison Warden |
+| 37 | Mecânica: Read ahead | 7 | 5 | 5 | Love Song of Night and Day; The Cruelty of Gix; The Weatherseed Treaty; Braids's Frightful Return |
+| 38 | Gatilho: Whenever a player attacks you | 7 | 2 | 1 | Archnemesis; Suppressor Skyguard; Mirkwood Trapper |
+| 39 | Gatilho: Whenever you cycle or discard another card | 7 | 3 | 0 | Archfiend of Ifnir; Curator of Mysteries; Horror of the Broken Lands |
+| 40 | Frase: ~ deals # damage to the player or planeswalker that creature is attacking. | 7 | 2 | 0 | Raid Bombardment; Cavalcade of Calamity |
 
 ## 2. Cartas mais usadas que precisam de trabalho próprio
 Não ficam completas só com um efeito da lista acima.
@@ -62,61 +62,61 @@ Não ficam completas só com um efeito da lista acima.
 | 3 | Tamiyo, Field Researcher | 15 | +1: Choose up to two target creatures. Until your next turn, whenever either of those creatures deals combat damage, you draw a card. // −7: Draw three cards. You get an emblem with "You may cast spells from your hand without paying their mana costs." |
 | 4 | Devourer of Destiny | 12 | You may reveal this card from your opening hand. If you do, at the beginning of your first upkeep, look at the top four cards of your library. You may put one of those cards back on top of your library. Exile the rest. |
 | 5 | Superior Spider-Man | 12 | Mind Swap — You may have Superior Spider-Man enter as a copy of any creature card in a graveyard, except his name is Superior Spider-Man and he's a 4/4 Spider Human Hero in addition to his other types. When you do, exile that card. |
-| 6 | Agadeem's Awakening // Agadeem, the Undercrypt | 10 | Return from your graveyard to the battlefield any number of target creature cards that each have a different mana value X or less. |
-| 7 | Archway of Innovation | 10 | {U}, {T}: The next spell you cast this turn has improvise. |
-| 8 | Castle Garenbrig | 10 | {2}{G}{G}, {T}: Add six {G}. Spend this mana only to cast creature spells or activate abilities of creatures. |
-| 9 | Chain of Vapor | 10 | Return target nonland permanent to its owner's hand. Then that permanent's controller may sacrifice a land of their choice. If the player does, they may copy this spell and may choose a new target for that copy. |
-| 10 | Cloud Key | 10 | As this artifact enters, choose artifact, creature, enchantment, instant, or sorcery. // Spells you cast of the chosen type cost {1} less to cast. |
-| 11 | Collective Resistance | 10 | Escalate {G} (Pay this cost for each mode chosen beyond the first.) / Choose one or more — / • Destroy target artifact. / • Destroy target enchantment. / • Target creature gains hexproof and indestructible until end of turn. // Escalate {G} // Choose one or more — // • Destroy target artifact. // • Destroy target enchantment. // • Target creature gains hexproof and indestructible until end of turn. |
-| 12 | Commander's Plate | 10 | Equipped creature gets +3/+3 and has protection from each color that's not in your commander's color identity. |
-| 13 | Crackle with Power | 10 | Crackle with Power deals five times X damage to each of up to X targets. |
-| 14 | Culling Ritual | 10 | Destroy each nonland permanent with mana value 2 or less. Add {B} or {G} for each permanent destroyed this way. |
-| 15 | Curse of the Swine | 10 | Exile X target creatures. For each creature exiled this way, its controller creates a 2/2 green Boar creature token. |
-| 16 | Darksteel Mutation | 10 | Enchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types. |
-| 17 | Dauthi Voidwalker | 10 | If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it. // {T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost. |
-| 18 | Delighted Halfling | 10 | {T}: Add one mana of any color. Spend this mana only to cast a legendary spell, and that spell can't be countered. |
-| 19 | Demonic Consultation | 10 | Choose a card name. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name. Put that card into your hand and exile all other cards revealed this way. |
-| 20 | Dracogenesis | 10 | You may cast Dragon spells without paying their mana costs. |
-| 21 | Drana and Linvala | 10 | Drana and Linvala has all activated abilities of all creatures your opponents control. You may spend mana as though it were mana of any color to activate those abilities. |
-| 22 | Drannith Magistrate | 10 | Your opponents can't cast spells from anywhere other than their hands. |
-| 23 | Eldritch Evolution | 10 | As an additional cost to cast this spell, sacrifice a creature. / Search your library for a creature card with mana value X or less, where X is 2 plus the sacrificed creature's mana value. Put that card onto the battlefield, then shuffle. Exile Eldritch Evolution. // As an additional cost to cast this spell, sacrifice a creature. // Search your library for a creature card with mana value X or less, where X is 2 plus the sacrificed creature's mana value. Put that card onto the battlefield, then shuffle. Exile Eldritch Evolution. |
-| 24 | Electro, Assaulting Battery | 10 | When ~ leaves the battlefield, you may pay {X}. When you do, he deals X damage to target player. // When Electro leaves the battlefield, you may pay {X}. When you do, he deals X damage to target player. |
-| 25 | Emet-Selch of the Third Seat | 10 | Whenever one or more opponents lose life, you may cast target instant or sorcery card from your graveyard. If that spell would be put into your graveyard, exile it instead. Do this only once each turn. // Spells you cast from your graveyard cost {2} less to cast. |
-| 26 | Excalibur, Sword of Eden | 10 | This spell costs {X} less to cast, where X is the total mana value of historic permanents you control. |
-| 27 | Fact or Fiction | 10 | Reveal the top five cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard. |
-| 28 | Firebender Ascension | 10 | Whenever a creature you control attacking causes a triggered ability of that creature to trigger, put a quest counter on ~. Then if it has four or more quest counters on it, you may copy that ability. You may choose new targets for the copy. // Whenever a creature you control attacking causes a triggered ability of that creature to trigger, put a quest counter on this enchantment. Then if it has four or more quest counters on it, you may copy that ability. You may choose new targets for the copy. |
-| 29 | Firemane Commando | 10 | Whenever another player attacks with two or more creatures, they draw a card if none of those creatures attacked you. |
-| 30 | Giada, Font of Hope | 10 | {T}: Add {W}. Spend this mana only to cast an Angel spell. |
-| 31 | Gisela, the Broken Blade | 10 | At the beginning of your end step, if you both own and control ~ and a creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares. // At the beginning of your end step, if you both own and control Gisela and a creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares. |
-| 32 | Grenzo, Havoc Raiser | 10 | Whenever a creature you control deals combat damage to a player, choose one — / • Goad target creature that player controls. / • Exile the top card of that player's library. Until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell. // Whenever a creature you control deals combat damage to a player, choose one — |
-| 33 | Grim Hireling | 10 | {B}, Sacrifice X Treasures: Target creature gets -X/-X until end of turn. Activate only as a sorcery. |
-| 34 | Gyre Sage | 10 | {T}: Add {G} for each +1/+1 counter on this creature. |
-| 35 | Hellkite Courser | 10 | When ~ enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step. // When this creature enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step. |
-| 36 | Herald of War | 10 | Angel spells and Human spells you cast cost {1} less to cast for each +1/+1 counter on this creature. |
-| 37 | Hydroelectric Specimen // Hydroelectric Laboratory | 10 | When ~ enters, you may change the target of target instant or sorcery spell with a single target to ~. // When this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature. |
-| 38 | Idol of Oblivion | 10 | {T}: Draw a card. Activate only if you created a token this turn. |
-| 39 | Imprisoned in the Moon | 10 | Enchant creature, land, or planeswalker // Enchanted permanent is a colorless land with "{T}: Add {C}" and loses all other card types and abilities. |
-| 40 | Improvisation Capstone | 10 | Exile cards from the top of your library until you exile cards with total mana value 4 or greater. You may cast any number of spells from among them without paying their mana costs. / Paradigm (Then exile this spell. After you first resolve a spell with this name, you may cast a copy of it from exile without paying its mana cost at the beginning of each of your first main phases.) // Exile cards from the top of your library until you exile cards with total mana value 4 or greater. You may cast any number of spells from among them without paying their mana costs. // Paradigm |
-| 41 | Inspiring Statuary | 10 | Nonartifact spells you cast have improvise. |
-| 42 | Isochron Scepter | 10 | {2}, {T}: You may copy the exiled card. If you do, you may cast the copy without paying its mana cost. |
-| 43 | Jarad, Golgari Lich Lord | 10 | Sacrifice a Swamp and a Forest: Return this card from your graveyard to your hand. |
-| 44 | Karn, the Great Creator | 10 | +1: Until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value. // −2: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand. |
-| 45 | Kaya's Ghostform | 10 | When enchanted permanent dies or is put into exile, return that card to the battlefield under your control. |
-| 46 | Klauth, Unrivaled Ancient | 10 | Whenever ~ attacks, add X mana in any combination of colors, where X is the total power of attacking creatures. Spend this mana only to cast spells. Until end of turn, you don't lose this mana as steps and phases end. // Whenever Klauth attacks, add X mana in any combination of colors, where X is the total power of attacking creatures. Spend this mana only to cast spells. Until end of turn, you don't lose this mana as steps and phases end. |
-| 47 | Kwain, Itinerant Meddler | 10 | {T}: Each player may draw a card, then each player who drew a card this way gains 1 life. |
-| 48 | Liliana, Dreadhorde General | 10 | −9: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest. |
-| 49 | Lion's Eye Diamond | 10 | Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant. |
-| 50 | Loot, Exuberant Explorer | 10 | {4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order. |
-| 51 | Maskwood Nexus | 10 | Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield. |
-| 52 | Mechanized Production | 10 | At the beginning of your upkeep, create a token that's a copy of enchanted artifact. Then if you control eight or more artifacts with the same name as one another, you win the game. |
-| 53 | Metallic Mimic | 10 | Each other creature you control of the chosen type enters with an additional +1/+1 counter on it. |
-| 54 | Midnight Clock | 10 | When the twelfth hour counter is put on ~, shuffle your hand and graveyard into your library, then draw seven cards. Exile ~. // When the twelfth hour counter is put on this artifact, shuffle your hand and graveyard into your library, then draw seven cards. Exile this artifact. |
-| 55 | Minas Morgul, Dark Fortress | 10 | {3}{B}, {T}: Put a shadow counter on target creature. For as long as that creature has a shadow counter on it, it's a Wraith in addition to its other types. |
-| 56 | Mindbreak Trap | 10 | If an opponent cast three or more spells this turn, you may pay {0} rather than pay this spell's mana cost. / Exile any number of target spells. // If an opponent cast three or more spells this turn, you may pay {0} rather than pay this spell's mana cost. // Exile any number of target spells. |
-| 57 | Mizzix's Mastery | 10 | Exile target card that's an instant or sorcery from your graveyard. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost. Exile Mizzix's Mastery. / Overload {5}{R}{R}{R} (You may cast this spell for its overload cost. If you do, change "target" in its text to "each.") // Exile target card that's an instant or sorcery from your graveyard. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost. Exile Mizzix's Mastery. |
-| 58 | Monument to Endurance | 10 | Whenever you discard a card, choose one that hasn't been chosen this turn — / • Draw a card. / • Create a Treasure token. / • Each opponent loses 3 life. // Whenever you discard a card, choose one that hasn't been chosen this turn — |
-| 59 | Morophon, the Boundless | 10 | Spells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay. |
-| 60 | Mount Doom | 10 | {5}{B}{R}, {T}, Sacrifice Mount Doom and a legendary artifact: Choose up to two creatures, then destroy the rest. Activate only as a sorcery. |
+| 6 | Archway of Innovation | 10 | {U}, {T}: The next spell you cast this turn has improvise. |
+| 7 | Chain of Vapor | 10 | Return target nonland permanent to its owner's hand. Then that permanent's controller may sacrifice a land of their choice. If the player does, they may copy this spell and may choose a new target for that copy. |
+| 8 | Collective Resistance | 10 | Escalate {G} (Pay this cost for each mode chosen beyond the first.) / Choose one or more — / • Destroy target artifact. / • Destroy target enchantment. / • Target creature gains hexproof and indestructible until end of turn. // Escalate {G} // Choose one or more — // • Destroy target artifact. // • Destroy target enchantment. // • Target creature gains hexproof and indestructible until end of turn. |
+| 9 | Crackle with Power | 10 | Crackle with Power deals five times X damage to each of up to X targets. |
+| 10 | Dauthi Voidwalker | 10 | If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it. // {T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost. |
+| 11 | Demonic Consultation | 10 | Choose a card name. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name. Put that card into your hand and exile all other cards revealed this way. |
+| 12 | Dracogenesis | 10 | You may cast Dragon spells without paying their mana costs. |
+| 13 | Drana and Linvala | 10 | Drana and Linvala has all activated abilities of all creatures your opponents control. You may spend mana as though it were mana of any color to activate those abilities. |
+| 14 | Drannith Magistrate | 10 | Your opponents can't cast spells from anywhere other than their hands. |
+| 15 | Electro, Assaulting Battery | 10 | When ~ leaves the battlefield, you may pay {X}. When you do, he deals X damage to target player. // When Electro leaves the battlefield, you may pay {X}. When you do, he deals X damage to target player. |
+| 16 | Emet-Selch of the Third Seat | 10 | Whenever one or more opponents lose life, you may cast target instant or sorcery card from your graveyard. If that spell would be put into your graveyard, exile it instead. Do this only once each turn. // Spells you cast from your graveyard cost {2} less to cast. |
+| 17 | Excalibur, Sword of Eden | 10 | This spell costs {X} less to cast, where X is the total mana value of historic permanents you control. |
+| 18 | Fact or Fiction | 10 | Reveal the top five cards of your library. An opponent separates those cards into two piles. Put one pile into your hand and the other into your graveyard. |
+| 19 | Firebender Ascension | 10 | Whenever a creature you control attacking causes a triggered ability of that creature to trigger, put a quest counter on ~. Then if it has four or more quest counters on it, you may copy that ability. You may choose new targets for the copy. // Whenever a creature you control attacking causes a triggered ability of that creature to trigger, put a quest counter on this enchantment. Then if it has four or more quest counters on it, you may copy that ability. You may choose new targets for the copy. |
+| 20 | Firemane Commando | 10 | Whenever another player attacks with two or more creatures, they draw a card if none of those creatures attacked you. |
+| 21 | Gisela, the Broken Blade | 10 | At the beginning of your end step, if you both own and control ~ and a creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares. // At the beginning of your end step, if you both own and control Gisela and a creature named Bruna, the Fading Light, exile them, then meld them into Brisela, Voice of Nightmares. |
+| 22 | Grenzo, Havoc Raiser | 10 | Whenever a creature you control deals combat damage to a player, choose one — / • Goad target creature that player controls. / • Exile the top card of that player's library. Until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell. // Whenever a creature you control deals combat damage to a player, choose one — |
+| 23 | Grim Hireling | 10 | {B}, Sacrifice X Treasures: Target creature gets -X/-X until end of turn. Activate only as a sorcery. |
+| 24 | Gyre Sage | 10 | {T}: Add {G} for each +1/+1 counter on this creature. |
+| 25 | Hellkite Courser | 10 | When ~ enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step. // When this creature enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step. |
+| 26 | Herald of War | 10 | Angel spells and Human spells you cast cost {1} less to cast for each +1/+1 counter on this creature. |
+| 27 | Hydroelectric Specimen // Hydroelectric Laboratory | 10 | When ~ enters, you may change the target of target instant or sorcery spell with a single target to ~. // When this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature. |
+| 28 | Idol of Oblivion | 10 | {T}: Draw a card. Activate only if you created a token this turn. |
+| 29 | Imprisoned in the Moon | 10 | Enchant creature, land, or planeswalker // Enchanted permanent is a colorless land with "{T}: Add {C}" and loses all other card types and abilities. |
+| 30 | Improvisation Capstone | 10 | Exile cards from the top of your library until you exile cards with total mana value 4 or greater. You may cast any number of spells from among them without paying their mana costs. / Paradigm (Then exile this spell. After you first resolve a spell with this name, you may cast a copy of it from exile without paying its mana cost at the beginning of each of your first main phases.) // Exile cards from the top of your library until you exile cards with total mana value 4 or greater. You may cast any number of spells from among them without paying their mana costs. // Paradigm |
+| 31 | Inspiring Statuary | 10 | Nonartifact spells you cast have improvise. |
+| 32 | Isochron Scepter | 10 | {2}, {T}: You may copy the exiled card. If you do, you may cast the copy without paying its mana cost. |
+| 33 | Jarad, Golgari Lich Lord | 10 | Sacrifice a Swamp and a Forest: Return this card from your graveyard to your hand. |
+| 34 | Karn, the Great Creator | 10 | +1: Until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value. // −2: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand. |
+| 35 | Kaya's Ghostform | 10 | When enchanted permanent dies or is put into exile, return that card to the battlefield under your control. |
+| 36 | Kwain, Itinerant Meddler | 10 | {T}: Each player may draw a card, then each player who drew a card this way gains 1 life. |
+| 37 | Liliana, Dreadhorde General | 10 | −9: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest. |
+| 38 | Lion's Eye Diamond | 10 | Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant. |
+| 39 | Loot, Exuberant Explorer | 10 | {4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order. |
+| 40 | Maskwood Nexus | 10 | Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield. |
+| 41 | Mechanized Production | 10 | At the beginning of your upkeep, create a token that's a copy of enchanted artifact. Then if you control eight or more artifacts with the same name as one another, you win the game. |
+| 42 | Metallic Mimic | 10 | Each other creature you control of the chosen type enters with an additional +1/+1 counter on it. |
+| 43 | Midnight Clock | 10 | When the twelfth hour counter is put on ~, shuffle your hand and graveyard into your library, then draw seven cards. Exile ~. // When the twelfth hour counter is put on this artifact, shuffle your hand and graveyard into your library, then draw seven cards. Exile this artifact. |
+| 44 | Minas Morgul, Dark Fortress | 10 | {3}{B}, {T}: Put a shadow counter on target creature. For as long as that creature has a shadow counter on it, it's a Wraith in addition to its other types. |
+| 45 | Mindbreak Trap | 10 | If an opponent cast three or more spells this turn, you may pay {0} rather than pay this spell's mana cost. / Exile any number of target spells. // If an opponent cast three or more spells this turn, you may pay {0} rather than pay this spell's mana cost. // Exile any number of target spells. |
+| 46 | Mizzix's Mastery | 10 | Exile target card that's an instant or sorcery from your graveyard. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost. Exile Mizzix's Mastery. / Overload {5}{R}{R}{R} (You may cast this spell for its overload cost. If you do, change "target" in its text to "each.") // Exile target card that's an instant or sorcery from your graveyard. For each card exiled this way, copy it, and you may cast the copy without paying its mana cost. Exile Mizzix's Mastery. |
+| 47 | Monument to Endurance | 10 | Whenever you discard a card, choose one that hasn't been chosen this turn — / • Draw a card. / • Create a Treasure token. / • Each opponent loses 3 life. // Whenever you discard a card, choose one that hasn't been chosen this turn — |
+| 48 | Morophon, the Boundless | 10 | Spells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay. |
+| 49 | Mount Doom | 10 | {5}{B}{R}, {T}, Sacrifice Mount Doom and a legendary artifact: Choose up to two creatures, then destroy the rest. Activate only as a sorcery. |
+| 50 | Mycosynth Lattice | 10 | All permanents are artifacts in addition to their other types. // All cards that aren't on the battlefield, spells, and permanents are colorless. // Players may spend mana as though it were mana of any color. |
+| 51 | Myr Battlesphere | 10 | Whenever ~ attacks, you may tap X untapped Myr you control. If you do, ~ gets +X/+0 until end of turn and deals X damage to the player or planeswalker it's attacking. // Whenever this creature attacks, you may tap X untapped Myr you control. If you do, this creature gets +X/+0 until end of turn and deals X damage to the player or planeswalker it's attacking. |
+| 52 | Mystic Forge | 10 | You may cast artifact spells and colorless spells from the top of your library. |
+| 53 | Necropotence | 10 | Whenever you discard a card, exile that card from your graveyard. // Skip your draw step. // Pay 1 life: Exile the top card of your library face down. Put that card into your hand at the beginning of your next end step. |
+| 54 | Nesting Grounds | 10 | {1}, {T}: Move a counter from target permanent you control onto a second target permanent. Activate only as a sorcery. |
+| 55 | Ojer Taq, Deepest Foundation // Temple of Civilization | 10 | When ~ dies, return it to the battlefield tapped and transformed under its owner's control. // When Ojer Taq dies, return it to the battlefield tapped and transformed under its owner's control. |
+| 56 | Opposition Agent | 10 | You control your opponents while they're searching their libraries. // While an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them. |
+| 57 | Padeem, Consul of Innovation | 10 | At the beginning of your upkeep, if you control the artifact with the greatest mana value or tied for the greatest mana value, draw a card. |
+| 58 | Palantír of Orthanc | 10 | At the beginning of your end step, put an influence counter on ~ and scry 2. Then target opponent may have you draw a card. If that player doesn't, you mill X cards, where X is the number of influence counters on ~, and that player loses life equal to the total mana value of those cards. // At the beginning of your end step, put an influence counter on Palantír of Orthanc and scry 2. Then target opponent may have you draw a card. If that player doesn't, you mill X cards, where X is the number of influence counters on Palantír of Orthanc, and that player loses life equal to the total mana value of those cards. |
+| 59 | Plaguecrafter | 10 | When ~ enters, each player sacrifices a creature or planeswalker of their choice. Each player who can't discards a card. // When this creature enters, each player sacrifices a creature or planeswalker of their choice. Each player who can't discards a card. |
+| 60 | Restoration Magic | 10 | Tiered (Choose one additional cost.) / • Cure — {0} — Target permanent gains hexproof and indestructible until end of turn. / • Cura — {1} — Target permanent gains hexproof and indestructible until end of turn. You gain 3 life. / • Curaga — {3}{W} — Permanents you control gain hexproof and indestructible until end of turn. You gain 6 life. // Tiered // • Cure — {0} — Target permanent gains hexproof and indestructible until end of turn. // • Cura — {1} — Target permanent gains hexproof and indestructible until end of turn. You gain 3 life. // • Curaga — {3}{W} — Permanents you control gain hexproof and indestructible until end of turn. You gain 6 life. |
 
 ## Refazer a lista
 ```
