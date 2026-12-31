@@ -107,6 +107,7 @@ import {
   entersWithoutTarget,
   doorCost,
   getHandPlays,
+  waitsToTap,
   lockedDoors,
   getTriggerTargetChoice,
   arenaBeginCombat,
@@ -2408,7 +2409,7 @@ export function DuelBoard() {
       return arenaAbilityCostBlock(arena, 'PLAYER', perm.instanceId, ab) ?? 'Só na sua fase principal, com a pilha vazia.';
     }
     if (ab.lifeCost > 0 && (arena?.seats.PLAYER.life ?? 0) <= ab.lifeCost) return 'Falta vida para pagar.';
-    if (ab.requiresTap && perm.summoningSickness && arena && isPermanentCurrentlyCreature(arena, perm) && !arenaHasKeyword(perm, 'haste')) {
+    if (ab.requiresTap && arena && waitsToTap(arena, perm)) {
       return 'Entrou neste turno: espere o próximo.';
     }
     const card = getArenaPermanentCardDef(perm);

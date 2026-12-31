@@ -34,6 +34,8 @@ export type TableRule =
   | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean; /** Only what is dealt to the player this Aura is attached to. */ cursed?: boolean }
   | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
+  /** Creatures whose {T} abilities, or attacks at some player, don't wait a turn (Thousand-Year Elixir). */
+  | { rule: 'AS_IF_HASTE'; filter: PermFilter; to: 'ABILITIES' | 'ATTACK' }
   /** Birgi: boast works twice a turn. */
   | { rule: 'BOAST_TWICE' }
   | { rule: 'ONLY_MANA'; filter: PermFilter; adds: ManaColor[] }
@@ -212,6 +214,11 @@ function readRule(raw: string): TableRule[] | null {
     const filter = permFilter(m[1]);
     return filter && [{ rule: 'MANA', types: true, lands: true, filter, adds: [BASIC[m[2].toLowerCase()]] }];
   }
+  if ((m = text.match(/^you may activate abilities of ((?:other )?creatures you control) as though those creatures had haste$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'AS_IF_HASTE', filter, to: 'ABILITIES' }];
+  }
+  if (/^all creatures can attack your opponents and planeswalkers your opponents control as though those creatures had haste$/i.test(text)) return [{ rule: 'AS_IF_HASTE', filter: { types: ['creature'], subtypes: [] }, to: 'ATTACK' }];
   if (/^creatures you control can boast twice during each of your turns rather than once$/i.test(text)) return [{ rule: 'BOAST_TWICE' }];
   if (/^enchanted player can't cast more than one spell each turn$/i.test(text)) return [{ rule: 'NO_CAST', who: 'ALL', perTurn: 1, cursed: true }];
   if (/^lands you control are every basic land type in addition to their other(?: land)? types$/i.test(text)) {
@@ -494,6 +501,15 @@ export function tableMana(state: ArenaDuelState, perm: ArenaPermanent, own: Mana
   }
   return out;
 }
+
+/** Whether it acts as though it had haste: for its {T} abilities, or to attack `target` (nobody in particular: someone it may attack). */
+export const asIfHaste = (state: ArenaDuelState, perm: ArenaPermanent, to: 'ABILITIES' | 'ATTACK', target?: SeatId): boolean =>
+  live(state, 'AS_IF_HASTE').some(
+    ({ seatId, perm: holder, rule }) =>
+      rule.to === to &&
+      (to === 'ABILITIES' || state.seatOrder.some((sid) => (target ?? sid) === sid && sid !== perm.controller && !state.seats[sid].eliminated && enemies(state, seatId, sid))) &&
+      matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)
+  );
 
 /** Whether something on the table turns other permanents into lands. */
 export const makesLands = (state: ArenaDuelState): boolean => live(state, 'MANA').some(({ rule }) => rule.lands);

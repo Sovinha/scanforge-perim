@@ -65,7 +65,7 @@ import {
 } from './scriptRunner';
 import { refreshStatics, STATIC_KEY } from './statics';
 import { combatIsSure, incoming, type LiveShield } from './prevention';
-import { deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -3527,6 +3527,10 @@ function pickDrumCreature(
     .sort((x, y) => score(x) - score(y))[0];
 }
 
+/** Summoning sickness keeps this creature from its {T} abilities (CR 302.6). */
+export const waitsToTap = (state: ArenaDuelState, perm: ArenaPermanent): boolean =>
+  perm.summoningSickness && isPermanentCurrentlyCreature(state, perm) && !arenaHasKeyword(perm, 'haste') && !asIfHaste(state, perm, 'ABILITIES');
+
 export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): boolean {
   if (perm.tapped || perm.silenced) return false;
   if (perm.isToken && perm.cardId === 'token-land-any') return true;
@@ -3534,13 +3538,7 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
   if (!card) return false;
   if (card.type === 'LAND') return true;
   // Rule 302.6: a creature's {T} abilities (mana included) wait for summoning sickness.
-  if (
-    perm.summoningSickness &&
-    isPermanentCurrentlyCreature(state, perm) &&
-    !arenaHasKeyword(perm, 'haste')
-  ) {
-    return false;
-  }
+  if (waitsToTap(state, perm)) return false;
   if (tableAbilityBlock(state, perm, true)) return false;
   if (tableMana(state, perm, []).length > 0) return true;
   if (card.id === 'aether-vial-scanner') return false;
@@ -3567,7 +3565,7 @@ export function arenaCanTapMana(state: ArenaDuelState, perm: ArenaPermanent): bo
 export function arenaCanAttack(perm: ArenaPermanent, state: ArenaDuelState): boolean {
   if (!isPermanentCurrentlyCreature(state, perm)) return false;
   if (perm.tapped) return false;
-  if (perm.summoningSickness && !arenaHasKeyword(perm, 'haste')) return false;
+  if (perm.summoningSickness && !arenaHasKeyword(perm, 'haste') && !asIfHaste(state, perm, 'ATTACK')) return false;
   if (arenaHasKeyword(perm, 'defender') || permHasRestriction(perm, 'ATTACK')) return false;
   const enemies = getEnemySeatIds(state, perm.controller);
   if (enemies.length > 0 && enemies.every((sid) => lacksToAttack(state, perm, sid))) return false;
@@ -10215,7 +10213,7 @@ export function arenaDeclareAttackers(
   let valid = attackerIds
     .filter((id) => {
       const p = active.battlefield.find((x) => x.instanceId === id);
-      return p ? arenaCanAttack(p, state) && !lacksToAttack(state, p, defenderSeatId) : false;
+      return p ? arenaCanAttack(p, state) && !lacksToAttack(state, p, defenderSeatId) && (!p.summoningSickness || arenaHasKeyword(p, 'haste') || asIfHaste(state, p, 'ATTACK', defenderSeatId)) : false;
     })
     .slice(0, arenaMaxAttackers(state, state.activeSeatId));
   const missing = getAttackTaxPerCreature(state, defenderSeatId) > 0 ? 0 : arenaForcedAttackers(state, state.activeSeatId) - valid.length;
@@ -13419,13 +13417,7 @@ export function arenaActivateCardAbility(
   // Validate tap & summoning sickness
   if (ab.requiresTap) {
     if (perm.tapped) return state;
-    if (
-      isPermanentCurrentlyCreature(state, perm) &&
-      perm.summoningSickness &&
-      !arenaHasKeyword(perm, 'haste')
-    ) {
-      return state;
-    }
+    if (waitsToTap(state, perm)) return state;
   }
 
   if (!arenaMeetsAbilityTiming(state, seatId, permId, ab, target?.permanentId)) return state;

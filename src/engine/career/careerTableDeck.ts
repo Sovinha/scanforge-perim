@@ -89,7 +89,9 @@ function fitToBracket(list: ReadonlyArray<string>, commander: string, rule: Brac
     added.add(id);
   };
 
-  const [wanted, wantedFast] = CHANGERS_AT[rule.bracket - 1];
+  const [most, wantedFast] = CHANGERS_AT[rule.bracket - 1];
+  // The commander counts too when it is one of them.
+  const wanted = Math.max(0, most - Number(isGameChanger(commander)));
   const own = deck.filter(isGameChanger);
   const offers = [...new Set([...own, ...changerIds()])]
     .filter((id) => usable(id, commander) && !NOT_FOR_RIVALS.has(getExactCardName(id)))

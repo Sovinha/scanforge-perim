@@ -93,6 +93,7 @@ import {
   loyaltyAbilityHasTarget,
   arenaCastAdventurer,
   arenaUseHandPlay,
+  waitsToTap,
   entersWithoutTarget,
   getHandPlayCostCard,
   getEscapeCost,
@@ -1024,7 +1025,7 @@ export function arenaExecuteSingleAiStep(
           // Life pays for part of it: not when it could be the last of it.
           if (/\/P\}/i.test(ab.manaCost) && seat.life <= 8) continue;
           // Never tap a creature before attacking (keeps the AI's combat plan intact)
-          if (ab.requiresTap && card.type === 'CREATURE' && !(ab.script && !arenaCanAttack(perm, state)) && !makesTokens(ab)) continue;
+          if (ab.requiresTap && card.type === 'CREATURE' && arenaCanAttack(perm, state) && !makesTokens(ab)) continue;
           if (!arenaCanAffordActivatedAbility(state, seatId, perm, ab)) continue;
           let target: ArenaTarget | undefined;
           const legalCreatures = enemyCreatures.filter((e) =>
@@ -2743,13 +2744,7 @@ export function arenaCanAffordActivatedAbility(
 ): boolean {
   if (ability.requiresTap) {
     if (perm.tapped) return false;
-    if (
-      isPermanentCurrentlyCreature(state, perm) &&
-      perm.summoningSickness &&
-      !arenaHasKeyword(perm, 'haste')
-    ) {
-      return false;
-    }
+    if (waitsToTap(state, perm)) return false;
   }
   if (ability.lifeCost > 0 && state.seats[seatId].life <= ability.lifeCost) {
     return false;
