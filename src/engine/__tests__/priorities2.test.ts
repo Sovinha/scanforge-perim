@@ -179,6 +179,43 @@ const tests: Array<[string, () => void]> = [
     const his = rival(table([], [on('k', 'Karlach, Fury of Avernus', 'AI_1')], { ...DECK, life: 40 }, DECK));
     assert.equal(his.seats.PLAYER.life, 40 - 2 * card('Karlach, Fury of Avernus').power!, his.log.slice(-6).join(' | '));
   }],
+  ['6. Cor escolhida ao entrar: Portões, mana, bônus e proteção', () => {
+    whole('Sea Gate', 'Thriving Isle', 'Caged Sun', 'Utopia Sprawl', 'Quirion Elves', 'Voice of All', "Cho-Manno's Blessing", 'Hall of Triumph', 'Diamond Mare', 'Iona, Shield of Emeria', 'Brave the Elements');
+    const empty = table([], [], { ...DECK, landsPlayedThisTurn: 0 });
+    // Azul fica fora da pergunta: branco, preto, vermelho, verde.
+    for (const name of ['Sea Gate', 'Thriving Isle']) {
+      const h = hand(empty, name);
+      const asked = duel.arenaPlayLand(h, 'PLAYER', h.seats.PLAYER.hand[0]);
+      assert.deepEqual(asked.pendingHandReveal?.options?.map((o) => o.label), ['Branco', 'Preto', 'Vermelho', 'Verde']);
+      const s = settle(asked, 2);
+      const land = s.seats.PLAYER.battlefield[0];
+      assert.deepEqual([land.tapped, duel.manaColorsOf(s, land)], [true, ['U', 'R']], name);
+    }
+    const colorOf = (s: ArenaDuelState, name: string) => named(s, name)[0]?.chosenColor;
+    const cast5 = (s: ArenaDuelState, name: string, pick: number, target?: Parameters<typeof play>[2]) => refreshStatics(settle(cast(s, name, target), pick));
+    // Hall of Triumph no branco: o Leão cresce.
+    const hall = cast5(table([on('l', LION)], [], DECK), 'Hall of Triumph', 0);
+    assert.deepEqual([colorOf(hall, 'Hall of Triumph'), duel.arenaGetEffectiveStats(hall, get(hall, 'l')!).power], ['W', 3]);
+    // Caged Sun: mais uma mana da cor.
+    const sun = cast5(table([on('m', 'mountain'), on('i', 'island')], [], DECK), 'Caged Sun', 3);
+    const tap = (s: ArenaDuelState, key: string) => duel.arenaTapMana(seat(s, 'PLAYER', { manaPool: NO_MANA }), 'PLAYER', key).seats.PLAYER.manaPool;
+    assert.deepEqual([tap(sun, 'm').R, tap(sun, 'i').U], [2, 1]);
+    const sprawl = cast5(table([on('f', 'forest')], [], DECK), 'Utopia Sprawl', 2, at('PLAYER', 'f'));
+    assert.deepEqual([tap(sprawl, 'f').G, tap(sprawl, 'f').B], [1, 1]);
+    // Proteção contra a cor: a Aura fica, o raio vermelho não acerta.
+    const safe = cast5(table([on('l', LION)], [], DECK), "Cho-Manno's Blessing", 3, at('PLAYER', 'l'));
+    assert.equal(named(safe, "Cho-Manno's Blessing").length, 1);
+    assert.equal(tryCast(safe, 'shock', at('PLAYER', 'l'), 'AI_1').stack.length, 0);
+    assert.equal(tryCast(table([on('l', LION)], [], DECK), 'shock', at('PLAYER', 'l'), 'AI_1').stack.length, 1);
+    // Diamond Mare: 1 de vida pela mágica da cor.
+    const mare = cast5(table([], [], { ...DECK, life: 20 }), 'Diamond Mare', 0);
+    assert.deepEqual([play(mare, LION).seats.PLAYER.life, play(mare, 'Divination').seats.PLAYER.life], [21, 20]);
+    const iona = { ...cast5(table([], [], DECK, DECK), 'Iona, Shield of Emeria', 3), activeSeatId: 'AI_1' as SeatId };
+    assert.deepEqual([tryCast(iona, 'shock', face('PLAYER'), 'AI_1').stack.length, tryCast(iona, LION, undefined, 'AI_1').stack.length], [0, 1]);
+    // O rival escolhe a cor das cartas dele.
+    const foe = rival(table([], [on('p', 'island', 'AI_1')], DECK, { deck: Array.from({ length: 20 }, () => 'shock') }), 'Sea Gate', 'shock');
+    assert.equal(named(foe, 'Sea Gate', 'AI_1')[0]?.chosenColor, 'R', foe.log.slice(-5).join(' | '));
+  }],
 ];
 let bad = 0;
 for (const [name, run] of tests) {

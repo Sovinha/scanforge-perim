@@ -220,6 +220,7 @@ function readRule(raw: string): TableRule[] | null {
   }
   if (/^all creatures can attack your opponents and planeswalkers your opponents control as though those creatures had haste$/i.test(text)) return [{ rule: 'AS_IF_HASTE', filter: { types: ['creature'], subtypes: [] }, to: 'ATTACK' }];
   if (/^creatures you control can boast twice during each of your turns rather than once$/i.test(text)) return [{ rule: 'BOAST_TWICE' }];
+  if (/^your opponents can't cast spells of the chosen color$/i.test(text)) return [{ rule: 'NO_CAST', who: 'OPPONENTS', filter: { types: [], subtypes: [], chosenColor: true } }];
   if (/^enchanted player can't cast more than one spell each turn$/i.test(text)) return [{ rule: 'NO_CAST', who: 'ALL', perTurn: 1, cursed: true }];
   if (/^lands you control are every basic land type in addition to their other(?: land)? types$/i.test(text)) {
     return [{ rule: 'MANA', types: true, filter: { types: ['land'], subtypes: [], controller: 'YOU' }, adds: WUBRG }];

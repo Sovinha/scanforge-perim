@@ -65,6 +65,8 @@ export interface PermFilter {
   dealtDamage?: boolean;
   /** Of the creature type chosen for the source; false: of any other type. */
   chosen?: boolean;
+  /** Of the color chosen for the source. */
+  chosenColor?: boolean;
   /** Also has this creature type. */
   ofType?: string;
   /** "Your Ring-bearer". */
@@ -83,6 +85,8 @@ export interface CardFilter {
   minMv?: number;
   mv?: number | 'X';
   permanent?: boolean;
+  /** Of the color chosen for whoever asks (see ofChosenType). */
+  chosenColor?: boolean;
   noncreature?: boolean;
   nonland?: boolean;
   legendary?: boolean;
@@ -415,6 +419,8 @@ export type ScriptOp =
   | { op: 'YARD_BY_VALUE'; filter: CardFilter; max: ScriptAmount }
   | { op: 'GRANT_FLASHBACK' }
   | { op: 'CHOOSE_LAND_TYPE' | 'CHOOSE_NAME' }
+  /** As it enters; `not`: "a color other than blue". */
+  | { op: 'CHOOSE_COLOR'; not?: Color }
   /** "You may pay any amount of {E}": `then` counts what was paid as X. */
   | { op: 'SWAP_CONTROL'; a: ScriptRef; b: ScriptRef }
   /** Loses all abilities and becomes this creature for good (Oko). */
@@ -632,7 +638,7 @@ const KEYWORDS = [
   'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'defender', 'prowess', 'shroud', 'infect', 'wither',
   'fear', 'intimidate', 'shadow', 'skulk', 'horsemanship', 'changeling', 'flash', 'exalted', 'persist', 'undying',
   'swampwalk', 'islandwalk', 'forestwalk', 'mountainwalk', 'plainswalk',
-  'protection from (?:white|blue|black|red|green|artifacts|creatures|everything)',
+  'protection from (?:white|blue|black|red|green|artifacts|creatures|everything|the chosen color)',
   'ward (?:\\{[^}]+\\})+', 'ward—pay \\d+ life',
 ];
 export const KW = `(?:${KEYWORDS.join('|')}|¤\\d¤)`;
@@ -699,6 +705,7 @@ export function parsePermFilter(raw: string): PermFilter | null {
     again =
       cut(/ (?:that aren't|that isn't|not) of the chosen type$/i, () => (filter.chosen = false)) ||
       cut(/ of the chosen type$/i, () => (filter.chosen = true)) ||
+      cut(/ of the chosen color$/i, () => (filter.chosenColor = true)) ||
       cut(/ you control$/i, () => (filter.controller = 'YOU')) ||
       cut(/ enchanted (?:player|opponent) controls$/i, () => (filter.controller = 'CHOSEN')) ||
       (/^commander /i.test(text) && cut(/ you own$/i, () => (filter.controller = 'YOU'))) ||
@@ -825,6 +832,7 @@ export function parseCardFilter(raw: string): CardFilter | null {
     apply(m);
   };
   cut(/ of the chosen type$/i, () => (filter.chosen = true));
+  cut(/(?:^| )of the chosen color$/i, () => (filter.chosenColor = true));
   cut(/(?:^| )with mana value (\d+|x) or less$/i, (m) => (filter.maxMv = n(m[1])));
   cut(/(?:^| )with mana value (\d+) or greater$/i, (m) => (filter.minMv = Number(m[1])));
   cut(/(?:^| )with mana value (\d+|x)$/i, (m) => (filter.mv = n(m[1])));
@@ -3783,6 +3791,8 @@ export function parseAbilityScript(raw: string, opts: ReadOptions = {}): Ability
     return parseAbilityScript(text.replace(/ with toxic (\d+) and ["“]/gi, ' with "Toxic $1\n').replace(/\b(with|gains?|has|have|and) toxic (\d+)\b/gi, '$1 "Toxic $2."'), opts);
   }
   if (!text) return null;
+  const warded = text.match(/^choose a color\. (?:threshold — .*)?(.+? gains?) protection from the chosen color until end of turn\.?$/i);
+  if (warded) return parseAbilityScript(`${warded[1][0].toUpperCase()}${warded[1].slice(1)} protection from the color of your choice until end of turn.`, opts);
   const alike = text.match(/^(.+?)\. each opponent attacking that player (?:does the same|(untaps) all nonland permanents they control)\.?$/i);
   if (alike) {
     const script = parseAbilityScript(`${alike[1]}.`, opts);

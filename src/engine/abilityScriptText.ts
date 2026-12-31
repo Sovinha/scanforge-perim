@@ -789,6 +789,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Entrar em campo', `${describeCost(op.cost)}; se não, vai ao cemitério`];
     case 'CHOOSE_NAME':
       return ['Escolher um nome', 'escolha o nome de uma carta'];
+    case 'CHOOSE_COLOR':
+      return ['Escolher uma cor', op.not ? 'diferente da própria' : 'ao entrar'];
     case 'CHOOSE_LAND_TYPE':
       return ['Escolher tipo de terreno', 'escolha um tipo de terreno básico'];
     case 'PLOTTED':

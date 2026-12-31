@@ -238,6 +238,7 @@ function readBareAttached(raw: string): StaticAbility[] | null {
   const subjects = raw.match(/\b(?:enchanted|equipped) (?:creature|permanent|land|artifact)\b/gi) ?? [];
   if (subjects.length !== 1 || OLD_ATTACHED.test(raw)) return null;
   const line = raw
+    .replace(/(protection from the chosen color)\. This effect doesn't remove ~\.?$/i, '$1.')
     .replace(/\b(?:enchanted|equipped) (?:creature|permanent|land|artifact)'s activated abilities can't be activated/i, `${subjects[0]} its activated abilities can't be activated`)
     .replace(/gets an additional /i, 'gets ');
   // "It" and "its" would be taken for the card itself.
@@ -256,22 +257,26 @@ export interface ManaBonus {
   /** Which permanent has to be tapped. */
   source: 'ENCHANTED' | PermFilter;
   /** The mana added; `SAME` is one more of what was made, `ANY` is a color of choice. */
-  adds: ManaColor[] | 'SAME' | 'ANY';
-  /** Only when this color was made. */
-  made?: ManaColor;
+  adds: ManaColor[] | 'SAME' | 'ANY' | 'CHOSEN';
+  /** Only when this color was made (`CHOSEN`: the one chosen for the source of the bonus). */
+  made?: ManaColor | 'CHOSEN';
+  /** Whoever taps it, not only the controller of the bonus. */
+  anyone?: boolean;
   condition?: ScriptCondition;
 }
 
 export function readManaBonus(raw: string): ManaBonus | null {
   const monarch = / while you're the monarch,/i.test(raw);
   const text = raw.trim().replace(/\.$/, '').replace(/ while you're the monarch,/i, ',');
-  const m = text.match(/^whenever (enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana|you tap an? (.+?) for (mana|\{[WUBRGC]\})), (?:its controller adds|add) (?:an additional )?((?:\{[WUBRGC]\})+|one mana of any color|one mana of any type that (?:land|permanent) produced)$/i);
+  const m = text.match(/^whenever (enchanted (?:land|forest|island|swamp|mountain|plains) is tapped for mana|you tap an? (.+?) for (mana|\{[WUBRGC]\})), (?:its controller adds|add) (?:an additional )?((?:\{[WUBRGC]\})+|one mana of any color|one mana of the chosen color|one mana of any type that (?:land|permanent) produced)$/i);
+  if (/^whenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color$/i.test(text)) return { source: { types: ['land'], subtypes: [], controller: 'YOU' }, adds: 'CHOSEN', made: 'CHOSEN' };
+  if (/^whenever a basic land is tapped for mana of the chosen color, its controller adds an additional one mana of that color$/i.test(text)) return { source: { types: ['land'], subtypes: [], basic: true }, adds: 'CHOSEN', made: 'CHOSEN', anyone: true };
   if (!m) return null;
   const source = m[2] ? parsePermFilter(m[2]) : 'ENCHANTED';
   if (!source) return null;
   const symbols = [...m[4].matchAll(/\{([WUBRGC])\}/gi)].map((s) => s[1].toUpperCase() as ManaColor);
   const made = m[3]?.match(/\{(.)\}/)?.[1].toUpperCase() as ManaColor | undefined;
-  return { source, adds: symbols.length > 0 ? symbols : /any color/i.test(m[4]) ? 'ANY' : 'SAME', ...(made ? { made } : {}), ...(monarch ? { condition: { is: 'MONARCH' as const } } : {}) };
+  return { source, adds: symbols.length > 0 ? symbols : /chosen color/i.test(m[4]) ? 'CHOSEN' : /any color/i.test(m[4]) ? 'ANY' : 'SAME', ...(made ? { made } : {}), ...(monarch ? { condition: { is: 'MONARCH' as const } } : {}) };
 }
 
 /** Colors named by "Protection From Red"-like keywords; everything means all of them. */

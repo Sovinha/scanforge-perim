@@ -1005,6 +1005,7 @@ export interface ArenaPermanent {
   protectionColors?: ManaColor[];
   /** "As this enters, choose a creature type." */
   chosenType?: string;
+  chosenColor?: 'W' | 'U' | 'B' | 'R' | 'G';
   /** "As this enters, choose a player." */
   chosenSeat?: SeatId;
   /** It is an Aura attached to `chosenSeat`. */
@@ -7406,6 +7407,14 @@ export function manaColorsOf(state: ArenaDuelState, perm: ArenaPermanent): ManaC
     const made = new Set(from.flatMap((sid) => state.seats[sid].battlefield.filter((p) => p.instanceId !== perm.instanceId && getArenaPermanentCardDef(p)?.type === 'LAND' && !LANDS_COULD.test(getFullOracleText(getArenaPermanentCardDef(p)!))).flatMap((p) => manaColorsOf(state, p))));
     return tableMana(state, perm, [...WUBRG_ORDER, 'C' as const].filter((c) => made.has(c) && (c !== 'C' || /type/i.test(could[1]))));
   }
+  if (getCardScripts(card).choosesColor && /mana of the chosen color/i.test(oracle)) {
+    const made = new Set<ManaColor>();
+    for (const [, what] of stripReminder(oracle).matchAll(/^\{T\}: Add ([^.\n]+)\.$/gm)) {
+      for (const [, c] of what.matchAll(/\{([WUBRGC])\}/g)) made.add(c as ManaColor);
+      if (/one mana of the chosen color/i.test(what) && perm.chosenColor) made.add(perm.chosenColor);
+    }
+    return tableMana(state, perm, [...made]);
+  }
   // Gemstone Caverns: colourless until it has a luck counter.
   if (LUCKY_LAND.test(oracle)) return tableMana(state, perm, perm.counters.charge > 0 ? [...WUBRG_ORDER] : ['C']);
   // "Max speed — {T}: Add {R}{R}" and nothing else to tap for.
@@ -7517,9 +7526,10 @@ function addManaBonus(before: ArenaDuelState, after: ArenaDuelState, seatId: Sea
     for (const holder of before.seats[sid].battlefield) {
       const card = getArenaPermanentCardDef(holder);
       for (const bonus of card ? getCardScripts(card).manaBonus : []) {
-        const hit = bonus.source === 'ENCHANTED' ? holder.attachedToPermId === permId : sid === seatId && matchesPermFilter(before, seatId, tapped, bonus.source, holder.instanceId);
-        if (!hit || (bonus.made && !made.includes(bonus.made)) || (bonus.condition && !holds(before, looseRun(sid, card!.id, holder.instanceId), bonus.condition))) continue;
-        extra.push(...(bonus.adds === 'SAME' ? [made[0]] : bonus.adds === 'ANY' ? [made.find((c) => c !== 'C') ?? pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], before.seats[seatId])] : bonus.adds));
+        const hit = bonus.source === 'ENCHANTED' ? holder.attachedToPermId === permId : (sid === seatId || bonus.anyone === true) && matchesPermFilter(before, sid, tapped, bonus.source, holder.instanceId);
+        const wanted = bonus.made === 'CHOSEN' ? holder.chosenColor : bonus.made;
+        if (!hit || (bonus.made && !(wanted && made.includes(wanted))) || (bonus.adds === 'CHOSEN' && !holder.chosenColor) || (bonus.condition && !holds(before, looseRun(sid, card!.id, holder.instanceId), bonus.condition))) continue;
+        extra.push(...(bonus.adds === 'CHOSEN' ? [holder.chosenColor!] : bonus.adds === 'SAME' ? [made[0]] : bonus.adds === 'ANY' ? [made.find((c) => c !== 'C') ?? pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], before.seats[seatId])] : bonus.adds));
       }
     }
   }
@@ -9251,6 +9261,9 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
     } else {
       withEnch = applyEtbTriggers(withEnch, seatId, perm, card);
     }
+    // Auras too have things to choose, or counters to bring, as they enter.
+    const aura = subtype === 'AURA' ? withEnch.seats[seatId].battlefield.find((p) => p.instanceId === perm.instanceId) : undefined;
+    if (aura) withEnch = applyEntersWith(withEnch, seatId, aura);
 
     return enforceLegendRuleSba(withEnch, seatId);
   }
@@ -13986,6 +13999,10 @@ export function matchesPermFilter(
   if (filter.anyOf && !filter.anyOf.some((one) => matchesPermFilter(state, youSeatId, perm, one, sourcePermId))) return false;
   if (filter.ofType && !(has(filter.ofType) || changeling)) return false;
   if (filter.bearer && !isRingBearer(state, perm)) return false;
+  if (filter.chosenColor) {
+    const wanted = state.seatOrder.flatMap((sid) => state.seats[sid].battlefield).find((p) => p.instanceId === sourcePermId)?.chosenColor;
+    if (!wanted || !colors.includes(wanted)) return false;
+  }
   if (filter.chosen !== undefined) {
     const type = state.seatOrder.flatMap((sid) => state.seats[sid].battlefield).find((p) => p.instanceId === sourcePermId)?.chosenType;
     if (!type || (has(type) || changeling) !== filter.chosen) return false;
@@ -14052,7 +14069,7 @@ export function matchesCardFilter(cardId: string, filter: CardFilter): boolean {
   const words = `${printed.split('//')[0]} ${isPlaneswalkerCard(card) ? 'planeswalker' : card.type}`.toLowerCase();
   const has = (word: string) => new RegExp(`\\b${word.toLowerCase()}\\b`).test(words);
   // Whoever asks has to know which type was chosen.
-  if (filter.chosen) return false;
+  if (filter.chosen || filter.chosenColor) return false;
   if (filter.anyOf && !filter.anyOf.some((one) => matchesCardFilter(cardId, one))) return false;
   if (filter.notSubtypes?.some(has)) return false;
   if (filter.withKeyword && !getPrintedKeywords(card).some((k) => k.toLowerCase() === filter.withKeyword!.toLowerCase())) return false;

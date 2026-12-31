@@ -41,7 +41,7 @@ import {
   type ScriptMode,
   type ScriptPlayers,
   type ScriptRef,
-} from './abilityScript';
+  COLORS, type Color } from './abilityScript';
 import { readAttachedLine, readManaBonus, readStaticLine, type ManaBonus, type StaticAbility } from './staticText';
 
 /**
@@ -145,6 +145,8 @@ export interface CardScripts {
   choosesPlayer?: boolean;
   /** "As this enters, choose a basic land type." */
   choosesLandType?: boolean;
+  /** "As this enters, choose a color (other than blue)." */
+  choosesColor?: { not?: Color };
   /** "As this enters, choose a card name." */
   choosesName?: boolean;
   /** "If this would enter, ... instead. If you do, put it onto the battlefield." */
@@ -411,7 +413,7 @@ function readEvent(raw: string): ReadEvent | null {
     const what = watch(m[2]);
     return what && { events: [{ on: 'TARGETED', what, by: 'YOU', spell: true }], subject: about(what) };
   }
-  if ((m = text.match(/^(you|an opponent|a player) casts? (?:or copy |or copies )?(?:a|an|another|your|their|one or more) (.*?) ?spells?( with (?:mana value \d+(?: or (?:less|greater))?|\{X\} in its mana cost)| of the chosen type)?( each turn| (?:during|from|with|that) .+)?$/i))) {
+  if ((m = text.match(/^(you|an opponent|a player) casts? (?:or copy |or copies )?(?:a|an|another|your|their|one or more) (.*?) ?spells?( with (?:mana value \d+(?: or (?:less|greater))?|\{X\} in its mana cost)| of the chosen (?:type|color))?( each turn| (?:during|from|with|that) .+)?$/i))) {
     const when = m[4]?.match(/^ during (your|an opponent's|each opponent's) turn$/i);
     const turn = when ? (/^your$/i.test(when[1]) ? ('YOURS' as const) : ('OTHERS' as const)) : undefined;
     // From where it was cast.
@@ -434,7 +436,7 @@ function readEvent(raw: string): ReadEvent | null {
     const nth = NTH[m[2].toLowerCase()];
     if (nth) return m[3] ? { events: [{ on: 'CAST', who, nth }], player: 'EVENT' } : null;
     if (m[3]) return null;
-    const filter = /^of the chosen type$/i.test(m[2].trim()) ? { types: [], subtypes: [], chosen: true } : m[2] ? parseCardFilter(m[2]) : undefined;
+    const filter = /^of the chosen color$/i.test(m[2].trim()) ? { types: [], subtypes: [], chosenColor: true } : /^of the chosen type$/i.test(m[2].trim()) ? { types: [], subtypes: [], chosen: true } : m[2] ? parseCardFilter(m[2]) : undefined;
     if (filter === null) return null;
     return { events: [{ on: 'CAST', who, ...(filter ? { filter } : {}), ...(turn ? { turn } : {}) }], player: 'EVENT' };
   }
@@ -819,7 +821,7 @@ function readSpell(lines: string[], hasX: boolean, exiledAsCost = false): Script
   if (either) return parseModes(`Choose one —\n• Return target ${either[1]} to its owner's hand.\n• Return target spell to its owner's hand.`, opts);
   const put = body.length === 1 && body[0].match(/^put target spell or ((?:nonland )?permanent) into its owner's library second from the top\.$/i);
   if (put) return parseModes(`Choose one —\n• Put target ${put[1]} into its owner's library second from the top.\n• Put target spell into its owner's library second from the top.`, opts);
-  const at = body.findIndex((l) => /^choose (?!a creature type\. |creature or land\. |two target |target |an? [^•]+ you control\. )/i.test(l));
+  const at = body.findIndex((l) => /^choose (?!a creature type\. |a color\. |creature or land\. |two target |target |an? [^•]+ you control\. )/i.test(l));
   if (at < 0) {
     const text = body.join(' ');
     const script = parseAbilityScript(text, opts);
@@ -1123,6 +1125,12 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     const tollCost = toll && parseAbilityCost(toll[2]);
     if (tollCost) {
       out.entryToll = { op: 'ENTRY_TOLL', cost: tollCost, ...(toll![1] ? { optional: true } : {}) };
+      return done();
+    }
+    const paint = line.match(/^(~ enters(?: the battlefield)? tapped\. )?as (?:~|it) enters(?: the battlefield)?, choose a color(?: other than (white|blue|black|red|green))?\.?$/i);
+    if (paint) {
+      out.choosesColor = paint[2] ? { not: COLORS[paint[2].toLowerCase()] } : {};
+      if (paint[1]) out.entersTapped = true;
       return done();
     }
     if (/^as ~ enters(?: the battlefield)?, choose a basic land type\./i.test(line)) {

@@ -3,7 +3,7 @@ import { getCardScripts } from './cardScripts';
 import { grantedCards } from './grants';
 import { extractCardId } from './duelTypes';
 import { protectionOf, type StaticAbility } from './staticText';
-import { amountOf, holds, kinOf, looseRun } from './scriptRunner';
+import { amountOf, holds, kinOf, looseRun, inChosenColor } from './scriptRunner';
 import { abilityTurnKey, getArenaPermanentCardDef, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type EquipmentGrant, type SeatId } from './arenaDuel';
 
 /** Grants kept on a permanent under this prefix are worked out again every time something changes. */
@@ -50,6 +50,8 @@ function sourcesOf(state: ArenaDuelState): Source[] {
 const only = (perm: ArenaPermanent, keep: (key: string) => boolean): Array<[string, EquipmentGrant]> =>
   Object.entries(perm.attachedGrants ?? {}).filter(([key]) => keep(key));
 
+const holderOf = (state: ArenaDuelState, seatId: SeatId, permId: string) => state.seats[seatId].battlefield.find((p) => p.instanceId === permId);
+
 function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
   const grants = new Map<string, Array<[string, EquipmentGrant]>>();
   for (const { seatId, permId, cardId, abilities, key = '' } of sources) {
@@ -62,9 +64,9 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
         equipCost: 0,
         power: amountOf(state, run, ability.power) - (ability.sets?.power ? printed?.power ?? 0 : 0),
         toughness: amountOf(state, run, ability.toughness) - (ability.sets?.toughness ? printed?.toughness ?? 0 : 0),
-        keywords: ability.keywords,
+        keywords: inChosenColor(ability.keywords, holderOf(state, seatId, permId)),
         losesKeywords: ability.loses ?? [],
-        protectionColors: protectionOf(ability.keywords).colors,
+        protectionColors: protectionOf(inChosenColor(ability.keywords, holderOf(state, seatId, permId))).colors,
         ...(ability.cantAttack ? { cantAttack: true } : {}),
         ...(ability.cantBlock ? { cantBlock: true } : {}),
       };
