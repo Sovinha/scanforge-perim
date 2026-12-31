@@ -415,6 +415,14 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return 'a carta do topo do seu grimório for do tipo pedido';
     case 'BEFORE_COMBAT':
       return 'for antes do combate';
+    case 'HANDS_EMPTY':
+      return 'nenhum jogador tiver cartas na mão';
+    case 'HIDES':
+      return 'ainda houver carta exilada com ela';
+    case 'OPPONENT_HURT':
+      return `um oponente tiver sofrido ${cond.min} ou mais de dano neste turno`;
+    case 'LIBRARY_AT_MOST':
+      return `algum grimório tiver ${cond.max} cartas ou menos`;
     case 'EVENT_TURN':
       return `${not}for o turno desse jogador`;
     case 'ATTACHED':
@@ -773,6 +781,12 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return ['Dar Recapitular', 'uma mágica instantânea ou feitiço do seu cemitério pode ser conjurada de lá neste turno, pelo custo dela'];
     case 'ATTACKER_TOO':
       return ['O atacante faz o mesmo', 'se for seu oponente'];
+    case 'HIDEAWAY':
+      return ['Esconderijo', `olha ${op.amount} cartas do topo, exila uma virada para baixo e põe o resto no fundo`];
+    case 'PLAY_HIDDEN':
+      return ['Jogar a carta escondida', 'você pode jogar de graça a carta exilada por esta permanente'];
+    case 'HIDDEN_TO_HAND':
+      return ['Pegar a carta escondida', 'a carta exilada vai para a mão do dono'];
     case 'MANA_BONUS':
       return ['Mana a mais', 'até o final do turno, os terrenos do texto geram mana adicional ao serem virados para mana'];
     case 'UNATTACH':

@@ -232,6 +232,13 @@ export function hideFaceDown(state: ArenaDuelState, viewer: SeatId): ArenaDuelSt
   };
   for (const sid of state.seatOrder) for (const p of state.seats[sid].battlefield) see(p.cardId, sid);
   for (const item of state.stack) see(item.cardId, item.controller);
+  // Hideaway: what the other one keeps in exile is only a back.
+  if (state.seatOrder.some((sid) => sid !== viewer && state.seats[sid].battlefield.some((p) => p.hidden))) {
+    const veiled = Object.fromEntries(
+      Object.entries(state.seats).map(([sid, seat]) => [sid, sid === viewer ? seat : { ...seat, battlefield: seat.battlefield.map((p) => (p.hidden ? { ...p, hidden: p.hidden.map((h) => ({ ...h, cardId: 'HIDDEN' })) } : p)) }])
+    ) as ArenaDuelState['seats'];
+    state = { ...state, seats: veiled };
+  }
   if (!hidden) return state;
   return JSON.parse(JSON.stringify(state).replace(/([\w'.,-]+)~(fd|cl)(?=[#_"\\])/g, (whole, id, how) => (own.has(`${id}~${how}`) ? whole : `plains~${how}`)));
 }

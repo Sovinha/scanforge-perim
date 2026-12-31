@@ -475,6 +475,12 @@ export type ScriptOp =
   | { op: 'ADD_MANA'; mana: string; amount: ScriptAmount; choose?: number; perColor?: 'DEVOTION' | 'EACH'; /** Any combination of these two. */ pair?: Color[] }
   /** "Each opponent attacking that player does the same". */
   | { op: 'ATTACKER_TOO'; then: ScriptOp[] }
+  /** Hideaway N (CR 702.75): one of the top cards goes face down to exile under this permanent. */
+  | { op: 'HIDEAWAY'; amount: number }
+  /** "You may play the exiled card without paying its mana cost." */
+  | { op: 'PLAY_HIDDEN'; cast?: boolean; then?: ScriptOp[] }
+  /** "Put the exiled card into its owner's hand." */
+  | { op: 'HIDDEN_TO_HAND' }
   /** "Until end of turn, whenever a player taps an Island for mana, that player adds an additional {U}." */
   | { op: 'MANA_BONUS'; line: string }
   /** Reconfigure: what it is comes off the creature it was on. */
@@ -544,7 +550,7 @@ export type ScriptCondition =
   | { is: 'COMPARE'; amount: ScriptAmount; min?: ScriptAmount; max?: ScriptAmount }
   /** What the top card of your library is, seen as the effect runs. */
   | { is: 'TOP_CARD'; filter: CardFilter }
-  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'EVENT_TURN' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
+  | { is: 'COMMANDER' | 'MAIN_PHASE' | 'ATTACKED_THIS_TURN' | 'YOUR_TURN' | 'KICKED' | 'RAID' | 'MORBID' | 'REVOLT' | 'WAS_CAST' | 'FIRST_COMBAT' | 'ATTACHED' | 'EVENT_TURN' | 'HANDS_EMPTY' | 'HIDES' | 'MONARCH' | 'SOURCE_TAPPED' | 'SOURCE_ATTACKING' | 'SOURCE_HERE' | 'BEFORE_COMBAT' | 'IN_COMBAT' | 'NO_SPELLS_LAST_TURN' | 'TWO_SPELLS_LAST_TURN'; not?: boolean }
   /** Cast from a graveyard; and "it isn't that player's turn". */
   | { is: 'FROM_YARD' | 'THEIR_TURN' | 'PREPARED'; not?: boolean }
   /** The player attacked has the most life; an opponent was dealt damage this turn. */
@@ -561,6 +567,8 @@ export type ScriptCondition =
   | { is: 'FROM_HAND'; not?: boolean }
   /** A card like this was exiled by an earlier part of this effect. */
   | { is: 'EXILED_CARD'; filter: CardFilter }
+  | { is: 'OPPONENT_HURT'; min: number }
+  | { is: 'LIBRARY_AT_MOST'; max: number }
   /** The spell the trigger is about. */
   | { is: 'EVENT_CARD'; filter: CardFilter }
   /** The card the effect just put into your hand. */
@@ -1680,6 +1688,9 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     return one(who && { op: 'MILL', who, amount: { of: 'LIBRARY', times: 1, half: m[2].toUpperCase() as 'UP' | 'DOWN' } });
   }
   if ((m = text.match(/^return one or two target (.+? cards)(?: each)?( with .+?)? from your graveyard to (.+)$/i))) return parseSimple(`return up to two target ${m[1]}${m[2] ?? ''} from your graveyard to ${m[3]}`, ctx);
+  if ((m = text.match(/^hideaway (\d+)$/i))) return [{ op: 'HIDEAWAY', amount: Number(m[1]) }];
+  if (/^(?:you may )?play the exiled card without paying its mana cost$/i.test(text)) return [{ op: 'PLAY_HIDDEN' }];
+  if (/^put the exiled card into its owner's hand$/i.test(text)) return [{ op: 'HIDDEN_TO_HAND' }];
   if (/^unattach ~$/i.test(text)) return [{ op: 'UNATTACH' }];
   if ((m = text.match(/^exchange control of two target (.+)$/i))) {
     const filter = parsePermFilter(m[1]);
@@ -2331,6 +2342,10 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   // Eminence: the ability only works from those two places, so it is there.
   if (/^~ is in the command zone or on the battlefield$/i.test(text)) return { is: 'COMPARE', amount: 1, min: 1 };
   if (/^it's (not )?that player's turn$/i.test(text)) return { is: 'EVENT_TURN', ...(/not/i.test(text) ? { not: true } : {}) };
+  if (/^each player has no cards in hand$/i.test(text)) return { is: 'HANDS_EMPTY' };
+  if (/^there are cards exiled with (?:~|it)$/i.test(text)) return { is: 'HIDES' };
+  if ((m = text.match(/^an opponent was dealt (\d+) or more damage this turn$/i))) return { is: 'OPPONENT_HURT', min: Number(m[1]) };
+  if ((m = text.match(/^a library has (\w+) or fewer cards in it$/i)) && NUMBERS[m[1].toLowerCase()]) return { is: 'LIBRARY_AT_MOST', max: NUMBERS[m[1].toLowerCase()] };
   if (/^it's not your turn$/i.test(text)) return { is: 'YOUR_TURN', not: true };
   if ((m = text.match(/^x is (\d+) or (more|less|greater)$/i))) {
     const amount = ctx.x ?? (ctx.hasX ? ({ of: 'X', times: 1 } as const) : null);
@@ -2913,6 +2928,17 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
 
 /** Whole paragraphs that only make sense read together. */
 const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp[] | null]> = [
+  [
+    /^(?:then )?(?:if ([^.,]+), )?you may (play|cast) (?:the exiled card|one of them) without paying its mana cost(?: if ([^.]+))?(?:\. if you do, ([^.]+))?(?:\.|$)/i,
+    (m, ctx) => {
+      const said = m[1] ?? m[3];
+      const cond = said ? parseCondition(said, ctx) : undefined;
+      const then = m[4] ? parseSimple(m[4], ctx) : undefined;
+      if (cond === null || then === null) return null;
+      const play: ScriptOp = { op: 'PLAY_HIDDEN', ...(/cast/i.test(m[2]) ? { cast: true } : {}), ...(then ? { then } : {}) };
+      return cond ? [{ op: 'IF', cond, then: [play], else: [] }] : [play];
+    },
+  ],
   [/^until end of turn, (whenever (?:a player taps|you tap) an? [^,.]+ for mana, [^.]+)(?:\.|$)/i, (m) => (manaBonusReader(m[1]) ? [{ op: 'MANA_BONUS', line: m[1] }] : null)],
   [/^there's an additional combat phase after this phase\. at the beginning of that combat, untap all creatures you control(?:\.|$)/i, () => [{ op: 'LAND_COMBAT' }]],
   [

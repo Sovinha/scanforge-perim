@@ -1081,6 +1081,8 @@ export interface ArenaPermanent {
   baseToughness?: number;
   /** Cards exiled until this permanent leaves the battlefield. */
   holding?: Array<{ cardId: string; owner: SeatId }>;
+  /** Hideaway: cards it keeps face down in exile. Only its controller may look at them. */
+  hidden?: Array<{ cardId: string; owner: SeatId }>;
   /** Card it exiled from a hand and still knows about (Imprint). */
   imprinted?: { cardId: string; owner: SeatId };
   /** Set while it is a copy: the card it really is, and what to go back to when the copy ends. */
@@ -1421,6 +1423,8 @@ export interface ArenaDuelState {
     did?: string[];
     /** Players dealt damage this turn, and "source|creature" for each creature that was. */
     damagedBySeat?: Partial<Record<SeatId, boolean>>;
+    /** How much, all together. */
+    damageBySeat?: Partial<Record<SeatId, number>>;
     /** Tokens being made by a rule about tokens: no rule about tokens touches them. */
     plainTokens?: boolean;
     /** The speed of the player whose turn it is already went up. */
@@ -4291,6 +4295,7 @@ export function applyLeaveBattlefieldTriggers(
 ): ArenaDuelState {
   let next = noteEvent(state, { on: 'LEAVES', seatId, perm: lastKnown(state, seatId, perm) });
   const permCard = CARDS_BY_ID.get(extractCardId(perm.cardId));
+  for (const { cardId, owner } of perm.hidden ?? []) next = { ...next, seats: { ...next.seats, [owner]: { ...next.seats[owner], exile: [...next.seats[owner].exile, cardId] } } };
   for (const { cardId, owner } of perm.holding ?? []) {
     const exile = next.seats[owner].exile;
     const at = exile.map((id) => extractCardId(id)).lastIndexOf(cardId);
@@ -5457,7 +5462,7 @@ function dealDividedDamage(
       const eid = [...getEnemySeatIds(next, seatId)].sort(
         (a, b) => next.seats[a].life - next.seats[b].life
       )[0];
-      if (eid) next = applyHpDelta(hurtPlayer(next, eid), eid, -left, card.name);
+      if (eid) next = applyHpDelta(hurtPlayer(next, eid, left), eid, -left, card.name);
     } else {
       const rest = targets()[0];
       if (rest) next = dealDamageToPermanent(next, rest.eid, rest.perm.instanceId, left, card.name);
@@ -5556,7 +5561,7 @@ function runCardScript(
     case 'keldon-marauders': {
       if (event !== 'ETB') return null;
       const eid = getEnemySeatIds(state, seatId)[0];
-      return eid ? checkArenaWinner(applyHpDelta(hurtPlayer(say(state, 'Causou 1 de dano ao entrar!'), eid), eid, -1, card.name)) : state;
+      return eid ? checkArenaWinner(applyHpDelta(hurtPlayer(say(state, 'Causou 1 de dano ao entrar!'), eid, 1), eid, -1, card.name)) : state;
     }
     case 'craterhoof-behemoth': {
       if (event !== 'ETB') return null;
@@ -7894,7 +7899,7 @@ function applySpellCastTriggers(
       const targetName = next.seats[targetId].name;
       next = checkArenaWinner(
         emitEvent(
-          applyHpDelta(hurtPlayer(next, targetId), targetId, -1, 'Chandra (cast)'),
+          applyHpDelta(hurtPlayer(next, targetId, 1), targetId, -1, 'Chandra (cast)'),
           {
             type: 'LIFE_CHANGE',
             seatId,
@@ -11163,9 +11168,9 @@ export function poison(state: ArenaDuelState, seatId: SeatId, amount: number, so
 }
 
 /** This player was dealt damage this turn, whatever became of it. */
-export const hurtPlayer = (state: ArenaDuelState, seatId: SeatId): ArenaDuelState => ({
+export const hurtPlayer = (state: ArenaDuelState, seatId: SeatId, amount = 0): ArenaDuelState => ({
   ...state,
-  turnFlags: { ...state.turnFlags, damagedBySeat: { ...state.turnFlags.damagedBySeat, [seatId]: true } },
+  turnFlags: { ...state.turnFlags, damagedBySeat: { ...state.turnFlags.damagedBySeat, [seatId]: true }, damageBySeat: { ...state.turnFlags.damageBySeat, [seatId]: (state.turnFlags.damageBySeat?.[seatId] ?? 0) + amount } },
 });
 
 /** Damage that "protection from everything" keeps from a player. */
@@ -11178,7 +11183,7 @@ export function shieldPlayer(state: ArenaDuelState, seatId: SeatId, amount: numb
 function burnPlayer(state: ArenaDuelState, from: SeatId, to: SeatId, amount: number, cardId: string, reason: string, perm?: ArenaPermanent): { state: ArenaDuelState; dealt: number } {
   const hit = incoming(state, { seatId: from, cardId, ...(perm ? { perm } : {}) }, { seatId: to }, amount);
   const { state: open, left } = shieldPlayer(hit.state, to, hit.amount, hit.sure);
-  return { state: left > 0 ? applyHpDelta(hurtPlayer(open, to), to, -left, reason) : open, dealt: left };
+  return { state: left > 0 ? applyHpDelta(hurtPlayer(open, to, left), to, -left, reason) : open, dealt: left };
 }
 
 /** Myriad: with the damage to one player done, the creatures attacking the next one are dealt with. */

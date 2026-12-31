@@ -1023,8 +1023,10 @@ export function arenaExecuteSingleAiStep(
       };
       for (const perm of seat.battlefield) {
         const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
-        if (!card || card.type === 'LAND' || perm.isToken) continue;
+        if (!card || perm.isToken) continue;
         for (const ab of permanentAbilities(card, perm)) {
+          // A land is worth its mana until there is something better to do with it.
+          if (card.type === 'LAND' && (ab.effectKind !== 'SCRIPT' || isManaScript(ab) || ab.cost?.sacrifice || ab.lifeCost >= seat.life / 4)) continue;
           if (ab.requiresSacrificeSelf || ab.effectKind === 'GAIN_KEYWORD_SELF') continue;
           // Strength for the turn is only worth buying for a creature about to attack.
           if (ab.effectKind === 'PUMP_SELF' && (!arenaCanAttack(perm, state) || perm.tempPowerMod >= 5)) continue;
@@ -1383,6 +1385,24 @@ export function arenaExecuteSingleAiStep(
       actorSeatId: seatId,
       delayMs: getAiStepDelayMs('RESOLVE_COMBAT', speed),
     };
+  }
+
+  // Windbrisk Heights, Spinerock Knoll: what the combat did may open what was hidden.
+  for (const perm of seat.battlefield) {
+    const card = perm.hidden?.length ? CARDS_BY_ID.get(extractCardId(perm.cardId)) : undefined;
+    for (const ab of card ? permanentAbilities(card, perm) : []) {
+      if (ab.effectKind !== 'SCRIPT' || ab.targetMode !== 'NONE' || !arenaCanAffordActivatedAbility(state, seatId, perm, ab) || !bestScriptUse(state, seatId, card!, perm, ab)) continue;
+      return {
+        nextState: arenaActivateCardAbilitySmart(state, seatId, perm.instanceId, ab),
+        nextStage: 'END_TURN',
+        castsDone,
+        acted: true,
+        actionLabel: `✨ ${seat.name} usou ${card!.name}!`,
+        spotlightCardId: perm.cardId,
+        actorSeatId: seatId,
+        delayMs: getAiStepDelayMs('MUGIC', speed),
+      };
+    }
   }
 
   // Stage 6: End Turn & Pass to Next Seat

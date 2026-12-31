@@ -5,6 +5,7 @@ import * as auto from '../arenaAutomation';
 import type { ArenaDuelState, ArenaPermanent, SeatId } from '../arenaDuel';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { CARDS_BY_ID } from '../catalog';
+import { hideFaceDown } from '../pvpRooms';
 import { fireScriptEvents } from '../scriptRunner';
 import { tableCastBlock } from '../tableRules';
 import { refreshStatics } from '../statics';
@@ -321,6 +322,47 @@ const tests: Array<[string, () => void]> = [
     // O rival conta com a mana a mais (4 terrenos valem 8) e, com pouca vida, não vira terreno que fere.
     const his = (name: string, life: number) => named(rival(table([], [on('x', name, 'AI_1'), ...lands('plains', 3, 'AI_1')], { ...DECK, life: 20 }, { ...DECK, life }), 'serra-angel'), 'serra-angel', 'AI_1').length;
     assert.deepEqual([his('Mana Flare', 20), his('Manabarbs', 20), his('Overabundance', 20), his('Overabundance', 2)], [1, 0, 1, 0]);
+  }],
+  ['10. Esconderijo (Hideaway): esconder ao entrar e jogar de graça depois', () => {
+    whole('Mosswort Bridge', 'Windbrisk Heights', 'Spinerock Knoll', 'Shelldock Isle', 'Howltooth Hollow', 'Fight Rigging', 'Watcher for Tomorrow', "Smuggler's Buggy", 'Evercoat Ursine', 'Widespread Thieving');
+    const deck = ['plains', 'serra-angel', 'forest', 'shock', ...DECK.deck];
+    // Olho quatro, escondo a segunda; o resto vai para o fundo e ninguém vê a carta.
+    const s = landFrom(table([], [], { deck, manaPool: NO_MANA }), 'Mosswort Bridge', 1);
+    const [bridge] = named(s, 'Mosswort Bridge');
+    assert.deepEqual([bridge.hidden, bridge.tapped, s.seats.PLAYER.deck.length, s.seats.PLAYER.exile, [...s.seats.PLAYER.deck.slice(-3)].sort()], [[{ cardId: 'serra-angel', owner: 'PLAYER' }], true, 43, [], ['forest', 'plains', 'shock']]);
+    assert.ok(!s.log.some((l) => /Serra/.test(l)));
+    assert.equal(JSON.stringify(hideFaceDown(s, 'AI_1')).includes('serra-angel'), false, 'o outro jogador só vê o verso');
+    // {G}, {T}: só com 10 de força somada.
+    const keeps = (name: string, hidden: string, others: ArenaPermanent[], me = {}, foe = {}) =>
+      table([on('b', name, 'PLAYER', { hidden: [{ cardId: hidden, owner: 'PLAYER' }] }), ...others], [], { ...DECK, manaPool: LOTS, ...me }, { ...DECK, ...foe });
+    const angels = (n: number, sid: SeatId = 'PLAYER') => Array.from({ length: n }, (_, i) => on(`${sid}a${i}`, 'serra-angel', sid));
+    const open = (t: ArenaDuelState, name: string) => settle(use(t, 'b', name));
+    const free = open(keeps('Mosswort Bridge', 'serra-angel', angels(3)), 'Mosswort Bridge');
+    assert.deepEqual([named(free, 'serra-angel').length, get(free, 'b')!.hidden], [4, []]);
+    assert.equal(named(open(keeps('Mosswort Bridge', 'serra-angel', angels(2)), 'Mosswort Bridge'), 'serra-angel').length, 2);
+    // Terreno escondido usa a jogada de terreno do turno.
+    const land = (played: number) => named(open(keeps('Mosswort Bridge', 'forest', angels(3), { landsPlayedThisTurn: played }), 'Mosswort Bridge'), 'forest').length;
+    assert.deepEqual([land(0), land(1)], [1, 0]);
+    // As outras condições.
+    const count1 = (t: ArenaDuelState, name: string) => named(open(t, name), 'serra-angel').length;
+    assert.deepEqual([count1(keeps('Shelldock Isle', 'serra-angel', []), 'Shelldock Isle'), count1(keeps('Shelldock Isle', 'serra-angel', [], {}, { deck: DECK.deck.slice(0, 20) }), 'Shelldock Isle')], [0, 1]);
+    assert.deepEqual([count1(keeps('Howltooth Hollow', 'serra-angel', [], { hand: ['shock#1'] }), 'Howltooth Hollow'), count1(keeps('Howltooth Hollow', 'serra-angel', [], { hand: [] }, { hand: [] }), 'Howltooth Hollow')], [0, 1]);
+    const knoll = (n: number) => count1({ ...keeps('Spinerock Knoll', 'serra-angel', []), turnFlags: { ...keeps('Spinerock Knoll', 'serra-angel', []).turnFlags, damageBySeat: { AI_1: n } } }, 'Spinerock Knoll');
+    assert.deepEqual([knoll(6), knoll(7)], [0, 1]);
+    const burnt = play(table([], [], { ...DECK, manaPool: LOTS }, { ...DECK, life: 20 }), 'shock', face('AI_1'));
+    assert.equal(burnt.turnFlags.damageBySeat?.AI_1, 2);
+    // Saiu de campo: a carta vai para a mão (Watcher) ou fica exilada.
+    const gone = settle(duel.destroyPermanent(table([on('b', 'Watcher for Tomorrow', 'PLAYER', { hidden: [{ cardId: 'serra-angel', owner: 'PLAYER' }] })], [], { ...DECK, hand: [] }), 'PLAYER', 'b', 'teste'));
+    assert.equal(cards(fire(gone)), 1, gone.log.slice(-4).join(' | '));
+    assert.deepEqual(duel.destroyPermanent(keeps('Mosswort Bridge', 'serra-angel', []), 'PLAYER', 'b', 'teste').seats.PLAYER.exile, ['serra-angel']);
+    // O rival esconde a melhor carta e abre a ponte quando pode.
+    const his = rival(table([], [on('b', 'Mosswort Bridge', 'AI_1', { hidden: [{ cardId: 'serra-angel', owner: 'AI_1' }] }), ...angels(3, 'AI_1'), ...lands('forest', 1, 'AI_1')], { ...DECK, life: 60 }, DECK));
+    assert.equal(named(his, 'serra-angel', 'AI_1').length, 4, his.log.slice(-6).join(' | '));
+    const heights = table([on('w', LION)], [on('b', 'Windbrisk Heights', 'AI_1', { hidden: [{ cardId: 'serra-angel', owner: 'AI_1' }] }), ...angels(3, 'AI_1'), ...lands('plains', 1, 'AI_1')], { ...DECK, life: 60 }, DECK);
+    const after = auto.arenaExecuteSingleAiStep({ ...heights, activeSeatId: 'AI_1', phase: 'MAIN_2', turnFlags: { ...heights.turnFlags, attackersBySeat: { AI_1: 3 } } }, 'END_TURN', 0);
+    assert.equal(after.nextStage, 'END_TURN');
+    const digs = rival(table([], [], DECK, { deck }), 'Mosswort Bridge');
+    assert.equal(named(digs, 'Mosswort Bridge', 'AI_1')[0].hidden?.[0].cardId, 'serra-angel');
   }],
 ];
 let bad = 0;

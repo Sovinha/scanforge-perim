@@ -78,7 +78,7 @@ export type TriggerEvent = { cursed?: boolean } & (
   | { on: 'YOU_ATTACK'; /** Whoever attacks, not only you. */ anyone?: boolean; min: number; /** Only these attackers count. */ filter?: PermFilter }
   | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; kicked?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge'; /** Where it was cast from. */ from?: CastFrom; notFrom?: CastFrom }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
-  | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean }
+  | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean; /** Only the card of the draw step. */ step?: boolean }
   | { on: 'SACRIFICES'; filter: PermFilter; who?: 'OPPONENT' | 'ANY' }
   | { on: 'CYCLED'; self: boolean; who?: 'ANY' }
   /** Targets an opponent, something of theirs or a card in their graveyard (CR 701.65). */
@@ -448,6 +448,7 @@ function readEvent(raw: string): ReadEvent | null {
       player: 'EVENT',
     };
   }
+  if (/^you draw your first card during each of your draw steps$/i.test(text)) return { events: [{ on: 'DRAWS', who: 'YOU', step: true }], player: 'EVENT' };
   if ((m = text.match(/^(you|an opponent|a player) (gains?|loses?) life$/i))) {
     const who = /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY';
     return { events: [{ on: /gain/i.test(m[2]) ? 'GAINS_LIFE' : 'LOSES_LIFE', who }], player: 'EVENT' };
@@ -548,6 +549,7 @@ const spellOutSneak = (line: string): string =>
 
 /** "Afterlife 2", "Exalted"... as the ability they stand for. */
 const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [
+  [/^hideaway (\d+)$/i, (n) => `When ~ enters, hideaway ${n}.`],
   [/^mentor$/i, () => 'Whenever ~ attacks, put a +1/+1 counter on target attacking creature with lesser power.'],
   [/^training$/i, () => 'Whenever ~ attacks, if you control another attacking creature with greater power, put a +1/+1 counter on ~.'],
   [/^evolve$/i, () => 'Whenever another creature you control enters, if it outgrows ~, put a +1/+1 counter on ~.'],

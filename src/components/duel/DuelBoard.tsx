@@ -3100,7 +3100,11 @@ export function DuelBoard() {
         ? `Em ${getArenaPermanentCardDef(equippedToTarget)?.name ?? 'Criatura'}`
         : attachedEquipPerm || perm.attachedGearId
           ? `Equipado`
-          : null;
+          : perm.hidden?.length
+            ? isHumanSeat
+              ? `Esconde ${perm.hidden.map((h) => CARDS_BY_ID.get(h.cardId)?.name ?? 'uma carta').join(' e ')}`
+              : 'Esconde uma carta'
+            : null;
 
       const matchupPreview = combatPreviewMap.get(perm.instanceId);
       const isFxHighlighted = activeFxHighlight?.permId === perm.instanceId;

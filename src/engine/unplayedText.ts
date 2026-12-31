@@ -23,7 +23,7 @@ import type { CardDef } from './types';
 
 /** Keywords the reader accepts as such but nothing on the table runs. */
 const UNPLAYED_KEYWORD =
-  /^(?:(?:morph|megamorph|disguise|foretell|bestow|buyback|entwine|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|web-slinging|saddle|firebending x)\b.*|assist|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|dethrone|unleash|hideaway.*|double agenda)$/i;
+  /^(?:(?:morph|megamorph|disguise|foretell|bestow|buyback|entwine|spectacle|surge|eternalize|encore|disturb|blitz|prototype|replicate|warp|mutate|emerge|awaken|miracle|harmonize|craft with|freerunning|commander ninjutsu|more than meets the eye|level up|fortify|reconfigure|outlast|echo|cumulative upkeep|hexproof from|splice|offering|champion|vanishing|fading|devour|tribute|rampage|dredge|absorb|frenzy|ripple|amplify|bloodthirst|casualty|squad|web-slinging|saddle|firebending x)\b.*|assist|gravestorm|haunt|epic|retrace|aftermath|jump-start|fuse|gift .+|read ahead|decayed|cipher|soulbond|provoke|flanking|phasing|banding|totem armor|living metal|dethrone|unleash|double agenda)$/i;
 
 /**
  * Fixed lines run straight from the text by arenaDuel.ts and pvp/deck rules. Read on first use:

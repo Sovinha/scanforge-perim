@@ -115,6 +115,7 @@ import {
   harmsPlayer,
   applyEquipmentGrant,
   parseEquipmentGrant,
+  arenaLandsAllowed,
 } from './arenaDuel';
 
 /**
@@ -804,6 +805,14 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return flip(state.phase === 'MAIN_1' || state.phase === 'MAIN_2', cond.not);
     case 'ATTACKED_THIS_TURN':
       return flip(source?.attackedOn === abilityTurnKey(state), cond.not);
+    case 'HANDS_EMPTY':
+      return state.seatOrder.every((sid) => state.seats[sid].eliminated || state.seats[sid].hand.filter((h) => !h.includes(IMPULSE_TAG)).length === 0);
+    case 'HIDES':
+      return hiddenBy(state, run).length > 0;
+    case 'OPPONENT_HURT':
+      return getEnemySeatIds(state, run.seatId).some((sid) => (state.turnFlags.damageBySeat?.[sid] ?? 0) >= cond.min);
+    case 'LIBRARY_AT_MOST':
+      return state.seatOrder.some((sid) => !state.seats[sid].eliminated && state.seats[sid].deck.length <= cond.max);
     case 'EVENT_TURN':
       return flip(state.activeSeatId === run.event?.seatId, cond.not);
     case 'YOUR_TURN':
@@ -2493,6 +2502,67 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       const sid = next.activeSeatId;
       return { state: next.seats[sid].teamId === next.seats[seatId].teamId ? next : runOps(next, looseRun(sid, card.id), op.then) };
     }
+    case 'HIDEAWAY': {
+      const { deck } = next.seats[seatId];
+      const top = deck.slice(0, op.amount);
+      if (top.length === 0) return { state: next };
+      if (run.answer === undefined && canAsk(next, seatId)) {
+        return { state: next, ask: { title: `${card.name}: esconder qual carta?`, options: top.map((id) => ({ label: cardNames([id]), cardId: extractCardId(id) })) } };
+      }
+      // The dearest card that it could really play later.
+      const worth = (id: string) => (cardOf(id)?.type === 'LAND' ? -1 : (cardOf(id)?.cmc ?? 0));
+      const at = run.answer ?? top.indexOf([...top].sort((a, b) => worth(b) - worth(a))[0]);
+      const hidden = extractCardId(top[at] ?? top[0]);
+      const rest = shuffle(top.filter((_, i) => i !== (top[at] ? at : 0)));
+      next = editSeat(next, seatId, { deck: [...deck.slice(top.length), ...rest] });
+      // Gone already: the card stays exiled for good.
+      if (findPerm(next, run.permId)) edit(findPerm(next, run.permId)!.sid, run.permId, (p) => ({ ...p, hidden: [...(p.hidden ?? []), { cardId: hidden, owner: seatId }] }));
+      else next = editSeat(next, seatId, { exile: [...next.seats[seatId].exile, hidden] });
+      say('escondeu uma carta virada para baixo.');
+      return { state: next };
+    }
+    case 'PLAY_HIDDEN': {
+      const pool = hiddenBy(next, run);
+      const fits = pool.filter(({ cardId }) =>
+        cardOf(cardId)?.type === 'LAND'
+          ? !op.cast && next.activeSeatId === seatId && next.seats[seatId].landsPlayedThisTurn < arenaLandsAllowed(next, seatId)
+          : castForFree({ ...next, probingTrigger: true }, seatId, cardId) !== null
+      );
+      if (fits.length === 0) return { state: next };
+      if (run.answer === undefined && canAsk(next, seatId)) {
+        return { state: next, ask: { title: `${card.name}: jogar de graça a carta escondida?`, options: [...fits.map(({ cardId }) => ({ label: cardNames([cardId]), cardId })), { label: 'Agora não' }] } };
+      }
+      const chosen = run.answer === undefined ? [...fits].sort((a, b) => (cardOf(b.cardId)?.cmc ?? 0) - (cardOf(a.cardId)?.cmc ?? 0))[0] : fits[run.answer];
+      if (!chosen) return { state: next };
+      const holder = findPerm(next, run.permId);
+      if (holder?.perm.hidden?.includes(chosen)) edit(holder.sid, run.permId, (p) => ({ ...p, hidden: p.hidden!.filter((h) => h !== chosen) }));
+      else {
+        const { exile } = next.seats[chosen.owner];
+        const at = exile.map((id) => extractCardId(id)).lastIndexOf(chosen.cardId);
+        next = editSeat(next, chosen.owner, { exile: exile.filter((_, i) => i !== at) });
+      }
+      if (cardOf(chosen.cardId)?.type === 'LAND') {
+        next = editSeat(next, seatId, { landsPlayedThisTurn: next.seats[seatId].landsPlayedThisTurn + 1 });
+        next = putCardOntoBattlefield(next, seatId, chosen.cardId, chosen.owner === seatId ? {} : { owner: chosen.owner });
+        next = noteEvent(next, { on: 'PLAYS_LAND', seatId, perm: lastKnown(next, seatId, next.seats[seatId].battlefield.at(-1)!) });
+        say(`jogou ${cardNames([chosen.cardId])}, que estava escondida.`);
+        return { state: next, more: op.then };
+      }
+      const cast = castForFree(next, seatId, chosen.cardId);
+      return cast ? { state: cast, more: op.then } : { state: next };
+    }
+    case 'HIDDEN_TO_HAND':
+      for (const { cardId, owner } of hiddenBy(next, run)) {
+        const holder = findPerm(next, run.permId);
+        if (holder) edit(holder.sid, run.permId, (p) => ({ ...p, hidden: undefined }));
+        const { exile, hand } = next.seats[owner];
+        const at = exile.map((id) => extractCardId(id)).lastIndexOf(cardId);
+        if (!holder && at < 0) continue;
+        next = editSeat(next, owner, { exile: holder ? exile : exile.filter((_, i) => i !== at), hand: [...hand, `${cardId}#hid_${next.nextInstanceSeq}`] });
+        next = { ...next, nextInstanceSeq: next.nextInstanceSeq + 1 };
+        say('a carta escondida foi para a mão do dono.');
+      }
+      return { state: next };
     case 'MANA_BONUS':
       next = { ...next, turnFlags: { ...next.turnFlags, manaBonus: [...(next.turnFlags.manaBonus ?? []), { seatId, line: op.line }] } };
       say('os terrenos geram mana adicional até o final do turno.');
@@ -2918,7 +2988,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
         const hit = incoming(next, source, { seatId: sid }, n, false, op.sure);
         const { state: open, left } = shieldPlayer(hit.state, sid, hit.amount, hit.sure);
         total += left;
-        next = left <= 0 ? open : dealer && arenaHasKeyword(dealer.perm, 'infect') ? poison(hurtPlayer(open, sid), sid, left, reason) : applyHpDelta(hurtPlayer(open, sid), sid, -left, reason);
+        next = left <= 0 ? open : dealer && arenaHasKeyword(dealer.perm, 'infect') ? poison(hurtPlayer(open, sid, left), sid, left, reason) : applyHpDelta(hurtPlayer(open, sid, left), sid, -left, reason);
         if (left > 0) struck(sid, { amount: left });
         if (left > 0) next = noteEvent(next, { on: 'BURNS', seatId: source.seatId, otherSeatId: sid, amount: left });
       }
@@ -3871,6 +3941,14 @@ export function findRetargetable(state: ArenaDuelState, abilities: boolean, exce
   });
 }
 
+/** Cards this permanent keeps face down in exile; once it is gone, the ones it kept. */
+function hiddenBy(state: ArenaDuelState, run: ScriptRun): Array<{ cardId: string; owner: SeatId }> {
+  const perm = findPerm(state, run.permId)?.perm ?? run.event?.perm?.perm ?? run.source?.perm;
+  if (perm?.hidden?.length) return perm.hidden;
+  const kept = perm?.imprinted;
+  return kept && state.seats[kept.owner].exile.some((id) => extractCardId(id) === kept.cardId) ? [kept] : [];
+}
+
 /** Puts a card on the stack without paying for it; null when nothing legal could be aimed at. */
 function castForFree(state: ArenaDuelState, seatId: SeatId, cardId: string, from: StackItem['from'] = 'EXILE'): ArenaDuelState | null {
   const card = cardOf(cardId);
@@ -3945,7 +4023,7 @@ export interface ScriptEvent {
 export function noteEvent(state: ArenaDuelState, event: ScriptEvent): ArenaDuelState {
   if (state.probingTrigger || state.winnerTeam) return state;
   let next = state;
-  if (event.on === 'HITS_PLAYER' && !event.walker && event.otherSeatId) next = hurtPlayer(next, event.otherSeatId);
+  if (event.on === 'HITS_PLAYER' && !event.walker && event.otherSeatId) next = hurtPlayer(next, event.otherSeatId, event.combat ? event.amount : 0);
   if (event.on === 'HITS_CREATURE' && event.perm && event.other) {
     next = { ...next, turnFlags: { ...next.turnFlags, hurt: [...(next.turnFlags.hurt ?? []), `${event.perm.perm.instanceId}|${event.other.perm.instanceId}`] } };
   }
@@ -4020,7 +4098,7 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
     case 'DISCARDS':
     case 'GAINS_LIFE':
     case 'LOSES_LIFE':
-      return sideOf(state, me, spec.who, event.seatId) && (!spec.nth || spec.nth === event.nth) && !(spec.extra && event.drawStep);
+      return sideOf(state, me, spec.who, event.seatId) && (!spec.nth || spec.nth === event.nth) && !(spec.extra && event.drawStep) && (!spec.step || Boolean(event.drawStep));
     case 'SACRIFICES':
       return (spec.who ? sideOf(state, me, spec.who, event.seatId) : event.seatId === me) && Boolean(event.perm) && matchesPermFilter(state, me, event.perm!.perm, spec.filter, holder.instanceId);
     case 'CYCLED':
