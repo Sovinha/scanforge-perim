@@ -120,6 +120,8 @@ export interface SiteNews {
 }
 
 export const SITE_NEWS: ReadonlyArray<SiteNews> = [
+  { date: '2026-12-31', title: 'Até cinco decks na carreira', text: 'Monte outros decks com as cartas da sua coleção e escolha qual usar, na aba Deck. A mesma carta pode estar em vários, e no Commander dá para trocar de comandante.', href: '/career?tab=deck', linkLabel: 'Montar um deck' },
+  { date: '2026-12-31', title: 'Carreira de Commander com decks oficiais', text: 'Uma carreira nova de Commander começa com um de cinco decks prontos: Keen Engineering, Quandrix Unlimited, Lorehold Spirit, Dance of the Elements ou Multiverse Reforged.', href: '/career', linkLabel: 'Abrir a carreira' },
   { date: '2026-12-30', title: 'Veja as cartas pendentes', text: 'A página Pendentes lista cada carta que o jogo ainda não executa por inteiro e marca o efeito que falta. Dá para buscar pelo nome e filtrar pelo tipo de efeito.', href: '/pending', linkLabel: 'Ver as pendentes' },
   { date: '2026-12-30', title: 'Turnos com tempo', text: 'Nos duelos contra o computador, cada turno tem 2 minutos, e o rival segue o mesmo relógio. Em Automação, escolha 1, 2 ou 3 minutos, ou jogue sem tempo.', href: '/duel', linkLabel: 'Jogar um duelo' },
   { date: '2026-12-30', title: 'Mais 130 cartas passaram a funcionar', text: 'Salvaguarda agora cobra de quem mira. Dá para planejar, usar Iminente, Cria e Loucura, e pagar custos alternativos, como em Snuff Out e Fireblast. O Um Anel, Mox de Cromo e Pithing Needle seguem a regra oficial.', href: '/duel', linkLabel: 'Jogar um duelo' },

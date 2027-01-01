@@ -51,7 +51,10 @@ import {
   quitCareerTour,
   saveCareerSave,
   startCareerEvent,
+  getCareerDeckIssue,
+  loadCareerPrecon,
   type CareerBasicDeckId,
+  type CareerPreconId,
   type CareerReward,
   type CareerSave,
   getStoryBoosterClaims,
@@ -81,6 +84,7 @@ const CareerTour = dynamic(() => import('@/components/career/CareerTour').then((
 const CareerMarket = dynamic(() => import('@/components/career/CareerMarket').then((m) => m.CareerMarket), { loading: TabLoading });
 const CareerAlbum = dynamic(() => import('@/components/career/CareerAlbum').then((m) => m.CareerAlbum), { loading: TabLoading });
 const CareerAchievements = dynamic(() => import('@/components/career/CareerAchievements').then((m) => m.CareerAchievements), { loading: TabLoading });
+const CareerDeckBar = dynamic(() => import('@/components/career/CareerDeckBar').then((m) => m.CareerDeckBar));
 const CareerDeckbuilder = dynamic(() => import('@/components/career/CareerDeckbuilder').then((m) => m.CareerDeckbuilder), { loading: TabLoading });
 const CareerBoosterOpening = dynamic(() => import('@/components/career/CareerBoosterOpening').then((m) => m.CareerBoosterOpening));
 
@@ -230,9 +234,15 @@ export default function CareerPage() {
   const closeOpening = useCallback(() => setOpening(null), []);
   const closeOpeningMany = useCallback(() => setOpeningMany(null), []);
 
-  const handleStart = (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId, hardness: CareerHardness) => {
-    persist(createCareerSave({ formatId, basicDeckId, hardness }));
-    window.scrollTo({ top: 0 });
+  const handleStart = async (formatId: MtgFormatId, basicDeckId: CareerBasicDeckId, hardness: CareerHardness, precon?: CareerPreconId) => {
+    try {
+      const starter = precon && (await loadCareerPrecon(precon));
+      persist(createCareerSave({ formatId, basicDeckId, hardness, ...(starter ? { starter } : {}) }));
+      window.scrollTo({ top: 0 });
+    } catch {
+      playSfx('SCAN_ALERT');
+      notify('Não foi possível baixar o deck. Confira a internet e tente de novo.');
+    }
   };
 
   const handleStartEvent = (eventId: string) => {
@@ -250,6 +260,13 @@ export default function CareerPage() {
 
   const handlePlay = () => {
     if (!save) return;
+    // The deck may have been swapped after entering the event.
+    const issue = getCareerDeckIssue(save);
+    if (issue) {
+      playSfx('SCAN_ALERT');
+      notify(issue);
+      return;
+    }
     // Sitting down without answering the bet is a "no".
     if (save.pendingMatch?.preEvent?.kind === 'STAKE_CHOICE' && !save.pendingMatch.stakeSettled) {
       persist(resolvePreMatchStake(save, false));
@@ -407,7 +424,12 @@ export default function CareerPage() {
         {tab === 'album' && (
           <CareerAlbum save={save} onClaim={(code) => claim('Página do álbum premiada!', (s) => claimCareerAlbum(s, code))} onBrowseBoosters={() => setTab('market')} />
         )}
-        {tab === 'deck' && <CareerDeckbuilder save={save} onSave={persist} notify={notify} />}
+        {tab === 'deck' && (
+          <>
+            <CareerDeckBar save={save} onSave={persist} notify={notify} />
+            <CareerDeckbuilder key={`${save.deckSlot ?? 0}:${save.otherDecks?.length ?? 0}`} save={save} onSave={persist} notify={notify} />
+          </>
+        )}
         {tab === 'achievements' && <CareerAchievements save={save} onClaim={(id) => claim('Conquista!', (s) => claimCareerAchievement(s, id))} />}
       </div>
 

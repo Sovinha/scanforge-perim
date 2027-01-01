@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ArrowRight, Undo2, Wand2 } from 'lucide-react';
+import { ArrowRight, Crown, Undo2, Wand2 } from 'lucide-react';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { isBasicLandId } from '@/engine/collection';
 import {
@@ -12,17 +12,21 @@ import {
   rebalanceBasicLands,
   suggestDeckSwaps,
 } from '@/engine/deckRating';
-import { MTG_FORMATS_BY_ID, validateDeckForFormat } from '@/engine/formats';
+import { fitsCommander, isLegalCommanderCard, MTG_FORMATS_BY_ID, validateDeckForFormat } from '@/engine/formats';
 import {
+  getCareerDeckName,
+  getCareerDeckSlot,
   getCareerSellableCopies,
   getRecycleGoldForCard,
+  removeCareerCommander,
   sellCareerCard,
+  setCareerCommander,
   type CareerSave,
 } from '@/engine/career';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef, DeckEntry } from '@/engine/types';
 import { DeckEditor } from '@/components/deckbuilder/DeckEditor';
-import { CardArt } from '@/components/deckbuilder/deckUi';
+import { CardArt, StepButton } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
 import { Gold } from './careerUi';
 
@@ -40,6 +44,8 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
   const target = getDeckTargetSize(save.formatId);
   const maxCopies = format?.maxCopies ?? 4;
   const entries = save.deck.entries;
+  const isCommander = save.formatId === 'COMMANDER';
+  const commander = save.deck.commanderCardId ? CARDS_BY_ID.get(save.deck.commanderCardId) : undefined;
 
   const options = useMemo(
     () => ({ owned: save.collection, formatId: save.formatId, commanderCardId: save.deck.commanderCardId }),
@@ -50,13 +56,18 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
       Object.entries(save.collection)
         .filter(([, qty]) => qty > 0)
         .map(([id]) => CARDS_BY_ID.get(id))
-        .filter((c): c is CardDef => Boolean(c) && c!.id !== save.deck.commanderCardId),
+        .filter((c): c is CardDef => Boolean(c) && c!.id !== save.deck.commanderCardId)
+        .filter((c) => !save.deck.commanderCardId || fitsCommander(c.id, save.deck.commanderCardId)),
     [save.collection, save.deck.commanderCardId]
   );
   const swaps = useMemo(() => suggestDeckSwaps(entries, options), [entries, options]);
   const problems = useMemo(
-    () => new Map(validateDeckForFormat(entries, save.formatId).violations.map((v) => [v.cardId, v.reasonPt])),
-    [entries, save.formatId]
+    () =>
+      new Map([
+        ...entries.filter((e) => save.deck.commanderCardId && !fitsCommander(e.cardId, save.deck.commanderCardId)).map((e): [string, string] => [e.cardId, 'Tem cor que o comandante não tem.']),
+        ...validateDeckForFormat(entries, save.formatId).violations.map((v): [string, string] => [v.cardId, v.reasonPt]),
+      ]),
+    [entries, save.formatId, save.deck.commanderCardId]
   );
 
   const setEntries = (next: DeckEntry[], keepUndo = false) => {
@@ -79,9 +90,12 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
     notify(message);
   };
 
-  // The career editor only names the commander, it does not pass it as a card.
-  const extraIds = useMemo(() => (save.deck.commanderCardId ? [save.deck.commanderCardId] : []), [save.deck.commanderCardId]);
-  const commander = save.deck.commanderCardId ? CARDS_BY_ID.get(save.deck.commanderCardId) : undefined;
+  const chooseCommander = (card: CardDef) => {
+    playSfx('QUEST_CLAIM');
+    setUndo(null);
+    onSave(setCareerCommander(save, card.id));
+    notify(`${card.name} agora é o comandante.`);
+  };
 
   return (
     <DeckEditor
@@ -95,16 +109,24 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
       onAutoLands={() => replace(rebalanceBasicLands(entries, target), 'Terrenos acertados pelas cores do deck.')}
       emptyText="Sua coleção está vazia. Abra boosters para conseguir cartas."
       warningOf={(id) => problems.get(id)}
-      extraIds={extraIds}
+      commander={commander}
+      onRemoveCommander={isCommander ? () => onSave(removeCareerCommander(save)) : undefined}
+      rowActions={(card) =>
+        isCommander && isLegalCommanderCard(card.id) ? (
+          <StepButton label={`Fazer de ${card.name} o comandante`} onClick={() => chooseCommander(card)}>
+            <Crown className="h-4 w-4" />
+          </StepButton>
+        ) : null
+      }
       tokenArts={save.deck.tokenArts}
       onTokenArts={(tokenArts) => onSave({ ...save, deck: { ...save.deck, tokenArts } })}
       deckTitle={
         <>
-          <h1 className="font-display text-lg font-bold text-[#fbeecb]">Deck da carreira</h1>
+          <h1 className="truncate font-display text-lg font-bold text-[#fbeecb]">{getCareerDeckName(save.deck, getCareerDeckSlot(save))}</h1>
           <p className="text-[13px] text-slate-400">
             {format?.label ?? save.formatId}, até {maxCopies} {maxCopies === 1 ? 'cópia' : 'cópias'}. Salva sozinho.
           </p>
-          {commander && <p className="mt-1 text-[13px] text-[#f2cf84]">Comandante: {commander.name}</p>}
+
         </>
       }
       deckTools={
@@ -114,6 +136,10 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
               variant="arcane"
               className="flex-1"
               onClick={() => {
+                if (isCommander && !commander) {
+                  notify('Escolha o comandante primeiro: toque numa criatura lendária e em Fazer comandante.');
+                  return;
+                }
                 const next = autoBuildDeck(options);
                 const before = rateDeck(entries, target).overall;
                 const after = rateDeck(next, target).overall;
@@ -169,18 +195,26 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
       }
       inspectorExtra={(card) => {
         const spare = getCareerSellableCopies(save, card.id);
-        if (isBasicLandId(card.id) || spare === 0) return null;
         return (
-          <GameButton
-            variant="secondary"
-            onClick={() => {
-              onSave(sellCareerCard(save, card.id));
-              playSfx('QUEST_CLAIM');
-              notify(`${card.name} vendida.`);
-            }}
-          >
-            Vender uma por <Gold value={getRecycleGoldForCard(card.id)} />
-          </GameButton>
+          <>
+            {isCommander && card.id !== commander?.id && isLegalCommanderCard(card.id) && (
+              <GameButton onClick={() => chooseCommander(card)}>
+                <Crown className="h-4 w-4" /> Fazer comandante
+              </GameButton>
+            )}
+            {!isBasicLandId(card.id) && spare > 0 && (
+              <GameButton
+                variant="secondary"
+                onClick={() => {
+                  onSave(sellCareerCard(save, card.id));
+                  playSfx('QUEST_CLAIM');
+                  notify(`${card.name} vendida.`);
+                }}
+              >
+                Vender uma por <Gold value={getRecycleGoldForCard(card.id)} />
+              </GameButton>
+            )}
+          </>
         );
       }}
     />

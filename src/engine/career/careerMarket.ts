@@ -11,6 +11,7 @@ import { SETS_INDEX, type SetIndexEntry } from '../fullCatalog';
 import { getCareerEditions, getEditionBoosterProfile } from './careerEditions';
 import { CAREER_WEEKDAYS, getCareerWeekday } from './careerCalendar';
 import { CAREER_CAST } from './careerCast';
+import { countCareerDeckCopies } from './careerDecks';
 import type { CareerMarketStock, CareerSave } from './careerTypes';
 
 export const CAREER_MARKET_OFFER_COUNT = 6;
@@ -232,13 +233,10 @@ export function buyCareerMarketOffer(
   };
 }
 
-/** Copies that can be sold: whatever the deck, sideboard and command zone do not use. */
+/** Copies that can be sold: whatever no deck uses, sideboard and command zone included. */
 export function getCareerSpareCopies(save: CareerSave, cardId: string): number {
   if (isBasicLandId(cardId)) return 0;
-  const main = save.deck.entries.find((e) => e.cardId === cardId)?.qty ?? 0;
-  const side = save.deck.sideboard.reduce((n, e) => n + (e.cardId === cardId ? e.qty : 0), 0);
-  const command = save.deck.commanderCardId === cardId ? 1 : 0;
-  return Math.max(0, (save.collection[cardId] ?? 0) - main - side - command);
+  return Math.max(0, (save.collection[cardId] ?? 0) - countCareerDeckCopies(save, cardId));
 }
 
 /** Spare copies the player agreed to part with: protected cards stay. */

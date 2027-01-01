@@ -213,8 +213,10 @@ function readRule(raw: string): TableRule[] | null {
   if (/^at the beginning of enchanted player's first upkeep each turn, that player gets an additional upkeep step after this step$/i.test(text)) return [{ rule: 'MORE_UPKEEP' }];
   if (/^if a source would deal damage to you or a permanent you control, prevent half that damage, rounded up$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'YOU', times: 0.5, plus: 0 }];
   if (/^if a source would deal damage to a permanent or player, it deals half that damage, rounded down, to that permanent or player instead$/i.test(text)) return [{ rule: 'DAMAGE', by: 'ANY', to: 'ANY', times: 0.5, plus: 0 }];
-  if ((m = text.match(/^if one or more \+1\/\+1 counters would be put on (?:a|an) (.+?), (?:(that many plus one)|twice that many)(?: \+1\/\+1 counters)? are put on (?:it|that \w+) instead$/i))) {
-    const filter = permFilter(m[1]);
+  if ((m = text.match(/^if one or more \+1\/\+1 counters would be put on (?:an?|(another)) (.+?), (?:(that many plus one)|twice that many)(?: \+1\/\+1 counters)? are put on (?:it|that \w+) instead$/i))) {
+    const [other] = m.splice(1, 1);
+    const plain = permFilter(m[1]);
+    const filter = plain && (other ? { ...plain, other: true } : plain);
     return filter && [{ rule: 'COUNTERS', times: m[2] ? 1 : 2, plus: m[2] ? 1 : 0, only: 'plusOne', filter }];
   }
   if (/^if (?:an effect|you) would put one or more counters on (?:a permanent you control|a permanent or player), (?:it puts|put) twice that many(?: of (?:those|each of those kinds of) counters)? on that permanent(?: or player)? instead$/i.test(text)) {

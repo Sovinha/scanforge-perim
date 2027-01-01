@@ -22,6 +22,8 @@ export * from './careerScout';
 export * from './careerMarket';
 export * from './careerAuction';
 export * from './careerLogic';
+export * from './careerDecks';
+export * from './careerPrecons';
 export * from './careerAdvice';
 export * from './careerDays';
 export * from './careerPvp';

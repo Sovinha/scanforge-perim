@@ -424,9 +424,9 @@ function readEvent(raw: string): ReadEvent | null {
       const plain = parseEvent(text.slice(0, -m[4].length));
       return plain && { ...plain, events: plain.events.map((e) => (e.on === 'CAST' ? { ...e, ...(place[1] ? { notFrom: from } : { from }) } : e)) };
     }
-    const nthOf = /each turn/i.test(m[4] ?? '') && m[2].match(/^(first|second|third|fourth) (.+)$/i);
+    const nthOf = /each turn/i.test(m[4] ?? '') && m[2].match(m[3] ? /^(first|second|third|fourth)( .+)?$/i : /^(first|second|third|fourth)( .+)$/i);
     if (nthOf) {
-      const cards = parseCardFilter(nthOf[2] + (m[3] ?? ''));
+      const cards = parseCardFilter(((nthOf[2] ?? '') + (m[3] ?? '')).trim());
       return cards && { events: [{ on: 'CAST', who: /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY', nth: NTH[nthOf[1].toLowerCase()], filter: cards }], player: 'EVENT' };
     }
     if (m[4] && !/each turn/i.test(m[4]) && !turn) return null;
@@ -689,7 +689,8 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
     if (!read || (during && !meanwhile)) continue;
     // The X paid for a permanent is still known when it enters (CR 107.3m), and only then.
     const knowsX = hasX && read.events.every((e) => e.on === 'ENTERS') && /^when ~ enters/i.test(text);
-    const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX } : {}), ...(read.events.some((e) => e.on === 'YARD_ENTERED') ? { seenCards: true } : {}) };
+    const spellX = read.events.every((e) => e.on === 'CAST' && e.filter?.withX);
+    const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX } : {}), ...(spellX ? { spellX } : {}), ...(read.events.some((e) => e.on === 'YARD_ENTERED') ? { seenCards: true } : {}) };
     let effect = text.slice((at.index ?? 0) + 2);
     let condition: ScriptCondition | undefined = untapped ? { is: 'SOURCE_TAPPED', not: true } : (meanwhile ?? undefined);
     if (/^if /i.test(effect)) {

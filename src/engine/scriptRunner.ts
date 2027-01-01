@@ -735,6 +735,8 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
         return (run.mana ?? run.source?.perm.cast?.mana ?? []).filter((c) => !value.colors || value.colors.some((k) => k === c)).length;
       case 'SPELL_MANA':
         return state.stack.find((s) => s.id === run.event?.stackId)?.mana?.length ?? 0;
+      case 'SPELL_X':
+        return state.stack.find((s) => s.id === run.event?.stackId)?.xValue ?? 0;
       case 'EMPTY_HANDS':
         return enemies.filter((e) => state.seats[e].hand.length === 0).length;
       case 'HURT_OPPONENTS':
@@ -1849,6 +1851,7 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       return { state: next };
     }
     case 'PROLIFERATE':
+      if (op.times !== undefined) return { state: next, more: Array.from({ length: Math.min(amount(op.times), 50) }, () => ({ op: 'PROLIFERATE' })) };
       if (!op.doubled) {
         const times = 2 ** next.seats[seatId].battlefield.filter((p) => PROLIFERATES_TWICE.test(getDynamicCardRecord(extractCardId(p.cardId))?.oracleText ?? '')).length;
         if (times > 1) return { state: next, more: Array.from({ length: Math.min(times, 8) }, () => ({ op: 'PROLIFERATE', doubled: true })) };
@@ -2271,7 +2274,8 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     case 'DIG_UNTIL': {
       const { deck } = next.seats[seatId];
       const filter = ofChosenType(withX(op.filter, run.x), findPerm(next, run.permId)?.perm);
-      const wanted = amount(op.count);
+      const wanted = Math.min(amount(op.count), op.perPlayer ? next.seatOrder.length : Infinity);
+      if (wanted <= 0) return { state: next };
       const found: number[] = [];
       let end = 0;
       while (end < deck.length && found.length < wanted) {
@@ -3061,6 +3065,14 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       }
       return { state: next };
     }
+    case 'YARD_TO_BOTTOM':
+      for (const sid of players(op.who)) {
+        const seat = next.seats[sid];
+        if (seat.graveyard.length === 0) continue;
+        next = editSeat(next, sid, { graveyard: [], deck: [...seat.deck, ...shuffle(seat.graveyard.map((id) => extractCardId(id)))] });
+        say(`o cemitério de ${seat.name} foi para o fundo do grimório.`);
+      }
+      return { state: next };
     case 'EXILE_GRAVEYARD':
       for (const sid of players(op.who)) {
         const seat = next.seats[sid];

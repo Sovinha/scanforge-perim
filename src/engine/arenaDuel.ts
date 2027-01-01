@@ -3234,6 +3234,8 @@ interface SpellCostModifier {
   /** Only with max speed; and a discount of as much as the speed. */
   fast?: boolean;
   timesSpeed?: boolean;
+  /** As many times as the source has +1/+1 counters. */
+  perCounter?: boolean;
 }
 
 const COST_MOD_CACHE = new Map<string, SpellCostModifier[]>();
@@ -3264,9 +3266,11 @@ export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
     const fast = /^max speed — /i.test(printed);
     const line = printed.replace(/^max speed — /i, '').replace(eminence, '').replace(/^each (.*?)spell you cast that's (\w+) or (\w+) costs (?=\{)/i, '$2 or $3 $1spells you cast cost ').replace(/^(\w+ )?(\w+) spells and (\w+) spells (?=you cast |cost )/i, '$1$2 and $3 spells ');
     const extra = { ...(line !== printed && !fast ? { fromCommand: true } : {}), ...(fast ? { fast } : {}), ...(/^other /i.test(line) ? { other: true } : {}) };
-    const first = line.match(/^the first (.*?)spell( with .+?)? you cast (?:during )?each (of your turns|turn) costs \{(\d+)\} less to cast\.?$/i);
+    const first = line
+      .replace(/ you cast( with .+?) (?=each turn costs )/i, '$1 you cast ')
+      .match(/^the first (.*?)spell( with .+?)? you cast (?:during )?each (of your turns|turn) costs \{(\d+)\} less to cast( for each \+1\/\+1 counter on .+?)?\.?$/i);
     const firstOnly = first && parseCardFilter(`${first[1].trim()}${first[2] ?? ''}`.trim());
-    if (first && firstOnly) out.push({ who: 'YOU', delta: -Number(first[4]), filters: [], only: firstOnly, first: /your/i.test(first[3]) ? 'YOUR_TURN' : 'ANY_TURN' });
+    if (first && firstOnly) out.push({ who: 'YOU', delta: -Number(first[4]), filters: [], only: firstOnly, first: /your/i.test(first[3]) ? 'YOUR_TURN' : 'ANY_TURN', ...(first[5] ? { perCounter: true } : {}) });
     if (first) continue;
     const later = line.replace(/^[A-Z][\w ]+ — /, '').match(/^the (second|third) spell you cast each turn costs \{(\d+)\} less to cast\.?$/i);
     if (later) {
@@ -3449,7 +3453,8 @@ export function getManaCostOptions(
             if ((!p && !mod.fromCommand) || (mod.other && src.id === card.id)) continue;
             if (mod.who === 'YOU' && sid !== casterSeatId) continue;
             if (mod.fast && speedOf(state, sid) < 4) continue;
-            const step = mod.timesSpeed ? mod.delta * speedOf(state, sid) : mod.delta;
+            if (mod.perCounter && p?.silenced) continue;
+            const step = mod.timesSpeed ? mod.delta * speedOf(state, sid) : mod.perCounter ? mod.delta * (p?.counters.plusOne ?? 0) : mod.delta;
             if (mod.nth && (!casterSeatId || (state.turnFlags.spellsCastBySeat?.[casterSeatId] ?? 0) + 1 !== mod.nth)) continue;
             if (mod.first === 'YOUR_TURN' && state.activeSeatId !== casterSeatId) continue;
             if (mod.first && casterSeatId && state.turnFlags.castBySeat?.[casterSeatId]?.some((id) => matchesCardFilter(id, mod.only!))) continue;
@@ -8944,7 +8949,7 @@ function runTriggerEffect(
       );
     case 'EVOKE':
       return seat.battlefield.some((p) => p.instanceId === source.instanceId)
-        ? killArenaCreature(state, seatId, source.instanceId, 'Evocar', false, false, true)
+        ? killArenaCreature(state, seatId, source.instanceId, 'sacrifício por Evocar', false, false, true)
         : state;
     case 'CAST_EXILE': {
       const pick = pickEnemyPermanent(state, seatId, card, () => true);
@@ -9326,6 +9331,7 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
       },
       log: [...next.log, enterLog],
     };
+    if (item.castAs === 'EVOKE') withEnch = queueTrigger(withEnch, seatId, card, { effect: 'EVOKE', source: perm });
 
     if (subtype === 'SAGA' && readsChapter(card, 1)) {
       withEnch = tellChapter(withEnch, seatId, perm.instanceId, card, 1);
@@ -14350,6 +14356,7 @@ export function matchesCardFilter(cardId: string, filter: CardFilter): boolean {
   if (filter.chosen || filter.chosenColor) return false;
   if (filter.anyOf && !filter.anyOf.some((one) => matchesCardFilter(cardId, one))) return false;
   if (filter.notSubtypes?.some(has)) return false;
+  if (filter.ofType && !has(filter.ofType) && !getPrintedKeywords(card).some((k) => /^changeling$/i.test(k))) return false;
   if (filter.withKeyword && !getPrintedKeywords(card).some((k) => k.toLowerCase() === filter.withKeyword!.toLowerCase())) return false;
   if (filter.basic && !has('basic')) return false;
   if (filter.permanent && (has('instant') || has('sorcery'))) return false;
@@ -18202,6 +18209,18 @@ function givenEscape(state: ArenaDuelState, seatId: SeatId, card: CardDef): { ma
   }
   return null;
 }
+/** Ashling, the Limitless: permanents of this type cast from the hand gain evoke. */
+export const GIVES_EVOKE = /^(\w+) permanent spells you cast from your hand gain evoke ((?:\{[^}]+\})+) as you cast them\.?(?: \(.*\))?$/im;
+function givenEvoke(state: ArenaDuelState, seatId: SeatId, card: CardDef): string | undefined {
+  if (card.type === 'LAND' || card.type === 'INSTANT' || card.type === 'SORCERY') return undefined;
+  for (const perm of state.seats[seatId].battlefield) {
+    const def = perm.silenced ? undefined : getArenaPermanentCardDef(perm);
+    const m = def && getFullOracleText(def).match(GIVES_EVOKE);
+    const filter = m && parseCardFilter(m[1]);
+    if (filter && matchesCardFilter(card.id, filter)) return m[2];
+  }
+  return undefined;
+}
 export const YARD_CAST = /^you may cast (?:this card|~) from your graveyard as long as (.+?)\.?$/im;
 
 function playPermittedLand(state: ArenaDuelState, seatId: SeatId, index: number, card: CardDef, permit: GivenPermit): ArenaDuelState {
@@ -18759,6 +18778,10 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       card,
       exileHandId: paid?.id,
     });
+  }
+  const lent = castFrom(handId) === 'HAND' ? givenEvoke(state, seatId, card) : undefined;
+  if (lent && lent !== evoke) {
+    plays.push({ kind: 'EVOKE', label: evoke || paid ? `Evocar por ${lent}` : 'Evocar', cost: lent, note: 'O efeito de entrada acontece e ela é sacrificada.', card });
   }
   const dash = text.match(/(?:^|\n)Dash ((?:\{[^}]+\})+)/)?.[1];
   if (dash) {

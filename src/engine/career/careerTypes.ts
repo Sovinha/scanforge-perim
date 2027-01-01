@@ -326,6 +326,8 @@ export interface CareerPendingMatch {
 }
 
 export interface CareerDeckState {
+  /** Given by the player; without one the deck is called by its place in the list. */
+  name?: string;
   entries: DeckEntry[];
   sideboard: SideboardEntry[];
   commanderCardId?: string;
@@ -392,7 +394,12 @@ export interface CareerSave {
   basicDeckId: CareerBasicDeckId;
   gold: number;
   collection: Record<string, number>;
+  /** The deck that plays. */
   deck: CareerDeckState;
+  /** The other decks made from the same collection (careerDecks.ts). */
+  otherDecks?: CareerDeckState[];
+  /** Place of `deck` in the list of decks. */
+  deckSlot?: number;
   streak: number;
   bestStreak: number;
   played: number;
@@ -582,6 +589,8 @@ export interface CareerMatchResolveResult {
 export interface CareerSetupParams {
   formatId: MtgFormatId;
   basicDeckId: CareerBasicDeckId;
+  /** A ready deck instead of the one built for the style (Commander precons). */
+  starter?: { deck: CareerDeckState; collection: Record<string, number> };
   hardness?: CareerHardness;
   now?: Date;
   seed?: number;

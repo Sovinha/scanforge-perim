@@ -13,8 +13,9 @@ import { getCareerSeasonNpc } from './careerRoster';
 import { CAREER_LEAGUES, EMPTY_CAREER_STATS } from './careerProgress';
 import { CAREER_BOON_KINDS, CAREER_TOWER_FLOORS } from './careerTower';
 import { normalizeCareerTour } from './careerTour';
+import { CAREER_DECK_MAX, CAREER_DECK_NAME_MAX } from './careerDecks';
 import { CAREER_WISH_MAX } from './careerMarket';
-import type { CareerAuction, CareerClub, CareerMarketStock, CareerSave } from './careerTypes';
+import type { CareerAuction, CareerClub, CareerDeckState, CareerMarketStock, CareerSave } from './careerTypes';
 
 const VALID_ARENA_FORMATS: ReadonlyArray<ArenaFormat> = ['1V1', '2V2', 'FFA4'];
 
@@ -141,6 +142,18 @@ function sanitizeClub(raw: CareerClub | undefined): CareerClub | undefined {
     : undefined;
 }
 
+function sanitizeDeck(raw: Partial<CareerDeckState> | null | undefined, formatId: MtgFormatId): CareerDeckState | null {
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.entries)) return null;
+  const positive = (qty: unknown) => typeof qty === 'number' && Number.isFinite(qty) && qty > 0;
+  return {
+    name: typeof raw.name === 'string' ? raw.name.slice(0, CAREER_DECK_NAME_MAX) || undefined : undefined,
+    entries: raw.entries.filter((e) => e && typeof e.cardId === 'string' && positive(e.qty)),
+    sideboard: Array.isArray(raw.sideboard) ? raw.sideboard.filter((e) => e && typeof e.name === 'string' && positive(e.qty)) : [],
+    commanderCardId: formatId === 'COMMANDER' && typeof raw.commanderCardId === 'string' ? raw.commanderCardId : undefined,
+    tokenArts: cleanTokenChoices(raw.tokenArts),
+  };
+}
+
 /**
  * Validates persisted/imported career data. Returns null when the payload is not
  * a usable career save. Isolated from the main game save on purpose.
@@ -150,40 +163,21 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
   const input = raw as Partial<CareerSave>;
 
   if (!input.formatId || !MTG_FORMATS_BY_ID.has(input.formatId)) return null;
-  if (
-    !input.deck ||
-    typeof input.deck !== 'object' ||
-    !Array.isArray(input.deck.entries)
-  ) {
-    return null;
-  }
 
   // Free format is gone; Legacy accepts nearly the same cards.
   const formatId: MtgFormatId = input.formatId === 'CASUAL' ? 'LEGACY' : input.formatId;
+  const deck = sanitizeDeck(input.deck, formatId);
+  if (!deck) return null;
+  const otherDecks = (Array.isArray(input.otherDecks) ? input.otherDecks : [])
+    .map((d) => sanitizeDeck(d, formatId))
+    .filter((d): d is CareerDeckState => d !== null)
+    .slice(0, CAREER_DECK_MAX - 1);
   const arenaFormat: ArenaFormat = VALID_ARENA_FORMATS.includes(
     input.arenaFormat as ArenaFormat
   )
     ? (input.arenaFormat as ArenaFormat)
     : '1V1';
 
-  const entries = input.deck.entries.filter(
-    (e) =>
-      e &&
-      typeof e.cardId === 'string' &&
-      typeof e.qty === 'number' &&
-      Number.isFinite(e.qty) &&
-      e.qty > 0
-  );
-  const sideboard = Array.isArray(input.deck.sideboard)
-    ? input.deck.sideboard.filter(
-        (e) =>
-          e &&
-          typeof e.name === 'string' &&
-          typeof e.qty === 'number' &&
-          Number.isFinite(e.qty) &&
-          e.qty > 0
-      )
-    : [];
 
   const numberOr = (value: unknown, fallback: number): number =>
     typeof value === 'number' && Number.isFinite(value)
@@ -209,15 +203,9 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
         : 'MIDRANGE',
     gold: numberOr(input.gold, CAREER_STARTING_GOLD),
     collection: sanitizeCollection(input.collection),
-    deck: {
-      entries,
-      sideboard,
-      commanderCardId:
-        formatId === 'COMMANDER' && typeof input.deck.commanderCardId === 'string'
-          ? input.deck.commanderCardId
-          : undefined,
-      tokenArts: cleanTokenChoices(input.deck.tokenArts),
-    },
+    deck,
+    otherDecks,
+    deckSlot: Math.min(numberOr(input.deckSlot, 0), otherDecks.length),
     streak: numberOr(input.streak, 0),
     bestStreak: numberOr(input.bestStreak, 0),
     played: numberOr(input.played, 0),

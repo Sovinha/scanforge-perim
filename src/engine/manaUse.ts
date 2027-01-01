@@ -27,6 +27,7 @@ function parseUse(only: string): Use | null {
     .trim()
     .replace(/\.$/, '')
     .replace(/^to /i, '')
+    .replace(/ or spells with /i, ' or cast spells with ')
     .split(/ (?:or|and)(?: to)? (?=(?:cast|activate)\b)|, (?=activate\b)/i);
   for (const part of parts) {
     let m: RegExpMatchArray | null;

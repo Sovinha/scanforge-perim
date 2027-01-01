@@ -317,10 +317,7 @@ export function createCareerSave(params: CareerSetupParams): CareerSave {
     params.seed ?? createCareerSeed((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0);
   const weekKey = getCareerWeekKey(now);
   const { events, rngCursor } = generateCareerEvents(weekKey, seed, 0);
-  const { deck, collection } = buildCareerStarterDeck(
-    params.formatId,
-    params.basicDeckId
-  );
+  const { deck, collection } = params.starter ?? buildCareerStarterDeck(params.formatId, params.basicDeckId);
 
   return refreshCareerAuction(stockCareerMarket(refreshCareerDated(withCareerClub({
     schemaVersion: CAREER_SCHEMA_VERSION,

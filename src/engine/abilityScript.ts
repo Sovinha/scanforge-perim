@@ -115,6 +115,8 @@ export interface CardFilter {
   costs?: string[];
   /** Of the creature type chosen for the source. */
   chosen?: boolean;
+  /** Of this creature type, once it was chosen. */
+  ofType?: string;
 }
 
 export type ScriptCounter = 'plusOne' | 'minusOne' | 'charge' | 'stun' | 'loyalty' | 'shield';
@@ -152,6 +154,8 @@ export type AmountKind =
   | 'MANA_SPENT'
   /** Mana spent on the spell the trigger is about. */
   | 'SPELL_MANA'
+  /** The X chosen for the spell the trigger is about. */
+  | 'SPELL_X'
   /** Opponents with no cards in hand; opponents who lost life this turn. */
   | 'EMPTY_HANDS'
   | 'HURT_OPPONENTS'
@@ -381,7 +385,7 @@ export type ScriptOp =
   /** Mills cards that may be played from the graveyard this turn. */
   | { op: 'MILL_PLAY'; amount: ScriptAmount }
   /** "Reveal cards from the top of your library until you reveal ...". */
-  | { op: 'DIG_UNTIL'; filter: CardFilter; count: ScriptAmount; to: 'HAND' | 'BATTLEFIELD'; tapped?: boolean; attacking?: boolean; rest: 'BOTTOM' | 'GRAVEYARD' | 'SHUFFLE' }
+  | { op: 'DIG_UNTIL'; filter: CardFilter; count: ScriptAmount; /** No more than one for each player. */ perPlayer?: boolean; to: 'HAND' | 'BATTLEFIELD'; tapped?: boolean; attacking?: boolean; rest: 'BOTTOM' | 'GRAVEYARD' | 'SHUFFLE' }
   /** The cards the trigger was about go from the graveyard to the battlefield. */
   | { op: 'YARD_TO_FIELD'; tapped?: boolean; one?: boolean }
   /** What just died goes back to the battlefield. */
@@ -471,7 +475,9 @@ export type ScriptOp =
   | { op: 'TEMPT' }
   | { op: 'ADAPT' | 'MONSTROSITY' | 'BOLSTER' | 'AMASS' | 'DISCOVER' | 'CASCADE'; amount: ScriptAmount; orcs?: boolean }
   | { op: 'EXTRA_TURN'; who?: ScriptPlayers }
-  | { op: 'PROLIFERATE'; doubled?: boolean }
+  | { op: 'PROLIFERATE'; doubled?: boolean; times?: ScriptAmount }
+  /** Their whole graveyard goes under their library, in a random order. */
+  | { op: 'YARD_TO_BOTTOM'; who: ScriptPlayers }
   | { op: 'POPULATE' | 'EXTRA_COMBAT' | 'FOG' | 'WIN' | 'EXTRA_LAND' }
   | { op: 'EXPLORE' | 'CONNIVE'; on: ScriptRef; amount?: ScriptAmount; /** This one, whatever `on` says. */ permId?: string }
   | { op: 'NO_GAIN'; who: ScriptPlayers }
@@ -890,7 +896,7 @@ export function parseCardFilter(raw: string): CardFilter | null {
   cut(/ with mana cost (\{\w+\}(?: or \{\w+\})*)$/i, (m) => (filter.costs = m[1].split(' or ')));
   cut(new RegExp(`(?:^| )with (${KW})$`, 'i'), (m) => (filter.withKeyword = titleCase(m[1])));
   cut(/^[Nn]on-([A-Z][a-z]+) /, (m) => (filter.notSubtypes = [m[1]]));
-  cut(/ with \{X\} in (?:its|their) mana costs?$/i, () => (filter.withX = true));
+  cut(/(?:^| )with \{X\} in (?:its|their) mana costs?$/i, () => (filter.withX = true));
   text = text.replace(/ ?\bcards?$/i, '').trim();
   cut(/^multicolored ?/i, () => (filter.multicolored = true));
   cut(/^colorless ?/i, () => (filter.colorless = true));
@@ -961,6 +967,8 @@ export interface ReadOptions {
   seenCards?: boolean;
   /** One card is exiled to pay for it. */
   exiledAsCost?: boolean;
+  /** The trigger is about a spell with {X}: X is the one chosen for it. */
+  spellX?: boolean;
 }
 
 const save = (ctx: Context): Context => ({ ...ctx, targets: [...ctx.targets] });
@@ -1357,7 +1365,7 @@ function parseTokens(raw: string, ctx: Context): ScriptOp[] | null {
   }
   const c = body.match(
     new RegExp(
-      `^(legendary )?(\\d+|X)/(\\d+|X) (${COLORS_LIST}(?:(?:, and |, | and )${COLORS_LIST})*) ([A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)*) (artifact |enchantment )?creature tokens?(?: named [A-Z][\\w ,'-]+?)?(?: with (${KW_LIST})(?= and §|$))?(?: (?:with|and) §(\\d)§)?$`
+      `^(legendary )?(\\d+|X)/(\\d+|X) (${COLORS_LIST}(?:(?:, and |, | and )${COLORS_LIST})*) ([A-Z][A-Za-z'-]*(?: [A-Z][A-Za-z'-]*)*) (artifact |enchantment )?creature tokens?(?: named [A-Z][\\w ,'~-]+?)?(?: with (${KW_LIST})(?= and §|$))?(?: (?:with|and) §(\\d)§)?$`
     )
   );
   if (!c) return null;
@@ -2877,6 +2885,7 @@ const blank = (opts: ReadOptions = {}): Context => ({
   trigger: Boolean(opts.trigger),
   ...(opts.seenCards ? { seenCards: true } : {}),
   ...(opts.exiledAsCost ? { exiledAsCost: true } : {}),
+  ...(opts.spellX ? { x: { of: 'SPELL_X' as const, times: 1 } } : {}),
   last: opts.subject,
   lastPlayer: opts.player,
 });
@@ -2972,7 +2981,7 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
   if (!m || !filter) return null;
   if (/ card of the chosen type, /i.test(m[0])) filter.chosen = true;
   // "If you don't put it there, you may ..." is one more question than this op can ask.
-  if (m[5] && /, you may put it /i.test(m[0])) return null;
+  if (m[5] && /if you don't put the card [^,]+, you may put it /i.test(m[0])) return null;
   ctx.revealed = true;
   if (/battlefield/i.test(m[3])) ctx.last = { ref: 'CREATED' };
   return { ops: [{ op: 'REVEAL_TOP', filter, yes: revealTo(m[3]), no: revealTo(m[4] ?? m[5]), ...(m[2] ? { optional: true } : {}) }], used: m[0].length };
@@ -2980,6 +2989,99 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
 
 /** Whole paragraphs that only make sense read together. */
 const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp[] | null]> = [
+  [
+    /^create a token that's a copy of it\. the token gains haste until end of turn\. at the beginning of your next end step, sacrifice it unless you pay ((?:\{[^}]+\})+)(?:\.|$)/i,
+    (m, ctx) => {
+      const cost = parseAbilityCost(m[1]);
+      if (!cost || ctx.last?.ref !== 'EVENT') return null;
+      const made: ScriptRef = { ref: 'CREATED' };
+      return [
+        { op: 'COPY_TOKEN', amount: 1, on: ctx.last, keywords: [] },
+        { op: 'PUMP', power: 0, toughness: 0, keywords: ['Haste'], on: made },
+        { op: 'DELAY', at: 'YOUR_END_STEP', then: [{ op: 'MAY', cost, then: [], else: [{ op: 'SACRIFICE', on: made }], text: `Pagar ${m[1]}?` }] },
+      ];
+    },
+  ],
+  [
+    /^reveal the top (\w+) cards of your library\. put an? (.+?) card from among them onto the battlefield and the rest into your graveyard(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = amountOf(m[1], ctx);
+      const filter = parseCardFilter(m[2]);
+      return amount !== null && filter ? [{ op: 'LOOK', amount, take: 1, filter, to: 'BATTLEFIELD', rest: 'GRAVEYARD' }] : null;
+    },
+  ],
+  [
+    /^put an? (shield|\+1\/\+1) counter on a creature you control(?:\.|$)/i,
+    (m, ctx) => {
+      ctx.last = { ref: 'CREATED' };
+      return [{ op: 'PICK_ONE', filter: { types: ['creature'], subtypes: [], controller: 'YOU' } }, { op: 'COUNTERS', amount: 1, counter: /shield/i.test(m[1]) ? 'shield' : 'plusOne', on: { ref: 'CREATED' } }];
+    },
+  ],
+  [
+    /^reveal cards from the top of your library until you reveal x creature cards of the chosen type, where x is the number of creatures you control of (?:that|the chosen) type\. put those cards onto the battlefield, then shuffle the rest of the revealed cards into your library(?:\.|$)/i,
+    () => [
+      {
+        op: 'DIG_UNTIL',
+        filter: { types: ['creature'], subtypes: [], chosen: true },
+        count: { of: 'COUNT', times: 1, filter: { types: ['creature'], subtypes: [], controller: 'YOU', chosen: true } },
+        to: 'BATTLEFIELD',
+        rest: 'SHUFFLE',
+      },
+    ],
+  ],
+  [
+    /^exile all creatures you control(?:, then|\. (at the beginning of the next end step),) reveal cards from the top of your library until you reveal that many creature cards(?:\.|,) put all creature cards revealed this way onto the battlefield, then shuffle the rest of the revealed cards into your library(?:\.|$)/i,
+    (m) => {
+      const mine: PermFilter = { types: ['creature'], subtypes: [], controller: 'YOU' };
+      const dig: ScriptOp = { op: 'DIG_UNTIL', filter: { types: ['creature'], subtypes: [] }, count: { of: 'X', times: 1 }, to: 'BATTLEFIELD', rest: 'SHUFFLE' };
+      return [{ op: 'SET_X', amount: { of: 'COUNT', times: 1, filter: mine }, then: [{ op: 'EXILE', on: { ref: 'EACH', filter: mine } }, m[1] ? { op: 'DELAY', at: 'END_STEP', then: [dig] } : dig] }];
+    },
+  ],
+  [
+    /^x can't be greater than the number of players in the game\. reveal cards from the top of your library until you reveal x land cards\. put those land cards onto the battlefield tapped and the rest on the bottom of your library in a random order(?:\.|$)/i,
+    (_, ctx) => (ctx.hasX ? [{ op: 'DIG_UNTIL', filter: { types: ['land'], subtypes: [] }, count: { of: 'X', times: 1 }, perPlayer: true, to: 'BATTLEFIELD', tapped: true, rest: 'BOTTOM' }] : null),
+  ],
+  [
+    /^reveal the top x cards of your library\. put all land cards from among them onto the battlefield tapped and the rest on the bottom of your library in a random order\.\s+(?:spell mastery — )?if (there are two or more instant and\/or sorcery cards in your graveyard), untap those lands(?:\.|$)/i,
+    (m, ctx) => {
+      const cond = parseCondition(m[1], ctx);
+      const dig = (to: 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'): ScriptOp => ({ op: 'LOOK', amount: { of: 'X', times: 1 }, take: 99, all: true, filter: { types: ['land'], subtypes: [] }, to, rest: 'BOTTOM' });
+      return cond && ctx.hasX ? [{ op: 'IF', cond, then: [dig('BATTLEFIELD')], else: [dig('BATTLEFIELD_TAPPED')] }] : null;
+    },
+  ],
+  [
+    /^create half x food tokens, rounded (up|down)(?:\.|$)/i,
+    (m, ctx) => (ctx.hasX ? [{ op: 'ARTIFACT_TOKEN', amount: { of: 'X', times: 1, half: /up/i.test(m[1]) ? 'UP' : 'DOWN' }, kind: 'FOOD' }] : null),
+  ],
+  [
+    /^you gain life and draw cards equal to its power(?:\.|$)/i,
+    (_, ctx) => {
+      const amount = parseQuantity('its power', ctx);
+      return amount === null ? null : [{ op: 'GAIN_LIFE', amount, who: 'YOU' }, { op: 'DRAW', amount, who: 'YOU' }];
+    },
+  ],
+  [
+    /^create a number of (tapped )?(treasure|food|clue) tokens equal to ([^.]+)(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = parseQuantity(m[3], ctx);
+      return amount === null ? null : [{ op: 'ARTIFACT_TOKEN', amount, kind: m[2].toUpperCase(), ...(m[1] ? { tapped: true } : {}) }];
+    },
+  ],
+  [
+    /^proliferate x times(?:\.|$)/i,
+    (_, ctx) => {
+      const times = amountOf('x', ctx);
+      return times === null ? null : [{ op: 'PROLIFERATE', times }];
+    },
+  ],
+  [
+    /^up to one target player puts all the cards from their graveyard on the bottom of their library in a random order(?:\.|$)/i,
+    (_, ctx) => [{ op: 'YARD_TO_BOTTOM', who: { slot: addTargets(ctx, { players: 'ANY', optional: true })[0] } }],
+  ],
+  [
+    /^shuffle any number of target cards from your graveyard into your library(?:\.|$)/i,
+    () => [{ op: 'MOVE_CARD', from: 'GRAVEYARD', to: 'LIBRARY_SHUFFLE', filter: { types: [], subtypes: [] }, amount: 99, optional: true }],
+  ],
   [
     /^(?:then )?(?:if ([^.,]+), )?you may (play|cast) (?:the exiled card|one of them) without paying its mana cost(?: if ([^.]+))?(?:\. if you do, ([^.]+))?(?:\.|$)/i,
     (m, ctx) => {

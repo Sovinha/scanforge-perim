@@ -2,7 +2,7 @@ import { plansOnly } from './manaUse';
 import { parseAlternativeCost, readCondition } from './abilityScript';
 import { faceUpCost, getUnsupportedAbilities, getZoneAbilities } from './activatedAbilities';
 import { parseEscapeCost } from './mtgAdvancedMechanics';
-import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, BLOCK_TOLL, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, GIVES_EVOKE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, BLOCK_TOLL, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
@@ -46,6 +46,7 @@ const getPlayedLines = (): RegExp[] => (playedLines ??= [
   SELF_SHUFFLE,
   YARD_CAST,
   GIVES_ESCAPE,
+  GIVES_EVOKE,
   PLAYER_HEXPROOF,
   TOP_SEEN,
   /^~ enters(?: the battlefield)? tapped\.?$/i,
@@ -99,7 +100,8 @@ const tableLine = (line: string): boolean =>
 
 const NO_TEXT = /^criatura sem habilidades\.?$/i;
 /** Triggers the strict reader leaves to a hand-written rule. */
-const OLDER_TRIGGER = /^when ~ dies or is put into exile from the battlefield, you may put (?:it|her|him) into (?:its|her|his) owner's library third from the top\.?$/i;
+const OLDER_TRIGGER =
+  /^(?:when ~ dies or is put into exile from the battlefield, you may put (?:it|her|him) into (?:its|her|his) owner's library third from the top|whenever you create one or more creature tokens, put an? \w+ counter on ~|at the beginning of combat on each opponent's turn, they may pay \{\d+\}\. if they don't, creatures they control can't attack \w+ you control this turn)\.?$/i;
 
 /** Keyword lines of older cards that arenaDuel.ts runs by hand. */
 const OLD_CARD_KEYWORDS: Record<string, RegExp> = {
@@ -161,7 +163,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
     readOwnDiscount(card, raw) !== null ||
     (/^as an additional cost to cast this spell/i.test(line) && Boolean(getCardScripts(card).kicker ?? getCardScripts(card).castCost ?? getCardScripts(card).castCostOptions)) ||
     (/^(?:[A-Z][\w ]+ — )?the (?:second|third) spell you cast each turn costs /i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.nth)) ||
-    (/^the first .* costs \{\d+\} less to cast\.?$/i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.first)) ||
+    (/^the first .* costs \{\d+\} less to cast(?: for each \+1\/\+1 counter on ~)?\.?$/i.test(line) && parseSpellCostModifiers(card).some((mod) => mod.first)) ||
     (/ rather than pay (?:this spell's|its) mana cost\.?$/i.test(line) && parseAlternativeCost(line) !== null) ||
     (/\bspells?\b.* costs? \{(?:\d+|X)\} (?:more|less) to cast(?:, where x is your speed)?\.?$/i.test(line) && parseSpellCostModifiers(card).length >= costLines(card))
   );

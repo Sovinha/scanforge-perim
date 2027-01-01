@@ -175,6 +175,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o mana gasto para conjurá-la';
     case 'SPELL_MANA':
       return 'o mana gasto para conjurar aquela mágica';
+    case 'SPELL_X':
+      return 'o X daquela mágica';
     case 'EMPTY_HANDS':
       return 'o número de oponentes sem cartas na mão';
     case 'HURT_OPPONENTS':
@@ -899,6 +901,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     }
     case 'RETURN_SELF':
       return ['Voltar', `esta carta volta do cemitério para ${op.to === 'HAND' ? 'a mão do dono' : op.to === 'ENCHANTMENT' ? 'o campo como encantamento' : 'o campo'}${op.counters ? ` com ${op.counters} marcador(es) +1/+1` : ''}`];
+    case 'YARD_TO_BOTTOM':
+      return ['Cemitério para o fundo', `o cemitério vai para o fundo do grimório, em ordem aleatória: ${who(op.who, script)}`];
     case 'EXILE_GRAVEYARD':
       return ['Exilar cemitério', `exila o cemitério: ${who(op.who, script)}`];
     case 'EXILE_TOP': {
@@ -929,7 +933,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'CASCADE':
       return ['Cascata', 'revela até achar uma carta mais barata e a conjura de graça'];
     case 'PROLIFERATE':
-      return ['Proliferar', 'mais um marcador de cada tipo em quem já tem'];
+      return ['Proliferar', `mais um marcador de cada tipo em quem já tem${op.times === undefined ? '' : `, ${amount(op.times).n} vez(es)${amount(op.times).tail}`}`];
     case 'POPULATE':
       return ['Povoar', 'cria uma cópia de uma ficha de criatura sua'];
     case 'EXTRA_TURN':

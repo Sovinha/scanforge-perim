@@ -127,3 +127,10 @@ Teste `priorities.test.ts`. Peças novas:
 - Sem ser campeão, o Mundial se repete. Com o título, o circuito recomeça no Bairro com rivais mais fortes.
 - A partir da Cidade os rivais têm vida extra (3, 7, 10 e 14; mais 2 na semifinal e 4 na final; o dobro no Commander), porque deck e nível já batem no teto do formato.
 - Medido com o deck inicial jogado pelo computador no nível 5 (150 a 300 jogos por campeonato, Standard e Modern): vence 64%, 55%, 43%, 46% e 36%.
+
+## Decks de Commander e até cinco decks na carreira (31/12/2026, branch `feat/decks-commander`)
+- **Cinco decks oficiais** para começar uma carreira de Commander: `src/engine/career/careerPrecons.ts` e `src/data/careerPrecons.json`, feito por `npx tsx scripts/sync-precons.ts <cartas.json>` (listas do mtgjson.com). As cartas que o motor ainda não lê por completo são trocadas por reservas do mesmo estilo na hora de criar a carreira. Quando o motor aprender mais, rodar o script de novo: as cartas oficiais voltam sozinhas.
+- Trocadas hoje: Keen Engineering 8, Quandrix Unlimited 13, Lorehold Spirit 20, Dance of the Elements 12, Multiverse Reforged 21. O script escreve os nomes.
+- Medido contra o torneio do Bairro, jogado pelo computador (cerca de 37 a 55 duelos cada, 50 s): Lorehold 66%, Keen 59%, Multiverse 47%, Quandrix 41%, Dance 16%. O deck antigo fazia 47%. O computador não joga bem o Dance of the Elements.
+- **Até cinco decks**: `src/engine/career/careerDecks.ts`, tela em `src/components/career/CareerDeckBar.tsx`. `save.deck` continua sendo o deck que joga; os outros ficam em `save.otherDecks`. A mesma cópia pode estar em vários decks, e carta usada em qualquer deck não é vendida.
+- Testes: `careerPrecons.test.ts` e `careerDecks.test.ts`.
