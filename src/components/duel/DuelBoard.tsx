@@ -744,20 +744,25 @@ export function DuelBoard() {
   const [showAutomation, setShowAutomation] = useState(false);
   // Only one layout is mounted at a time, so each permanent has a single tile.
   // A phone on its side uses the wide layout in a shorter version (see the board/short variants).
-  const [isDesktop, setIsDesktop] = useState(true);
+  const [isWide, setIsWide] = useState(true);
+  /** Room for four mats side by side. */
+  const [fitsFour, setFitsFour] = useState(true);
+  const isDesktop = isWide && (fitsFour || !arena || arena.format === '1V1');
   const [isShort, setIsShort] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
   useEffect(() => {
     const short = window.matchMedia('(orientation: landscape) and (max-height: 500px)');
     const wide = window.matchMedia('(min-width: 768px)');
+    const four = window.matchMedia('(min-width: 1024px) and (min-height: 501px)');
     const touch = window.matchMedia('(hover: none)');
     const sync = () => {
       setIsShort(short.matches);
-      setIsDesktop(wide.matches || short.matches);
+      setIsWide(wide.matches || short.matches);
+      setFitsFour(four.matches);
       setIsTouch(touch.matches);
     };
     sync();
-    const all = [short, wide, touch];
+    const all = [short, wide, four, touch];
     all.forEach((mq) => mq.addEventListener('change', sync));
     return () => all.forEach((mq) => mq.removeEventListener('change', sync));
   }, []);
@@ -3645,7 +3650,7 @@ export function DuelBoard() {
     const opponentHeader = !isHumanSeat && (
       <div
         className={`relative z-10 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-2.5 short:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] ${
-          facesUp ? 'pb-1.5' : isShort ? 'pt-1' : isDesktop && arena.format !== '1V1' ? 'pt-12' : 'pt-1.5'
+          facesUp ? 'pb-1.5' : isShort ? 'pt-1' : isDesktop && arena.format !== '1V1' ? 'pt-12' : arena.format === '1V1' ? 'pt-1.5 board:max-[1023px]:pt-14' : 'pt-1.5'
         }`}
       >
             <div className="flex min-w-0 justify-end short:col-start-2 short:row-start-1 short:justify-start">
@@ -3689,7 +3694,7 @@ export function DuelBoard() {
             <div
               data-opp-hand={seatId}
               title={`${seat.hand.length} carta(s) na mão`}
-              className="flex h-8 min-w-[72px] items-end justify-center board:h-10 short:hidden"
+              className={`flex h-8 min-w-[72px] items-end justify-center board:h-10 short:hidden ${isDesktop && arena.format !== '1V1' ? 'max-[1535px]:hidden' : ''}`}
             >
               {seat.hand.slice(0, 10).map((id, i, all) => (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -3707,7 +3712,7 @@ export function DuelBoard() {
               ))}
             </div>
 
-            <div className="flex items-center justify-start gap-1 whitespace-nowrap text-[11px] short:col-start-2 short:row-start-1 short:ml-[136px]">
+            <div className="flex flex-wrap items-center justify-start gap-1 whitespace-nowrap text-[11px] board:flex-nowrap short:col-start-2 short:row-start-1 short:ml-[136px]">
               <span className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-200">
                 Mão {seat.hand.length}
               </span>
@@ -3723,7 +3728,8 @@ export function DuelBoard() {
                       : { seatId, zone: 'GRAVEYARD' }
                   )
                 }
-                className="rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300 hover:border-[#5ec2e6] hover:text-[#5ec2e6]"
+                aria-label={`Cemitério de ${seat.name}: ${seat.graveyard.length}`}
+                className="rounded-full border border-white/12 bg-black/60 px-2 py-1.5 font-mono font-bold text-slate-300 hover:border-[#5ec2e6] hover:text-[#5ec2e6] board:py-1"
               >
                 CEM {seat.graveyard.length}
               </button>
@@ -3736,7 +3742,8 @@ export function DuelBoard() {
                       : { seatId, zone: 'EXILE' }
                   )
                 }
-                className="hidden sm:inline-block rounded-full border border-white/12 bg-black/60 px-2 py-1 font-mono font-bold text-slate-300 hover:border-fuchsia-400 hover:text-fuchsia-300"
+                aria-label={`Exílio de ${seat.name}: ${seat.exile.length}`}
+                className="rounded-full border border-white/12 bg-black/60 px-2 py-1.5 font-mono font-bold text-slate-300 hover:border-fuchsia-400 hover:text-fuchsia-300 board:py-1"
               >
                 EXÍLIO {seat.exile.length}
               </button>
@@ -3919,6 +3926,7 @@ export function DuelBoard() {
                         : { seatId, zone: 'GRAVEYARD' }
                     )
                   }
+                  aria-label={`Seu cemitério: ${seat.graveyard.length}`}
                   className="group flex flex-col items-center"
                 >
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-300 group-hover:text-[#5ec2e6]">
@@ -3951,12 +3959,12 @@ export function DuelBoard() {
                         : { seatId, zone: 'EXILE' }
                     )
                   }
-                  className={`group hidden flex-col items-center ${
-                    arena.format === '1V1' ? 'board:flex' : '2xl:flex'
-                  }`}
+                  aria-label={`Seu exílio: ${seat.exile.length}`}
+                  className="group flex flex-col items-center"
                 >
                   <span className="mb-0.5 rounded bg-black/85 px-1.5 font-mono text-[9px] font-bold text-slate-300 group-hover:text-fuchsia-300">
-                    EXÍLIO {seat.exile.length}
+                    <span className="board:hidden">EX</span>
+                    <span className="hidden board:inline">EXÍLIO</span> {seat.exile.length}
                   </span>
                   <div className="flex aspect-[5/7] w-[26px] board:w-[clamp(38px,5.6dvh,60px)] items-center justify-center overflow-hidden rounded-[5px] border border-white/20 bg-black/60">
                     {seat.exile.length > 0 ? (
@@ -5065,7 +5073,7 @@ export function DuelBoard() {
 
           {/* MOBILE SEAT SWITCHER BAR (< md) */}
           {!isDesktop && arena.format !== '1V1' && (
-          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-1.5 pb-1">
+          <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-1.5 pb-1 board:pt-[62px] short:ml-[215px] short:mr-[80px] short:pt-2.5">
             {orderedQuadrantSeats
               .filter((sid) => sid !== 'PLAYER')
               .map((sid) => {
@@ -5569,24 +5577,49 @@ export function DuelBoard() {
           {zoneViewer && arena.seats[zoneViewer.seatId] && (
             <div
               onClick={() => setZoneViewer(null)}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+              className="fixed inset-0 z-[66] flex items-center justify-center bg-black/75 p-3 sm:p-4"
             >
               <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Cartas da zona"
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-2xl rounded-2xl border border-white/10 bg-panel p-4 shadow-2xl"
+                className="w-full max-w-4xl rounded-2xl border border-white/10 bg-panel p-4 shadow-2xl"
               >
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="font-display text-sm font-bold text-white">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <h3 className="font-display text-lg font-bold text-white">
                     {zoneViewer.zone === 'GRAVEYARD' ? 'Cemitério' : 'Exílio'} de{' '}
                     {arena.seats[zoneViewer.seatId].name}
                   </h3>
                   <button
                     type="button"
                     onClick={() => setZoneViewer(null)}
-                    className="text-slate-400 hover:text-white"
+                    aria-label="Fechar"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-5 w-5" />
                   </button>
+                </div>
+                <div className="mb-3 flex flex-wrap gap-2">
+                  {arena.seatOrder.flatMap((sid) =>
+                    (['GRAVEYARD', 'EXILE'] as const).map((zone) => {
+                      const on = zoneViewer.seatId === sid && zoneViewer.zone === zone;
+                      const owner = arena.seats[sid];
+                      return (
+                        <button
+                          key={`${sid}-${zone}`}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => setZoneViewer({ seatId: sid, zone })}
+                          className={`min-h-9 rounded-lg px-3 text-[13px] font-semibold transition ${
+                            on ? 'bg-[#f2cf84] text-[#140e04]' : 'bg-black/45 text-slate-200 hover:bg-white/10'
+                          }`}
+                        >
+                          {zone === 'GRAVEYARD' ? 'Cemitério' : 'Exílio'} {sid === 'PLAYER' ? 'seu' : `de ${owner.name}`} ({(zone === 'GRAVEYARD' ? owner.graveyard : owner.exile).length})
+                        </button>
+                      );
+                    })
+                  )}
                 </div>
                 {(() => {
                   const list =
@@ -5595,13 +5628,13 @@ export function DuelBoard() {
                       : arena.seats[zoneViewer.seatId].exile;
                   if (list.length === 0) {
                     return (
-                      <p className="py-6 text-center text-xs text-slate-400">
-                        Zona vazia.
+                      <p className="py-10 text-center text-[15px] text-slate-300">
+                        Nenhuma carta aqui.
                       </p>
                     );
                   }
                   return (
-                    <div className="grid max-h-96 grid-cols-3 gap-2.5 overflow-y-auto sm:grid-cols-5">
+                    <div className="grid max-h-[62dvh] grid-cols-3 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-5">
                       {list.map((gid, i) => {
                         const c = CARDS_BY_ID.get(extractCardId(gid));
                         if (!c) return null;
@@ -5614,7 +5647,14 @@ export function DuelBoard() {
                         const escInfo = isOwnGy ? getEscapeCost(arena, 'PLAYER', c) : null;
                         return (
                           <div key={`${gid}-${i}`} className="flex flex-col gap-1">
-                            <RealMtgCard card={c} size="small" />
+                            <button
+                              type="button"
+                              aria-label={`Ler ${c.name}`}
+                              onClick={() => setHoveredCard({ card: c, seatName: zoneViewer.zone === 'GRAVEYARD' ? 'Cemitério' : 'Exílio', pinned: true })}
+                              className="rounded-lg transition hover:brightness-110"
+                            >
+                              <RealMtgCard card={c} size="normal" />
+                            </button>
                             {fbCost && (
                               <button
                                 type="button"
@@ -5667,7 +5707,7 @@ export function DuelBoard() {
                             )}
                           </div>
                         );
-                      })}
+                      }).reverse()}
                     </div>
                   );
                 })()}
