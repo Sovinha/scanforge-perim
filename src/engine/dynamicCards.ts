@@ -56,23 +56,24 @@ export interface TextToken {
   keywords: string[];
   artifact?: boolean;
   noncreature?: boolean;
+  walker?: boolean;
   text: string;
 }
 
 export const textTokenId = (t: TextToken): string =>
-  TEXT_TOKEN + encodeURIComponent(JSON.stringify([t.name, t.colors, t.power, t.toughness, t.keywords, t.artifact ? 1 : 0, t.text, ...(t.noncreature ? [1] : [])]));
+  TEXT_TOKEN + encodeURIComponent(JSON.stringify([t.name, t.colors, t.power, t.toughness, t.keywords, t.artifact ? 1 : 0, t.text, ...(t.noncreature ? [1] : []), ...(t.walker ? [1] : [])]));
 
 /** A token with abilities is read like any card. A saved duel only keeps the id, so the card is rebuilt from it. */
 export function ensureTextToken(cardId: string): CardDef | undefined {
   const known = CARDS_BY_ID.get(cardId);
   if (known || !cardId.startsWith(TEXT_TOKEN)) return known;
-  let parts: [string, CardDef['colors'], number, number, string[], number, string, number?];
+  let parts: [string, CardDef['colors'], number, number, string[], number, string, number?, number?];
   try {
     parts = JSON.parse(decodeURIComponent(cardId.slice(TEXT_TOKEN.length)));
   } catch {
     return undefined;
   }
-  const [name, colors, power, toughness, keywords, artifact, text, noncreature] = parts;
+  const [name, colors, power, toughness, keywords, artifact, text, noncreature, walker] = parts;
   const card: CardDef = {
     id: cardId,
     name,
@@ -98,7 +99,7 @@ export function ensureTextToken(cardId: string): CardDef | undefined {
     setCode: '',
     collectorNumber: '',
     oracleText: text,
-    typeLine: noncreature ? 'Token Artifact' : `Token ${artifact ? 'Artifact ' : ''}Creature — ${name}`,
+    typeLine: walker ? `Token Planeswalker — ${name}` : noncreature ? 'Token Artifact' : `Token ${artifact ? 'Artifact ' : ''}Creature — ${name}`,
     aliases: [],
   });
   (CARDS_BY_ID as Map<string, CardDef>).set(cardId, card);

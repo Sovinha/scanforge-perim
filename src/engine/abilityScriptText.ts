@@ -59,7 +59,7 @@ function noun(filter: PermFilter, plural: boolean): { text: string; fem: boolean
   const fem = filter.allTypes !== undefined || TYPE_PT[filter.types[0]]?.[2] === 'f' || Boolean(filter.token);
   const s = plural ? 's' : '';
   const o = (fem ? 'a' : 'o') + s;
-  if (filter.anyOf) return { text: filter.anyOf.map((f) => noun(f, plural).text).join(' ou '), fem };
+  if (filter.anyOf) return { text: filter.anyOf.map((f) => noun(f, plural).text).join(' ou '), fem: names.length > 0 ? fem : noun(filter.anyOf[0], plural).fem };
   const text = [
     names.length > 0 ? names.join(' ou ') : filter.token ? `ficha${s}` : `permanente${s}`,
     names.length > 0 && filter.token ? '(ficha)' : '',
@@ -265,6 +265,22 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o maior valor de mana entre as cartas do seu cemitério';
     case 'YOUR_TURNS':
       return 'o número de turnos que você já teve';
+    case 'GONE':
+      return `o número de ${those} que este efeito tirou do campo`;
+    case 'GONE_POWER':
+      return 'o poder somado das criaturas que saíram assim';
+    case 'EVENT_DAMAGE':
+      return 'o dano causado';
+    case 'MOVED_TYPES':
+      return 'o número de tipos de carta entre as cartas descartadas';
+    case 'EXILED_NONLAND':
+      return 'o número de cartas que não são de terreno exiladas assim';
+    case 'MILLED_MV':
+      return 'o valor de mana somado das cartas trituradas assim';
+    case 'UNSPENT_MANA':
+      return 'o mana que você ainda não gastou';
+    case 'EMPTIEST_HAND':
+      return 'o menor número de cartas na mão de um jogador';
   }
 }
 
@@ -310,7 +326,9 @@ function refText(ref: ScriptRef, script: AbilityScript): string {
     case 'OTHER':
       return 'a outra criatura';
     case 'CREATED':
-      return 'o que foi criado';
+      return /"op":"CHOOSE_PERM|"op":"PICK_ONE/.test(JSON.stringify(script)) && !/"op":"[A-Z_]*(?:TOKEN|COPY)/.test(JSON.stringify(script)) ? 'o que foi escolhido' : 'o que foi criado';
+    case 'EVENTS':
+      return 'aqueles permanentes';
     case 'EACH': {
       const { text, fem } = noun(ref.filter, true);
       const of = ref.of ? ` (${who(ref.of, script)})` : owner(ref.filter);
@@ -482,6 +500,18 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return `${not}for o turno daquele jogador`;
     case 'SOURCE_HERE':
       return `esta carta ${not}estiver no campo`;
+    case 'STRONGEST':
+      return 'ela tiver mais poder que todas as outras criaturas';
+    case 'FORETOLD':
+      return 'esta mágica tiver sido prevista';
+    case 'DECLARING':
+      return 'for a etapa de declarar atacantes';
+    case 'PRIME':
+      return `${typeof cond.amount === 'number' ? cond.amount : kindOfAmount(cond.amount, script)} for um número primo`;
+    case 'CHOSE':
+      return `você tiver escolhido ${cond.kind[0].toUpperCase()}${cond.kind.slice(1)}`;
+    case 'HOST_MONARCH':
+      return 'quem a controla for o monarca';
   }
 }
 
@@ -819,7 +849,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'UNATTACH':
       return ['Desanexar', 'volta a ser só ela'];
     case 'PICK_ONE':
-      return ['Escolha', `uma ${noun({ ...op.filter, controller: undefined }, false).text} sua`];
+      return ['Escolha', `escolhe ${noun(op.filter, false).fem ? 'uma' : 'um'} ${noun({ ...op.filter, controller: undefined }, false).text}${owner(op.filter)}`];
     case 'TAP_OR_UNTAP':
       return ['Virar ou desvirar', refText(op.on, script)];
     case 'LAND_COMBAT':
@@ -951,7 +981,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'ENTER_COPY':
       return ['Entrar como cópia', 'entra como cópia de uma permanente do campo'];
     case 'BECOME_COPY':
-      return ['Virar cópia', `${on(op.who)} vira uma cópia ${'yard' in op.of ? `de ${cardText(op.of.yard, false)} do seu cemitério` : `de ${on(op.of)}`.replace(/^de o /, 'do ').replace(/^de a /, 'da ')}${op.as.until ? ' até o fim do turno' : ''}${op.as.keeps ? ', mas mantém esta habilidade' : ''}`];
+      return ['Virar cópia', `${on(op.who)} vira uma cópia ${'yard' in op.of ? `de ${cardText(op.of.yard, false)} do seu cemitério` : 'seen' in op.of ? `de uma ${cardText(op.of.seen, false)} entre aquelas` : `de ${on(op.of)}`.replace(/^de o /, 'do ').replace(/^de a /, 'da ')}${op.as.until ? ' até o fim do turno' : ''}${op.as.keeps ? ', mas mantém esta habilidade' : ''}`];
     case 'FLIP_FACE':
       return ['Transformar', `transforma ${on(op.on)}`];
     case 'RETURN_TRANSFORMED':
@@ -1004,7 +1034,7 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'LEVEL':
       return [`Nível ${op.level}`, `sobe para o nível ${op.level}`];
     case 'FREE_CAST':
-      if (op.yard) return ['Conjurar do cemitério', `você pode conjurar uma ${cardText(op.filter)} do seu cemitério sem pagar o custo; depois ela é exilada`];
+      if (op.yard) return ['Conjurar do cemitério', `você pode conjurar uma ${cardText(op.filter)} ${op.anyYard ? 'de um cemitério' : 'do seu cemitério'} sem pagar o custo${op.stays ? '' : '; depois ela é exilada'}`];
       return ['Conjurar de graça', `você pode conjurar da mão uma ${cardText(op.filter)} sem pagar o custo`];
     case 'WIN':
       return ['Vencer', 'você vence o jogo'];
@@ -1054,6 +1084,58 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       const offer = [lower, then].filter(Boolean).join(' para: ');
       return [first ? describeOp(first, script)[0] : cost, `${by} pode ${(by === 'você' ? offer.replace(/^você /, '') : offer) || 'aceitar'}${otherwise ? `; se não: ${otherwise}` : ''}`];
     }
+    case 'EACH_SEAT':
+      return [op.ops[0] ? describeOp(op.ops[0], script)[0] : '', `${who(op.who, script)}: ${lines(op.ops, script)}`];
+    case 'STRIP_COUNTERS':
+      return ['Tirar marcadores', `remove todos os marcadores de ${on(op.on)}`];
+    case 'TAP_ANY':
+      return ['Virar criaturas', `você pode virar quantas quiser: ${noun(op.filter, true).text}${owner(op.filter)}; sendo X o número delas: ${lines(op.then, script)}`];
+    case 'HIT_ATTACKED': {
+      const { n, tail } = amount(op.amount);
+      return [`Causar ${n} de dano`, `causa ${n} de dano ao jogador ou planeswalker que ela ataca${tail}`];
+    }
+    case 'REAIM':
+      return ['Mudar o ataque', `você pode mudar quem ${on(op.on)} está atacando`];
+    case 'INCUBATE': {
+      const { n, tail } = amount(op.amount);
+      return [`Incubar ${n}`, `cria uma ficha Incubadora com ${n} marcador(es) +1/+1, que por {2} se transforma em criatura${tail}`];
+    }
+    case 'EMPOWER':
+      return [`Fortalecer Jace ${op.amount}`, `põe ${op.amount} marcador(es) de lealdade na sua ficha de Jace (ela é criada antes se não existir)`];
+    case 'EXILE_WITH':
+      return ['Exilar do cemitério', `você pode exilar ${op.cards ? `uma ${cardText(op.cards)}` : 'uma dessas cartas'} do seu cemitério${op.play ? ' e jogá-la neste turno' : ''}`];
+    case 'USE_EXILED':
+      return op.cast
+        ? ['Conjurar do exílio', 'você pode conjurar de graça uma carta exilada com esta; depois ela vai para o fundo do grimório']
+        : ['Usar carta exilada', `põe uma carta exilada com esta no cemitério do dono; se for terreno: ${lines(op.land ?? [], script)}; se não for: ${lines(op.other ?? [], script)}`];
+    case 'VOTE':
+      return ['Votação', `cada jogador vota; ${op.ballots.map((b) => `${b.label} (X = votos): ${lines(b.then, script)}`).join('; ')}`];
+    case 'PILES':
+      return ['Separar em pilhas', `revela ${cards(String(op.amount))} do topo; um oponente faz duas pilhas; uma vai para a sua mão e a outra para o cemitério`];
+    case 'TAKE_TOTAL':
+      return ['Procurar no topo', `olha ${cards(String(op.among))} do topo e põe no campo quantas quiser (${cardText(op.filter, true)}) com valor de mana somado ${op.total} ou menos; o resto vai para o fundo`];
+    case 'KEEP_TOP': {
+      const { n, tail } = amount(op.amount);
+      return ['Olhar o topo', `olha ${cards(n)} do topo, deixa uma ali e põe as outras no fundo${tail}`];
+    }
+    case 'DIG_KIN':
+      return ['Trocar por parente', 'sacrifica uma delas e revela cartas até achar uma criatura com um tipo em comum, que entra em campo'];
+    case 'TAKE_SHAPE':
+      return ['Copiar o tamanho', 'fica com o poder, a resistência e os tipos de criatura da carta exilada'];
+    case 'HAND_OUT':
+      return ['Distribuir fichas', 'cada oponente recebe uma das fichas, que é obrigada a atacar'];
+    case 'CAST_MILLED':
+      return ['Conjurar trituradas', 'você pode conjurar de graça uma das cartas trituradas de cada jogador'];
+    case 'SHUFFLE_YARD':
+      return ['Embaralhar do cemitério', `até ${cards(String(op.amount))} do cemitério voltam para o grimório: ${who(op.who, script)}`];
+    case 'MAKE_GHOST':
+      return ['Criar espírito', 'exila a criatura que morreu e cria uma ficha que é cópia dela e também é Espírito'];
+    case 'GHOST_BACK':
+      return ['Devolver a carta', 'a carta exilada volta para o cemitério do dono'];
+    case 'DOUBLE_X':
+      return ['Dobrar X', 'se for permanente, dobra o X; se for instantânea, feitiço ou habilidade, copia'];
+    case 'CHANNEL':
+      return ['Canalizar', 'pague vida para gerar a mesma quantidade de mana incolor'];
     case 'CHOOSE':
       return ['Escolher um efeito', `escolha um: ${op.modes.map((m) => lines(m.script.ops, m.script)).join(' • ')}`];
   }

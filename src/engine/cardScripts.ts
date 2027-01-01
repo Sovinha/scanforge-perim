@@ -74,11 +74,11 @@ export type TriggerEvent = { cursed?: boolean } & (
       /** The source dealt damage to it this turn. */
       hurtBy?: boolean;
     }
-  | { on: 'HITS_PLAYER'; what: Watch; batch?: boolean; anyDamage?: boolean; /** Planeswalkers too. */ walkers?: boolean }
+  | { on: 'HITS_PLAYER'; what: Watch; /** Only damage to you, or to you as the monarch. */ atYou?: boolean; monarch?: boolean; batch?: boolean; anyDamage?: boolean; /** Planeswalkers too. */ walkers?: boolean }
   | { on: 'YOU_ATTACK'; /** Whoever attacks, not only you. */ anyone?: boolean; min: number; /** Only these attackers count. */ filter?: PermFilter }
   | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; kicked?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge'; /** Where it was cast from. */ from?: CastFrom; notFrom?: CastFrom }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
-  | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean; /** Only the card of the draw step. */ step?: boolean }
+  | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean; /** Only the card of the draw step. */ step?: boolean }
   | { on: 'SACRIFICES'; filter: PermFilter; who?: 'OPPONENT' | 'ANY' }
   | { on: 'CYCLED'; self: boolean; who?: 'ANY' }
   /** Targets an opponent, something of theirs or a card in their graveyard (CR 701.65). */
@@ -96,6 +96,12 @@ export type TriggerEvent = { cursed?: boolean } & (
   | { on: 'SEARCHES'; who: 'YOU' | 'OPPONENT' | 'ANY' }
   /** The last named counter of the source is gone, or it never had one. */
   | { on: 'EMPTIED' }
+  /** The source has that many of its named counters. */
+  | { on: 'FILLED'; min: number }
+  /** Cards went to exile from your library or graveyard. */
+  | { on: 'EXILED_OFF' }
+  /** You activated an ability with {X} in its cost. */
+  | { on: 'ACTIVATED_X' }
   | { on: 'SCRIES'; kind?: 'SCRY' | 'SURVEIL' }
   | { on: 'LEVELED'; level: number }
   /** "Whenever the Ring tempts you". */
@@ -240,7 +246,8 @@ const THIS = /\bthis (?:creature|artifact|enchantment|vehicle|equipment|land|per
 function namesAs(names: string[], text: string, mark: string): string {
   let out = text;
   for (const name of new Set(names)) {
-    if (name.length <= 2) continue;
+    // "Ao, the Dawn Sky" is a name; a letter or two in the middle of the text isn't.
+    if (name.length <= 2 && !/^[A-Z][a-z]$/.test(name)) continue;
     out = out.replace(new RegExp(`(?<![\\w-])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'g'), mark);
   }
   return out;
@@ -332,6 +339,15 @@ function readEvent(raw: string): ReadEvent | null {
   }
   if ((m = text.match(/^(an opponent|a player) searches their library$/i))) return { events: [{ on: 'SEARCHES', who: /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY' }], player: 'EVENT' };
   if (/^~ has no \w+ counters on it$/i.test(text) && !/[+-]\d/.test(text)) return { events: [{ on: 'EMPTIED' }], subject: { ref: 'SELF' } };
+  if ((m = text.match(/^there are (\w+) or more \w+ counters on ~$/i)) && NUMBERS[m[1].toLowerCase()]) return { events: [{ on: 'FILLED', min: NUMBERS[m[1].toLowerCase()] }], subject: { ref: 'SELF' } };
+  if (/^one or more cards are put into exile from your library and\/or your graveyard$/i.test(text)) return { events: [{ on: 'EXILED_OFF' }] };
+  if (/^you cast an instant or sorcery spell or activate an ability with \{X\} in its cost$/i.test(text)) {
+    return { events: [{ on: 'CAST', who: 'YOU', filter: { types: ['instant', 'sorcery'], subtypes: [], withX: true } }, { on: 'ACTIVATED_X' }], player: 'EVENT' };
+  }
+  if ((m = text.match(/^you discard one or more (.+) cards$/i))) {
+    const filter = parseCardFilter(m[1]);
+    return filter && { events: [{ on: 'DISCARDS', who: 'YOU', filter, batch: true }], player: 'EVENT' };
+  }
   if (/^you play another land$/i.test(text)) return { events: [{ on: 'PLAYS_LAND' }] };
   if (/^end of combat(?: on your turn)?$/i.test(text)) return { events: [{ on: 'END_COMBAT', whose: /your/i.test(text) ? 'YOU' : 'EACH' }], player: 'EVENT' };
   if ((m = text.match(/^(?:a|an) (.*?)card leaves your graveyard( during your turn)?$/i))) {
@@ -497,6 +513,10 @@ function readEvent(raw: string): ReadEvent | null {
   }
   if ((m = text.match(/^(.+?) deals damage to a creature$/i))) return facing(m[1], (what) => [{ on: 'HITS_CREATURE', what }]);
   if ((m = text.match(/^(.+?) deals combat damage to a creature$/i))) return facing(m[1], (what) => [{ on: 'HITS_CREATURE', what }]);
+  if ((m = text.match(/^(.+?) deals? combat damage to (you|the monarch you are)$/i))) {
+    const monarch = /monarch/i.test(m[2]);
+    return read(m[1], (what) => [{ on: 'HITS_PLAYER', what, batch, atYou: true, ...(monarch ? { monarch } : {}) }]);
+  }
   // Combat, and whatever else the table announces as dealt by a creature.
   if ((m = text.match(/^(.+?) deals combat damage$/i))) return read(m[1], (what) => [{ on: 'HITS_PLAYER', what }, { on: 'HITS_CREATURE', what }]);
   if ((m = text.match(/^(.+?) deals damage$/i))) return read(m[1], (what) => [{ on: 'HITS_PLAYER', what, anyDamage: true }, { on: 'HITS_CREATURE', what }]);
@@ -678,6 +698,12 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
     limit = 'TURN';
     text = text.replace(/ for the first time each turn, /i, ', ');
   }
+  text = text
+    .replace(/ deal combat damage to you while you're the monarch, /i, ' deal combat damage to the monarch you are, ')
+    .replace(/^whenever you cast a permanent spell with a mana cost that contains \{X\}, /i, 'Whenever you cast a permanent spell with {X} in its mana cost, ')
+    .replace(/^whenever you cast an instant or sorcery spell or activate an ability, if that spell's mana cost or that ability's activation cost contains \{X\}, copy that spell or ability\./i, 'Whenever you cast an instant or sorcery spell or activate an ability with {X} in its cost, copy that spell.');
+  const declaring = /^when ~ enters during the declare attackers step, /i.test(text);
+  if (declaring) text = text.replace(/ during the declare attackers step, /i, ', ');
   const untapped = /^when ~ enters untapped, /i.test(text);
   if (untapped) text = text.replace(/ untapped, /i, ', ');
   for (const at of text.matchAll(/, /g)) {
@@ -688,11 +714,11 @@ export function parseTriggerLine(raw: string, id: string, hasX = false): CardTri
     const read = parseEvent((during ?? mine)?.[1] ?? whole);
     if (!read || (during && !meanwhile)) continue;
     // The X paid for a permanent is still known when it enters (CR 107.3m), and only then.
-    const knowsX = hasX && read.events.every((e) => e.on === 'ENTERS') && /^when ~ enters/i.test(text);
+    const knowsX = (hasX && read.events.every((e) => e.on === 'ENTERS') && /^when ~ enters/i.test(text)) || read.events.every((e) => e.on === 'CYCLED' && e.self);
     const spellX = read.events.every((e) => e.on === 'CAST' && e.filter?.withX);
-    const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX } : {}), ...(spellX ? { spellX } : {}), ...(read.events.some((e) => e.on === 'YARD_ENTERED') ? { seenCards: true } : {}) };
+    const opts = { subject: read.subject, player: read.player, trigger: true, ...(knowsX ? { hasX: true } : {}), ...(spellX ? { spellX } : {}), ...(read.events.some((e) => e.on === 'YARD_ENTERED') ? { seenCards: true } : {}) };
     let effect = text.slice((at.index ?? 0) + 2);
-    let condition: ScriptCondition | undefined = untapped ? { is: 'SOURCE_TAPPED', not: true } : (meanwhile ?? undefined);
+    let condition: ScriptCondition | undefined = untapped ? { is: 'SOURCE_TAPPED', not: true } : declaring ? { is: 'DECLARING' } : (meanwhile ?? undefined);
     if (/^if /i.test(effect)) {
       // Intervening "if" (CR 603.4): also checked when the event happens.
       for (const cut of effect.matchAll(/, /g)) {
@@ -861,6 +887,27 @@ function linkExile(lines: string[]): void {
   lines[back] = '';
 }
 
+const KEEPS_SHAPE = /^as long as a card exiled with ~ is a creature card, ~ has the power, toughness, and creature types of the last creature card exiled with it\. it's still an? \w+\.$/i;
+/** Duplicant: what it became is settled as the creature is exiled. */
+function linkShape(lines: string[]): void {
+  const shape = lines.findIndex((l) => KEEPS_SHAPE.test(l));
+  const out = lines.findIndex((l) => /^(?:imprint — )?when ~ enters, you may exile target [^.]+\.$/i.test(l));
+  if (shape < 0 || out < 0) return;
+  lines[out] = `${lines[out].replace(/^imprint — /i, '')} Then ~ takes its shape.`;
+  lines[shape] = '';
+}
+
+/** Backup (CR 702.165): the abilities printed below it go to whoever else gets the counter. */
+function spellOutBackup(lines: string[]): void {
+  const at = lines.findIndex((l) => /^backup \d+$/i.test(l));
+  if (at < 0) return;
+  const [words, texts]: [string[], string[]] = [[], []];
+  for (const l of lines.slice(at + 1)) (isKeywordLine(l) ? words : texts).push(l.replace(/\.$/, ''));
+  const gains = [...words.map((w) => w.toLowerCase()), ...texts.map((t) => `"${t}."`)];
+  lines[at] = `When ~ enters, put ${NUMBER_WORD[Number(lines[at].match(/\d+/)![0])] ?? 'a'} on target creature. If it's another creature, it gains ${gains.join(' and ')} until end of turn.`;
+}
+const NUMBER_WORD: Record<number, string> = { 1: 'a +1/+1 counter', 2: 'two +1/+1 counters', 3: 'three +1/+1 counters' };
+
 /** Exploit and "When ~ exploits a creature, ..." are one question on the table. */
 function linkExploit(lines: string[]): void {
   const then = lines.findIndex((l) => /^when ~ exploits a creature, /i.test(l));
@@ -940,6 +987,8 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   });
   linkExile(lines);
   linkExploit(lines);
+  linkShape(lines);
+  spellOutBackup(lines);
   const grave = /\baura\b/.test(type) ? lines.findIndex((l) => /^enchant creature card in a graveyard\.?$/i.test(l)) : -1;
   const raises = grave < 0 ? -1 : lines.findIndex((l) => /^when ~ enters, if it's on the battlefield, it loses "enchant creature card in a graveyard" and gains "enchant creature put onto the battlefield with (?:~|this aura|\u00ac)\."/i.test(l) && /return enchanted creature card to the battlefield under your control and attach ~ to it\. when ~ leaves the battlefield, that creature's controller sacrifices it\.?$/i.test(l));
   if (raises >= 0) {
@@ -1023,7 +1072,7 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   lines.forEach((line, i) => {
     const done = () => undefined;
     if (isClass) level = Number(line.match(/^(?:\{[^}]+\})+: Level (\d)/)?.[1] ?? level);
-    if (!line) return /^when /i.test(printed[i]) ? done() : keep.push(printed[i]);
+    if (!line) return /^(?:when|as long as a card exiled with) /i.test(printed[i]) ? done() : keep.push(printed[i]);
     const id = `${card.id}_t${i}`;
     if (stations) stage = Number(printed[i].match(STATION_LEVEL)?.[1] ?? stage);
     if (stage > 0) {
@@ -1064,6 +1113,8 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
     }
     if (isClass && level > 1 && !/^(?:\{[^}]+\})+: /.test(line)) {
       if (readStatic(line, { is: 'COMPARE', amount: { of: 'COUNTERS', times: 1, counter: 'charge', ref: { ref: 'SELF' } }, min: level })) return done();
+      // Discounts are read by `parseSpellCostModifiers`, which looks at the level by itself.
+      if (/^spells you cast from anywhere other than your hand cost \{\d+\} less to cast\.?$/i.test(line)) return keep.push(printed[i]);
       out.unread.push(line);
       return done();
     }
@@ -1148,6 +1199,25 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
       if (paint[1]) out.entersTapped = true;
       return done();
     }
+    const siege = line.match(/^As ~ enters(?: the battlefield)?, choose ([A-Z]\w+) or ([A-Z]\w+)\.?\n(.+)$/s);
+    if (siege) {
+      const halves = siege[3].split('\n').map((b) => b.match(/^• (\w+) — (.+)$/));
+      const works = halves.every((h, j) => {
+        if (!h || (h[1] !== siege[1] && h[1] !== siege[2])) return false;
+        const chose: ScriptCondition = { is: 'CHOSE', kind: h[1].toLowerCase() };
+        const trigger = RAW_TRIGGER.test(h[2]) ? parseTriggerLine(h[2], `${id}_${j}`) : null;
+        if (trigger) out.triggers.push({ ...trigger, condition: trigger.condition ? { is: 'ALL', of: [chose, trigger.condition] } : chose });
+        // What changes the rules of the table is read there, with the same condition.
+        return Boolean(trigger) || (!RAW_TRIGGER.test(h[2]) && (readStatic(h[2], chose) || readsTableRule(h[2])));
+      });
+      if (works) out.choosesKind = [siege[1].toLowerCase(), siege[2].toLowerCase()];
+      else out.unread.push(line);
+      return done();
+    }
+    if (/^as ~ enters(?: the battlefield)?, choose a card type\.?$/i.test(line)) {
+      out.choosesKind = ['artifact', 'creature', 'enchantment', 'instant', 'sorcery', 'planeswalker', 'land'];
+      return done();
+    }
     const kinds = line.match(/^as ~ enters(?: the battlefield)?, choose ((?:artifact|creature|enchantment|instant|sorcery|planeswalker|land)(?:(?:, or |, | or )(?:artifact|creature|enchantment|instant|sorcery|planeswalker|land))+)\.?$/i);
     if (kinds) {
       out.choosesKind = kinds[1].toLowerCase().split(/, or |, | or /);
@@ -1197,6 +1267,12 @@ export function readCard(card: CardDef, oracle: string, typeLine: string): CardS
   out.rest = [keep.join('\n'), ...(getDynamicCardRecord(card.id)?.back ? [] : others)].join('\n//\n');
   return out;
 }
+
+/** tableRules.ts says what it reads; asking it from here directly would close a circle. */
+let readsTableRule: (line: string) => boolean = () => false;
+export const setTableRuleReader = (reader: (line: string) => boolean): void => {
+  readsTableRule = reader;
+};
 
 setGrantReader((text) => {
   if (text.includes('¬')) return false;

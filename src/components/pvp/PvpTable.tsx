@@ -33,6 +33,7 @@ import {
   getCommanderMaxX,
   getHandPlayBlock,
   getSpellMaxX,
+  getHandPlayMaxX,
 } from '@/engine/arenaAutomation';
 import {
   arenaCanAttack,
@@ -293,7 +294,10 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       use: () => {
         const base = { action: 'play_card', cardInstanceId: handId, playIndex, playLabel: play.label };
         if (play.ability) beginAbility(play.card, play.ability, base);
-        else if (play.kind === 'CYCLING' || play.kind === 'SUSPEND') act(base);
+        else if (play.kind === 'CYCLING' && /\{X\}/i.test(play.cost)) {
+          setSheet(null);
+          setAsk({ kind: 'X', card: play.card, max: Math.max(0, getHandPlayMaxX(state, 'PLAYER', handId, play)), life: false, use: (x) => act({ ...base, xValue: x }) });
+        } else if (play.kind === 'CYCLING' || play.kind === 'SUSPEND') act(base);
         else beginSpell(play.card, play.cost, base, handId);
       },
     }));

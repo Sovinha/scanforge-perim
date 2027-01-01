@@ -130,7 +130,8 @@ Teste `priorities.test.ts`. Peças novas:
 
 ## Decks de Commander e até cinco decks na carreira (31/12/2026, branch `feat/decks-commander`)
 - **Cinco decks oficiais** para começar uma carreira de Commander: `src/engine/career/careerPrecons.ts` e `src/data/careerPrecons.json`, feito por `npx tsx scripts/sync-precons.ts <cartas.json>` (listas do mtgjson.com). As cartas que o motor ainda não lê por completo são trocadas por reservas do mesmo estilo na hora de criar a carreira. Quando o motor aprender mais, rodar o script de novo: as cartas oficiais voltam sozinhas.
-- Trocadas hoje: Keen Engineering 8, Quandrix Unlimited 13, Lorehold Spirit 20, Dance of the Elements 12, Multiverse Reforged 21. O script escreve os nomes.
-- Medido contra o torneio do Bairro, jogado pelo computador (cerca de 37 a 55 duelos cada, 50 s): Lorehold 66%, Keen 59%, Multiverse 47%, Quandrix 41%, Dance 16%. O deck antigo fazia 47%. O computador não joga bem o Dance of the Elements.
+- Trocadas hoje: nenhuma. O motor aprendeu as 73 cartas que faltavam (branch `feat/decks-originais`, teste `preconOriginals.test.ts`). Carreiras já criadas ficam com o deck que tinham.
+- Medido contra o torneio do Bairro, jogado pelo computador, com as listas oficiais (27 a 84 duelos cada, 45 s): Keen 71%, Lorehold 61%, Quandrix 56%, Dance 34%, Multiverse 30%. O computador não joga bem os dois decks de cinco cores.
+- Aproximações: "duas manas em qualquer combinação" (Smokebraider, Flamebraider, Selvala) dá tudo de uma cor só; Quintorius, Horde of Notions e Impulsivity conjuram na hora, não "neste turno"; Horde of Notions não joga terrenos; a ordem do fundo em Cream of the Crop é fixa; no fim do turno contra o computador, o alvo dos gatilhos do jogador é escolhido sozinho.
 - **Até cinco decks**: `src/engine/career/careerDecks.ts`, tela em `src/components/career/CareerDeckBar.tsx`. `save.deck` continua sendo o deck que joga; os outros ficam em `save.otherDecks`. A mesma cópia pode estar em vários decks, e carta usada em qualquer deck não é vendida.
 - Testes: `careerPrecons.test.ts` e `careerDecks.test.ts`.

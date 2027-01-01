@@ -155,6 +155,14 @@ function readBareStatic(raw: string): StaticAbility[] | null {
     .replace(/protection from (\w+) and from (\w+)/i, 'protection from $1, protection from $2')
     .replace(/^(.+) during your turn$/i, 'During your turn, $1');
   text = text.replace(/^~ doesn't untap during your untap step\b/i, "~ doesn't untap during its controller's untap step");
+  if (/^you and creatures you control have protection from the chosen card type$/i.test(text)) {
+    return [{ power: 0, toughness: 0, keywords: ['Protection From The Chosen Type'], filter: { types: ['creature'], subtypes: [], controller: 'YOU' } }];
+  }
+  const sized = text.match(/^(.+? you control) have base power and toughness (\d+)\/(\d+) and are ([A-Z][a-z]+?)s in addition to their other (?:creature )?types$/);
+  if (sized) {
+    const filter = parsePermFilter(sized[1][0].toLowerCase() + sized[1].slice(1));
+    return filter && [{ power: Number(sized[2]), toughness: Number(sized[3]), sets: { power: true, toughness: true }, keywords: [TYPE_MARK + sized[4]], filter }];
+  }
   const needs = text.match(/^~ can't attack unless defending player controls an? (.+)$/i);
   if (needs) return parsePermFilter(needs[1]) && [{ power: 0, toughness: 0, keywords: [`Needs Defender With: ${needs[1]}`] }];
   if (/^all creatures able to block ~ do so$/i.test(text)) return [{ power: 0, toughness: 0, keywords: ['Lure'] }];
@@ -378,7 +386,7 @@ export function protectionOf(keywords: string[]): { colors: ManaColor[]; everyth
       else if (/^(?:everything|each color|all colors)$/.test(word)) {
         out.colors.push('W', 'U', 'B', 'R', 'G');
         if (word === 'everything') out.everything = true;
-      } else if (/^(?:artifact|creature|enchantment|planeswalker|instant|land)s$/.test(word)) out.types.push(word.replace(/s$/, ''));
+      } else if (/^(?:artifact|creature|enchantment|planeswalker|instant|land)s$|^sorceries$/.test(word)) out.types.push(word.replace(/ies$/, 'y').replace(/s$/, ''));
     }
   }
   return out;

@@ -75,7 +75,7 @@ import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zone
 import { ONLY_COLORS, ONLY_TYPES, TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
 import { getAdventureHalf, getAwakened, getBestowed, getEntwined, getFused, getHalfKind, getOverloaded, getPlayableBack, getSpliced, getSpreeCasts, isSpree } from './adventure';
-import { BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, openDoors, printedCardId, roomId } from './cardFaces';
+import { TEXT_TOKEN, BACK_SUFFIX, CLOAK_SUFFIX, FACE_DOWN_SUFFIX, FORETOLD_SUFFIX, isFaceDown, frontCardId, isAdventureHalf, isBackFace, isBestowed, isVariant, openDoors, printedCardId, roomId } from './cardFaces';
 import type { StoryChapterDef, StoryCharacterDef } from './storyCampaign';
 import type {
   CombatEvent,
@@ -94,7 +94,8 @@ import {
 import { isCardBannedInFormat } from './banlist';
 import { isCardComplete } from './cardIntake';
 import { getCardRulesText } from './cardRules';
-import { labelMana, onlyFor, spentSafely, usableMana } from './manaOnly';
+import { labelMana, NOT_GENERIC, onlyFor, spentSafely, stiffMana, usableMana } from './manaOnly';
+import { NOT_GENERIC_LINE } from './manaUse';
 import { HAS, grantedTexts } from './grants';
 import { reachedText } from './stationText';
 import {
@@ -595,7 +596,7 @@ function isValidSpellTargetChoice(
   if (target.seatId === seatId && !spellReachesOwnSide(card, kind)) return false;
   const tSeat = state.seats[target.seatId];
   if (!tSeat || tSeat.eliminated) return false;
-  if (!target.permanentId && !canAimAtPlayer(state, seatId, target.seatId)) return false;
+  if (!target.permanentId && !canAimAtPlayer(state, seatId, target.seatId, card)) return false;
 
   if (kind === 'ENEMY_PLAYER') return !target.permanentId;
 
@@ -1054,6 +1055,10 @@ export interface ArenaPermanent {
   isArmy?: boolean;
   /** Its "has no counters on it" ability already saw that. */
   emptied?: boolean;
+  /** Its "there are N or more counters on it" ability already saw that. */
+  filled?: boolean;
+  /** Cards it exiled and can still use (Currency Converter, Quintorius). */
+  exiledWith?: Array<{ cardId: string; owner: SeatId }>;
   /** Entered via Escape (Kroxa stays only in that case). */
   escaped?: boolean;
   /** A copy of the spell printed on it may be cast, once. */
@@ -1175,6 +1180,8 @@ export interface ArenaSeatState {
   seenYard?: string[];
   /** The library the same look found, kept only while a card asks what was milled. */
   seenDeck?: string[];
+  /** The zones as they were, while somebody watches what goes from them to exile. */
+  seenOff?: { deck: string[]; graveyard: string[]; exile: string[]; loose: string[] };
   extraDrawPerTurn: number;
   creatureAuraBonus: number;
   /** Seat that most recently dealt life-total damage to this seat (kill attribution). */
@@ -1278,6 +1285,10 @@ export interface StackItem {
   countered?: boolean;
   /** Cast from the graveyard via Flashback: exiled instead of going anywhere else (CR 702.34a). */
   exileOnLeave?: boolean;
+  /** Goes to the bottom of its owner's library instead of the graveyard (Quintorius, Loremaster). */
+  bottomOnLeave?: boolean;
+  /** An ability the permanent has because of how it was cast (Serra Paragon). */
+  gains?: string;
   /** Cast from hand with Rebound: exiled as it resolves and cast again next turn (CR 702.88). */
   rebounds?: boolean;
   /** Alternative way this card was cast from hand: Evoke or Dash. */
@@ -1965,6 +1976,8 @@ export function isPermanentCurrentlyCreature(
   }
   if (perm.isToken) {
     if (perm.isCreatureForever) return true;
+    // An Incubator has +1/+1 counters on it long before it is a creature.
+    if (perm.cardId.startsWith(TEXT_TOKEN) && getArenaPermanentCardDef(perm)?.type === 'ARTIFACT') return Boolean(perm.isCreatureUntilEndOfTurn) || hasMark(perm, IS_CREATURE);
     const netCounters =
       (perm.counters?.plusOne ?? 0) - (perm.counters?.minusOne ?? 0);
     return (perm.tokenToughness ?? 0) + netCounters > 0;
@@ -2000,9 +2013,24 @@ export const isUntouchable = (state: ArenaDuelState, seatId: SeatId, how: 'prote
 /** "You have hexproof." */
 export const PLAYER_HEXPROOF = /^you have (?:hexproof|shroud)\.?(?: \(|$)/im;
 
+/** Serra's Emissary: "You and creatures you control have protection from the chosen card type." */
+const KIND_SHIELD = /^you and creatures you control have protection from the chosen card type/im;
+/** Whether a player has protection from a card because of its type. */
+export const playerProtectedFrom = (state: ArenaDuelState, seatId: SeatId, card: CardDef | undefined): boolean => {
+  const kinds = card ? `${card.type} ${getDynamicCardRecord(card.id)?.typeLine ?? ''}`.toLowerCase() : '';
+  return (
+    kinds !== '' &&
+    (state.seats[seatId]?.battlefield ?? []).some((p) => {
+      const def = p.chosenType && !p.silenced && !p.isToken ? getArenaPermanentCardDef(p) : undefined;
+      return Boolean(def && kinds.includes(p.chosenType!.toLowerCase()) && KIND_SHIELD.test(getFullOracleText(def)));
+    })
+  );
+};
+
 /** Whether a spell or ability of `from` may have this player as its target. */
-export const canAimAtPlayer = (state: ArenaDuelState, from: SeatId, seatId: SeatId): boolean =>
-  !isUntouchable(state, seatId, 'protection') && !(state.seats[from]?.teamId !== state.seats[seatId]?.teamId && (isUntouchable(state, seatId, 'hexproof') || hasOwnPermanent(state, seatId, PLAYER_HEXPROOF)));
+export const canAimAtPlayer = (state: ArenaDuelState, from: SeatId, seatId: SeatId, card?: CardDef): boolean =>
+  !isUntouchable(state, seatId, 'protection') &&
+  !playerProtectedFrom(state, seatId, card) && !(state.seats[from]?.teamId !== state.seats[seatId]?.teamId && (isUntouchable(state, seatId, 'hexproof') || hasOwnPermanent(state, seatId, PLAYER_HEXPROOF)));
 
 export function applyHpDelta(
   state: ArenaDuelState,
@@ -3236,7 +3264,16 @@ interface SpellCostModifier {
   timesSpeed?: boolean;
   /** As many times as the source has +1/+1 counters. */
   perCounter?: boolean;
+  /** "Spells you cast from anywhere other than your hand". */
+  elsewhere?: boolean;
+  /** Only from this level of the Class on. */
+  level?: number;
 }
+
+/** Cards that wait among those of the hand without being there: exile, graveyard, top of the library. */
+const NOT_IN_HAND = /#(?:impulse|flashback|mil|hid|adv|prep|top|yard)_/;
+const castFromHand = (state: ArenaDuelState, seatId: SeatId, card: CardDef): boolean =>
+  state.seats[seatId].hand.some((id) => !NOT_IN_HAND.test(id) && printedCardId(extractCardId(id)) === printedCardId(card.id));
 
 const COST_MOD_CACHE = new Map<string, SpellCostModifier[]>();
 const COST_FILTER_COLORS: Record<string, ManaColor> = {
@@ -3261,6 +3298,12 @@ export function parseSpellCostModifiers(card: CardDef): SpellCostModifier[] {
   const cached = COST_MOD_CACHE.get(card.id);
   if (cached) return cached;
   const out: SpellCostModifier[] = [];
+  let level = 1;
+  for (const line of stripReminder(getCardRulesText(card) ?? '').split('\n')) {
+    level = Number(line.match(/^(?:\{[^}]+\})+: Level (\d)/)?.[1] ?? level);
+    const away = line.match(/^spells you cast from anywhere other than your hand cost \{(\d+)\} less to cast\.?$/i);
+    if (away) out.push({ who: 'YOU', delta: -Number(away[1]), filters: [], elsewhere: true, ...(level > 1 ? { level } : {}) });
+  }
   for (const printed of getFullOracleText(card).split('\n')) {
     const eminence = /^Eminence — As long as .+? is in the command zone or on the battlefield, /i;
     const fast = /^max speed — /i.test(printed);
@@ -3454,6 +3497,8 @@ export function getManaCostOptions(
             if (mod.who === 'YOU' && sid !== casterSeatId) continue;
             if (mod.fast && speedOf(state, sid) < 4) continue;
             if (mod.perCounter && p?.silenced) continue;
+            if (mod.level && (p?.counters.charge ?? 0) < mod.level) continue;
+            if (mod.elsewhere && castFromHand(state, sid, card)) continue;
             const step = mod.timesSpeed ? mod.delta * speedOf(state, sid) : mod.perCounter ? mod.delta * (p?.counters.plusOne ?? 0) : mod.delta;
             if (mod.nth && (!casterSeatId || (state.turnFlags.spellsCastBySeat?.[casterSeatId] ?? 0) + 1 !== mod.nth)) continue;
             if (mod.first === 'YOUR_TURN' && state.activeSeatId !== casterSeatId) continue;
@@ -3507,7 +3552,9 @@ export function payManaCostOption(
   pool: Record<ManaColor, number>,
   option: ManaCostOption
 ): Record<ManaColor, number> | null {
-  const next = { ...pool };
+  const next: Record<ManaColor, number> & { stiff?: Record<ManaColor, number> } = { ...pool };
+  // Mana that can't be generic pays the colored symbols first.
+  if (next.stiff) next.stiff = Object.fromEntries(ALL_MANA.map((c) => [c, stiffMana(pool, c, option.colored[c])])) as Record<ManaColor, number>;
   for (const c of ALL_MANA) {
     if (next[c] < option.colored[c]) return null;
     next[c] -= option.colored[c];
@@ -3515,7 +3562,7 @@ export function payManaCostOption(
   let generic = option.generic;
   for (const c of ['C', 'W', 'U', 'B', 'R', 'G'] as ManaColor[]) {
     if (generic <= 0) break;
-    const take = Math.min(next[c], generic);
+    const take = Math.min(next[c] - stiffMana(next, c), generic);
     next[c] -= take;
     generic -= take;
   }
@@ -5814,8 +5861,6 @@ function applyPrintedUpkeepTriggers(state: ArenaDuelState, activeSeatId: SeatId)
         continue;
       }
       const line = getFullOracleText(c)
-        // Windcrag Siege: the Jeskai side is the one chosen.
-        .replace(/• Jeskai — /, '')
         .split('\n')
         .find((l) =>
           mine ? /^at the beginning of (?:your|each) upkeep,/i.test(l) : /^at the beginning of each upkeep,/i.test(l)
@@ -7491,6 +7536,7 @@ export function manaLabel(state: ArenaDuelState, perm: ArenaPermanent, color: Ma
   const card = getArenaPermanentCardDef(perm);
   if (!card || state.rulesMode !== 'OFFICIAL_MTG' || (perm.addedTypes ?? []).some((t) => LAND_COLOR[t] === color)) return undefined;
   const text = stripReminder(getCardRulesText(card));
+  if (NOT_GENERIC_LINE.test(text)) return { only: NOT_GENERIC };
   return /spend this mana only/i.test(text) ? onlyFor(text.replace(/^\{T\}, Sacrifice [^:\n]+: Add/gim, '{T}: Add'), color, { type: perm.chosenType, color: perm.chosenColor }) : undefined;
 }
 
@@ -7543,7 +7589,7 @@ export function manaYield(state: ArenaDuelState, perm: ArenaPermanent, color: Ma
   if (perm.counters.plusOne > 0 && getFullOracleText(card).match(LANDS_COULD)?.[3]) return [color, color, color];
   let best: ManaColor[] = [color];
   const manaText = stripReminder(getFullOracleText(card));
-  for (const m of manaText.matchAll(/(?:^|\n)\{T\}: Add (?:((?:\{[WUBRGC]\})+)(?: for each ([^.\n]+?)| or \{[WUBRGC]\}[^.\n]*)?|(two|three|four|five) mana of any one color)\.(?=$|\n| (?:~|This \w+) deals 1 damage to you| Activate only if you have max speed\.| Spend this mana only )/gi)) {
+  for (const m of manaText.matchAll(/(?:^|\n)\{T\}: Add (?:((?:\{[WUBRGC]\})+)(?: for each ([^.\n]+?)| or \{[WUBRGC]\}[^.\n]*)?|(two|three|four|five) mana (?:of any one color|in any combination of colors))\.(?=$|\n| (?:~|This \w+) deals 1 damage to you| Activate only if you have max speed\.| Spend this mana only | This mana can't be spent )/gi)) {
     if (/^ Activate only if you have max speed/.test(manaText.slice((m.index ?? 0) + m[0].length)) && speedOf(state, perm.controller) < 4) continue;
     const symbols = [...(m[1] ?? '').matchAll(/\{(.)\}/g)].map((s) => s[1].toUpperCase() as ManaColor);
     if (m[1] && !symbols.includes(color)) continue;
@@ -8447,12 +8493,12 @@ export function arenaPushSpellToStack(
     const usable = usableMana(state, paidPool, card, seatId);
     paidPool = usable.pool;
     const spare = isWarded(state, seatId, target) ? ALL_MANA.find((c) => paidPool[c] > 0) : undefined;
-    const floating = ALL_MANA.reduce((sum, c) => sum + paidPool[c], 0) - (spare ? 1 : 0);
+    const floating = ALL_MANA.reduce((sum, c) => sum + paidPool[c] - stiffMana(paidPool, c), 0) - (spare ? 1 : 0);
     chosenX = Math.max(0, Math.floor(floating / xs));
     let need = chosenX * xs;
     if (need > floating) return state;
     for (const c of ALL_MANA) {
-      const take = Math.min(paidPool[c] - (c === spare ? 1 : 0), need);
+      const take = Math.min(paidPool[c] - stiffMana(paidPool, c) - (c === spare ? 1 : 0), need);
       if (take <= 0) continue;
       paidPool = { ...paidPool, [c]: paidPool[c] - take };
       need -= take;
@@ -9067,13 +9113,14 @@ function leaveStack(state: ArenaDuelState, item: StackItem, card: CardDef): Aren
   const seat = state.seats[item.controller];
   const back = item.kicked && !item.countered && !item.exileOnLeave && getCardScripts(card).buyback;
   const id = printedCardId(card.id);
-  const zone = back ? { hand: [...seat.hand, `${id}#back_${state.nextInstanceSeq}`] } : item.exileOnLeave ? { exile: [...seat.exile, id] } : { graveyard: [...seat.graveyard, id] };
+  const zone = back ? { hand: [...seat.hand, `${id}#back_${state.nextInstanceSeq}`] } : item.exileOnLeave ? { exile: [...seat.exile, id] } : item.bottomOnLeave ? { deck: [...seat.deck, id] } : { graveyard: [...seat.graveyard, id] };
   return { ...state, seats: { ...state.seats, [item.controller]: { ...seat, ...zone } } };
 }
 
 /** What a permanent remembers of the spell it was; a copied spell becomes a token (CR 707.10f). */
 const fromStack = (item: StackItem, card: CardDef): Partial<ArenaPermanent> => ({
   cast: { x: item.xValue ?? 0, kicked: item.kicked, ...(item.replicated ? { replicated: item.replicated } : {}), mana: item.isCopy ? undefined : item.mana },
+  ...(item.gains ? { permanentKeywords: [HAS + item.gains] } : {}),
   ...(item.isCopy
     ? { isToken: true, tokenName: card.name, tokenPower: card.power, tokenToughness: card.toughness, tokenKeywords: getPrintedKeywords(card) }
     : {}),
@@ -11281,7 +11328,10 @@ export const hurtPlayer = (state: ArenaDuelState, seatId: SeatId, amount = 0): A
 });
 
 /** Damage that "protection from everything" keeps from a player. */
-export function shieldPlayer(state: ArenaDuelState, seatId: SeatId, amount: number, sure = false): { state: ArenaDuelState; left: number } {
+export function shieldPlayer(state: ArenaDuelState, seatId: SeatId, amount: number, sure = false, from?: CardDef): { state: ArenaDuelState; left: number } {
+  if (!sure && amount > 0 && playerProtectedFrom(state, seatId, from)) {
+    return { state: { ...state, log: [...state.log, `🛡️ ${amount} de dano de ${from!.name} em ${state.seats[seatId].name} foi prevenido: proteção contra o tipo escolhido.`] }, left: 0 };
+  }
   if (sure || amount <= 0 || !isUntouchable(state, seatId, 'protection')) return { state, left: amount };
   return { state: { ...state, log: [...state.log, `🛡️ ${amount} de dano em ${state.seats[seatId].name} foi prevenido: proteção contra tudo.`] }, left: 0 };
 }
@@ -11289,7 +11339,7 @@ export function shieldPlayer(state: ArenaDuelState, seatId: SeatId, amount: numb
 /** A card deals noncombat damage to a player; `dealt` is what got through. */
 function burnPlayer(state: ArenaDuelState, from: SeatId, to: SeatId, amount: number, cardId: string, reason: string, perm?: ArenaPermanent): { state: ArenaDuelState; dealt: number } {
   const hit = incoming(state, { seatId: from, cardId, ...(perm ? { perm } : {}) }, { seatId: to }, amount);
-  const { state: open, left } = shieldPlayer(hit.state, to, hit.amount, hit.sure);
+  const { state: open, left } = shieldPlayer(hit.state, to, hit.amount, hit.sure, (perm && getArenaPermanentCardDef(perm)) ?? CARDS_BY_ID.get(cardId));
   return { state: left > 0 ? applyHpDelta(hurtPlayer(open, to, left), to, -left, reason) : open, dealt: left };
 }
 
@@ -11307,7 +11357,7 @@ function resolveCombatDamage(state: ArenaDuelState): ArenaDuelState {
     phase: 'COMBAT_DECLARE_BLOCKERS',
     turnFlags: { ...done.turnFlags, extraCombatPending: state.turnFlags.extraCombatPending },
     combat: { defenderSeatId: foe, attackers, blockers: [], ...(Object.keys(rest).length > 0 ? { aside: rest } : {}) },
-    log: [...done.log, `⚔️ Miríade: ${attackers.length} ficha(s) atacam ${done.seats[foe].name}.`],
+    log: [...done.log, `⚔️ Ataque dividido: ${attackers.length} atacante(s) contra ${done.seats[foe].name}.`],
   };
   if (attackers.length === 0) return resolveCombatDamage({ ...next, phase: 'COMBAT_DAMAGE' });
   // A person chooses the blocks as in any other attack.
@@ -11409,7 +11459,7 @@ function combatDamageTo(state: ArenaDuelState): ArenaDuelState {
       log(`✨ [Proteção] Dano de combate de ${aName} em ${defName} foi prevenido!`);
       return;
     }
-    const shielded = shieldPlayer(next, defSeatId, amount, hit.sure);
+    const shielded = shieldPlayer(next, defSeatId, amount, hit.sure, getArenaPermanentCardDef(atk));
     next = shielded.state;
     amount = shielded.left;
     if (amount <= 0) return;
@@ -13464,7 +13514,7 @@ export function arenaHasProtectionFromCard(
     ...(perm.protectionColors ?? []),
     ...Object.values(perm.attachedGrants ?? {}).flatMap((g) => g.protectionColors),
   ];
-  const read = protectionOf([...(perm.tempKeywords ?? []), ...(perm.permanentKeywords ?? []), ...(perm.tokenKeywords ?? []), ...printedProtection(perm)]);
+  const read = protectionOf([...(perm.tempKeywords ?? []), ...(perm.permanentKeywords ?? []), ...(perm.tokenKeywords ?? []), ...Object.values(perm.attachedGrants ?? {}).flatMap((g) => g.keywords.filter((k) => /^protection from/i.test(k))), ...printedProtection(perm)]);
   if (read.everything || read.types.some((t) => new RegExp(`\\b${t}\\b`, 'i').test(`${sourceCard.type} ${getDynamicCardRecord(sourceCard.id)?.typeLine ?? ''}`))) return true;
   prot.push(...read.colors);
   if (prot.length === 0) return false;
@@ -13498,7 +13548,7 @@ export function isLegalAbilityTarget(
   if (ability.targetMode === 'SCRIPT_TARGET') return isLegalScriptTarget(state, seatId, sourceCard, ability, target, sourcePermId, x);
   if (!target?.permanentId) {
     if (ability.targetMode !== 'ANY_TARGET') return false;
-    return !target?.seatId || (state.seats[target.seatId]?.eliminated === false && canAimAtPlayer(state, seatId, target.seatId));
+    return !target?.seatId || (state.seats[target.seatId]?.eliminated === false && canAimAtPlayer(state, seatId, target.seatId, sourceCard));
   }
   const tSeat = state.seats[target.seatId];
   if (!tSeat || tSeat.eliminated) return false;
@@ -13825,7 +13875,7 @@ export function arenaActivateCardAbility(
   if (isManaScript(ab)) {
     const item = next.stack[next.stack.length - 1];
     next = resolveStackAbility({ ...next, stack: next.stack.slice(0, -1) }, item);
-  }
+  } else if (/\{X\}/i.test(ab.manaCost)) next = noteEvent(next, { on: 'ACTIVATED_X', seatId, stackId: next.stack[next.stack.length - 1].id });
   if (cost?.discard) next = payDiscard(next, seatId, card.name, cost.discard, cost.discardFilter);
   next = emitEvent(next, {
     type: 'ABILITY_ACTIVATED',
@@ -14317,6 +14367,10 @@ export function matchesPermFilter(
   if (filter.colorless && colors.length > 0) return false;
   if (filter.multicolored && colors.length < 2) return false;
   if (filter.maxPower !== undefined && stats.power > filter.maxPower) return false;
+  if (filter.basePower !== undefined && (!creature || (perm.basePower ?? perm.tokenPower ?? def?.power ?? 0) !== filter.basePower)) return false;
+  if (filter.parity && Math.abs(arenaGetEffectiveStats(state, perm).power) % 2 !== (filter.parity === 'ODD' ? 1 : 0)) return false;
+  if (filter.hitBySource && !state.turnFlags.hurt?.includes(`${sourcePermId}|seat:${perm.controller}`)) return false;
+  if (filter.toxic && !allMarks(perm).some((k) => /^toxic\b/i.test(k)) && !/\btoxic \d/i.test(getDynamicCardRecord(extractCardId(perm.cardId))?.oracleText ?? '')) return false;
   if (filter.minPower !== undefined && stats.power < filter.minPower) return false;
   if (filter.maxToughness !== undefined && stats.toughness > filter.maxToughness) return false;
   if (filter.minToughness !== undefined && stats.toughness < filter.minToughness) return false;
@@ -14417,7 +14471,7 @@ function isLegalScriptTarget(
   const tSeat = state.seats[target.seatId];
   if (!tSeat || tSeat.eliminated) return false;
   if (!target.permanentId) {
-    if (!wanted.players || !canAimAtPlayer(state, seatId, target.seatId)) return false;
+    if (!wanted.players || !canAimAtPlayer(state, seatId, target.seatId, sourceCard)) return false;
     return wanted.players === 'ANY' || tSeat.teamId !== state.seats[seatId].teamId;
   }
   const perm = tSeat.battlefield.find((p) => p.instanceId === target.permanentId);
@@ -18029,7 +18083,8 @@ export const arenaCycleCard = settled(cycleCard);
 function cycleCard(
   state: ArenaDuelState,
   seatId: SeatId,
-  handCardInstanceId: string
+  handCardInstanceId: string,
+  xValue = 0
 ): ArenaDuelState {
   if (state.winnerTeam) return state;
   const seat = state.seats[seatId];
@@ -18037,12 +18092,13 @@ function cycleCard(
   if (idx < 0) return state;
   const card = CARDS_BY_ID.get(extractCardId(handCardInstanceId));
   if (!card) return state;
-  const cycleCost = parseCyclingCost(card);
-  if (!cycleCost) return state;
+  const printedCost = parseCyclingCost(card);
+  if (!printedCost) return state;
+  const cycleCost = withX(printedCost, xValue);
   const paid = arenaCanPayMana(seat.manaPool, makeCostStub(`cyc_${card.id}`, cycleCost), state, 0, seatId);
   if (!paid) return state;
 
-  const noted = [{ on: 'CYCLED' as const, seatId, cardId: card.id }, { on: 'DISCARDS' as const, seatId, cardId: card.id }].reduce(noteEvent, state);
+  const noted = [{ on: 'CYCLED' as const, seatId, cardId: card.id, amount: xValue }, { on: 'DISCARDS' as const, seatId, cardId: card.id }].reduce(noteEvent, state);
   return pushAbility(
     {
       ...noted,
@@ -18233,8 +18289,12 @@ function playPermittedLand(state: ArenaDuelState, seatId: SeatId, index: number,
   };
   const done = arenaPlayLand(staged, seatId, handId);
   if (done === staged) return state;
+  const here = new Set(seat.battlefield.map((p) => p.instanceId));
+  const gains = permit.gains;
+  const battlefield = gains ? done.seats[seatId].battlefield.map((p) => (here.has(p.instanceId) || p.isToken ? p : { ...p, permanentKeywords: [...(p.permanentKeywords ?? []), HAS + gains] })) : undefined;
   return {
     ...done,
+    ...(battlefield ? { seats: { ...done.seats, [seatId]: { ...done.seats[seatId], battlefield } } } : {}),
     ...(permit.key ? { turnFlags: { ...done.turnFlags, permitsUsed: [...(done.turnFlags.permitsUsed ?? []), permit.key] } } : {}),
     log: [...done.log, `🪦 ${seat.name} jogou ${card.name} ${top ? 'do topo do grimório' : 'do cemitério'}.`],
   };
@@ -18327,7 +18387,7 @@ function castFromGraveyard(
         ...(permit?.key ? { permitsUsed: [...(cast.turnFlags.permitsUsed ?? []), permit.key] } : {}),
         ...(kind === 'FLASHBACK' ? { flashbackGrantBySeat: { ...cast.turnFlags.flashbackGrantBySeat, [seatId]: undefined } } : {}),
       },
-      stack: cast.stack.map((s) => (s.id !== stackId ? s : kind === 'FLASHBACK' || permit?.exileAfter ? { ...s, exileOnLeave: true } : permit ? s : { ...s, castAs: 'ESCAPE' as const })),
+      stack: cast.stack.map((s) => (s.id !== stackId ? s : kind === 'FLASHBACK' || permit?.exileAfter ? { ...s, exileOnLeave: true } : permit ? (permit.gains ? { ...s, gains: permit.gains } : s) : { ...s, castAs: 'ESCAPE' as const })),
       log: [...cast.log, `⚰️ ${seat.name} ${kind === 'FLASHBACK' && asCast === card ? `usou ${harmonizeCost(card) ? 'Harmonizar' : 'Recapitular'} em` : fromTop ? 'conjurou do topo do grimório' : 'conjurou do cemitério'} ${asCast.name} (${costStr}).`],
     };
   }
@@ -19138,6 +19198,7 @@ function activateZoneAbility(
     { type: 'ACTIVATED', abilityId: ability.id, source: lastKnown(state, seatId, ghost) }
   );
   const stackId = next.stack[next.stack.length - 1].id;
+  if (/\{X\}/i.test(ability.manaCost)) next = noteEvent(next, { on: 'ACTIVATED_X', seatId, stackId });
   const paid = ability.cost ? payCastCost(next, seatId, card, ability.cost) : { state: next };
   next = 'paid' in paid && paid.paid ? { ...paid.state, stack: paid.state.stack.map((s) => (s.id === stackId ? { ...s, paid: paid.paid } : s)) } : paid.state;
   return checkArenaWinner(next);
@@ -19237,7 +19298,7 @@ export function arenaUseHandPlay(
   const seat = state.seats[seatId];
   if (!seat.hand.includes(handId)) return state;
   if (play.ability) return arenaActivateZoneAbility(state, seatId, seat.hand.indexOf(handId), play.ability, target, xValue);
-  if (play.kind === 'CYCLING') return arenaCycleCard(state, seatId, handId);
+  if (play.kind === 'CYCLING') return arenaCycleCard(state, seatId, handId, xValue);
   if (play.kind === 'NINJUTSU') return play.attackerId ? arenaNinjutsuSwap(state, seatId, handId, play.attackerId) : state;
   if (play.kind === 'SNEAK') return sneakCast(state, seatId, handId, play, target, chosenModeIndex);
   if (play.kind === 'SUSPEND') return suspendCard(state, seatId, handId, play.card);
@@ -19409,7 +19470,7 @@ export function entersWithoutTarget(state: ArenaDuelState, seatId: SeatId, card:
 
 const RETURNS_THE_DEAD = /or another nontoken creature you control dies, return that card to the battlefield under your control at the beginning of the next end step/i;
 // At the start of a line: a card that gives this to another one doesn't have it itself.
-const CANT_LOSE = /^you can't lose the game and your opponents can't win the game/im;
+export const CANT_LOSE = /^you can't lose the game and your opponents can't win the game/im;
 const LOSES_AGAIN = /at the beginning of each end step, each opponent loses life equal to the life that player lost this turn/i;
 const TWO_LOYALTY = /activate the loyalty abilities of planeswalkers you control twice each turn/i;
 

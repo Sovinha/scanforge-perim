@@ -1,6 +1,6 @@
 # Cartas que ainda faltam
 
-131 de 1272 cartas com alguma linha que o jogo ainda não faz. As mais usadas vêm primeiro.
+128 de 1272 cartas com alguma linha que o jogo ainda não faz. As mais usadas vêm primeiro.
 
 Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`: não edite à mão, rode de novo. O texto é só o trecho que ainda não funciona; `||` separa trechos.
 
@@ -8,7 +8,7 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Emrakul, the Promised End** (2 decks, 5 cópias; Modern): When you cast this spell, you gain control of target opponent during that player's next turn. After that turn, that player takes an extra turn.
 - [ ] **Superior Spider-Man** (2 decks, 5 cópias; Standard, Modern): Mind Swap — You may have Superior Spider-Man enter as a copy of any creature card in a graveyard, except his name is Superior Spider-Man and he's a 4/4 Spider Human Hero in addition to his other types. When you do, exile that card.
 - [ ] **Tamiyo, Field Researcher** (2 decks, 2 cópias; Commander): +1: Choose up to two target creatures. Until your next turn, whenever either of those creatures deals combat damage, you draw a card. || −7: Draw three cards. You get an emblem with "You may cast spells from your hand without paying their mana costs."
-- [ ] **Avatar of Burgeoning Echoes** (1 deck, 4 cópias; Standard): Landfall — Whenever a land you control enters, empower Jace 2. || Planeswalkers you control have "[−10]: Put a +1/+1 counter on target creature for each land you control."
+- [ ] **Avatar of Burgeoning Echoes** (1 deck, 4 cópias; Standard): Planeswalkers you control have "[−10]: Put a +1/+1 counter on target creature for each land you control."
 - [ ] **Avenging Hunter** (1 deck, 4 cópias; Pauper): When ~ enters, you take the initiative. || When this creature enters, you take the initiative.
 - [ ] **Karn, the Great Creator** (1 deck, 4 cópias; Modern): +1: Until your next turn, up to one target noncreature artifact becomes an artifact creature with power and toughness each equal to its mana value. || −2: You may reveal an artifact card you own from outside the game or choose a face-up artifact card you own in exile. Put that card into your hand.
 - [ ] **Oblivious Bookworm** (1 deck, 4 cópias; Standard): At the beginning of your end step, you may draw a card. If you do, discard a card unless a permanent entered the battlefield face down under your control this turn or you turned a permanent face up this turn.
@@ -96,7 +96,6 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Riftstone Portal** (1 deck, 1 cópia; Legacy): As long as this card is in your graveyard, lands you control have "{T}: Add {G} or {W}."
 - [ ] **Ringsight** (1 deck, 1 cópia; Commander): The Ring tempts you. Search your library for a card that shares a color with a legendary creature you control, reveal it, put it into your hand, then shuffle.
 - [ ] **Rith, Liberated Primeval** (1 deck, 1 cópia; Commander): At the beginning of your end step, if a creature or planeswalker an opponent controlled was dealt excess damage this turn, create a 4/4 red Dragon creature token with flying.
-- [ ] **Rivaz of the Claw** (1 deck, 1 cópia; Commander): {T}: Add two mana in any combination of colors. Spend this mana only to cast Dragon creature spells.
 - [ ] **River Kelpie** (1 deck, 1 cópia; Commander): Whenever ~ or another permanent enters from a graveyard, draw a card. || Whenever this creature or another permanent enters from a graveyard, draw a card.
 - [ ] **Runic Armasaur** (1 deck, 1 cópia; Commander): Whenever an opponent activates an ability of a creature or land that isn't a mana ability, you may draw a card.
 - [ ] **Sauron, the Necromancer** (1 deck, 1 cópia; Commander): Whenever ~ attacks, exile target creature card from your graveyard. Create a tapped and attacking token that's a copy of that card, except it's a 3/3 black Wraith with menace. At the beginning of the next end step, exile that token unless ~ is your Ring-bearer. || Whenever Sauron attacks, exile target creature card from your graveyard. Create a tapped and attacking token that's a copy of that card, except it's a 3/3 black Wraith with menace. At the beginning of the next end step, exile that token unless Sauron is your Ring-bearer.
@@ -105,7 +104,6 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Secret Tunnel** (1 deck, 1 cópia; Commander): {4}, {T}: Two target creatures you control that share a creature type can't be blocked this turn.
 - [ ] **Selvala, Explorer Returned** (1 deck, 1 cópia; Commander): Parley — {T}: Each player reveals the top card of their library. For each nonland card revealed this way, add {G} and you gain 1 life. Then each player draws a card.
 - [ ] **Serra the Benevolent** (1 deck, 1 cópia; Commander): −6: You get an emblem with "If you control a creature, damage that would reduce your life total to less than 1 reduces it to 1 instead."
-- [ ] **Serra's Emissary** (1 deck, 1 cópia; Commander): As this creature enters, choose a card type. || You and creatures you control have protection from the chosen card type.
 - [ ] **Shigeki, Jukai Visionary** (1 deck, 1 cópia; Commander): Channel — {X}{X}{G}{G}, Discard this card: Return X target nonlegendary cards from your graveyard to your hand.
 - [ ] **Skrelv, Defector Mite** (1 deck, 1 cópia; Commander): {W/P}, {T}: Choose a color. Another target creature you control gains toxic 1 and hexproof from that color until end of turn. It can't be blocked by creatures of that color this turn.
 - [ ] **Steward of the Harvest** (1 deck, 1 cópia; Commander): Creatures you control have all activated abilities of all land cards exiled with this creature.
@@ -132,6 +130,5 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Walk-In Closet // Forgotten Cellar** (1 deck, 1 cópia; Commander): When you unlock this door, you may cast spells from your graveyard this turn, and if a card would be put into your graveyard from anywhere this turn, exile it instead.
 - [ ] **Wedding Ring** (1 deck, 1 cópia; Commander): When ~ enters, if it was cast, target opponent creates a token that's a copy of it. || Whenever an opponent who controls an artifact named ~ draws a card during their turn, you draw a card. || Whenever an opponent who controls an artifact named ~ gains life during their turn, you gain that much life. || When this artifact enters, if it was cast, target opponent creates a token that's a copy of it. || Whenever an opponent who controls an artifact named Wedding Ring draws a card during their turn, you draw a card. || Whenever an opponent who controls an artifact named Wedding Ring gains life during their turn, you gain that much life.
 - [ ] **Welcome the Dead** (1 deck, 1 cópia; Commander): Draw two cards, then discard a card and you lose 2 life. Create X tapped 2/2 black Zombie Druid creature tokens, where X is the number of cards that were put into your graveyard from your hand or library this turn. / Flashback {5}{B} (You may cast this card from your graveyard for its flashback cost. Then exile it.) || Draw two cards, then discard a card and you lose 2 life. Create X tapped 2/2 black Zombie Druid creature tokens, where X is the number of cards that were put into your graveyard from your hand or library this turn.
-- [ ] **Windcrag Siege** (1 deck, 1 cópia; Commander): As this enchantment enters, choose Mardu or Jeskai.
 - [ ] **Witch-king of Angmar** (1 deck, 1 cópia; Commander): Whenever one or more creatures deal combat damage to you, each opponent sacrifices a creature of their choice that dealt combat damage to you this turn. The Ring tempts you.
 - [ ] **Worldsoul's Rage** (1 deck, 1 cópia; Commander): Worldsoul's Rage deals X damage to any target. Put up to X land cards from your hand and/or graveyard onto the battlefield tapped.

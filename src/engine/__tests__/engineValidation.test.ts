@@ -984,7 +984,7 @@ test('Archon of Cruelty ao entrar e ao atacar; Staff conta fichas; Siege cria Go
   s = arenaActivateCardAbility(s, 'PLAYER', staff.instanceId, abilityOf('sf_staff-of-the-storyteller'));
   assert.deepEqual([s.seats.PLAYER.hand.length, find(s, 'PLAYER', 'sf_staff-of-the-storyteller')!.counters.charge], [1, 0]);
 
-  s = resolveAll(arenaPassTurn(board({}, { battlefield: [mk('w', 'sf_windcrag-siege', 'AI_1')] })));
+  s = resolveAll(arenaPassTurn(board({}, { battlefield: [mk('w', 'sf_windcrag-siege', 'AI_1', { chosenType: 'jeskai' })] })));
   assert.equal(s.seats.AI_1.battlefield.some((p) => p.isToken), true);
 });
 

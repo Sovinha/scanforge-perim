@@ -54,6 +54,9 @@ const holderOf = (state: ArenaDuelState, seatId: SeatId, permId: string) => stat
 
 function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
   const grants = new Map<string, Array<[string, EquipmentGrant]>>();
+  /** Permanents given another base size, and the abilities that said what it was. */
+  const based = new Set<string>();
+  const counted = new Set<string>();
   for (const { seatId, permId, cardId, abilities, key = '' } of sources) {
     abilities.forEach((ability, i) => {
       const run = looseRun(seatId, cardId, permId);
@@ -77,8 +80,10 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
           const hit = ability.attached ? perm.instanceId === on && (!ability.wearer || matchesPermFilter(state, seatId, perm, ability.wearer, permId)) : ability.filter ? matchesPermFilter(state, seatId, perm, ability.filter, permId) : perm.instanceId === permId;
           // An effect that sets the size takes the place of the printed "*".
           if (!hit || (ability.sets && perm.basePower !== undefined)) continue;
+          if (ability.sets && !ability.attached && !ability.filter) counted.add(`${STATIC_KEY}${permId}:${key}${i}`);
           // "Equipped creature has base power and toughness 10/10": counted from the size of who wears it.
-          if (ability.attached && ability.sets) {
+          if ((ability.attached || ability.filter) && ability.sets) {
+            if (ability.filter) based.add(perm.instanceId);
             const base = perm.isToken ? { power: perm.tokenPower ?? 0, toughness: perm.tokenToughness ?? 0 } : { power: getArenaPermanentCardDef(perm)?.power ?? 0, toughness: getArenaPermanentCardDef(perm)?.toughness ?? 0 };
             grants.set(perm.instanceId, [...(grants.get(perm.instanceId) ?? []), [`${STATIC_KEY}${permId}:${key}${i}`, { ...grant, power: amountOf(state, run, ability.power) - base.power, toughness: amountOf(state, run, ability.toughness) - base.toughness }]]);
             continue;
@@ -95,6 +100,7 @@ function pass(state: ArenaDuelState, sources: Source[]): ArenaDuelState {
       }
     });
   }
+  for (const id of based) grants.set(id, grants.get(id)!.filter(([key]) => !counted.has(key)));
   let seats = state.seats;
   for (const sid of state.seatOrder) {
     let changed = false;

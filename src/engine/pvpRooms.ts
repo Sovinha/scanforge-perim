@@ -981,7 +981,7 @@ export function viewRoom(room: PvpRoom, slot: Slot): PvpRoomView {
     // An effect that shows this player the other hand.
     const shown = choosing && s.pendingHandReveal && !s.pendingHandReveal.action.startsWith('OWN_') ? s.pendingHandReveal.targetSeatId : null;
     const seats = Object.fromEntries(
-      Object.entries(s.seats).map(([sid, seat]) => [sid, { ...seat, hand: sid === seatId(slot) || sid === shown ? seat.hand : hide(seat.hand), ...(seat.foretold && sid !== seatId(slot) ? { foretold: hide(seat.foretold) } : {}), deck: seenDeckOf(s, sid as SeatId, slot, hide), seenDeck: undefined }])
+      Object.entries(s.seats).map(([sid, seat]) => [sid, { ...seat, hand: sid === seatId(slot) || sid === shown ? seat.hand : hide(seat.hand), ...(seat.foretold && sid !== seatId(slot) ? { foretold: hide(seat.foretold) } : {}), deck: seenDeckOf(s, sid as SeatId, slot, hide), seenDeck: undefined, seenOff: undefined }])
     ) as ArenaDuelState['seats'];
     const mine = room.opening?.[slot];
     state = seenBy(

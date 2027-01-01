@@ -1,5 +1,5 @@
 import { CARDS_BY_ID } from './catalog';
-import { manaFits, usableMana } from './manaOnly';
+import { manaFits, NOT_GENERIC, stiffMana, usableMana } from './manaOnly';
 import { extractCardId, type DuelPhase } from './duelTypes';
 import {
   makeAbilityCostCard,
@@ -1460,7 +1460,7 @@ function getPermanentManaOutput(
   const onlyColorless = getManaFilter(card) || (state.seats[perm.controller].life <= 1 && coloredManaHurts(card));
   const colors = (onlyColorless ? produced.filter((c) => c === 'C') : produced).filter((c) => {
     const label = manaLabel(state, perm, c);
-    return !label || Boolean(label.free) || manaFits(state, label.only, payee, perm.controller);
+    return !label || (label.only !== NOT_GENERIC && (Boolean(label.free) || manaFits(state, label.only, payee, perm.controller)));
   });
   if (colors.length === 0) return null;
   const perCharge = /add[^.\n]*\{c\}[^.\n]*for each charge counter/i.test(getFullOracleText(card));
@@ -1506,6 +1506,24 @@ export interface SmartAutoTapPlan {
  * flexible & scarce colors open for OTHER cards in hand or the Commander.
  */
 export function planSmartAutoTap(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  card: CardDef,
+  options?: { extraGeneric?: number; excludeHandInstanceId?: string }
+): SmartAutoTapPlan {
+  const plan = planTaps(state, seatId, card, options);
+  if (plan.canAfford || !/\{[WUBRG]/.test(card.manaCost)) return plan;
+  // Jegantha makes five colors at once, only for colored symbols: tapped first, the rest is planned around them.
+  for (const perm of state.seats[seatId]?.battlefield ?? []) {
+    if (perm.tapped || manaLabel(state, perm, 'W')?.only !== NOT_GENERIC) continue;
+    const tapped = arenaTapMana(state, seatId, perm.instanceId);
+    const rest = tapped === state ? plan : planSmartAutoTap(tapped, seatId, card, options);
+    if (rest.canAfford) return { canAfford: true, tapPermanentIds: [perm.instanceId, ...rest.tapPermanentIds], tapChoices: [{ permId: perm.instanceId, color: 'W' }, ...rest.tapChoices] };
+  }
+  return plan;
+}
+
+function planTaps(
   state: ArenaDuelState,
   seatId: SeatId,
   card: CardDef,
@@ -1724,7 +1742,7 @@ function planForCostOption(
   let remainingGeneric = generic;
   const leftoverPool = { ...simPool };
   for (const c of ALL_MANA) {
-    leftoverPool[c] = Math.max(0, leftoverPool[c] - colored[c]);
+    leftoverPool[c] = Math.max(0, leftoverPool[c] - colored[c] - stiffMana(floating, c, colored[c]));
   }
   const availableForGeneric = ALL_MANA.reduce((sum, c) => sum + leftoverPool[c], 0);
   remainingGeneric = Math.max(0, remainingGeneric - availableForGeneric);
@@ -2261,7 +2279,7 @@ export function arenaUseHandPlaySmart(
   xValue?: number
 ): ArenaDuelState {
   // Without a chosen X everything the seat can pay goes into it.
-  const x = HAS_X.test(play.cost) && play.kind !== 'CYCLING' ? (xValue ?? Math.max(0, getHandPlayMaxX(state, seatId, handId, play))) : undefined;
+  const x = HAS_X.test(play.cost) ? (xValue ?? Math.max(0, getHandPlayMaxX(state, seatId, handId, play))) : undefined;
   return castWithAutoTap(state, seatId, handPlayCost(play, x), handId, (tapped) =>
     arenaUseHandPlay(tapped, seatId, handId, play, target, chosenModeIndex, x)
   );

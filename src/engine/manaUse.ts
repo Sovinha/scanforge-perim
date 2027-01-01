@@ -56,4 +56,7 @@ export function plansOnly(line: string): boolean {
   return Boolean(m && readManaUse(m[1].replace(/ of the chosen type/gi, '')));
 }
 
+/** Jegantha: only for colored symbols. */
+export const NOT_GENERIC_LINE = / This mana can't be spent to pay generic mana costs\./i;
+
 setManaUseReader(readManaUse);

@@ -78,6 +78,13 @@ export interface PermFilter {
   commander?: boolean;
   /** Fits any of these ("artifact, enchantment, or nonbasic land"). */
   anyOf?: PermFilter[];
+  /** What it was before counters and bonuses ("with base power 0"). */
+  basePower?: number;
+  parity?: 'ODD' | 'EVEN';
+  /** Its controller was dealt combat damage by the source this turn. */
+  hitBySource?: boolean;
+  /** Has toxic, whatever the number. */
+  toxic?: boolean;
 }
 
 export interface CardFilter {
@@ -224,7 +231,19 @@ export type AmountKind =
   /** Creatures blocking `ref`. */
   | 'BLOCKERS'
   /** What an earlier part of the same effect did ("for each creature destroyed this way"). */
-  | 'DONE';
+  | 'DONE'
+  /** Permanents of `filter` this effect destroyed, exiled or sacrificed, and their power together. */
+  | 'GONE'
+  | 'GONE_POWER'
+  /** Combat damage of all the creatures the trigger was about. */
+  | 'EVENT_DAMAGE'
+  /** Card types among the cards this effect just had discarded. */
+  | 'MOVED_TYPES'
+  | 'EXILED_NONLAND'
+  | 'MILLED_MV'
+  /** Mana in your pool. */
+  | 'UNSPENT_MANA'
+  | 'EMPTIEST_HAND';
 
 export type ScriptAmount =
   | number
@@ -264,7 +283,9 @@ export type ScriptRef =
   /** What this Aura or Equipment is attached to. */
   | { ref: 'ATTACHED' }
   /** What an earlier part of the effect put onto the battlefield. */
-  | { ref: 'CREATED' };
+  | { ref: 'CREATED' }
+  /** Everything a "one or more" trigger was about. */
+  | { ref: 'EVENTS' };
 
 export type ScriptPlayers =
   | 'YOU'
@@ -323,7 +344,7 @@ export interface CopyChanges {
   /** Types and subtypes in addition to its other types. */
   types?: string[];
   /** Counters it enters with, only when the copied card has this type. */
-  counters?: Array<{ counter: 'plusOne' | 'loyalty' | 'shield'; if?: string }>;
+  counters?: Array<{ counter: 'plusOne' | 'loyalty' | 'shield'; if?: string; /** As many as the X that was paid. */ x?: boolean }>;
   /** Colors it has instead of its own, and its size: only for tokens. */
   colors?: Color[];
   size?: [number, number];
@@ -343,7 +364,7 @@ export type ScriptOp =
   | { op: 'ARTIFACT_TOKEN'; amount: ScriptAmount; kind: string; tapped?: boolean; who?: ScriptPlayers }
   | { op: 'COPY_TOKEN'; amount: ScriptAmount; on: ScriptRef; keywords: string[]; tapped?: boolean; attacking?: boolean; nonlegendary?: boolean; /** "Except it's 1/1". */ size?: [number, number]; colors?: Color[] }
   /** `who` becomes a copy of a permanent, or of a card in your graveyard. */
-  | { op: 'BECOME_COPY'; who: ScriptRef; of: ScriptRef | { yard: CardFilter }; as: CopyChanges }
+  | { op: 'BECOME_COPY'; who: ScriptRef; of: ScriptRef | { yard: CardFilter } | { seen: CardFilter }; as: CopyChanges }
   /** "You may have ~ enter as a copy of ...": see `entersAsCopy` in cardScripts.ts. */
   | { op: 'ENTER_COPY'; filter: PermFilter; as: CopyChanges }
   /** Devour, before the permanent counts as entered. `eaten`: what was chosen so far. */
@@ -377,7 +398,48 @@ export type ScriptOp =
   | { op: 'ATTACH'; on: ScriptRef; what?: ScriptRef }
   /** Gives up permanents of their choice: sacrificed, or returned to hand. */
   /** Keeps what each slot asks for among their permanents and sacrifices the rest. */
-  | { op: 'KEEP_ONLY'; who: ScriptPlayers; pool: PermFilter; keep: Array<{ filter: PermFilter; amount: number }> }
+  | { op: 'KEEP_ONLY'; who: ScriptPlayers; pool: PermFilter; keep: Array<{ filter: PermFilter; amount: number }>; /** You choose what everybody keeps. */ yours?: boolean }
+  /** What follows is done by each of these players, as themselves. */
+  | { op: 'EACH_SEAT'; who: ScriptPlayers; ops: ScriptOp[] }
+  | { op: 'STRIP_COUNTERS'; on: ScriptRef }
+  /** Taps any number of these; `then` counts them as X. */
+  | { op: 'TAP_ANY'; filter: PermFilter; then: ScriptOp[]; done?: number }
+  /** Damage to the player or planeswalker the source is attacking. */
+  | { op: 'HIT_ATTACKED'; amount: ScriptAmount }
+  /** An attacking creature goes for another target of the same player. */
+  | { op: 'REAIM'; on: ScriptRef }
+  | { op: 'INCUBATE'; amount: ScriptAmount }
+  /** Loyalty counters on a Jace token, made first when there is none. */
+  | { op: 'EMPOWER'; amount: number }
+  /** Exiles from your graveyard cards the trigger was about, or one like these; the source remembers it, or it may be played this turn. */
+  | { op: 'EXILE_WITH'; cards?: CardFilter; play?: boolean }
+  /** One card the source exiled: cast for free, or put into its owner's graveyard. */
+  | { op: 'USE_EXILED'; cast?: boolean; land?: ScriptOp[]; other?: ScriptOp[] }
+  /** Each player votes; `then` of each ballot counts its votes as X. */
+  | { op: 'VOTE'; ballots: Array<{ label: string; then: ScriptOp[] }>; left?: SeatId[]; tally?: number[] }
+  /** Fact or Fiction: an opponent makes two piles, you take one. */
+  | { op: 'PILES'; amount: number; first?: number[]; at?: number }
+  /** Any number of the top cards, with this much mana value together, go to the battlefield. */
+  | { op: 'TAKE_TOTAL'; among: number; total: number; filter: CardFilter; took?: number[] }
+  /** One of the top cards stays there and the others go to the bottom. */
+  | { op: 'KEEP_TOP'; amount: ScriptAmount }
+  /** Sacrifices one of what the trigger was about and digs for a creature card that shares a type with it. */
+  | { op: 'DIG_KIN' }
+  /** Duplicant: the size and the creature types of the card just exiled. */
+  | { op: 'TAKE_SHAPE' }
+  /** Each opponent takes one of what was just created, goaded for good. */
+  | { op: 'HAND_OUT'; at?: number }
+  /** One of the cards each player just milled may be cast for free. */
+  | { op: 'CAST_MILLED'; left?: SeatId[] }
+  /** You choose up to so many cards of a graveyard to be shuffled away. */
+  | { op: 'SHUFFLE_YARD'; who: ScriptPlayers; amount: number; took?: string[] }
+  /** Hofri: what died is exiled and a token copies it; the token gives the card back. */
+  | { op: 'MAKE_GHOST' }
+  | { op: 'GHOST_BACK' }
+  /** Unbound Flourishing, for the spell just cast. */
+  | { op: 'DOUBLE_X' }
+  /** Channel: life for colorless mana, as much as you like. */
+  | { op: 'CHANNEL' }
   | { op: 'EDICT'; who: ScriptPlayers; filter: PermFilter; amount: ScriptAmount; to?: 'HAND'; /** May stop before that many. */ upTo?: boolean; /** Half of what each player has, rounded up. */ half?: boolean }
   | { op: 'SCRY' | 'SURVEIL'; amount: ScriptAmount; who?: ScriptPlayers }
   /** Takes one of the top cards of your library and puts it somewhere. */
@@ -385,7 +447,7 @@ export type ScriptOp =
   /** Mills cards that may be played from the graveyard this turn. */
   | { op: 'MILL_PLAY'; amount: ScriptAmount }
   /** "Reveal cards from the top of your library until you reveal ...". */
-  | { op: 'DIG_UNTIL'; filter: CardFilter; count: ScriptAmount; /** No more than one for each player. */ perPlayer?: boolean; to: 'HAND' | 'BATTLEFIELD'; tapped?: boolean; attacking?: boolean; rest: 'BOTTOM' | 'GRAVEYARD' | 'SHUFFLE' }
+  | { op: 'DIG_UNTIL'; /** Whose library; what is found is still yours. */ of?: ScriptPlayers; filter: CardFilter; count: ScriptAmount; /** No more than one for each player. */ perPlayer?: boolean; to: 'HAND' | 'BATTLEFIELD'; tapped?: boolean; attacking?: boolean; rest: 'BOTTOM' | 'GRAVEYARD' | 'SHUFFLE' }
   /** The cards the trigger was about go from the graveyard to the battlefield. */
   | { op: 'YARD_TO_FIELD'; tapped?: boolean; one?: boolean }
   /** What just died goes back to the battlefield. */
@@ -401,7 +463,7 @@ export type ScriptOp =
   | { op: 'IMPRINT'; filter: CardFilter }
   | { op: 'TAKE_IMPRINTED' }
   /** You have protection from everything, or your life total can't change. */
-  | { op: 'UNTOUCHABLE'; protection?: boolean; life?: boolean; hexproof?: boolean; until: 'TURN' | 'NEXT_TURN' }
+  | { op: 'UNTOUCHABLE'; who?: ScriptPlayers; protection?: boolean; life?: boolean; hexproof?: boolean; until: 'TURN' | 'NEXT_TURN' }
   /** `then` reads this number as X. */
   | { op: 'SET_X'; amount: ScriptAmount; then: ScriptOp[] }
   /** Casts from the graveyard the card just discarded (Madness), or from the hand the one just drawn (Miracle). */
@@ -558,14 +620,14 @@ export type ScriptOp =
   | { op: 'LEVEL'; level: number }
   /** "Choose a creature type. ...": `then` is about that type. */
   | { op: 'CHOOSE_TYPE'; then: ScriptOp[] }
-  | { op: 'FREE_CAST'; filter: CardFilter; /** From the graveyard; the card is exiled afterwards. */ yard?: boolean; /** Only the card this effect has just put in the hand. */ moved?: boolean }
+  | { op: 'FREE_CAST'; filter: CardFilter; /** Any graveyard, not only yours. */ anyYard?: boolean; /** It isn't exiled afterwards. */ stays?: boolean; /** From the graveyard; the card is exiled afterwards. */ yard?: boolean; /** Only the card this effect has just put in the hand. */ moved?: boolean }
   /** Casts this card from exile (Rebound). */
   | { op: 'CAST_EXILED' }
   /** Exiles it and returns it with the other face up. */
   | { op: 'RETURN_TRANSFORMED'; on: ScriptRef; yours: boolean }
   | { op: 'FLIP_FACE'; on: ScriptRef }
   | { op: 'COUNTER_SPELL'; filter: string; pay?: ScriptAmount; exile?: boolean; abilities?: boolean | 'ONLY'; /** Only abilities of this sort. */ sort?: AbilitySort; to?: 'HAND' | 'LIBRARY_TOP' | 'LIBRARY_SECOND'; /** It isn't countered, only moved. */ bounce?: boolean }
-  | { op: 'COPY_SPELL'; what: 'SELF' | 'EVENT' | 'STACK'; amount: ScriptAmount }
+  | { op: 'COPY_SPELL'; what: 'SELF' | 'EVENT' | 'STACK'; amount: ScriptAmount; /** STACK: only a spell of an opponent. */ theirs?: boolean }
   /** The spell just copied goes back to its owner's hand. */
   | { op: 'RETURN_COPIED' }
   | { op: 'IF'; cond: ScriptCondition; then: ScriptOp[]; else: ScriptOp[] }
@@ -589,6 +651,15 @@ export type ScriptCondition =
   /** Something you did this turn that nothing else remembers. */
   | { is: 'DID_THIS_TURN'; what: 'CRIME' | 'DESCENDED' | 'YARD_LEFT' }
   | { is: 'DAYTIME'; when: 'DAY' | 'NIGHT' | 'NEITHER' }
+  /** The creature the trigger is about has more power than every other one. */
+  | { is: 'STRONGEST' | 'FORETOLD' }
+  /** Attackers are declared and nobody blocked yet. */
+  | { is: 'DECLARING' }
+  | { is: 'PRIME'; amount: ScriptAmount }
+  /** "Choose Mardu or Jeskai": what was chosen as the source entered. */
+  | { is: 'CHOSE'; kind: string }
+  /** The controller of what this is attached to is the monarch. */
+  | { is: 'HOST_MONARCH' }
   | { is: 'MONSTROUS'; not?: boolean }
   /** The spell resolving was cast from a hand. */
   | { is: 'FROM_HAND'; not?: boolean }
@@ -765,6 +836,9 @@ export function parsePermFilter(raw: string): PermFilter | null {
       cut(/ (?:an opponent controls|your opponents control|you don't control|that player controls|defending player controls|opponents control|each opponent controls|they control)$/i, () => (filter.controller = 'OPPONENT')) ||
       cut(/ (?:on )?the battlefield$/i, () => undefined) ||
       cut(/ with (lesser|greater) power(?: than ~)?$/i, (m) => (filter.than = m[1].toUpperCase() as 'LESSER' | 'GREATER')) ||
+      cut(/ with base power (\d+)$/i, (m) => (filter.basePower = Number(m[1]))) ||
+      cut(/ whose controller was dealt combat damage by ~ this turn$/i, () => (filter.hitBySource = true)) ||
+      cut(/ with toxic$/i, () => (filter.toxic = true)) ||
       cut(/ with power (\d+) or less$/i, (m) => (filter.maxPower = Number(m[1]))) ||
       cut(/ with power (\d+) or greater$/i, (m) => (filter.minPower = Number(m[1]))) ||
       cut(/ with total power and toughness (\d+) or less$/i, (m) => (filter.maxTotal = Number(m[1]))) ||
@@ -914,6 +988,12 @@ export function parseCardFilter(raw: string): CardFilter | null {
   cut(/ permanent$/i, () => (filter.permanent = true));
   if (/^permanent$/i.test(text)) return { ...filter, permanent: true };
   if (/^artifact creature$/i.test(text)) return { ...filter, allTypes: ['artifact', 'creature'] };
+  // "artifact, creature, or non-Aura enchantment": one of the words has a restriction of its own.
+  const kinds = text.split(/, or |, | or /);
+  if (kinds.length > 1 && kinds.some((w) => /^non-[A-Z]\w+ \w+$/.test(w))) {
+    const anyOf = kinds.map((w) => parseCardFilter(w));
+    return anyOf.every((f): f is CardFilter => f !== null) ? { ...filter, anyOf } : null;
+  }
   for (const word of text.split(/, and\/or |, or |, and |, | and\/or | or | and /)) {
     const low = word.toLowerCase().replace(/s$/, '');
     if ([...TYPES, 'instant'].includes(low)) filter.types.push(low);
@@ -1013,6 +1093,7 @@ function parseCount(raw: string, ctx: Context): ScriptAmount | null {
   if (/^creatures? that died this turn$/i.test(text)) return { of: 'CREATURES_DIED', times: 1 };
   if (/^(?:creatures?|permanents?|cards?|lands?|artifacts?|nonland cards?) (?:destroyed|exiled|discarded|sacrificed|returned|put into (?:your|a) graveyard|milled|drawn|tapped) this way$/i.test(text)) return { of: 'DONE', times: 1 };
   if (/^of that spell's colors$|^colors? of that spell$/i.test(text) && ctx.trigger) return { of: 'SPELL_COLORS', times: 1 };
+  if (/^unspent mana you have$/i.test(text)) return { of: 'UNSPENT_MANA', times: 1 };
   if (/^creatures? in your party$/i.test(text)) return { of: 'PARTY', times: 1 };
   if (/^cards? in all players' hands$/i.test(text)) return { of: 'ALL_HANDS', times: 1 };
   if (/^experience counters? you have$/i.test(text)) return { of: 'EXPERIENCE', times: 1 };
@@ -1174,7 +1255,8 @@ export function parseCopyChanges(raw: string | undefined, token = false): CopyCh
         if (!new RegExp(`^${KW_LIST}$`, 'i').test(m[2])) return null;
         out.keywords = [...(out.keywords ?? []), ...keywordsOf(m[2])];
       }
-    } else if ((m = text.match(/^enters with an additional (\+1\/\+1|loyalty|shield) counter on it(?: if it's a (creature|planeswalker))?$/i))) {
+    } else if (/^enters with x additional \+1\/\+1 counters on it$/i.test(text)) out.counters = [...(out.counters ?? []), { counter: 'plusOne', x: true }];
+    else if ((m = text.match(/^enters with an additional (\+1\/\+1|loyalty|shield) counter on it(?: if it's a (creature|planeswalker))?$/i))) {
       const counter = m[1].startsWith('+') ? 'plusOne' : (m[1].toLowerCase() as 'loyalty' | 'shield');
       out.counters = [...(out.counters ?? []), { counter, ...(m[2] ? { if: m[2].toLowerCase() } : {}) }];
     } else return null;
@@ -2014,7 +2096,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
     const amount = amountOf(m[1], ctx);
     return one(amount !== null ? { op: 'MOVE_CARD', from: 'HAND', to: /top/i.test(m[2]) ? 'LIBRARY_TOP' : 'LIBRARY_BOTTOM', filter: { types: [], subtypes: [] }, amount } : null);
   }
-  if ((m = text.match(/^(?:return (?:~|it|this card|that card)(?: from your graveyard)? to (your hand|its owner's hand|the battlefield(?: tapped)?)(?: under (?:your|its owner's) control)?)(?: with (a|two) ([+-]1\/[+-]1) counters? on it)?$/i)) && (!ctx.last || ctx.last.ref === 'SELF')) {
+  if ((m = text.match(/^(?:return (?:~|it|this card|that card)(?: from your graveyard)? to (your hand|its owner's hand|the battlefield(?: tapped)?)(?: under (?:your|its owner's) control)?)(?: with (a|two) ([+-]1\/[+-]1) counters? on it)?$/i)) && (!ctx.last || ctx.last.ref === 'SELF' || /^return (?:~|this card) from your graveyard/i.test(text))) {
     if (ctx.copied && /^return it to its owner's hand$/i.test(text)) return [{ op: 'RETURN_COPIED' }];
     if (/^return ~ to its owner's hand$/i.test(text) || (/hand/i.test(m[1]) && /^return ~ to your hand$/i.test(text))) return [{ op: 'BOUNCE', on: { ref: 'SELF' } }];
     ctx.last = { ref: 'CREATED' };
@@ -2394,6 +2476,19 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   const num = (w: string) => LEVELS[w.toLowerCase()] ?? Number.parseInt(w, 10);
   let m: RegExpMatchArray | null;
   if (/^it's your turn$/i.test(text)) return { is: 'YOUR_TURN' };
+  if (/^you control the artifact with the greatest mana value or tied for the greatest mana value$/i.test(text)) {
+    const best = (controller?: 'YOU'): ScriptAmount => ({ of: 'GREATEST_MV', times: 1, filter: { types: ['artifact'], subtypes: [], ...(controller ? { controller } : {}) } });
+    return { is: 'ALL', of: [{ is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { types: ['artifact'], subtypes: [], controller: 'YOU' } }, min: 1 }, { is: 'COMPARE', amount: best('YOU'), min: best() }] };
+  }
+  if (/^a player has one or fewer cards in hand$/i.test(text)) return { is: 'COMPARE', amount: { of: 'EMPTIEST_HAND', times: 1 }, max: 1 };
+  if (/^this spell was foretold$/i.test(text)) return { is: 'FORETOLD' };
+  if (/^that player is the monarch$/i.test(text)) return { is: 'HOST_MONARCH' };
+  // Written by cardScripts.ts for the two halves of a Siege.
+  if ((m = text.match(/^you chose ([A-Z]\w+) for ~$/))) return { is: 'CHOSE', kind: m[1].toLowerCase() };
+  if (/^a land entered the battlefield under your control this turn and you control a prime number of lands$/i.test(text)) {
+    const lands: PermFilter = { types: ['land'], subtypes: [], controller: 'YOU' };
+    return { is: 'ALL', of: [{ is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { ...lands, enteredThisTurn: true } }, min: 1 }, { is: 'PRIME', amount: { of: 'COUNT', times: 1, filter: lands } }] };
+  }
   // Eminence: the ability only works from those two places, so it is there.
   if (/^~ is in the command zone or on the battlefield$/i.test(text)) return { is: 'COMPARE', amount: 1, min: 1 };
   if (/^it's (not )?that player's turn$/i.test(text)) return { is: 'EVENT_TURN', ...(/not/i.test(text) ? { not: true } : {}) };
@@ -2657,7 +2752,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
 /** A cost written as an instruction: "pay {2}", "sacrifice a creature", "discard a card". */
 function parsePayment(raw: string): AbilityCost | null {
   if (/^behold /i.test(raw.trim())) return parseCastCost(raw.trim())?.[0] ?? null;
-  const text = raw.trim().replace(/^pay ((?:\{[^}]+\})+)/i, '$1').replace(/ and pay /i, ', ').replace(/^pay (\d+) life and /i, 'pay $1 life, ').replace(/\b(nonland|noncreature|nontoken), (?=non)/gi, '$1 ');
+  const text = raw.trim().replace(/^pay ((?:\{[^}]+\})+)/i, '$1').replace(/^((?:\{[^}]+\})+) and (?=discard )/i, '$1, ').replace(/ and pay /i, ', ').replace(/^pay (\d+) life and /i, 'pay $1 life, ').replace(/\b(nonland|noncreature|nontoken), (?=non)/gi, '$1 ');
   return parseAbilityCost(text);
 }
 
@@ -2988,6 +3083,373 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
 }
 
 /** Whole paragraphs that only make sense read together. */
+const CREATURES: PermFilter = { types: ['creature'], subtypes: [] };
+const MADE: ScriptRef = { ref: 'CREATED' };
+const NOBODY: CardFilter = { types: [], subtypes: [] };
+const FRACTAL: ScriptToken = { power: 0, toughness: 0, subtype: 'Fractal', colors: ['G', 'U'], keywords: [] };
+const withMade = (amount: ScriptAmount): ScriptOp => ({ op: 'COUNTERS', amount, counter: 'plusOne', on: MADE });
+
+/** Effects told in several sentences that only mean something together; tried before everything else. */
+const WHOLE: typeof PARAGRAPHS = [
+  [
+    /^(return target .+? card with mana value x or less from your graveyard to the battlefield), where x is (.+?)(?:\.|$)/i,
+    (m, ctx) => {
+      const amount = parseQuantity(m[2], ctx);
+      const then = amount === null ? null : parseSentence(m[1], ctx);
+      return then && [{ op: 'SET_X', amount: amount!, then }];
+    },
+  ],
+  [
+    /^reveal the top x cards of your library\. put all land cards from among them onto the battlefield tapped and the rest on the bottom of your library in a random order\.\s+(?:spell mastery — )?if (there are two or more instant and\/or sorcery cards in your graveyard), untap those lands$/i,
+    (m, ctx) => {
+      const cond = parseCondition(m[1], ctx);
+      const dig = (to: 'BATTLEFIELD' | 'BATTLEFIELD_TAPPED'): ScriptOp => ({ op: 'LOOK', amount: { of: 'X', times: 1 }, take: 99, all: true, filter: { types: ['land'], subtypes: [] }, to, rest: 'BOTTOM' });
+      return cond && ctx.hasX ? [{ op: 'IF', cond, then: [dig('BATTLEFIELD')], else: [dig('BATTLEFIELD_TAPPED')] }] : null;
+    },
+  ],
+  [
+    /^you may tap x untapped (.+? you control)\. if you do, ~ gets \+x\/\+0 until end of turn and deals x damage to the player or planeswalker it's attacking(?:\.|$)/i,
+    (m, ctx) => {
+      const filter = parsePermFilter(m[1]);
+      const x: ScriptAmount = { of: 'X', times: 1 };
+      return filter && ctx.trigger ? [{ op: 'TAP_ANY', filter: { ...filter, tapped: false }, then: [{ op: 'PUMP', power: x, toughness: 0, keywords: [], on: { ref: 'SELF' } }, { op: 'HIT_ATTACKED', amount: x }] }] : null;
+    },
+  ],
+  [
+    /^you may reselect which player or permanent (target attacking creature) is attacking(?:\.|$)/i,
+    (m, ctx) => {
+      const on = parseRef(m[1], ctx);
+      return on && [{ op: 'REAIM', on }];
+    },
+  ],
+  [
+    /^(create an? \d+\/\d+ .+? creature token)\. put a number of \+1\/\+1 counters on it equal to the damage dealt(?:\.|$)/i,
+    (m, ctx) => {
+      const made = parseSentence(m[1], ctx);
+      return made && ctx.trigger ? [...made, withMade({ of: 'EVENT_DAMAGE', times: 1 })] : null;
+    },
+  ],
+  [
+    /^(create primo, the indivisible, a legendary 0\/0 green and blue fractal creature token), then put that many \+1\/\+1 counters on it(?:\.|$)/i,
+    () => [
+      { op: 'TOKEN', amount: 1, token: { ...FRACTAL, keywords: ['Legendary'] } },
+      withMade({ of: 'COUNT', times: 1, filter: { types: ['land'], subtypes: [], controller: 'YOU' } }),
+    ],
+  ],
+  [
+    /^move all counters from (target .+?) onto (another target .+?)(?:\.|$)/i,
+    (m, ctx) => {
+      const from = parseRef(m[1], ctx);
+      const to = from && parseRef(m[2], ctx);
+      return from && to ? [{ op: 'MOVE_COUNTERS', from, to }] : null;
+    },
+  ],
+  [
+    /^remove all counters from (target .+?)\. draw a card for each counter removed this way(?:\.|$)/i,
+    (m, ctx) => {
+      const on = parseRef(m[1], ctx);
+      return on && [{ op: 'STRIP_COUNTERS', on }, { op: 'DRAW', amount: { of: 'DONE', times: 1 }, who: 'YOU' }];
+    },
+  ],
+  [
+    /^target player draws x cards plus an additional card for each time they've cast a commander from the command zone this game(?:\.|$)/i,
+    (_, ctx) => {
+      const who = ctx.hasX ? parsePlayers('target player', ctx) : null;
+      return who && [{ op: 'DRAW', amount: { of: 'X', times: 1, also: { of: 'COMMANDER_CASTS', times: 1 } }, who }];
+    },
+  ],
+  [
+    /^you may put a \+1\/\+1 counter on a creature\. then choose odd or even\. return each creature with power of the chosen quality to its owner's hand(?:\.|$)/i,
+    () => {
+      const side = (parity: 'ODD' | 'EVEN') => ({ label: parity === 'ODD' ? 'Ímpar' : 'Par', script: makeScript([{ op: 'BOUNCE', on: { ref: 'EACH', filter: { ...CREATURES, parity } } }], []) });
+      return [
+        { op: 'MAY', then: [{ op: 'PICK_ONE', filter: CREATURES }, withMade(1)], else: [], text: 'Pôr um marcador +1/+1 em uma criatura' },
+        { op: 'CHOOSE', modes: [side('ODD'), side('EVEN')] },
+      ];
+    },
+  ],
+  [
+    /^auras, equipment, and modified creatures you control gain hexproof until end of turn(?:\.|$)/i,
+    () => [{ op: 'PUMP', power: 0, toughness: 0, keywords: ['Hexproof'], on: { ref: 'EACH', filter: { types: [], subtypes: [], controller: 'YOU', anyOf: [{ types: [], subtypes: ['Aura', 'Equipment'] }, { ...CREATURES, modified: true }] } } }],
+  ],
+  [
+    /^exile all creatures\. each player creates a 0\/0 green and blue fractal creature token and puts a number of \+1\/\+1 counters on it equal to the total power of creatures they controlled that were exiled this way(?:\.|$)/i,
+    () => [
+      { op: 'EXILE', on: { ref: 'EACH', filter: CREATURES } },
+      { op: 'EACH_SEAT', who: 'EACH_PLAYER', ops: [{ op: 'TOKEN', amount: 1, token: FRACTAL }, withMade({ of: 'GONE_POWER', times: 1, filter: { types: [], subtypes: [], controller: 'YOU' } })] },
+    ],
+  ],
+  [
+    /^destroy all creatures\. then (create a \d+\/\d+ .+? creature token) for each nontoken creature you controlled that was destroyed this way(?:\.|$)/i,
+    (m, ctx) => {
+      const made = parseSentence(m[1], ctx);
+      return made?.length === 1 && made[0].op === 'TOKEN'
+        ? [{ op: 'DESTROY', on: { ref: 'EACH', filter: CREATURES } }, { ...made[0], amount: { of: 'GONE', times: 1, filter: { types: [], subtypes: [], nontoken: true, controller: 'YOU' } } }]
+        : null;
+    },
+  ],
+  [
+    /^(target player) shuffles up to three target cards from their graveyard into their library(?:\.|$)/i,
+    (m, ctx) => {
+      const who = parsePlayers(m[1], ctx);
+      return who && [{ op: 'SHUFFLE_YARD', who, amount: 3 }];
+    },
+  ],
+  [
+    /^you may have the base power and toughness of other creatures you control become equal to ~'s power and toughness until end of turn(?:\.|$)/i,
+    () => [
+      { op: 'MAY', then: [{ op: 'SET_BASE', power: { of: 'SOURCE_POWER', times: 1 }, toughness: { of: 'TOUGHNESS', times: 1, ref: { ref: 'SELF' } }, on: { ref: 'EACH', filter: { ...CREATURES, other: true, controller: 'YOU' } }, keywords: [] }], else: [], text: 'Igualar o tamanho das outras criaturas' },
+    ],
+  ],
+  [
+    /^return up to one target (.+?) card with mana value (\d+) or less from your graveyard to the battlefield with a finality counter on it\. it's a (\d+)\/(\d+) ([a-z]+) creature with (flying) in addition to its other types(?:\.|$)/i,
+    (m) => {
+      const filter = parseCardFilter(m[1]);
+      return (
+        filter && [
+          { op: 'MOVE_CARD', from: 'GRAVEYARD', to: 'BATTLEFIELD', filter: { ...filter, maxMv: Number(m[2]) }, amount: 1, optional: true },
+          { op: 'DIES_TO_EXILE', on: MADE, always: true },
+          { op: 'ANIMATE', power: Number(m[3]), toughness: Number(m[4]), keywords: [titleCase(m[6])], on: MADE, forever: true },
+          { op: 'ADD_TYPE', types: [m[5]], on: MADE },
+        ]
+      );
+    },
+  ],
+  [
+    /^each player exiles a card from their graveyard\. when one or more nonland cards are exiled this way, put that many \+1\/\+1 counters on target attacking creature(?:\.|$)/i,
+    () => {
+      const many: ScriptAmount = { of: 'EXILED_NONLAND', times: 1 };
+      const script = makeScript([{ op: 'COUNTERS', amount: many, counter: 'plusOne', on: { ref: 'TARGET', slots: [0] } }], [{ filter: { ...CREATURES, attacking: true } }]);
+      return [
+        { op: 'MOVE_CARD', from: 'GRAVEYARD', to: 'EXILE', filter: NOBODY, amount: 1, who: 'EACH_PLAYER' },
+        { op: 'IF', cond: { is: 'COMPARE', amount: many, min: 1 }, then: [{ op: 'CHOOSE', modes: [{ label: 'Marcadores +1/+1', script }] }], else: [] },
+      ];
+    },
+  ],
+  [
+    /^mill a card, then exile a card from your graveyard at random\. you may play the exiled card this turn(?:\.|$)/i,
+    () => [
+      { op: 'MILL', amount: 1, who: 'YOU' },
+      { op: 'MOVE_CARD', from: 'GRAVEYARD', to: 'PLAY_TURN', filter: NOBODY, amount: 1, random: true },
+    ],
+  ],
+  [
+    /^(?:council's dilemma — )?starting with you, each player votes for past or present\. you mill a card for each past vote, then ~ deals damage to each opponent equal to the total mana value of cards milled this way\. exile the top card of your library for each present vote\. until the end of your next turn, you may play the exiled cards(?:\.|$)/i,
+    () => {
+      const x: ScriptAmount = { of: 'X', times: 1 };
+      return [
+        {
+          op: 'VOTE',
+          ballots: [
+            { label: 'Passado', then: [{ op: 'MILL', amount: x, who: 'YOU' }, { op: 'DAMAGE', amount: { of: 'MILLED_MV', times: 1 }, to: 'EACH_OPPONENT' }] },
+            { label: 'Presente', then: [{ op: 'IMPULSE', amount: x, until: 'NEXT_TURN' }] },
+          ],
+        },
+      ];
+    },
+  ],
+  [
+    /^put a \+1\/\+1 counter on ~, then you may have ~ become a copy of an artifact or creature card from among those cards until end of turn(?:\.|$)/i,
+    (_, ctx) =>
+      ctx.trigger
+        ? [
+            { op: 'COUNTERS', amount: 1, counter: 'plusOne', on: { ref: 'SELF' } },
+            { op: 'BECOME_COPY', who: { ref: 'SELF' }, of: { seen: { types: ['artifact', 'creature'], subtypes: [] } }, as: { until: 'TURN' } },
+          ]
+        : null,
+  ],
+  [
+    /^look at the top seven cards of your library\. put any number of nonland permanent cards with total mana value (\d+) or less from among them onto the battlefield\. put the rest on the bottom of your library in a random order(?:\.|$)/i,
+    (m) => [{ op: 'TAKE_TOTAL', among: 7, total: Number(m[1]), filter: { types: [], subtypes: [], permanent: true, nonland: true } }],
+  ],
+  [
+    /^put two \+1\/\+1 counters on each permanent you control that's a creature or vehicle(?:\.|$)/i,
+    () => [{ op: 'COUNTERS', amount: 2, counter: 'plusOne', on: { ref: 'EACH', filter: { types: [], subtypes: [], controller: 'YOU', anyOf: [CREATURES, { types: [], subtypes: ['Vehicle'] }] } } }],
+  ],
+  [
+    /^(you may search your library for a plains card and put it onto the battlefield tapped)\. then if (an opponent controls more lands than you), repeat this process once\. if you search your library this way, shuffle(?:\.|$)/i,
+    (m, ctx) => {
+      const cond = parseCondition(m[2], ctx);
+      const look = parseSentence('you may search your library for a Plains card, put it onto the battlefield tapped, then shuffle', ctx);
+      return cond && look ? [...look, { op: 'IF', cond, then: look, else: [] }] : null;
+    },
+  ],
+  [
+    /^for each player, you choose from among the permanents that player controls an artifact, a creature, an enchantment, and a planeswalker\. then each player sacrifices all other nonland permanents they control(?:\.|$)/i,
+    () => [
+      {
+        op: 'KEEP_ONLY',
+        who: 'EACH_PLAYER',
+        yours: true,
+        pool: { types: [], subtypes: [], nonland: true },
+        keep: ['artifact', 'creature', 'enchantment', 'planeswalker'].map((type) => ({ filter: { types: [type], subtypes: [] }, amount: 1 })),
+      },
+    ],
+  ],
+  [/^you may exile one of them from your graveyard\. if you do, you may cast it this turn(?:\.|$)/i, (_, ctx) => (ctx.trigger ? [{ op: 'EXILE_WITH', play: true }] : null)],
+  [/^you may exile that card from your graveyard\. if you do, you may play that card this turn(?:\.|$)/i, (_, ctx) => (ctx.trigger ? [{ op: 'EXILE_WITH', play: true }] : null)],
+  [/^you may exile that card from your graveyard(?:\.|$)/i, (_, ctx) => (ctx.trigger ? [{ op: 'EXILE_WITH' }] : null)],
+  [
+    /^put a card exiled with ~ into its owner's graveyard\. if it's a land card, ([^.]+)\. if it's a nonland card, ([^.]+)(?:\.|$)/i,
+    (m, ctx) => {
+      const land = parseSentence(m[1], ctx);
+      const other = land && parseSentence(m[2], ctx);
+      return land && other ? [{ op: 'USE_EXILED', land, other }] : null;
+    },
+  ],
+  [
+    /^exile target noncreature, nonland card from your graveyard(?=\.)\.? /i,
+    (_, ctx) => (ctx.trigger ? [{ op: 'EXILE_WITH', cards: { types: [], subtypes: [], noncreature: true, nonland: true } }] : null),
+  ],
+  [
+    /^choose target card exiled with ~\. you may cast that card this turn without paying its mana cost\. if that spell would be put into a graveyard, put it on the bottom of its owner's library instead(?:\.|$)/i,
+    () => [{ op: 'USE_EXILED', cast: true }],
+  ],
+  [
+    /^exile it\. if you do, create a token that's a copy of that creature, except it's a spirit in addition to its other types and it has ["“¤].*$/i,
+    (_, ctx) => (ctx.last?.ref === 'EVENT' ? [{ op: 'MAKE_GHOST' }] : null),
+  ],
+  [/^return the exiled card to its owner's graveyard(?:\.|$)/i, () => [{ op: 'GHOST_BACK' }]],
+  [
+    /^you may cast target instant or sorcery card from a graveyard without paying its mana cost\. if that spell would be put into a graveyard, exile it instead(?:\.|$)/i,
+    () => [{ op: 'FREE_CAST', yard: true, anyYard: true, filter: { types: ['instant', 'sorcery'], subtypes: [] } }],
+  ],
+  [
+    /^you may play target ([a-z]+) card from your graveyard without paying its mana cost(?:\.|$)/i,
+    (m) => {
+      const filter = parseCardFilter(titleCase(m[1]));
+      return filter && [{ op: 'FREE_CAST', yard: true, stays: true, filter: { ...filter, nonland: true } }];
+    },
+  ],
+  [
+    /^return up to two creature cards of the chosen type from your graveyard to the battlefield\. if (this spell was foretold), return all creature cards of the chosen type from your graveyard to the battlefield instead(?:\.|$)/i,
+    (m, ctx) => {
+      const cond = parseCondition(m[1], ctx);
+      const back: ScriptOp = { op: 'MOVE_CARD', from: 'GRAVEYARD', to: 'BATTLEFIELD', filter: { types: ['creature'], subtypes: [], chosen: true }, amount: 2, optional: true };
+      return cond && [{ op: 'IF', cond, then: [{ ...back, all: true }], else: [back] }];
+    },
+  ],
+  [
+    /^its controller may draw a card if its power is greater than each other creature's power(?:\.|$)/i,
+    (_, ctx) => {
+      const who: ScriptPlayers = { controllerOf: { ref: 'EVENT' } };
+      return ctx.last?.ref === 'EVENT' ? [{ op: 'IF', cond: { is: 'STRONGEST' }, then: [{ op: 'MAY', who, then: [{ op: 'DRAW', amount: 1, who }], else: [], text: 'Comprar uma carta' }], else: [] }] : null;
+    },
+  ],
+  [
+    /^each player who controls a creature with power (\d+) or greater draws a card\. then destroy all creatures(?:\.|$)/i,
+    (m) => [
+      {
+        op: 'EACH_SEAT',
+        who: 'EACH_PLAYER',
+        ops: [{ op: 'IF', cond: { is: 'COMPARE', amount: { of: 'COUNT', times: 1, filter: { ...CREATURES, controller: 'YOU', minPower: Number(m[1]) } }, min: 1 }, then: [{ op: 'DRAW', amount: 1, who: 'YOU' }], else: [] }],
+      },
+      { op: 'DESTROY', on: { ref: 'EACH', filter: CREATURES } },
+    ],
+  ],
+  [
+    /^choose an opponent\. if that player has more cards in hand than you, draw cards equal to the difference(?:\.|$)/i,
+    () => [{ op: 'DRAW', amount: { of: 'FULLEST_HAND', times: 1, also: { of: 'HAND', times: -1 } }, who: 'YOU' }],
+  ],
+  [
+    /^you may sacrifice one of them\. if you do, reveal cards from the top of your library until you reveal a creature card that shares a creature type with the sacrificed creature\. put that card onto the battlefield and the rest on the bottom of your library in a random order(?:\.|$)/i,
+    (_, ctx) => (ctx.trigger ? [{ op: 'DIG_KIN' }] : null),
+  ],
+  [
+    /^you may look at the top x cards of your library, where x is that creature's power\. if you do, put one of those cards on top of your library and the rest on the bottom of your library in any order(?:\.|$)/i,
+    (_, ctx) => {
+      const amount: ScriptAmount = { of: 'POWER', times: 1, ref: { ref: 'EVENT' } };
+      return ctx.trigger ? [{ op: 'IF', cond: { is: 'COMPARE', amount, min: 1 }, then: [{ op: 'MAY', then: [{ op: 'KEEP_TOP', amount }], else: [], text: 'Olhar o topo do grimório' }], else: [] }] : null;
+    },
+  ],
+  [
+    /^create a green and white elemental creature token with (¤\d¤|["“§].+)$/i,
+    (m, ctx) => parseEffect(`Create a 0/0 green and white Elemental creature token with ${m[1]}`, ctx),
+  ],
+  [
+    /^draw a card\. then if (this is the first time this ability has resolved this turn), (reveal cards from the top of your library until you reveal a creature card\. put that card onto the battlefield and the rest on the bottom of your library in a random order)(?:\.|$)/i,
+    (m, ctx) => {
+      const cond = parseCondition(m[1], ctx);
+      const then = parseEffect(m[2], ctx);
+      return cond && then ? [{ op: 'DRAW', amount: 1, who: 'YOU' }, { op: 'IF', cond, then, else: [] }] : null;
+    },
+  ],
+  [
+    /^reveal cards from the top of your library until you reveal x creature cards, where x is the number of opponents you have\. put those creature cards onto the battlefield, then shuffle\. they're goaded for the rest of the game\. for each of those permanents, choose a different opponent\. each opponent gains control of the permanent for which they were chosen(?:\.|$)/i,
+    () => [{ op: 'DIG_UNTIL', filter: { types: ['creature'], subtypes: [] }, count: { of: 'OPPONENTS', times: 1 }, to: 'BATTLEFIELD', rest: 'SHUFFLE' }, { op: 'HAND_OUT' }],
+  ],
+  [
+    /^choose (target opponent)\. until that player's next turn, they gain protection from everything and their life total can't change\. all nonland permanents they control phase out(?:\.|$)/i,
+    (m, ctx) => {
+      const who = parsePlayers(m[1], ctx);
+      return who && [{ op: 'UNTOUCHABLE', who, protection: true, life: true, until: 'NEXT_TURN' }, { op: 'PHASE_OUT', on: { ref: 'EACH', filter: { types: [], subtypes: [], nonland: true }, of: who } }];
+    },
+  ],
+  [
+    /^(target opponent) reveals cards from the top of their library until they reveal a historic permanent card\. you put that card onto the battlefield under your control and lose life equal to that permanent's mana value\. that player puts the rest of the revealed cards on the bottom of their library in a random order(?:\.|$)/i,
+    (m, ctx) => {
+      const of = parsePlayers(m[1], ctx);
+      return of && [{ op: 'DIG_UNTIL', of, filter: { types: [], subtypes: [], historic: true, permanent: true }, count: 1, to: 'BATTLEFIELD', rest: 'BOTTOM' }, { op: 'LOSE_LIFE', amount: { of: 'CARD_MV', times: 1 }, who: 'YOU' }];
+    },
+  ],
+  [/^copy target instant or sorcery spell an opponent controls twice\. you may choose new targets for the copies(?:\.|$)/i, () => [{ op: 'COPY_SPELL', what: 'STACK', amount: 2, theirs: true }]],
+  [
+    /^you may pay that much life\. if you do, draw that many cards(?:\.|$)/i,
+    (_, ctx) => {
+      const amount: ScriptAmount = { of: 'EVENT', times: 1 };
+      return ctx.trigger
+        ? [{ op: 'IF', cond: { is: 'COMPARE', amount: { of: 'LIFE', times: 1 }, min: amount }, then: [{ op: 'MAY', then: [{ op: 'LOSE_LIFE', amount, who: 'YOU' }, { op: 'DRAW', amount, who: 'YOU' }], else: [], text: 'Pagar a vida que ganhou' }], else: [] }]
+        : null;
+    },
+  ],
+  [
+    /^tap those creatures and put a stun counter on each of them(?:\.|$)/i,
+    (_, ctx) => (ctx.trigger ? [{ op: 'TAP', on: { ref: 'EVENTS' } }, { op: 'COUNTERS', amount: 1, counter: 'stun', on: { ref: 'EVENTS' } }] : null),
+  ],
+  [
+    /^each player mills that many cards\. for each player, you may cast a card that player milled this way without paying its mana cost(?:\.|$)/i,
+    (_, ctx) => (ctx.trigger ? [{ op: 'MILL', amount: { of: 'EVENT', times: 1 }, who: 'EACH_PLAYER' }, { op: 'CAST_MILLED' }] : null),
+  ],
+  [
+    /^create a gingerbrute token(?:\.|$)/i,
+    () => [
+      {
+        op: 'TOKEN',
+        amount: 1,
+        token: { power: 1, toughness: 1, subtype: 'Food Golem', artifact: true, colors: [], keywords: ['Haste'], text: "{1}: This token can't be blocked this turn except by creatures with haste.\n{2}, {T}, Sacrifice this token: You gain 3 life." },
+      },
+    ],
+  ],
+  [
+    /^exile all creatures\. incubate x, where x is the number of creatures exiled this way(?:\.|$)/i,
+    () => [{ op: 'EXILE', on: { ref: 'EACH', filter: CREATURES } }, { op: 'INCUBATE', amount: { of: 'DONE', times: 1 } }],
+  ],
+  [
+    /^draw x cards, then discard x cards\. (create a 1\/1 white spirit creature token with flying) for each card type among cards discarded this way(?:\.|$)/i,
+    (m, ctx) => {
+      const made = parseSentence(m[1], ctx);
+      const x: ScriptAmount = { of: 'X', times: 1 };
+      return ctx.hasX && made?.[0].op === 'TOKEN' ? [{ op: 'DRAW', amount: x, who: 'YOU' }, { op: 'DISCARD', amount: x, who: 'YOU' }, { ...made[0], amount: { of: 'MOVED_TYPES', times: 1 } }] : null;
+    },
+  ],
+  [
+    /^the owner of (up to one other target nonland permanent) puts it on their choice of the top or bottom of their library(?:\.|$)/i,
+    (m, ctx) => {
+      const on = parseRef(m[1], ctx);
+      return on && [{ op: 'TUCK', to: 'TOP', orBottom: true, on }];
+    },
+  ],
+  [/^double the value of x$/i, (_, ctx) => (ctx.trigger ? [{ op: 'DOUBLE_X' }] : null)],
+  [/^until end of turn, any time you could activate a mana ability, you may pay 1 life\. if you do, add \{C\}(?:\.|$)/i, () => [{ op: 'CHANNEL' }]],
+  [/^return ~ from your graveyard to the battlefield(?:\.|$)/i, (_, ctx) => (ctx.trigger ? [{ op: 'RETURN_SELF', to: 'BATTLEFIELD' }] : null)],
+  [/^then ~ takes its shape(?:\.|$)/i, () => [{ op: 'TAKE_SHAPE' }]],
+  [/^empower jace (\d+)(?:\.|$)/i, (m) => [{ op: 'EMPOWER', amount: Number(m[1]) }]],
+  [
+    /^reveal the top five cards of your library\. an opponent separates those cards into two piles\. put one pile into your hand and the other into your graveyard(?:\.|$)/i,
+    () => [{ op: 'PILES', amount: 5 }],
+  ],
+];
+
 const PARAGRAPHS: Array<[RegExp, (m: RegExpMatchArray, ctx: Context) => ScriptOp[] | null]> = [
   [
     /^create a token that's a copy of it\. the token gains haste until end of turn\. at the beginning of your next end step, sacrifice it unless you pay ((?:\{[^}]+\})+)(?:\.|$)/i,
@@ -3687,6 +4149,19 @@ function parseEffect(text: string, ctx: Context): ScriptOp[] | null {
   /** Ops of the sentence before this one: "instead", "otherwise" and "if you do" change it. */
   let previous: ScriptOp[] = [];
   while (left) {
+    const whole = WHOLE.find(([rx]) => rx.test(left));
+    if (whole) {
+      const saved = save(ctx);
+      const m = left.match(whole[0])!;
+      const parsed = whole[1](m, ctx);
+      if (parsed) {
+        ops.push(...parsed);
+        previous = parsed;
+        left = left.slice(m[0].length).trim();
+        continue;
+      }
+      restore(ctx, saved);
+    }
     const now = parseForNow(left, ctx);
     if (now) {
       ops.push(now.op);
@@ -3976,7 +4451,11 @@ export function parseModes(text: string, opts: ReadOptions = {}): ScriptMode[] |
   }
   const m = text.match(/^choose (one or both|one or more|up to one|up to two|any number|all|one|two|three)(?:\. you may choose the same mode more than once\.?)? ?(?:—|-)?\s*\n?((?:\s*•[^•]+)+)$/i);
   if (!m) return null;
-  const bullets = m[2].split('•').map((b) => b.trim()).filter(Boolean);
+  const bullets = m[2].split('•').map((b) => b.trim()).filter(Boolean).flatMap((b) => {
+    // A spell or something on the table: two ways of using the same mode.
+    const either = /^one$/i.test(m[1]) ? b.match(/^return target spell or (creature|permanent|nonland permanent) to its owner's hand\.$/i) : null;
+    return either ? [`Return target ${either[1]} to its owner's hand.`, "Return target spell to its owner's hand."] : [b];
+  });
   const single: ScriptMode[] = [];
   for (const body of bullets) {
     // "Named mode — effect".
@@ -4019,6 +4498,7 @@ let readsGrant: (text: string) => boolean = () => false;
 export const setGrantReader = (reader: typeof readsGrant): void => {
   readsGrant = reader;
 };
+export const readsGrantedText = (text: string): boolean => readsGrant(text);
 
 const fillMarks = <T>(value: T, quotes: string[]): T => {
   if (typeof value === 'string') return value.replace(/¤(\d)¤/g, (_, n: string) => HAS + quotes[Number(n)]) as T;
@@ -4067,6 +4547,7 @@ export function parseAbilityScript(raw: string, opts: ReadOptions = {}): Ability
     .replace(/\ban? ([A-Z][a-z]+) is dealt damage this way\b/, "it's a $1")
     .replace(/^(search your library [^.]+\.)\s+(?:[A-Z]\w+ — )?if ([^,]+), instead (search your library [^.]+\.)$/i, (_, plain: string, cond: string, better: string) => `If ${cond}, ${better.replace(/ for any card,/i, ' for a card,')} Otherwise, ${plain}`)
     .replace(/\bmana spent to cast (?:her|him|them)\b/gi, 'mana spent to cast it')
+    .replace(/\byou may copy this spell and may choose a new target for the copy\b/i, 'you may copy this spell')
     .replace(/\bif you control an? (.+?) other than ~, (?:he|she|it|they) deals/i, 'if you control another $1, ~ deals')
     .replace(/\badd one mana of that color for each (.+? counter) on ~/i, 'add an amount of mana of that color equal to the number of $1s on ~')
     .replace(/\bcreate a tapped and attacking ([^.,]+? creature token(?: with [a-z ]+)?)(?=[.,]|$)/i, "create a $1 that's tapped and attacking")

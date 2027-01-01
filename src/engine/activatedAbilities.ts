@@ -509,7 +509,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         id: `${card.id}_act_${idx++}`,
         costText: costPart,
         effectText: effectPart,
-        shortLabel: `${costBadge}: ${classified?.shortLabel ?? 'Habilidade'}`,
+        shortLabel: `${costBadge}: ${classified?.shortLabel ?? (/becomes? (?:an? )?\d+\/\d+[^.]* creature/i.test(effect) ? 'Virar criatura' : 'Habilidade')}`,
         manaCost: cost.mana,
         requiresTap: cost.tap,
         requiresSacrificeSelf: cost.sacrificeSelf || cost.exileSelf,

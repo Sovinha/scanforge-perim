@@ -91,7 +91,7 @@ export function CareerSetup({ onStart }: CareerSetupProps) {
         </div>
         {commander && (
           <p className="mt-3 text-[13px] leading-snug text-slate-300">
-            As cartas da lista oficial que o jogo ainda não executa por inteiro começam trocadas por outras do mesmo estilo.
+            Cada deck começa com a lista oficial completa: as mesmas cartas do produto vendido em loja.
           </p>
         )}
       </section>

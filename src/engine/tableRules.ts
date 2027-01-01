@@ -10,7 +10,7 @@ import { COLORS, NUMBERS, parseAbilityScript, parseCardFilter, parsePermFilter, 
 import { CARDS_BY_ID } from './catalog';
 import type { Shield } from './preventionText';
 import { getCardRulesText } from './cardRules';
-import { getCardScripts, nameSourceAsTilde, stripReminder } from './cardScripts';
+import { getCardScripts, nameSourceAsTilde, setTableRuleReader, stripReminder } from './cardScripts';
 import { extractCardId } from './duelTypes';
 import { getArenaPermanentCardDef, matchesCardFilter, matchesPermFilter, type ArenaDuelState, type ArenaPermanent, type SeatId } from './arenaDuel';
 import { amountOf, holds, looseRun, ofChosenType } from './scriptRunner';
@@ -32,7 +32,7 @@ export type TableRule =
   | { rule: 'LIFE_GAIN'; times: number; plus: number }
   | { rule: 'LIFE_LOSS'; times: number }
   | { rule: 'DAMAGE'; by: 'YOU' | 'ANY'; to: 'OPPONENTS' | 'ANY' | 'YOU'; times: number; plus: ScriptAmount; source?: CardFilter; noncombat?: boolean; /** Only what is dealt to the player this Aura is attached to. */ cursed?: boolean }
-  | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne'; filter: PermFilter; level?: number }
+  | { rule: 'COUNTERS'; times: number; plus: number; only?: 'plusOne' | 'minusOne'; filter: PermFilter; level?: number }
   | { rule: 'MANA'; filter: PermFilter; adds: ManaColor[]; condition?: ScriptCondition; types?: boolean; /** They are lands because of it (Ashaya). */ lands?: boolean }
   /** Creatures whose {T} abilities, or attacks at some player, don't wait a turn (Thousand-Year Elixir). */
   /** "Nonland permanent cards in your graveyard have retrace." */
@@ -219,6 +219,10 @@ function readRule(raw: string): TableRule[] | null {
     const filter = plain && (other ? { ...plain, other: true } : plain);
     return filter && [{ rule: 'COUNTERS', times: m[2] ? 1 : 2, plus: m[2] ? 1 : 0, only: 'plusOne', filter }];
   }
+  if ((m = text.match(/^(.+?) can't have -1\/-1 counters put on them$/i))) {
+    const filter = permFilter(m[1]);
+    return filter && [{ rule: 'COUNTERS', times: 0, plus: 0, only: 'minusOne', filter }];
+  }
   if (/^if (?:an effect|you) would put one or more counters on (?:a permanent you control|a permanent or player), (?:it puts|put) twice that many(?: of (?:those|each of those kinds of) counters)? on that permanent(?: or player)? instead$/i.test(text)) {
     return [{ rule: 'COUNTERS', times: 2, plus: 0, filter: { types: [], subtypes: [], controller: 'YOU' } }];
   }
@@ -310,7 +314,10 @@ export function getTableRules(card: CardDef): TableRule[] {
   if (card.type !== 'INSTANT' && card.type !== 'SORCERY') {
     for (const line of (getCardRulesText(card) ?? '').split('\n//\n')[0].split('\n')) {
       level = Number(line.match(/^(?:\{[^}]+\})+: Level (\d)/)?.[1] ?? level);
-      const found = readTableRule(nameSourceAsTilde(card, stripReminder(line)));
+      // "• Mardu — ...": one side of a Siege, only while that side is the one chosen.
+      const side = line.match(/^• ([A-Z]\w+) — (.+)$/);
+      const found = readTableRule(nameSourceAsTilde(card, stripReminder(side ? side[2] : line)));
+      if (side) for (const rule of found ?? []) WHEN.set(rule, { is: 'CHOSE', kind: side[1].toLowerCase() });
       // A Class shows what it does only from that level on: counters are the only such rule there is.
       if (found) out.push(...(level > 1 ? found.flatMap((r) => (r.rule === 'COUNTERS' ? [{ ...r, level }] : [])) : found));
     }
@@ -646,6 +653,8 @@ export function yardLands(state: ArenaDuelState, seatId: SeatId): string[] {
   if (!live(state, 'YARD_LANDS').some((l) => l.seatId === seatId)) return [];
   return [...new Set(state.seats[seatId].graveyard.map((id) => extractCardId(id)))].filter((id) => CARDS_BY_ID.get(id)?.type === 'LAND');
 }
+
+setTableRuleReader((line) => readTableRule(line) !== null);
 
 /** How many times more an ability of `holder` triggers because of what is on the table. */
 export function extraTriggers(state: ArenaDuelState, controller: SeatId, holder: ArenaPermanent, cause?: { kind: AgainCause; perm?: ArenaPermanent }): number {

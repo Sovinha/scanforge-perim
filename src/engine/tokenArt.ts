@@ -151,6 +151,7 @@ const PT_SUBTYPE_TO_EN: Record<string, string> = {
 const TYPES_PT = creatureTypesPt as Record<string, string>;
 
 export const TOKEN_SUBTYPE_PT: Record<string, string> = {
+  vehicle: 'Veículo',
   soldier: 'Soldado',
   zombie: 'Zumbi',
   beast: 'Besta',
@@ -188,6 +189,7 @@ export const TOKEN_SUBTYPE_PT: Record<string, string> = {
   powerstone: 'Pedra de Energia',
   gold: 'Ouro',
   lander: 'Módulo de Pouso',
+  incubator: 'Incubadora',
 };
 
 function normalizeText(raw: string): string {

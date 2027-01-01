@@ -2,6 +2,7 @@ import { readAmount } from './abilityScript';
 import type { CardBack, DynamicMtgCardRecord } from './dynamicCards';
 import { convertBrlToGold } from './economy';
 import { plansOnly } from './manaUse';
+import { NOT_GENERIC_LINE } from './manaUse';
 import { legalLettersOf } from './legality';
 import type { CardDef, CardType, ManaColor } from './types';
 
@@ -105,15 +106,16 @@ export function tapManaOfCreature(oracleText: string): ManaColor[] | null {
     .replace(/ *\([^)]*\)/g, '')
     .replace(/^Max speed — (?=\{T\}: Add)/gm, '')
     .replace(/ Activate only if you have max speed\.$/gm, '')
+    .replace(NOT_GENERIC_LINE, '')
     .replace(/^.+ Spend this mana only [^.\n]+\.$/gm, (line) => (plansOnly(line) ? line.replace(/ Spend this mana only .+$/, '') : line))
-    .match(/^\{T\}: Add (?:\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*|(?:\{[WUBRGC]\})+(?: for each [^.\n]+)?|one mana of any color|(?:two|three) mana of any one color|one mana of the chosen color)\.(?: This creature deals 1 damage to you\.)?$/gim)
+    .match(/^\{T\}: Add (?:\{[WUBRGC]\}(?:(?:,? or |, )\{[WUBRGC]\})*|(?:\{[WUBRGC]\})+(?: for each [^.\n]+)?|one mana of any color|(?:two|three) mana (?:of any one color|in any combination of colors)|one mana of the chosen color)\.(?: This creature deals 1 damage to you\.)?$/gim)
     ?.filter((l) => {
       const each = l.match(/ for each ([^.]+)\./)?.[1];
       return !each || readAmount(`the number of ${each}`) !== null;
     });
   if (!lines?.length) return null;
   const made = lines.join().toUpperCase();
-  if (lines.some((l) => /(?:any|any one|the chosen) color/i.test(l))) return ['W', 'U', 'B', 'R', 'G', ...(made.includes('{C}') ? ['C' as const] : [])];
+  if (lines.some((l) => /(?:any|any one|the chosen) color|any combination of colors/i.test(l))) return ['W', 'U', 'B', 'R', 'G', ...(made.includes('{C}') ? ['C' as const] : [])];
   return (['W', 'U', 'B', 'R', 'G', 'C'] as const).filter((c) => made.includes(`{${c}}`));
 }
 

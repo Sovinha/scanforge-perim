@@ -2,7 +2,7 @@ import { plansOnly } from './manaUse';
 import { parseAlternativeCost, readCondition } from './abilityScript';
 import { faceUpCost, getUnsupportedAbilities, getZoneAbilities } from './activatedAbilities';
 import { parseEscapeCost } from './mtgAdvancedMechanics';
-import { FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, GIVES_EVOKE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, BLOCK_TOLL, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { CANT_LOSE, FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, GIVES_EVOKE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, BLOCK_TOLL, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
@@ -41,6 +41,7 @@ const getPlayedLines = (): RegExp[] => (playedLines ??= [
   /^if it's neither day nor night, it becomes day as ~ enters\.?$/i,
   /^if you would proliferate, proliferate twice instead\.?$/i,
   FACE_UP_COUNTERS,
+  CANT_LOSE,
   AIM_TOLL,
   SELF_EXILE,
   SELF_SHUFFLE,

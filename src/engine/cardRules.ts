@@ -125,6 +125,7 @@ const TOKEN_KEYWORD_PT: Record<string, string> = {
   indestructible: 'Indestrutível',
   prowess: 'Destreza',
   defender: 'Defensor',
+  legendary: 'Lendária',
 };
 
 /** "Ward {2}", "Can't Be Blocked By Power 2 Or Less": keywords with a value of their own. */
@@ -187,6 +188,7 @@ const KEYWORD_PT: Record<string, string> = {
   hexproof: 'Resistência a magia',
   indestructible: 'Indestrutível',
   defender: 'Defensor',
+  legendary: 'Lendária',
   flash: 'Lampejo',
   prowess: 'Destreza',
 };

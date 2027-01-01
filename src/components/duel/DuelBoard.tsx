@@ -58,6 +58,7 @@ import {
   arenaActivateZoneAbilitySmart,
   getAbilityMaxX,
   getSpellMaxX,
+  getHandPlayMaxX,
   arenaStepStack,
   arenaCastAdventurerSmart,
   arenaUseHandPlaySmart,
@@ -350,6 +351,7 @@ type PendingX = { max: number; card: CardDef } & (
   | { kind: 'SPELL'; cast: SpellCast }
   | { kind: 'COMMANDER' }
   | { kind: 'ABILITY'; permId: string; zone?: { index: number }; ability: ParsedActivatedAbility }
+  | { kind: 'CYCLING'; handId: string; play: HandPlay }
   | { kind: 'LOYALTY'; permId: string; ability: PlaneswalkerAbilityOption }
 );
 
@@ -2170,7 +2172,11 @@ export function DuelBoard() {
     if (!pendingX) return;
     setPendingX(null);
     if (pendingX.kind === 'COMMANDER') return castMyCommander(pendingX.card, x);
-    if (pendingX.kind === 'SPELL') beginSpell({ ...pendingX.cast, xValue: x });
+    if (pendingX.kind === 'CYCLING') {
+      if (!arena) return;
+      playSfx('SPELL');
+      setArena(arenaUseHandPlaySmart(arena, 'PLAYER', pendingX.handId, pendingX.play, undefined, undefined, x));
+    } else if (pendingX.kind === 'SPELL') beginSpell({ ...pendingX.cast, xValue: x });
     else if (pendingX.kind === 'ABILITY') beginAbility(pendingX, pendingX.ability, x);
     else activateLoyaltyAbility(pendingX.permId, pendingX.card, pendingX.ability, x);
   };
@@ -2180,6 +2186,11 @@ export function DuelBoard() {
     setHandSheet(null);
     if (play.ability) {
       beginAbility({ permId: '', card: play.card, zone: { index: arena.seats.PLAYER.hand.indexOf(handId) } }, play.ability);
+      return;
+    }
+    if (play.kind === 'CYCLING' && /\{X\}/i.test(play.cost)) {
+      playSfx('CLICK');
+      setPendingX({ kind: 'CYCLING', handId, card: play.card, play, max: Math.max(0, getHandPlayMaxX(arena, 'PLAYER', handId, play)) });
       return;
     }
     if (play.kind === 'CYCLING' || play.kind === 'SUSPEND') {

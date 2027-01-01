@@ -1,4 +1,4 @@
-import { parseAbilityCost, parseCardFilter, readCondition, type AbilityCost, type CardFilter, type ScriptCondition } from './abilityScript';
+import { parseAbilityCost, parseCardFilter, readCondition, readsGrantedText, type AbilityCost, type CardFilter, type ScriptCondition } from './abilityScript';
 
 /** A line that lets its controller play cards from the graveyard or from the top of the library. */
 export interface ZonePermit {
@@ -17,6 +17,8 @@ export interface ZonePermit {
   /** "Pay life equal to its mana value rather than pay its mana cost." */
   lifeForMana?: boolean;
   exileAfter?: boolean;
+  /** An ability what is played this way gets. */
+  gains?: string;
 }
 
 /** "You may look at the top card of your library any time.", "Play with the top card of your library revealed." */
@@ -42,7 +44,7 @@ const landFilter = (raw: string): CardFilter | null => {
 };
 
 function read(line: string): ZonePermit | null {
-  const m = line.trim().replace(/([^.])$/, '$1.').match(PERMIT);
+  const m = line.trim().replace(/([^.])$/, '$1.').replace(/\b(play a land) from your graveyard or (?=cast .+ from your graveyard)/i, '$1 or ').match(PERMIT);
   if (!m) return null;
   const out: ZonePermit = { zone: /library/i.test(m[5]) ? 'LIBRARY' : 'GRAVEYARD' };
   if (m[1]) out.ownTurn = true;
@@ -71,7 +73,10 @@ function read(line: string): ZonePermit | null {
     if (!cost) return null;
     out.extra = cost;
   }
-  for (const rider of (m[8] ?? '').match(/[^.]+\./g) ?? []) {
+  const gift = m[8]?.match(/^if you do, it gains ["“]([^"“”]+)["”]\.?$/i);
+  if (gift && !readsGrantedText(gift[1])) return null;
+  if (gift) out.gains = gift[1];
+  for (const rider of (gift ? '' : (m[8] ?? '')).match(/[^.]+\./g) ?? []) {
     if (LIFE.test(rider.trim())) out.lifeForMana = true;
     else if (EXILE.test(rider.trim())) out.exileAfter = true;
     else return null;
