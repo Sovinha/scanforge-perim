@@ -16562,7 +16562,8 @@ function attachEquipment(
   }
   if (grant.protectionColors.length > 0) extras.push('proteção');
   const bonusLabel = extras.length > 0 ? extras.join(', ') : 'sem bônus';
-  return {
+  const prevHost = prevTargetId && prevTargetId !== targetCreaturePermId ? seat.battlefield.find((p) => p.instanceId === prevTargetId) : undefined;
+  let result: ArenaDuelState = {
     ...working,
     seats: {
       ...working.seats,
@@ -16576,6 +16577,15 @@ function attachEquipment(
       `⚔️ ${seat.name} equipou ${equipCard.name} em ${targetName} (${bonusLabel})${note}.`,
     ],
   };
+  if (prevHost) {
+    result = noteEvent(result, {
+      on: 'UNATTACHED',
+      seatId,
+      perm: lastKnown(working, seatId, equip),
+      other: lastKnown(working, seatId, prevHost),
+    });
+  }
+  return result;
 }
 
 /**

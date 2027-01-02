@@ -56,7 +56,7 @@ type Watch = { self: true; or?: PermFilter } | { attached: true; orSelf?: boolea
 /** `cursed`: only when it is about the player this Aura is attached to. */
 export type TriggerEvent = { cursed?: boolean } & (
   | {
-      on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE' | 'MONSTROUS' | 'FACE_UP' | 'TAPPED_FOR_MANA';
+      on: 'ENTERS' | 'DIES' | 'LEAVES' | 'ATTACKS' | 'BLOCKS' | 'BLOCKED' | 'BLOCKED_BY' | 'UNBLOCKED' | 'DAMAGED' | 'TARGETED' | 'TAPPED' | 'UNTAPPED' | 'COUNTERED' | 'HITS_CREATURE' | 'MONSTROUS' | 'FACE_UP' | 'TAPPED_FOR_MANA' | 'UNATTACHED';
       what: Watch;
       batch?: boolean;
       alone?: boolean;
@@ -542,6 +542,9 @@ function readEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^(?:(you|an opponent|a player) taps? (~|an? .+?)|(~|an? .+?) is tapped) for mana$/i))) {
     const rawWhat = m[3] ?? (m[2] === '~' ? '~' : `${m[2]}${/^you$/i.test(m[1]) ? ' you control' : /^an/i.test(m[1]) ? ' an opponent controls' : ''}`);
     return read(rawWhat, (what) => [{ on: 'TAPPED_FOR_MANA', what }], 'EVENT');
+  }
+  if (/^~ becomes unattached from a permanent$/i.test(text)) {
+    return { events: [{ on: 'UNATTACHED', what: { self: true } }], subject: { ref: 'OTHER' } };
   }
   if ((m = text.match(/^(.+?) becomes? (tapped|untapped)$/i))) return read(m[1], (what) => [{ on: m![2].toUpperCase() as 'TAPPED' | 'UNTAPPED', what, batch }]);
   if ((m = text.match(/^one or more \+1\/\+1 counters are put on (.+)$/i))) {

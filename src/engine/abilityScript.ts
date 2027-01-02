@@ -2142,7 +2142,7 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   if (!/ transformed under /i.test(text) && (m = text.match(/^(destroy|exile|tap|untap|sacrifice|regenerate|goad) (.+)$/i))) {
     const op = m[1].toUpperCase() as 'DESTROY' | 'EXILE' | 'TAP' | 'UNTAP' | 'SACRIFICE' | 'REGENERATE' | 'GOAD';
     if (op === 'SACRIFICE') {
-      if (/^(?:~|it|them|that token|those tokens|the tokens?)$/i.test(m[2])) {
+      if (/^(?:~|it|them|that permanent|that creature|that token|those tokens|the tokens?)$/i.test(m[2])) {
         const on = parseRef(m[2], ctx);
         return one(on && { op, on });
       }

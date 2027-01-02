@@ -831,6 +831,38 @@ const tests: Array<[string, () => void]> = [
     const afterExtra = duel.arenaPassTurn(extraTurn);
     assert.equal(afterExtra.winnerTeam, 'B', 'PLAYER perde o jogo na etapa final do turno extra');
   }],
+
+  ['Whenever ~ becomes unattached: Grafted Wargear sacrifica e Captain\'s Hook destrói ao desanexar ou sair', () => {
+    whole('Grafted Wargear', 'Grafted Exoskeleton', "Captain's Hook");
+
+    // Equipar pela primeira vez em c1 não dispara "becomes unattached".
+    const base = table(
+      [on('gw1', 'Grafted Wargear', 'PLAYER'), on('c1', LION, 'PLAYER'), on('c2', LION, 'PLAYER')],
+      [],
+      { ...DECK, manaPool: LOTS },
+      DECK
+    );
+    const eq1 = settle(duel.arenaEquipArtifact(base, 'PLAYER', 'gw1', 'c1'));
+    assert.ok(get(eq1, 'c1'), 'equipar pela primeira vez mantém c1 viva');
+    assert.equal(get(eq1, 'gw1')?.equippedToPermId, 'c1');
+
+    // Re-equipar de c1 para c2 -> desanexou de c1 -> c1 é sacrificada!
+    const eq2 = settle(duel.arenaEquipArtifact(eq1, 'PLAYER', 'gw1', 'c2'));
+    assert.equal(get(eq2, 'c1'), undefined, 'c1 foi sacrificada ao desanexar Grafted Wargear');
+    assert.ok(get(eq2, 'c2'), 'c2 permanece em campo equipada');
+
+    // Destruir Grafted Wargear enquanto equipado em c2 -> desanexou de c2 -> c2 é sacrificada!
+    const destroyed = settle(fireScriptEvents(duel.destroyPermanent(eq2, 'PLAYER', 'gw1', 'teste')));
+    assert.equal(get(destroyed, 'gw1'), undefined, 'Grafted Wargear destruído');
+    assert.equal(get(destroyed, 'c2'), undefined, 'c2 foi sacrificada quando Grafted Wargear saiu de campo');
+
+    // Captain's Hook: ao mover de c1 para c2, destrói c1.
+    const hk0 = table([on('hk1', "Captain's Hook", 'PLAYER'), on('c1', LION, 'PLAYER'), on('c2', LION, 'PLAYER')], [], { ...DECK, manaPool: LOTS }, DECK);
+    const hk1 = settle(duel.arenaEquipArtifact(hk0, 'PLAYER', 'hk1', 'c1'));
+    const hk2 = settle(duel.arenaEquipArtifact(hk1, 'PLAYER', 'hk1', 'c2'));
+    assert.equal(get(hk2, 'c1'), undefined, "Captain's Hook destruiu c1 ao desanexar");
+    assert.ok(get(hk2, 'c2'), 'c2 continua em campo');
+  }],
 ];
 
 let bad = 0;

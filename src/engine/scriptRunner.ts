@@ -3117,12 +3117,16 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       next = { ...next, turnFlags: { ...next.turnFlags, manaBonus: [...(next.turnFlags.manaBonus ?? []), { seatId, line: op.line }] } };
       say('os terrenos geram mana adicional até o final do turno.');
       return { state: next };
-    case 'UNATTACH':
-      if (findPerm(next, run.permId)?.perm.equippedToPermId) {
+    case 'UNATTACH': {
+      const eq = findPerm(next, run.permId)?.perm;
+      if (eq?.equippedToPermId) {
+        const host = findPerm(next, eq.equippedToPermId);
         edit(seatId, run.permId, (p) => ({ ...p, equippedToPermId: undefined }));
+        if (host) next = noteEvent(next, { on: 'UNATTACHED', seatId, perm: lastKnown(next, seatId, eq), other: lastKnown(next, host.sid, host.perm) });
         say('foi desanexada e volta a ser criatura.');
       }
       return { state: next };
+    }
     case 'PICK_ONE': {
       const pool = everyPerm(next).filter(({ perm }) => matchesPermFilter(next, seatId, perm, op.filter, run.permId)).sort((a, b) => permanentValue(next, b.perm) - permanentValue(next, a.perm));
       if (pool.length === 0) return { state: next, run: { ...run, created: [] } };
@@ -5038,7 +5042,13 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
   }
   // What left together with something else still sees it leave (CR 603.10a).
   const gone = new Map<string, LastKnown>();
-  for (const e of events) if ((e.on === 'LEAVES' || e.on === 'DIES') && e.perm) gone.set(e.perm.perm.instanceId, e.perm);
+  for (const e of [...events]) {
+    if ((e.on === 'LEAVES' || e.on === 'DIES') && e.perm) gone.set(e.perm.perm.instanceId, e.perm);
+    if (e.on === 'LEAVES' && e.perm?.perm.equippedToPermId) {
+      const host = findPerm(next, e.perm.perm.equippedToPermId);
+      if (host) events.push({ on: 'UNATTACHED', seatId: e.seatId, perm: e.perm, other: lastKnown(next, host.sid, host.perm) });
+    }
+  }
   const holders: Array<{ sid: SeatId; perm: ArenaPermanent; left?: LastKnown }> = [
     ...everyPerm(next),
     ...next.seatOrder.flatMap((sid) => (next.seats[sid].emblems ?? []).map((e) => ({ sid, perm: emblemPerm(sid, e.id, e.cardId) }))),
@@ -5072,7 +5082,7 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
       for (const event of events) {
         // The damage that killed it was dealt while it was still there.
         const lastBlow = (event.on === 'DAMAGED' || event.on === 'HITS_CREATURE' || event.on === 'HITS_PLAYER') && event.perm?.perm.instanceId === perm.instanceId;
-        if (left && !lastBlow && event.on !== 'LEAVES' && event.on !== 'DIES' && event.on !== 'SACRIFICES') continue;
+        if (left && !lastBlow && event.on !== 'LEAVES' && event.on !== 'DIES' && event.on !== 'SACRIFICES' && event.on !== 'UNATTACHED') continue;
         const spec = trigger.events.find((s) => answers(next, sid, perm, s, event));
         if (!spec) continue;
         let amount = event.amount;
