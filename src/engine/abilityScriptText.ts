@@ -189,6 +189,8 @@ function kindOfAmount(value: Exclude<ScriptAmount, number>, script: AbilityScrip
       return 'o número de tipos de terreno básico que você controla';
     case 'OPPONENT_LIFE':
       return 'a vida do oponente';
+    case 'MIN_PLAYER_LIFE':
+      return 'a menor vida entre os jogadores';
     case 'OPPONENT_POISON':
       return 'os marcadores de veneno do oponente';
     case 'DIFFERENT_POWERS':

@@ -184,6 +184,7 @@ export type AmountKind =
   | 'OPPONENT_HAND'
   | 'OPPONENT_POISON'
   | 'OPPONENT_LIFE'
+  | 'MIN_PLAYER_LIFE'
   | 'DIFFERENT_POWERS'
   | 'GRAVEYARD_TYPES'
   | 'COLORS'
@@ -2637,6 +2638,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   }
   if ((m = text.match(/^its x is (\d+) or more$/i))) return { is: 'COMPARE', amount: { of: 'X', times: 1 }, min: Number(m[1]) };
   if ((m = text.match(/^an opponent has (\d+) or less life$/i))) return { is: 'COMPARE', amount: { of: 'OPPONENT_LIFE', times: 1 }, max: Number(m[1]) };
+  if ((m = text.match(/^a player has (\d+) or less life$/i))) return { is: 'COMPARE', amount: { of: 'MIN_PLAYER_LIFE', times: 1 }, max: Number(m[1]) };
   if (/^defending player has the most life or is tied for most life$/i.test(text) && ctx.trigger) return { is: 'MOST_LIFE' };
   if (/^an opponent was dealt damage this turn$/i.test(text)) return { is: 'BLOODTHIRST' };
   if ((m = text.match(/^creatures you control have total power (\d+) or greater$/i))) return { is: 'COMPARE', amount: { of: 'TOTAL_POWER', times: 1, filter: { types: ['creature'], subtypes: [], controller: 'YOU' } }, min: Number(m[1]) };

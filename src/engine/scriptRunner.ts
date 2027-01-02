@@ -617,6 +617,10 @@ export function amountOf(state: ArenaDuelState, run: ScriptRun, value: ScriptAmo
         return (state.seats[run.event?.seatId ?? run.picks.find((p) => p && !p.permanentId)?.seatId ?? enemies[0]] ?? seat).hand.length;
       case 'OPPONENT_LIFE':
         return Math.min(...enemies.map((e) => state.seats[e].life));
+      case 'MIN_PLAYER_LIFE': {
+        const alive = state.seatOrder.filter((sid) => !state.seats[sid].eliminated).map((sid) => state.seats[sid].life);
+        return alive.length > 0 ? Math.min(...alive) : seat.life;
+      }
       case 'OPPONENT_POISON':
         return most(enemies.map((e) => state.seats[e].poisonCounters));
       case 'DIFFERENT_POWERS':

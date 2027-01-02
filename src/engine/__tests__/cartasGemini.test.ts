@@ -88,6 +88,23 @@ const tests: Array<[string, () => void]> = [
     const anc = get(his, 'd')!;
     assert.equal(anc.counters.plusOne, 1, 'o rival deve ativar Outlast no Disowned Ancestor');
   }],
+  ['Terrenos que entram virados a menos que um jogador tenha 13 ou menos de vida', () => {
+    whole('Abandoned Campground', 'Bleeding Woods');
+    const drop = (myLife: number, foeLife: number) => {
+      const s = landFrom(table([], [], { ...DECK, life: myLife }, { ...DECK, life: foeLife }), 'Abandoned Campground');
+      return s.seats.PLAYER.battlefield.find((p) => p.cardId === id('Abandoned Campground'))!.tapped;
+    };
+    assert.equal(drop(20, 20), true, 'entra virado quando todos têm mais de 13 de vida');
+    assert.equal(drop(14, 14), true, 'entra virado com 14 de vida (limite exato)');
+    assert.equal(drop(20, 13), false, 'entra desvirado quando um oponente tem 13 ou menos de vida');
+    assert.equal(drop(12, 20), false, 'entra desvirado quando você mesmo tem 13 ou menos de vida');
+
+    // Rival joga Bleeding Woods desvirado com 13 de vida e já usa a mana no mesmo turno.
+    const his = rival(table([], [], { ...DECK, life: 13 }, { ...DECK, life: 20 }), 'Bleeding Woods');
+    const woods = his.seats.AI_1.battlefield.find((p) => p.cardId === id('Bleeding Woods'));
+    assert.ok(woods, 'rival baixou Bleeding Woods');
+    assert.equal(woods.tapped, false, 'entrou desvirado para o rival quando um jogador tinha 13 de vida');
+  }],
 ];
 
 let bad = 0;
