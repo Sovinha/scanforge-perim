@@ -4,6 +4,7 @@ import { readJsonBody } from '@/engine/requestGuard';
 import {
   isOpenRouterConfigured,
   OpenRouterError,
+  parseLlmJsonObject,
   requestOpenRouterJson,
 } from '@/lib/openrouter';
 
@@ -83,12 +84,7 @@ function parseDoctorJson(
   fallback: DeckDoctorResponseBody,
   allowedPool: string[]
 ): DeckDoctorResponseBody {
-  const cleaned = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  const parsed = JSON.parse(cleaned) as Partial<DeckDoctorResponseBody>;
+  const parsed = parseLlmJsonObject<Partial<DeckDoctorResponseBody>>(raw);
   const allowedGrades = new Set(['S', 'A', 'B', 'C']);
   const grade = (
     parsed.grade && allowedGrades.has(parsed.grade)

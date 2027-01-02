@@ -5,6 +5,7 @@ import {
   getOpenRouterModel,
   isOpenRouterConfigured,
   OpenRouterError,
+  parseLlmJsonObject,
   requestOpenRouterJson,
 } from '@/lib/openrouter';
 
@@ -151,18 +152,12 @@ function parseAiJson(
   fallback: AiMoveResponseBody,
   allowedHandNames: string[]
 ): AiMoveResponseBody {
-  const cleaned = rawText
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-
-  const parsed = JSON.parse(cleaned) as {
+  const parsed = parseLlmJsonObject<{
     commentary?: string;
     actionHint?: string;
     preferredCardName?: string | null;
     attackPlan?: string;
-  };
+  }>(rawText);
 
   const allowedHints = new Set<AiActionHint>([
     'AGGRESSIVE',

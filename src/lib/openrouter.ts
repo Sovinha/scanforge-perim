@@ -44,6 +44,51 @@ export function getOpenRouterModel(): string {
   return process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL;
 }
 
+/**
+ * Parses a JSON object from an LLM response, tolerating markdown fences or
+ * stray trailing tokens emitted after the closing brace.
+ */
+export function parseLlmJsonObject<T>(raw: string): T {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf('{');
+    if (start === -1) throw new SyntaxError('No JSON object found in LLM response');
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    for (let i = start; i < cleaned.length; i += 1) {
+      const ch = cleaned[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === '\\') {
+          escaped = true;
+        } else if (ch === '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth += 1;
+      } else if (ch === '}') {
+        depth -= 1;
+        if (depth === 0) {
+          return JSON.parse(cleaned.slice(start, i + 1)) as T;
+        }
+      }
+    }
+    throw new SyntaxError('Unterminated JSON object in LLM response');
+  }
+}
+
 export async function requestOpenRouterJson(
   request: OpenRouterJsonRequest
 ): Promise<string> {

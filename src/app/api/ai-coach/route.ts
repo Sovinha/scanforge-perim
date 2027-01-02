@@ -4,6 +4,7 @@ import { readJsonBody } from '@/engine/requestGuard';
 import {
   isOpenRouterConfigured,
   OpenRouterError,
+  parseLlmJsonObject,
   requestOpenRouterJson,
 } from '@/lib/openrouter';
 
@@ -61,12 +62,7 @@ function parseCoachJson(
   provider: 'deepseek' | 'gemini' | 'openai' | 'openrouter',
   fallback: AiCoachResponseBody
 ): AiCoachResponseBody {
-  const cleaned = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim();
-  const parsed = JSON.parse(cleaned) as Partial<AiCoachResponseBody>;
+  const parsed = parseLlmJsonObject<Partial<AiCoachResponseBody>>(raw);
   return {
     source: 'LLM',
     provider,
