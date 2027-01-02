@@ -746,6 +746,7 @@ export function DuelBoard() {
   const loggedHistoryIdRef = useRef<string | null>(null);
   const llmTauntTurnRef = useRef<string>('');
   const llmTurnGuidanceRef = useRef<LlmTurnGuidance | null>(null);
+  const [llmPendingTurn, setLlmPendingTurn] = useState<string | null>(null);
   const [llmBossBanner, setLlmBossBanner] = useState<{
     source: 'LLM' | 'LOCAL_FALLBACK';
     provider?: 'deepseek' | 'gemini' | 'openai' | 'openrouter' | 'local';
@@ -1430,14 +1431,28 @@ export function DuelBoard() {
   }, [arena, selectedAttackers, playerBlockPairs, targetSeatId]);
 
   useEffect(() => {
-    if (!arena || arena.winnerTeam) return;
+    if (
+      !arena ||
+      arena.winnerTeam ||
+      arena.coinFlip.status !== 'DONE' ||
+      arena.mulligan.status !== 'DONE'
+    ) {
+      return;
+    }
     if (arena.activeSeatId === 'PLAYER') {
       llmTurnGuidanceRef.current = null;
+      setLlmPendingTurn(null);
       return;
     }
     const turnKey = `${arena.turn}_${arena.activeSeatId}`;
     if (llmTauntTurnRef.current === turnKey) return;
     llmTauntTurnRef.current = turnKey;
+    llmTurnGuidanceRef.current = null;
+    setLlmPendingTurn(turnKey);
+
+    const releaseTimer = window.setTimeout(() => {
+      setLlmPendingTurn((cur) => (cur === turnKey ? null : cur));
+    }, 1800);
 
     const mode: 'DUEL' | 'RANKED' | 'STORY' = storyChapter
       ? 'STORY'
@@ -1451,19 +1466,24 @@ export function DuelBoard() {
       storyLore: storyChapter
         ? `${storyChapter.locationName}: ${storyChapter.synopsis} ${storyChapter.loreSummary ?? ''}`
         : undefined,
-    }).then((res) => {
-      if (!res) return;
-      llmTurnGuidanceRef.current = {
-        actionHint: res.actionHint,
-        preferredCardName: res.preferredCardName,
-        attackPlan: res.attackPlan,
-      };
-      setLlmBossBanner({
-        source: res.source,
-        provider: res.provider,
-        text: res.commentary,
+    })
+      .then((res) => {
+        if (!res) return;
+        llmTurnGuidanceRef.current = {
+          actionHint: res.actionHint,
+          preferredCardName: res.preferredCardName,
+          attackPlan: res.attackPlan,
+        };
+        setLlmBossBanner({
+          source: res.source,
+          provider: res.provider,
+          text: res.commentary,
+        });
+      })
+      .finally(() => {
+        window.clearTimeout(releaseTimer);
+        setLlmPendingTurn((cur) => (cur === turnKey ? null : cur));
       });
-    });
   }, [arena, storyChapter, isRankedMode]);
 
   const resolveCareerOutcome = (won: boolean, turns: number, life: number) => {
@@ -1989,6 +2009,23 @@ export function DuelBoard() {
       return;
     }
 
+    const activeTurnKey = `${arena.turn}_${arena.activeSeatId}`;
+    const activeSeat = arena.seats[arena.activeSeatId];
+    const hasLandInHand = Boolean(
+      activeSeat &&
+        activeSeat.landsPlayedThisTurn < 1 &&
+        activeSeat.hand.some((hid) => CARDS_BY_ID.get(extractCardId(hid))?.type === 'LAND')
+    );
+    // Let the rival drop its land immediately while the LLM replies in parallel;
+    // before the first spell cast (or immediately if no land to drop), wait briefly (capped at 1.8s)
+    // so LLM guidance truly steers card choice and combat plan.
+    if (
+      llmPendingTurn === activeTurnKey &&
+      ((aiStage === 'CAST' && aiCasts === 0) || (aiStage === 'LAND' && !hasLandInHand))
+    ) {
+      return;
+    }
+
     const delay =
       autoPrefs.speed === 'TURBO'
         ? 120
@@ -2037,6 +2074,7 @@ export function DuelBoard() {
     autoPrefs.speed,
     autoPrefs.holdPriority,
     turnLimit,
+    llmPendingTurn,
   ]);
 
   // Interrupt Auto-Pass automatically if opponent declares a lethal attack!
@@ -5350,18 +5388,20 @@ export function DuelBoard() {
                 <span
                   title={
                     llmBossBanner.source === 'LLM'
-                      ? `IA ao vivo (${llmBossBanner.provider?.toUpperCase() ?? 'LLM'}) · Nível ${arena.difficulty}★`
-                      : 'Fallback tático local (defina GEMINI_API_KEY em .env.local para IA ao vivo)'
+                      ? `IA ao vivo (${llmBossBanner.provider?.toUpperCase() ?? 'LLM'}) · Nível ${arena.difficulty}★ — "${llmBossBanner.text}"`
+                      : 'Fallback tático local (defina OPENROUTER_API_KEY ou GEMINI_API_KEY em .env.local para IA ao vivo)'
                   }
-                  className="hidden shrink-0 items-center gap-1 rounded border border-[#5ec2e6]/45 bg-[#0c1a2a]/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#9be3ff]"
+                  className="inline-flex max-w-[175px] shrink-0 items-center gap-1 truncate rounded border border-[#5ec2e6]/45 bg-[#0c1a2a]/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#9be3ff]"
                 >
                   {arena.difficulty}★{' '}
                   {llmBossBanner.source === 'LLM'
-                    ? llmBossBanner.provider === 'deepseek'
-                      ? 'DEEPSEEK'
-                      : llmBossBanner.provider === 'openai'
-                        ? 'OPENAI'
-                        : 'GEMINI'
+                    ? llmBossBanner.provider === 'openrouter'
+                      ? 'OPENROUTER'
+                      : llmBossBanner.provider === 'deepseek'
+                        ? 'DEEPSEEK'
+                        : llmBossBanner.provider === 'openai'
+                          ? 'OPENAI'
+                          : 'GEMINI'
                     : 'IA'}
                   : &ldquo;{llmBossBanner.text}&rdquo;
                 </span>

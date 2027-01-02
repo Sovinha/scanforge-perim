@@ -125,6 +125,19 @@ export async function POST(req: Request) {
   ].join('\n');
 
   try {
+    if (openrouterConfigured) {
+      const raw = await requestOpenRouterJson({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.45,
+        maxTokens: 480,
+        timeoutMs: 9000,
+      });
+      return NextResponse.json(parseCoachJson(raw, 'openrouter', fallback));
+    }
+
     if (geminiKey) {
       const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
       const is25 = /gemini-2\.5/i.test(model);
@@ -182,19 +195,6 @@ export async function POST(req: Request) {
         const raw = data.choices?.[0]?.message?.content ?? '';
         return NextResponse.json(parseCoachJson(raw, 'openai', fallback));
       }
-    }
-
-    if (openrouterConfigured) {
-      const raw = await requestOpenRouterJson({
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.45,
-        maxTokens: 380,
-        timeoutMs: 9000,
-      });
-      return NextResponse.json(parseCoachJson(raw, 'openrouter', fallback));
     }
 
     if (deepseekKey) {

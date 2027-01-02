@@ -1,7 +1,7 @@
 import 'server-only';
 
 export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
-export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-2.5-flash';
+export const DEFAULT_OPENROUTER_MODEL = 'google/gemini-2.5-flash-lite';
 
 type OpenRouterRole = 'system' | 'user' | 'assistant';
 

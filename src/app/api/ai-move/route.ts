@@ -62,6 +62,13 @@ function getActiveProvider(): {
   provider: AiProviderName;
   model: string;
 } {
+  if (isOpenRouterConfigured()) {
+    return {
+      configured: true,
+      provider: 'openrouter',
+      model: getOpenRouterModel(),
+    };
+  }
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   if (geminiKey) {
     return {
@@ -76,13 +83,6 @@ function getActiveProvider(): {
       configured: true,
       provider: 'openai',
       model: process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini',
-    };
-  }
-  if (isOpenRouterConfigured()) {
-    return {
-      configured: true,
-      provider: 'openrouter',
-      model: getOpenRouterModel(),
     };
   }
   const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
@@ -377,8 +377,8 @@ export async function POST(req: Request) {
           { role: 'user', content: userPrompt },
         ],
         temperature: difficulty >= 5 ? 0.35 : 0.65,
-        maxTokens: 160,
-        timeoutMs: 5500,
+        maxTokens: 220,
+        timeoutMs: 6500,
       });
       return NextResponse.json(
         parseAiJson(rawText, 'openrouter', fallback, handNames)
