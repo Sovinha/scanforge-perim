@@ -467,6 +467,18 @@ export function DuelBoard() {
   const isCupMode = searchParams.get('cupMode') === '1';
   const isDraftMode = searchParams.get('draftMode') === '1';
   const isCareerMode = searchParams.get('careerMode') === '1';
+  const careerSignatureCardId = useMemo(() => {
+    if (!isCareerMode) return null;
+    const saved = loadCareerSave();
+    const entries = Object.entries(saved?.cardWins ?? {})
+      .filter(([, w]) => w > 0)
+      .sort((a, b) => b[1] - a[1]);
+    for (const [id] of entries) {
+      const c = CARDS_BY_ID.get(id);
+      if (c && c.type !== 'LAND') return id;
+    }
+    return null;
+  }, [isCareerMode]);
   const isAutoStart = searchParams.get('autostart') === '1';
   const isLesson = searchParams.get('learn') === '1';
   const [learned, setLearned] = useState<LessonTopic[]>([]);
@@ -3559,6 +3571,7 @@ export function DuelBoard() {
             isValidEquipTarget
           }
           isFxHighlighted={isFxHighlighted}
+          isSignature={Boolean(isCareerMode && isHumanSeat && careerSignatureCardId && card.id === careerSignatureCardId)}
           matchupPreview={matchupPreview}
           abilityPill={
             (isShort || !isDesktop) && activations.length > 0
@@ -3791,6 +3804,7 @@ export function DuelBoard() {
           isEnemy={isEnemy}
           isAttacking={groupAttackingCount > 0}
           isValidSpellTarget={Boolean(aimedGroupPerm)}
+          isSignature={Boolean(isCareerMode && isHumanSeat && careerSignatureCardId && group.card.id === careerSignatureCardId)}
           stackCount={group.perms.length}
           memberIds={group.perms.map((p) => p.instanceId).join(' ')}
           onClick={() => {

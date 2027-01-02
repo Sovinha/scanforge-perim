@@ -124,6 +124,8 @@ export interface ArenaPermanentTileProps {
   blockersOnThisAttacker?: number;
   isValidSpellTarget?: boolean;
   isFxHighlighted?: boolean;
+  /** Career Mode Signature Card (most career wins): shows foil sheen and golden ★ crest. */
+  isSignature?: boolean;
   matchupPreview?: AttackerMatchupPreview;
   abilityPill?: { text: string; tone: string } | null;
   loyaltyQuickActions?: Array<{
@@ -164,6 +166,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   blockersOnThisAttacker = 0,
   isValidSpellTarget = false,
   isFxHighlighted = false,
+  isSignature = false,
   matchupPreview,
   abilityPill = null,
   loyaltyQuickActions,
@@ -239,6 +242,7 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
   const isFoilCard = Boolean(
     perm.isCommander ||
       isPlaneswalker ||
+      isSignature ||
       card.tierCap === 'MYTHIC' ||
       card.tierCap === 'RELIC'
   );
@@ -398,9 +402,19 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             </>
           )}
 
-          {/* Holographic foil sheen on Commanders, Planeswalkers, and Mythics */}
+          {/* Holographic foil sheen on Commanders, Planeswalkers, Signature Cards, and Mythics */}
           {isFoilCard && !perm.tapped && (
             <span aria-hidden="true" className="duel-foil-sweep pointer-events-none absolute inset-0 z-[5]" />
+          )}
+
+          {/* Subtle golden crest on the player's Career Signature Card */}
+          {isSignature && (
+            <span
+              title="Carta Assinatura da sua Carreira"
+              className="pointer-events-none absolute left-1 top-1 z-20 flex h-5 w-5 items-center justify-center rounded-full border border-[#ffe2a4] bg-[#241705]/90 text-[11px] font-black text-[#f2cf84] shadow-[0_0_10px_rgba(242,207,132,0.85)]"
+            >
+              ★
+            </span>
           )}
 
           {/* Ethereal swirling mist on creatures with Summoning Sickness (MTG Arena style) */}

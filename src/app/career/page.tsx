@@ -621,7 +621,7 @@ export default function CareerPage() {
         />
       )}
       {opening && <CareerBoosterOpening save={save} setCode={opening} onOpenPack={handleOpenPack} onSave={persist} onClose={closeOpening} />}
-      {openingMany && <CareerBulkOpening save={save} setCode={openingMany} onOpenPack={handleOpenPack} onClose={closeOpeningMany} />}
+      {openingMany && <CareerBulkOpening save={save} setCode={openingMany} onOpenPack={handleOpenPack} onSave={persist} onClose={closeOpeningMany} />}
       {reward && <CareerRewardPopup title={reward.title} reward={reward.reward} onDone={closeReward} />}
       {toast && (
         <div role="status" className="rise-in fixed inset-x-0 bottom-6 z-[75] mx-auto w-fit max-w-[90vw] rounded-lg bg-panel-2 px-5 py-3 text-sm font-semibold text-white shadow-2xl ring-1 ring-[#f2cf84]/50">
