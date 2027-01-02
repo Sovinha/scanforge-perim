@@ -689,6 +689,39 @@ const tests: Array<[string, () => void]> = [
     assert.equal(afterZd.seats.PLAYER.manaPool.G, 1, 'Zhur-Taa Druid gerou {G}');
     assert.equal(afterZd.seats.AI_1.life, 19, 'Zhur-Taa Druid causou 1 de dano ao oponente');
   }],
+
+  ['Whenever an opponent plays a land: Burgeoning e Dirtcowl Wurm disparam só para terrenos de oponentes', () => {
+    whole('Burgeoning', 'Dirtcowl Wurm');
+
+    // Positivo: AI_1 joga um terreno -> Dirtcowl Wurm ganha +1/+1 e Burgeoning põe Forest da mão em campo.
+    const base: ArenaDuelState = {
+      ...table(
+        [on('b1', 'Burgeoning', 'PLAYER'), on('w1', 'Dirtcowl Wurm', 'PLAYER')],
+        [],
+        { ...DECK, hand: ['forest#f1'] },
+        { ...DECK, hand: ['plains#p1'] }
+      ),
+      activeSeatId: 'AI_1',
+      phase: 'MAIN_1',
+    };
+    const afterOppLand = settle(duel.arenaPlayLand(base, 'AI_1', 'plains#p1'));
+    assert.equal(get(afterOppLand, 'w1')?.counters.plusOne, 1, 'Dirtcowl Wurm ganhou marcador +1/+1');
+    assert.equal(afterOppLand.seats.PLAYER.hand.length, 0, 'Burgeoning tirou Forest da mão');
+    assert.ok(afterOppLand.seats.PLAYER.battlefield.some((p) => p.cardId === 'forest'), 'Burgeoning colocou Forest em campo');
+
+    // Negativo: você joga terreno no seu turno -> nem Burgeoning nem Dirtcowl Wurm disparam.
+    const ownTurn = table(
+      [on('b1', 'Burgeoning', 'PLAYER'), on('w1', 'Dirtcowl Wurm', 'PLAYER')],
+      [on('rw1', 'Dirtcowl Wurm', 'AI_1')],
+      { ...DECK, hand: ['plains#p1', 'forest#f1'] },
+      DECK
+    );
+    const afterOwnLand = settle(duel.arenaPlayLand(ownTurn, 'PLAYER', 'plains#p1'));
+    assert.equal(get(afterOwnLand, 'w1')?.counters.plusOne, 0, 'seu próprio terreno não dispara seu Dirtcowl Wurm');
+    assert.equal(afterOwnLand.seats.PLAYER.hand.length, 1, 'seu próprio terreno não dispara seu Burgeoning');
+    // Mas dispara o Dirtcowl Wurm do rival!
+    assert.equal(get(afterOwnLand, 'rw1')?.counters.plusOne, 1, 'seu terreno dispara o Dirtcowl Wurm do rival');
+  }],
 ];
 
 let bad = 0;

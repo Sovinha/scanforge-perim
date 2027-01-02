@@ -92,7 +92,7 @@ export type TriggerEvent = { cursed?: boolean } & (
   | { on: 'PREVENTED' }
   /** A card put into a graveyard; `elsewhere`: from anywhere other than the battlefield. */
   | { on: 'YARD_ENTERED'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter: CardFilter; batch?: boolean; elsewhere?: boolean; /** Straight from the library. */ milled?: boolean }
-  | { on: 'PLAYS_LAND' }
+  | { on: 'PLAYS_LAND'; who?: 'YOU' | 'OPPONENT' | 'ANY'; other?: boolean }
   | { on: 'SEARCHES'; who: 'YOU' | 'OPPONENT' | 'ANY' }
   /** The last named counter of the source is gone, or it never had one. */
   | { on: 'EMPTIED' }
@@ -350,7 +350,10 @@ function readEvent(raw: string): ReadEvent | null {
     const filter = parseCardFilter(m[1]);
     return filter && { events: [{ on: 'DISCARDS', who: 'YOU', filter, batch: true }], player: 'EVENT' };
   }
-  if (/^you play another land$/i.test(text)) return { events: [{ on: 'PLAYS_LAND' }] };
+  if ((m = text.match(/^(you|an opponent|a player) plays? (a|another) land$/i))) {
+    const who = /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY';
+    return { events: [{ on: 'PLAYS_LAND', who, ...(m[2].toLowerCase() === 'another' ? { other: true } : {}) }], player: 'EVENT' };
+  }
   if (/^end of combat(?: on your turn)?$/i.test(text)) return { events: [{ on: 'END_COMBAT', whose: /your/i.test(text) ? 'YOU' : 'EACH' }], player: 'EVENT' };
   if ((m = text.match(/^(?:a|an) (.*?)card leaves your graveyard( during your turn)?$/i))) {
     const filter = parseCardFilter(m[1].trim());

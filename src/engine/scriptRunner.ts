@@ -4795,7 +4795,7 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
     case 'YARD_ENTERED':
       return sideOf(state, me, spec.who, event.seatId) && !(spec.elsewhere && event.combat) && (!spec.milled || Boolean(event.milled)) && matchesCardFilter(event.cardId ?? '', spec.filter);
     case 'PLAYS_LAND':
-      return event.seatId === me && event.perm?.perm.instanceId !== holder.instanceId;
+      return sideOf(state, me, spec.who ?? 'YOU', event.seatId) && (!spec.other || event.perm?.perm.instanceId !== holder.instanceId);
     case 'SCRIES':
       return event.seatId === me && (!spec.kind || spec.kind === event.scry);
     case 'UNLOCKED':
