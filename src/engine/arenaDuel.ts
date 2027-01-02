@@ -18768,7 +18768,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'SPECTACLE' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18979,6 +18979,16 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       });
     }
   }
+  const spectacle = parseSpectacleCost(card);
+  if (spectacle) {
+    plays.push({
+      kind: 'SPECTACLE',
+      label: 'Espetáculo',
+      cost: spectacle,
+      note: 'Conjure por este custo se um oponente perdeu pontos de vida neste turno.',
+      card,
+    });
+  }
   const told = (def: CardDef) => describeAbilityScript(getCardScripts(def).spell![0].script).detail;
   for (const { card: joined, others } of getSpliced(card, seat.hand.filter((h) => h !== handId).map((h) => extractCardId(h)))) {
     const extra = getCardScripts(joined).castCost;
@@ -19061,6 +19071,13 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
   }
   return plays;
 }
+
+/** "Spectacle {R}" (CR 702.137): alternative cost if an opponent lost life this turn. */
+export const parseSpectacleCost = (card: CardDef): string | null =>
+  getFullOracleText(card).match(/^Spectacle ((?:\{[^}]+\})+)/im)?.[1] ?? null;
+
+export const opponentLostLifeThisTurn = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  getEnemySeatIds(state, seatId).some((eid) => (state.turnFlags.lifeLostBySeat?.[eid] ?? 0) > 0);
 
 /** "Sneak {1}{B}". */
 export const parseSneakCost = (card: CardDef): string | null => getFullOracleText(card).match(/^Sneak ((?:\{[^}]+\})+)/m)?.[1] ?? null;
@@ -19374,6 +19391,7 @@ export function arenaUseHandPlay(
   if (play.kind === 'NINJUTSU') return play.attackerId ? arenaNinjutsuSwap(state, seatId, handId, play.attackerId) : state;
   if (play.kind === 'SNEAK') return sneakCast(state, seatId, handId, play, target, chosenModeIndex);
   if (play.kind === 'WEB_SLINGING') return webSlingCast(state, seatId, handId, play, target, chosenModeIndex, xValue);
+  if (play.kind === 'SPECTACLE' && !opponentLostLifeThisTurn(state, seatId)) return state;
   if (play.kind === 'SUSPEND') return suspendCard(state, seatId, handId, play.card);
   if (play.kind === 'PLOT') return plotCard(state, seatId, handId, play.card);
   if (play.kind === 'FORETELL') return foretellCard(state, seatId, handId, play.card);
@@ -19413,7 +19431,13 @@ export function arenaUseHandPlay(
   const next: ArenaDuelState = {
     ...cast,
     stack: cast.stack.map((s) =>
-      s.id === stackId && (play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'BLITZ' || play.kind === 'WARP' || play.kind === 'IMPENDING') ? { ...s, castAs: play.kind } : s
+      s.id === stackId
+        ? play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'BLITZ' || play.kind === 'WARP' || play.kind === 'IMPENDING'
+          ? { ...s, castAs: play.kind }
+          : play.kind === 'SPECTACLE'
+            ? { ...s, kicked: true }
+            : s
+        : s
     ),
     log: play.kind === 'ADVENTURE' || play.kind === 'COST' ? cast.log : [...cast.log, `🃏 ${seat.name} usou ${play.label} em ${play.card.name}.`],
   };

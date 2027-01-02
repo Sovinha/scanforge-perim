@@ -111,6 +111,7 @@ import {
   getHandPlays,
   lockedDoors,
   hasFlashSpeedForSeat,
+  opponentLostLifeThisTurn,
   type ArenaTarget,
   type HandPlay,
   arenaBeginCombat,
@@ -436,7 +437,7 @@ interface ScriptCast {
 }
 
 /** The best way to cast a spell read from its text, each option played out on a copy; null = not worth a card. */
-function chooseScriptCast(state: ArenaDuelState, seatId: SeatId, handId: string): ScriptCast | null {
+function chooseScriptCast(state: ArenaDuelState, seatId: SeatId, handId: string, play?: HandPlay): ScriptCast | null {
   const card = CARDS_BY_ID.get(extractCardId(handId));
   const modes = card && getSpellScript(card) ? getSpellModeChoices(card) : [];
   if (!card) return null;
@@ -457,7 +458,7 @@ function chooseScriptCast(state: ArenaDuelState, seatId: SeatId, handId: string)
         : [undefined];
     const xs = paysLifeX(card) ? [1, 2, 3, 4, 5, 6, 7].filter((x) => x < state.seats[seatId].life - 2) : [undefined];
     for (const [target, xValue] of targets.flatMap((t) => xs.map((x) => [t, x] as const))) {
-      const used = arenaPushSpellToStackSmart(state, seatId, handId, target, modeIndex, xValue);
+      const used = play ? arenaUseHandPlaySmart(state, seatId, handId, play, target, modeIndex, xValue) : arenaPushSpellToStackSmart(state, seatId, handId, target, modeIndex, xValue);
       if (used.stack.length <= state.stack.length) continue;
       const gain = scorePosition(arenaResolveWholeStack(used), seatId) - base;
       if (gain > (best?.gain ?? 0.2)) best = { target, modeIndex, xValue, gain };
@@ -2270,6 +2271,9 @@ export function getHandPlayBlock(
   if (play.kind === 'WEB_SLINGING' && !play.returnPermId) {
     return 'Precisa de uma criatura virada que você controla para devolver à mão.';
   }
+  if (play.kind === 'SPECTACLE' && !opponentLostLifeThisTurn(state, seatId)) {
+    return 'Um oponente precisa ter perdido vida neste turno.';
+  }
   const anytime = play.kind === 'CYCLING' || (play.kind === 'FORETELL' && state.activeSeatId === seatId) || hasFlashSpeedForSeat(state, seatId, card);
   const mainPhase = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   if (!anytime && (state.activeSeatId !== seatId || !mainPhase)) return 'Só no seu turno, fora do combate.';
@@ -2413,17 +2417,27 @@ function chooseAiAdventure(
   }
   for (const handId of state.seats[seatId].hand) {
     const card = CARDS_BY_ID.get(extractCardId(handId));
-    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'WARP' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN');
+    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'SPECTACLE' || p.kind === 'WARP' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN');
     if (card && other && !getHandPlayBlock(state, seatId, handId, other)) {
-      const next = arenaUseHandPlaySmart(state, seatId, handId, other);
+      const plan = other.kind === 'SPECTACLE' && getSpellScript(other.card) ? chooseScriptCast(state, seatId, handId, other) : undefined;
+      if (other.kind === 'SPECTACLE' && getSpellScript(other.card) && !plan) continue;
+      let target = plan?.target;
+      if (!target && other.kind === 'SPECTACLE' && getArenaSpellTargetKind(other.card, { rulesMode: state.rulesMode }) !== 'NONE') {
+        const foe = getEnemySeatIds(state, seatId)[0];
+        if (!foe) continue;
+        target = chooseAiSpellTarget(state, seatId, other.card, foe, undefined) ?? { seatId: foe, face: true };
+      }
+      const next = arenaUseHandPlaySmart(state, seatId, handId, other, target, plan?.modeIndex);
       const cast = next.stack.length > state.stack.length;
-      // Warp when the full price is out of reach; web-slinging when it improves the board or saves mana; overload when the table is better for it.
+      // Spectacle when cheaper or worthwhile; Warp when full price is out of reach; Web-slinging when it improves the board or saves mana; Overload when table is better for it.
       const worth =
-        other.kind === 'WARP'
-          ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId })
-          : other.kind === 'WEB_SLINGING'
-            ? cast && (!arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) || scorePosition(arenaResolveWholeStack(next), seatId) > scorePosition(state, seatId) + 2)
-            : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
+        other.kind === 'SPECTACLE'
+          ? cast
+          : other.kind === 'WARP'
+            ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId })
+            : other.kind === 'WEB_SLINGING'
+              ? cast && (!arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) || scorePosition(arenaResolveWholeStack(next), seatId) > scorePosition(state, seatId) + 2)
+              : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
       if (cast && worth) return { next, card: other.card };
     }
     const joined = card && bestJoinedCast(state, seatId, handId, card);

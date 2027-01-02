@@ -270,6 +270,81 @@ const tests: Array<[string, () => void]> = [
     assert.equal(duel.arenaGetEffectiveStats(his, mine).power, 0, 'poder reduzido por -6/-0');
     assert.equal(duel.arenaHasKeyword(foe, 'flying'), true, 'rival não encantou a própria criatura');
   }],
+  ['Spectacle (CR 702.137): exige perda de vida do oponente, paga custo reduzido, bônus de espetáculo e rival', () => {
+    whole('Light Up the Stage', 'Skewer the Critics', 'Rafter Demon', 'Rix Maadi Reveler');
+
+    // Sem perda de vida do oponente: Spectacle bloqueado.
+    const cold = hand(
+      table([], [], { ...DECK, manaPool: { ...NO_MANA, R: 1 } }, { ...DECK, life: 20 }),
+      'Skewer the Critics'
+    );
+    const coldId = cold.seats.PLAYER.hand[0];
+    const coldPlay = duel.getHandPlays(cold, 'PLAYER', coldId).find((p) => p.kind === 'SPECTACLE')!;
+    assert.ok(auto.getHandPlayBlock(cold, 'PLAYER', coldId, coldPlay), 'Spectacle deve exigir oponente perder vida');
+    assert.equal(duel.arenaUseHandPlay(cold, 'PLAYER', coldId, coldPlay, face('AI_1')).stack.length, 0);
+
+    // Após Shock causar dano ao oponente: Skewer the Critics custa só {R} e causa 3 de dano; Light Up the Stage custa só {R} e exila 2 jogáveis.
+    const shocked = play(
+      table([], [], { ...DECK, manaPool: { ...NO_MANA, R: 3 } }, { ...DECK, life: 20 }),
+      'shock',
+      face('AI_1')
+    );
+    assert.equal(shocked.seats.AI_1.life, 18);
+    const withSkewer = hand(shocked, 'Skewer the Critics', 'Light Up the Stage');
+    const [skewerId, lightId] = withSkewer.seats.PLAYER.hand;
+    const skewerPlay = duel.getHandPlays(withSkewer, 'PLAYER', skewerId).find((p) => p.kind === 'SPECTACLE')!;
+    assert.equal(auto.getHandPlayBlock(withSkewer, 'PLAYER', skewerId, skewerPlay), undefined);
+    const afterSkewer = resolve(duel.arenaUseHandPlay(withSkewer, 'PLAYER', skewerId, skewerPlay, face('AI_1')));
+    assert.equal(afterSkewer.seats.AI_1.life, 15, 'Skewer via Spectacle causou 3 de dano');
+    assert.equal(afterSkewer.seats.PLAYER.manaPool.R, 1, 'pagou só {R}');
+
+    const lightPlay = duel.getHandPlays(afterSkewer, 'PLAYER', lightId).find((p) => p.kind === 'SPECTACLE')!;
+    const afterLight = resolve(duel.arenaUseHandPlay(afterSkewer, 'PLAYER', lightId, lightPlay));
+    assert.equal(afterLight.seats.PLAYER.hand.filter((h) => h.includes('#impulse_')).length, 2, 'Light Up the Stage via Spectacle exilou 2 cartas jogáveis');
+    assert.equal(afterLight.seats.PLAYER.manaPool.R, 0, 'pagou só {R}');
+
+    // Rafter Demon: normal não descarta oponente; via Spectacle faz oponente descartar 1 carta.
+    const normalDemon = play(
+      table([], [], { ...DECK, manaPool: LOTS }, { ...DECK, hand: ['plains#1', 'plains#2'] }),
+      'Rafter Demon'
+    );
+    assert.equal(normalDemon.seats.AI_1.hand.length, 2, 'Rafter Demon normal não faz descartar');
+    const hurtBase = play(
+      table([], [], { ...DECK, manaPool: LOTS }, { ...DECK, hand: ['plains#1', 'plains#2'] }),
+      'shock',
+      face('AI_1')
+    );
+    const withDemon = hand(hurtBase, 'Rafter Demon');
+    const demonId = withDemon.seats.PLAYER.hand[0];
+    const demonPlay = duel.getHandPlays(withDemon, 'PLAYER', demonId).find((p) => p.kind === 'SPECTACLE')!;
+    const specDemon = settle(duel.arenaUseHandPlay(withDemon, 'PLAYER', demonId, demonPlay));
+    assert.equal(specDemon.seats.AI_1.hand.length, 1, 'Rafter Demon via Spectacle fez oponente descartar 1');
+
+    // Rix Maadi Reveler: normal descarta 1 e compra 1; via Spectacle descarta a mão inteira e compra 3.
+    const normalRev = settle(
+      play(table([], [], { ...DECK, hand: ['plains#a', 'plains#b'], manaPool: LOTS }), 'Rix Maadi Reveler')
+    );
+    assert.equal(normalRev.seats.PLAYER.hand.length, 2, 'Rix Maadi normal: 2 - 1 + 1 = 2 cartas');
+    const revBase = hand(
+      { ...hurtBase, seats: { ...hurtBase.seats, PLAYER: { ...hurtBase.seats.PLAYER, hand: ['plains#a', 'plains#b'] } } },
+      'Rix Maadi Reveler',
+      'plains',
+      'plains'
+    );
+    const revId = revBase.seats.PLAYER.hand[0];
+    const revPlay = duel.getHandPlays(revBase, 'PLAYER', revId).find((p) => p.kind === 'SPECTACLE')!;
+    const specRev = settle(duel.arenaUseHandPlay(revBase, 'PLAYER', revId, revPlay));
+    assert.equal(specRev.seats.PLAYER.hand.length, 3, 'Rix Maadi via Spectacle descartou a mão (2) e comprou 3');
+    assert.equal(specRev.seats.PLAYER.graveyard.filter((c) => c === 'plains').length, 2);
+
+    // Rival com 1 Montanha e jogador já tendo perdido vida no turno conjura Skewer the Critics via Spectacle {R} (letal ou remoção).
+    const foeStart = table([on('l', LION)], [...lands('mountain', 1, 'AI_1')], { ...DECK, life: 18 }, DECK);
+    const his = rival(
+      { ...foeStart, turnFlags: { ...foeStart.turnFlags, lifeLostBySeat: { PLAYER: 2 } } },
+      'Skewer the Critics'
+    );
+    assert.equal(get(his, 'l'), undefined, 'rival conjurou Skewer the Critics via Spectacle {R} para remover criatura');
+  }],
 ];
 
 let bad = 0;
