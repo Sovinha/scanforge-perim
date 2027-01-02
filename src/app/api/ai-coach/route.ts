@@ -125,6 +125,78 @@ export async function POST(req: Request) {
   ].join('\n');
 
   try {
+    if (geminiKey) {
+      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+      const is25 = /gemini-2\.5/i.test(model);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.45,
+              maxOutputTokens: 512,
+              ...(is25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+            },
+          }),
+          signal: AbortSignal.timeout(9000),
+        }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        return NextResponse.json(parseCoachJson(raw, 'gemini', fallback));
+      }
+    }
+
+    if (openaiKey) {
+      const model = process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
+      const res = await fetch('https://api.openai.com/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${openaiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          response_format: { type: 'json_object' },
+          temperature: 0.45,
+          max_tokens: 380,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const raw = data.choices?.[0]?.message?.content ?? '';
+        return NextResponse.json(parseCoachJson(raw, 'openai', fallback));
+      }
+    }
+
+    if (openrouterConfigured) {
+      const raw = await requestOpenRouterJson({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.45,
+        maxTokens: 380,
+        timeoutMs: 9000,
+      });
+      return NextResponse.json(parseCoachJson(raw, 'openrouter', fallback));
+    }
+
     if (deepseekKey) {
       const model = process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat';
       const res = await fetch('https://api.deepseek.com/chat/completions', {
@@ -145,79 +217,13 @@ export async function POST(req: Request) {
         }),
         signal: AbortSignal.timeout(9000),
       });
-      if (!res.ok) return NextResponse.json(fallback);
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const raw = data.choices?.[0]?.message?.content ?? '';
-      return NextResponse.json(parseCoachJson(raw, 'deepseek', fallback));
-    }
-
-    if (geminiKey) {
-      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.45,
-              maxOutputTokens: 380,
-            },
-          }),
-          signal: AbortSignal.timeout(9000),
-        }
-      );
-      if (!res.ok) return NextResponse.json(fallback);
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-      return NextResponse.json(parseCoachJson(raw, 'gemini', fallback));
-    }
-
-    if (openaiKey) {
-      const model = process.env.OPENAI_MODEL?.trim() || 'gpt-4o-mini';
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${openaiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          response_format: { type: 'json_object' },
-          temperature: 0.45,
-          max_tokens: 380,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-        signal: AbortSignal.timeout(9000),
-      });
-      if (!res.ok) return NextResponse.json(fallback);
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const raw = data.choices?.[0]?.message?.content ?? '';
-      return NextResponse.json(parseCoachJson(raw, 'openai', fallback));
-    }
-
-    if (openrouterConfigured) {
-      const raw = await requestOpenRouterJson({
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.45,
-        maxTokens: 380,
-        timeoutMs: 9000,
-      });
-      return NextResponse.json(parseCoachJson(raw, 'openrouter', fallback));
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const raw = data.choices?.[0]?.message?.content ?? '';
+        return NextResponse.json(parseCoachJson(raw, 'deepseek', fallback));
+      }
     }
 
     return NextResponse.json(fallback);

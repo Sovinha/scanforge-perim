@@ -62,14 +62,6 @@ function getActiveProvider(): {
   provider: AiProviderName;
   model: string;
 } {
-  const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
-  if (deepseekKey) {
-    return {
-      configured: true,
-      provider: 'deepseek',
-      model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
-    };
-  }
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
   if (geminiKey) {
     return {
@@ -91,6 +83,14 @@ function getActiveProvider(): {
       configured: true,
       provider: 'openrouter',
       model: getOpenRouterModel(),
+    };
+  }
+  const deepseekKey = process.env.DEEPSEEK_API_KEY?.trim();
+  if (deepseekKey) {
+    return {
+      configured: true,
+      provider: 'deepseek',
+      model: process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
     };
   }
   return {
@@ -303,20 +303,23 @@ export async function POST(req: Request) {
 
     if (status.provider === 'gemini') {
       const apiKey = process.env.GEMINI_API_KEY!.trim();
+      const is25 = /gemini-2\.5/i.test(status.model);
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(status.model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
             generationConfig: {
               responseMimeType: 'application/json',
               temperature: difficulty >= 5 ? 0.35 : 0.65,
-              maxOutputTokens: 160,
+              maxOutputTokens: 240,
+              ...(is25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
             },
           }),
-          signal: AbortSignal.timeout(5500),
+          signal: AbortSignal.timeout(6500),
         }
       );
 

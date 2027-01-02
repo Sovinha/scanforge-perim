@@ -172,6 +172,51 @@ export async function POST(req: Request) {
   ].join('\n');
 
   try {
+    if (geminiKey) {
+      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+      const is25 = /gemini-2\.5/i.test(model);
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.4,
+              maxOutputTokens: 512,
+              ...(is25 ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+            },
+          }),
+          signal: AbortSignal.timeout(9000),
+        }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        return NextResponse.json(parseDoctorJson(raw, 'gemini', fallback, pool));
+      }
+    }
+
+    if (openrouterConfigured && !openaiKey) {
+      const raw = await requestOpenRouterJson({
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt },
+        ],
+        temperature: 0.4,
+        maxTokens: 360,
+        timeoutMs: 9000,
+      });
+      return NextResponse.json(
+        parseDoctorJson(raw, 'openrouter', fallback, pool)
+      );
+    }
+
     if (deepseekKey) {
       const model = process.env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat';
       const res = await fetch('https://api.deepseek.com/chat/completions', {
@@ -192,53 +237,13 @@ export async function POST(req: Request) {
         }),
         signal: AbortSignal.timeout(9000),
       });
-      if (!res.ok) return NextResponse.json(fallback);
-      const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: string } }>;
-      };
-      const raw = data.choices?.[0]?.message?.content ?? '';
-      return NextResponse.json(parseDoctorJson(raw, 'deepseek', fallback, pool));
-    }
-
-    if (geminiKey) {
-      const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.4,
-              maxOutputTokens: 360,
-            },
-          }),
-          signal: AbortSignal.timeout(9000),
-        }
-      );
-      if (!res.ok) return NextResponse.json(fallback);
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-      return NextResponse.json(parseDoctorJson(raw, 'gemini', fallback, pool));
-    }
-
-    if (openrouterConfigured && !openaiKey) {
-      const raw = await requestOpenRouterJson({
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-        temperature: 0.4,
-        maxTokens: 360,
-        timeoutMs: 9000,
-      });
-      return NextResponse.json(
-        parseDoctorJson(raw, 'openrouter', fallback, pool)
-      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const raw = data.choices?.[0]?.message?.content ?? '';
+        return NextResponse.json(parseDoctorJson(raw, 'deepseek', fallback, pool));
+      }
     }
 
     return NextResponse.json(fallback);

@@ -5351,7 +5351,7 @@ export function DuelBoard() {
                   title={
                     llmBossBanner.source === 'LLM'
                       ? `IA ao vivo (${llmBossBanner.provider?.toUpperCase() ?? 'LLM'}) · Nível ${arena.difficulty}★`
-                      : 'Fallback tático local (defina DEEPSEEK_API_KEY em .env.local para IA ao vivo)'
+                      : 'Fallback tático local (defina GEMINI_API_KEY em .env.local para IA ao vivo)'
                   }
                   className="hidden shrink-0 items-center gap-1 rounded border border-[#5ec2e6]/45 bg-[#0c1a2a]/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#9be3ff]"
                 >
