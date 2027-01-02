@@ -1072,7 +1072,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       const cond = conditionText(op.cond, script);
       const then = lines(op.then, script);
       const otherwise = lines(op.else, script);
-      const title = describeOp(op.then[0] ?? op.else[0], script)[0];
+      const first = op.then[0] ?? op.else[0];
+      const title = first ? describeOp(first, script)[0] : 'Efeito';
       if (!then) return [title, `a menos que: ${cond}, ${otherwise}`];
       return [title, `se ${cond}: ${then}${otherwise ? `; se não: ${otherwise}` : ''}`];
     }
