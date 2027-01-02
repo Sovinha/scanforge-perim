@@ -1395,16 +1395,32 @@ export function arenaExecuteSingleAiStep(
   }
 
   // Windbrisk Heights, Spinerock Knoll: what the combat did may open what was hidden.
+  // Outlast creatures that didn't attack can safely grow with spare mana in Main 1/2.
   for (const perm of seat.battlefield) {
-    const card = perm.hidden?.length ? CARDS_BY_ID.get(extractCardId(perm.cardId)) : undefined;
-    for (const ab of card ? permanentAbilities(card, perm) : []) {
-      if (ab.effectKind !== 'SCRIPT' || ab.targetMode !== 'NONE' || !arenaCanAffordActivatedAbility(state, seatId, perm, ab) || !bestScriptUse(state, seatId, card!, perm, ab)) continue;
+    const card = CARDS_BY_ID.get(extractCardId(perm.cardId));
+    if (!card) continue;
+    for (const ab of permanentAbilities(card, perm)) {
+      if (ab.outlast) {
+        if (!arenaCanAffordActivatedAbility(state, seatId, perm, ab)) continue;
+        return {
+          nextState: arenaActivateCardAbilitySmart(state, seatId, perm.instanceId, ab),
+          nextStage: 'END_TURN',
+          castsDone,
+          acted: true,
+          actionLabel: `✨ ${seat.name} ativou Outlast de ${card.name}!`,
+          spotlightCardId: perm.cardId,
+          actorSeatId: seatId,
+          delayMs: getAiStepDelayMs('MUGIC', speed),
+        };
+      }
+      if (!perm.hidden?.length) continue;
+      if (ab.effectKind !== 'SCRIPT' || ab.targetMode !== 'NONE' || !arenaCanAffordActivatedAbility(state, seatId, perm, ab) || !bestScriptUse(state, seatId, card, perm, ab)) continue;
       return {
         nextState: arenaActivateCardAbilitySmart(state, seatId, perm.instanceId, ab),
         nextStage: 'END_TURN',
         castsDone,
         acted: true,
-        actionLabel: `✨ ${seat.name} usou ${card!.name}!`,
+        actionLabel: `✨ ${seat.name} usou ${card.name}!`,
         spotlightCardId: perm.cardId,
         actorSeatId: seatId,
         delayMs: getAiStepDelayMs('MUGIC', speed),

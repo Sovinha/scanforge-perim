@@ -57,6 +57,8 @@ export interface ParsedActivatedAbility {
   chapter?: number;
   /** Boast: once a turn, or twice with Birgi. */
   boast?: boolean;
+  /** Outlast (CR 702.107): "[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery." */
+  outlast?: boolean;
   id: string;
   costText: string;
   effectText: string;
@@ -113,6 +115,13 @@ function isPlaneswalkerLoyaltyLine(line: string): boolean {
 /** Reconfigure is two abilities: attaching is done like Equip, coming off is written out here. */
 const withUnattach = (text: string): string =>
   text.replace(/^Reconfigure(?: |—Pay )((?:\{[^}]+\})+)(.*)$/im, 'Reconfigure $1$2\n$1: Unattach ~. Activate only as a sorcery and only if ~ is attached to a creature.');
+
+/** CR 702.107a: Outlast [cost] means "[Cost], {T}: Put a +1/+1 counter on this creature. Activate only as a sorcery." */
+const withOutlast = (text: string): string =>
+  text.replace(
+    /^Outlast ((?:\{[^}]+\})+)[ \t]*$/gim,
+    'Outlast — $1, {T}: Put a +1/+1 counter on ~. Activate only as a sorcery.'
+  );
 
 function isEquipLine(line: string): boolean {
   return /^reconfigure\b/i.test(line.trim()) || readEquip(line.trim()) !== null || /^equip\b/i.test(line.trim());
@@ -425,9 +434,9 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
   const oracle = (getDynamicCardOracleText(card.id)?.split('\n//\n')[0] ?? getCardRulesText(card) ?? '').replace(/\n(?=•)/g, '\u0001');
   // The catalog's own wording is not always official text, so the older reader still covers it.
   const catalogText = !getDynamicCardOracleText(card.id) && !getCanonicalCardData(card.id)?.oracleText;
-  if (out.length === 0 && (oracle.includes(':') || /^reconfigure\b/im.test(oracle))) {
+  if (out.length === 0 && (oracle.includes(':') || /^(?:reconfigure|outlast)\b/im.test(oracle))) {
     // Split on newlines OR sentence boundaries before an activated cost like "{1}{R}, Sacrifice..."
-    const normalized = withUnattach(stripReminderText(oracle)).replace(
+    const normalized = withOutlast(withUnattach(stripReminderText(oracle))).replace(
       /\.\s+(\{[0-9WUBRGCT]+\})/gi,
       '\n$1'
     );
@@ -464,6 +473,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
       if (/["“”]/.test(costPart)) continue;
 
       const exhaust = /^exhaust — /i.test(costPart);
+      const outlast = /^outlast — /i.test(costPart);
       const plainCost = nameSourceAsTilde(card, costPart.replace(/^[A-Z][\w' ]+ — (?=\{|[a-z])/i, ''));
       // Used from the hand or the graveyard, never from the battlefield.
       if (OFF_BOARD_COST.test(plainCost) || RETURNS_FROM_GRAVEYARD.test(effectPart)) {
@@ -509,7 +519,9 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
         id: `${card.id}_act_${idx++}`,
         costText: costPart,
         effectText: effectPart,
-        shortLabel: `${costBadge}: ${classified?.shortLabel ?? (/becomes? (?:an? )?\d+\/\d+[^.]* creature/i.test(effect) ? 'Virar criatura' : 'Habilidade')}`,
+        shortLabel: outlast
+          ? `Outlast ${cost.mana}: +1/+1`
+          : `${costBadge}: ${classified?.shortLabel ?? (/becomes? (?:an? )?\d+\/\d+[^.]* creature/i.test(effect) ? 'Virar criatura' : 'Habilidade')}`,
         manaCost: cost.mana,
         requiresTap: cost.tap,
         requiresSacrificeSelf: cost.sacrificeSelf || cost.exileSelf,
@@ -527,6 +539,7 @@ export function parseCardActivatedAbilities(card: CardDef): ParsedActivatedAbili
           (/activate only during your turn|ative apenas durante o seu turno/i.test(effectPart) || undefined),
         oncePerTurn: boast || limits?.oncePerTurn,
         ...(boast ? { boast } : {}),
+        ...(outlast ? { outlast } : {}),
         once: exhaust || limits?.once || undefined,
         cost,
         script: script ?? undefined,
