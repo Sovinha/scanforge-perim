@@ -61,7 +61,7 @@ Para a sessão do Claude na nuvem. Leia este arquivo inteiro e depois o `RETOMAR
 - Esse arquivo não diz quais cartas saem em cada edição. O que depender disso (se cada booster ainda enche, na Tarefa 0) fica para o PC: anotar como não conferido.
 
 ## Prioridade do dono do projeto (30/12/2026)
-**Carta com efeito não pode ficar sem efeito na partida.** O combo infinito fica de fora por enquanto. Prontas: 0, 0B, 1, 2 e 2B; a 4 está em andamento.
+**Carta com efeito não pode ficar sem efeito na partida.** A ordem do trabalho está no `CRONOGRAMA.md` (02/01/2027), que começa pelo combo infinito. Prontas: 0, 0B, 1, 2 e 2B; a 4 está em andamento.
 
 ## Tarefa 0: não entregar carta incompleta (FEITA em 30/12/2026, branch `feat/tarefa-0-cartas-completas`)
 Uma regra só: `isCardComplete` (`src/engine/cardIntake.ts`), que usa o mesmo leitor do aviso na tela. A carta volta sozinha quando o motor aprende o efeito; não há lista de nomes.
@@ -95,7 +95,7 @@ Teste: `duelReports.test.ts`.
 4. **Dovin's Veto**: o custo cobrado era o certo. O computador virava as Planícies uma a uma até chegar à Ilha, e isso valia para toda anulação dele. Agora paga só o que precisa. 31 nomes de cartas antigas passaram ao nome da base em português (sem impressão em português, fica o nome da base, às vezes em inglês) e 14 custos do arquivo foram igualados ao oficial.
 5. **Texto**: parênteses vazios, dano antes da morte no registro, fichas em português (`scripts/portuguesePolish.ts`, usado também na próxima sincronização).
 
-## Tarefa 3: aviso de combo infinito (ADIADA: não fazer agora)
+## Tarefa 3: combo infinito (LIBERADA em 02/01/2027: etapa 1 do `CRONOGRAMA.md`, que manda sobre o texto abaixo)
 Está na branch `fix/planeswalker-criatura-e-combo-infinito` (commit 88cc024): `comboWatch.ts`, `ComboAlert.tsx` e o teste `creatureWalkers.test.ts`. Juntar dá conflito em 6 arquivos: `scripts/fuzz-duels.ts` e, em `src/engine`, `abilityScript.ts`, `arenaDuel.ts`, `cardScripts.ts`, `scriptRunner.ts` e `staticText.ts`. A correção do ataque de planeswalkers já existe aqui por outro caminho: manter a daqui e trazer o combo. Usar os testes de lá para ver se falta mais alguma coisa.
 
 ## Tarefa 4: ensinar os efeitos que faltam

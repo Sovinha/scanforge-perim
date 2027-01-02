@@ -10,7 +10,7 @@ Sua tarefa neste projeto: **ensinar ao motor os efeitos que faltam**. Estado em 
 5. Não apague, não pule e não afrouxe teste que já existe para ele passar. Se um teste antigo estiver errado pela regra oficial, diga qual e cite a regra.
 6. Um efeito por vez: código, teste, `npm test` inteiro, commit, push. Nunca junte cartas com mudança de tela ou de carreira no mesmo commit.
 7. Ensine o **padrão da frase**, não o nome da carta: um efeito bem lido completa várias cartas. Nada de `if (card.name === ...)`.
-8. Não faça: o ataque da Azusa, o aviso de combo infinito (Tarefa 3) e Emrakul, the Promised End.
+8. Não faça: o ataque da Azusa e Emrakul, the Promised End. O combo infinito está **liberado** desde 02/01/2027: é a etapa 1 do `CRONOGRAMA.md`.
 9. Não use a API do Scryfall para ler cartas. Não comite `.env*`, chaves, endereço de servidor nem o arquivo de cartas.
 
 ## Ferramentas
@@ -49,6 +49,8 @@ O texto em inglês vira script, e o script roda na mesa.
 Os eventos (`noteEvent`) são anotados na hora e vão para a pilha depois. Muitas peças já existem: antes de criar um passo, procure um parecido em `ScriptOp`.
 
 ## O que fazer, nesta ordem
+**Siga o `CRONOGRAMA.md`, da etapa 1 em diante.** A ordem abaixo volta a valer na etapa 5.
+
 1. `PRIORIDADES.md`, **parte 1**, de cima para baixo. Comece pelos que liberam várias cartas: Outlast, "entra virado a menos que um jogador tenha N de vida ou menos", Web-slinging, Expend, "Equipped creature gets +N/+N and loses flying", Spectacle, Freerunning, Prototype. Deixe Mutate, Kicker, Soulbond, masmorra e iniciativa para depois: são grandes.
 2. `PRIORIDADES.md`, **parte 2**: Idol of Oblivion, Gyre Sage, Herald of War, Metallic Mimic, Jarad, Kwain, Chain of Vapor, Tamiyo, Devourer of Destiny, Superior Spider-Man, Drannith Magistrate e as seguintes.
 
