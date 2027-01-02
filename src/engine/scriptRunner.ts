@@ -65,6 +65,7 @@ import {
   cardWorth,
   cardsInZone,
   checkArenaWinner,
+  consumeSafeSpellShield,
   costPicks,
   coverCost,
   dealDamageToPermanent,
@@ -4244,6 +4245,18 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       next = { ...next, turnFlags: { ...next.turnFlags, flashBySeat: { ...next.turnFlags.flashBySeat, [seatId]: true } } };
       say('mágicas podem ser conjuradas a qualquer momento neste turno.');
       return { state: next };
+    case 'NEXT_SPELL_SAFE': {
+      const prev = next.turnFlags.nextSafeSpellsBySeat?.[seatId] ?? [];
+      next = {
+        ...next,
+        turnFlags: {
+          ...next.turnFlags,
+          nextSafeSpellsBySeat: { ...next.turnFlags.nextSafeSpellsBySeat, [seatId]: [...prev, op.filter ?? null] },
+        },
+      };
+      say('torna a próxima mágica neste turno inanulável.');
+      return { state: next };
+    }
     case 'PROTECT': {
       const found = perms(op.on);
       if (found.length === 0) return { state: next };
@@ -4556,6 +4569,7 @@ function hiddenBy(state: ArenaDuelState, run: ScriptRun): Array<{ cardId: string
 function castForFree(state: ArenaDuelState, seatId: SeatId, cardId: string, from: StackItem['from'] = 'EXILE'): ArenaDuelState | null {
   const card = cardOf(cardId);
   if (!card || card.type === 'LAND') return null;
+  const shield = consumeSafeSpellShield(state.turnFlags, seatId, cardId);
   const item: StackItem = {
     id: `stk_${state.nextInstanceSeq}`,
     kind: 'SPELL',
@@ -4563,9 +4577,11 @@ function castForFree(state: ArenaDuelState, seatId: SeatId, cardId: string, from
     cardId,
     cardName: card.name,
     from,
+    ...(shield.safe ? { safe: true } : {}),
     description: `Conjurar ${card.name} sem pagar o custo`,
     xValue: /\{X\}/i.test(card.manaCost) ? 0 : undefined,
   };
+  if (shield.safe) state = { ...state, turnFlags: shield.turnFlags };
   if (card.type === 'INSTANT' || card.type === 'SORCERY') {
     const modes = getCardScripts(card).spell;
     if (modes) {

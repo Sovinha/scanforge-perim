@@ -517,6 +517,40 @@ const tests: Array<[string, () => void]> = [
     assert.equal(afterRivalTomik.seats.AI_1.hand.length, 1, 'Tomik do rival compra 1 carta');
     assert.equal(afterRivalTomik.seats.PLAYER.life, 17, 'Tomik do rival tira 3 de vida do jogador');
   }],
+
+  ['Next spell can\'t be countered: Mistrise Village, Insist e Overmaster', () => {
+    whole('Mistrise Village', 'Insist', 'Overmaster');
+
+    // Mistrise Village ativa {U}, {T} -> próxima mágica é inanulável; segunda mágica já pode ser anulada.
+    const mvBase = table([on('mv1', 'Mistrise Village', 'PLAYER')], [], { ...DECK, manaPool: LOTS }, { ...DECK, manaPool: LOTS });
+    const mvAct = settle(use(mvBase, 'mv1', 'Mistrise Village', 0));
+    const cast1 = cast(mvAct, LION);
+    assert.equal(duel.isStackItemCounterable(cast1, cast1.stack[cast1.stack.length - 1]), false, 'primeira mágica após Mistrise Village é inanulável');
+    // Tentar anular com Counterspell não impede o leão de entrar.
+    const withCs1: ArenaDuelState = { ...cast1, seats: { ...cast1.seats, AI_1: { ...cast1.seats.AI_1, hand: [`${id('Counterspell')}#c1`] } } };
+    const afterCs1 = settle(duel.arenaCastSpell(withCs1, 'AI_1', `${id('Counterspell')}#c1`));
+    assert.ok(afterCs1.seats.PLAYER.battlefield.some((p) => p.cardId === id(LION)), 'Counterspell não anulou o primeiro leão');
+
+    // Segunda mágica no mesmo turno já perdeu o escudo -> Counterspell anula.
+    const cast2 = cast(afterCs1, LION);
+    assert.equal(duel.isStackItemCounterable(cast2, cast2.stack[cast2.stack.length - 1]), true, 'segunda mágica no turno pode ser anulada');
+
+    // Insist: escudo só vale para criatura; instant/sorcery não consome o escudo, criatura consome.
+    const insBase = table([], [], { ...DECK, manaPool: LOTS }, { ...DECK, manaPool: LOTS });
+    const afterIns = settle(play(insBase, 'Insist'));
+    assert.equal(afterIns.seats.PLAYER.hand.length, 1, 'Insist compra 1 carta');
+    // Conjura Overmaster (sorcery): não é criatura, então NÃO consome o escudo do Insist e pode ser anulada.
+    const castSorcery = cast(afterIns, 'Overmaster');
+    assert.equal(duel.isStackItemCounterable(castSorcery, castSorcery.stack[castSorcery.stack.length - 1]), true, 'sorcery não usa escudo de criatura do Insist');
+    const afterOver = settle(castSorcery);
+    // Agora conjura criatura: consome escudo do Insist e é inanulável!
+    const castCreature = cast(afterOver, LION);
+    assert.equal(duel.isStackItemCounterable(castCreature, castCreature.stack[castCreature.stack.length - 1]), false, 'criatura seguinte usa escudo do Insist');
+    // E o escudo de instant/sorcery do Overmaster continua intacto para a próxima sorcery/instant!
+    const afterLion = settle(castCreature);
+    const castInstant = cast(afterLion, 'Overmaster');
+    assert.equal(duel.isStackItemCounterable(castInstant, castInstant.stack[castInstant.stack.length - 1]), false, 'sorcery usa escudo do Overmaster');
+  }],
 ];
 
 let bad = 0;

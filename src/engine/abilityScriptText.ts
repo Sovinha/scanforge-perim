@@ -1029,6 +1029,8 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
       return [op.until === 'TURN' ? 'Até o fim do turno' : 'Até seu próximo turno', `${op.until === 'TURN' ? 'até o fim do turno' : 'até seu próximo turno'} vale${op.once ? ' uma vez' : ''}: “${op.text}”`];
     case 'FLASH_TURN':
       return ['Lampejo neste turno', 'você pode conjurar mágicas neste turno como se tivessem lampejo'];
+    case 'NEXT_SPELL_SAFE':
+      return ['Próxima mágica inanulável', 'a próxima mágica que você conjurar neste turno não pode ser anulada'];
     case 'PROTECT':
       return ['Proteção contra uma cor', `${on(op.on)} ganha proteção contra a cor que você escolher até o fim do turno`];
     case 'PEEK':

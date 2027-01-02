@@ -1441,6 +1441,8 @@ export interface ArenaDuelState {
     flashbackGrantBySeat?: Partial<Record<SeatId, string>>;
     /** "Creature spells you cast this turn can't be countered" (Domri). */
     uncounterableCreaturesBySeat?: Partial<Record<SeatId, boolean>>;
+    /** "The next [filter] spell you cast this turn can't be countered" (Mistrise Village, Insist, Overmaster). */
+    nextSafeSpellsBySeat?: Partial<Record<SeatId, (CardFilter | null)[]>>;
     lifeLostBySeat?: Partial<Record<SeatId, number>>;
     /** Abilities that act only the first time they resolve each turn (Nissa, Leyline Tamer). */
     resolvedOnce?: string[];
@@ -8206,6 +8208,30 @@ function getCounterRestriction(card: CardDef, text = getFullOracleText(card)) {
   return { filter, pay: pay ? Number.parseInt(pay, 10) : 0 };
 }
 
+/** Consumes matching "next spell you cast this turn can't be countered" shields for this spell. */
+export function consumeSafeSpellShield(
+  turnFlags: ArenaDuelState['turnFlags'],
+  seatId: SeatId,
+  cardId: string
+): { safe: boolean; turnFlags: ArenaDuelState['turnFlags'] } {
+  const list = turnFlags.nextSafeSpellsBySeat?.[seatId];
+  if (!list || list.length === 0) return { safe: false, turnFlags };
+  let safe = false;
+  const remaining: (CardFilter | null)[] = [];
+  for (const filter of list) {
+    if (!filter || matchesCardFilter(cardId, filter)) safe = true;
+    else remaining.push(filter);
+  }
+  if (!safe) return { safe: false, turnFlags };
+  return {
+    safe: true,
+    turnFlags: {
+      ...turnFlags,
+      nextSafeSpellsBySeat: { ...turnFlags.nextSafeSpellsBySeat, [seatId]: remaining },
+    },
+  };
+}
+
 export function isStackItemCounterable(state: ArenaDuelState, item: StackItem): boolean {
   const def = CARDS_BY_ID.get(item.cardId);
   if (!def || state.rulesMode !== 'OFFICIAL_MTG') return true;
@@ -8517,6 +8543,7 @@ export function arenaPushSpellToStack(
 
   if (lifeX !== undefined) chosenX = lifeX;
 
+  const shield = consumeSafeSpellShield(state.turnFlags, seatId, card.id);
   const asCommander = cardInstanceId.endsWith(COMMAND_ZONE);
   const stackItem: StackItem = {
     id: `stk_${state.nextInstanceSeq}`,
@@ -8528,7 +8555,7 @@ export function arenaPushSpellToStack(
     ...(chosenModeIndex !== undefined ? { chosenModeIndex } : {}),
     ...(chosenX !== undefined ? { xValue: chosenX } : {}),
     mana: ALL_MANA.flatMap((c) => Array.from({ length: Math.max(0, seat.manaPool[c] - paidPool[c]) }, () => c)),
-    ...(spentSafely(seat.manaPool, paidPool) ? { safe: true } : {}),
+    ...(spentSafely(seat.manaPool, paidPool) || shield.safe ? { safe: true } : {}),
     ...(kicker ? { kicked: true } : {}),
     ...(extra?.discard ? { discardedAt: seat.graveyard.length } : {}),
     ...(seat.helpers && getPayHelper(card) === 'CONVOKE' ? { convokers: seat.helpers } : {}),
@@ -8573,7 +8600,7 @@ export function arenaPushSpellToStack(
       },
     },
     turnFlags: {
-      ...state.turnFlags,
+      ...shield.turnFlags,
       firstInstantCast:
         state.turnFlags.firstInstantCast || card.type === 'INSTANT',
       castBySeat: { ...state.turnFlags.castBySeat, [seatId]: [...(state.turnFlags.castBySeat?.[seatId] ?? []), card.id] },

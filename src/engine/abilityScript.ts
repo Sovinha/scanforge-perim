@@ -612,6 +612,8 @@ export type ScriptOp =
   /** Until end of turn: opponents can't cast, or your spells have flash. */
   | { op: 'SILENCE'; filter?: 'NONCREATURE' }
   | { op: 'FLASH_TURN'; /** Until your next turn, for these cards. */ filter?: CardFilter }
+  /** "The next [filter] spell you cast this turn can't be countered." */
+  | { op: 'NEXT_SPELL_SAFE'; filter?: CardFilter }
   /** The card keeps what the emblem says: see `emblems` in cardScripts.ts. */
   | { op: 'EMBLEM'; text: string }
   /** "Until your next turn, whenever ...": an ability nobody has, for a while. `once`: "when you next ...". */
@@ -2323,6 +2325,11 @@ function parseSimple(raw: string, ctx: Context): ScriptOp[] | null {
   if (/^you may choose new targets for target spell(?: or ability)?$/i.test(text)) return [{ op: 'RETARGET', abilities: /ability$/i.test(text) }];
   if ((m = text.match(/^your opponents can't cast (noncreature )?spells this turn$/i))) return [{ op: 'SILENCE', ...(m[1] ? { filter: 'NONCREATURE' as const } : {}) }];
   if (/^you may cast spells this turn as though they had flash$/i.test(text)) return [{ op: 'FLASH_TURN' }];
+  if ((m = text.match(/^the next (?:(.+?) )?spell you cast this turn can't be countered$/i))) {
+    const filter = m[1] ? parseCardFilter(m[1].trim()) : undefined;
+    if (m[1] && !filter) return null;
+    return [{ op: 'NEXT_SPELL_SAFE', ...(filter ? { filter } : {}) }];
+  }
   if ((m = text.match(/^put all (.*?)cards from all graveyards onto the battlefield under your control$/i))) {
     const filter = parseCardFilter(m[1].trim());
     return one(filter && { op: 'MOVE_CARD', from: 'ANY_GRAVEYARD', to: 'BATTLEFIELD', filter, amount: 99, all: true });
