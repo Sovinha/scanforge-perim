@@ -2,7 +2,7 @@ import { plansOnly } from './manaUse';
 import { parseAlternativeCost, readCondition } from './abilityScript';
 import { faceUpCost, getUnsupportedAbilities, getZoneAbilities, parseCardActivatedAbilities } from './activatedAbilities';
 import { parseEscapeCost } from './mtgAdvancedMechanics';
-import { CANT_LOSE, FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, GIVES_EVOKE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, BLOCK_TOLL, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, readOwnDiscount } from './arenaDuel';
+import { CANT_LOSE, FACE_UP_COUNTERS, PLAYER_HEXPROOF, GIVES_ESCAPE, GIVES_EVOKE, AIM_TOLL, EXTRA_LANDS, LUCKY_START, HAND_MANA, BLOCK_TOLL, SELF_EXILE, SELF_SHUFFLE, YARD_CAST, parseEquipmentGrant, parseSpellCostModifiers, parseWebSlingingCost, readOwnDiscount } from './arenaDuel';
 import { getCanonicalCardData } from './cardCanonical';
 import { getCardRulesText } from './cardRules';
 import { getCardScripts, isKeywordLine, keywordRuns, nameSourceAsTilde, stripReminder } from './cardScripts';
@@ -147,6 +147,7 @@ function played(card: CardDef, line: string, raw: string): boolean {
   if (/^(?:[A-Z][^"{}.:—]{1,40} — )?equip(?:—| )/i.test(line) && !/^equip abilities/i.test(line)) return readEquip(line) !== null;
   if (/^reconfigure\b/i.test(line)) return readEquip(line) !== null;
   if (/^outlast (?:\{[^}]+\})+$/i.test(line)) return parseCardActivatedAbilities(card).some((a) => a.outlast);
+  if (/^web-slinging (?:\{[^}]+\})+$/i.test(line)) return parseWebSlingingCost(card) !== null;
   if (/^splice onto /i.test(line)) return splicePlayed(card);
   if (/^replicate /i.test(line)) return getCardScripts(card).replicate !== undefined;
   if (/^warp /i.test(line) && card.type === 'CREATURE') return true;

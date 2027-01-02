@@ -105,6 +105,76 @@ const tests: Array<[string, () => void]> = [
     assert.ok(woods, 'rival baixou Bleeding Woods');
     assert.equal(woods.tapped, false, 'entrou desvirado para o rival quando um jogador tinha 13 de vida');
   }],
+  ['Web-slinging: devolve criatura virada, paga custo alternativo, bônus de web-slinging, instantânea e rival', () => {
+    whole('Spider-Man, Web-Slinger', 'Spiders-Man, Heroic Horde', 'Spider-Sense');
+
+    // Com criatura virada: paga só {W} em vez de {2}{W} e devolve a criatura virada para a mão.
+    const withTapped = hand(
+      table([on('l', LION, 'PLAYER', { tapped: true })], [], { ...DECK, manaPool: { ...NO_MANA, W: 1 } }),
+      'Spider-Man, Web-Slinger'
+    );
+    const hid = withTapped.seats.PLAYER.hand[0];
+    const webPlay = duel.getHandPlays(withTapped, 'PLAYER', hid).find((p) => p.kind === 'WEB_SLINGING')!;
+    assert.ok(webPlay?.returnPermId === 'l', 'deve oferecer devolver a criatura virada');
+    assert.equal(auto.getHandPlayBlock(withTapped, 'PLAYER', hid, webPlay), undefined);
+    const slung = resolve(duel.arenaUseHandPlay(withTapped, 'PLAYER', hid, webPlay));
+    assert.equal(get(slung, 'l'), undefined, 'criatura virada saiu do campo');
+    assert.equal(slung.seats.PLAYER.hand.some((h) => h.startsWith(LION)), true, 'criatura virada voltou para a mão');
+    assert.equal(slung.seats.PLAYER.battlefield.some((p) => p.cardId === id('Spider-Man, Web-Slinger')), true, 'Spider-Man entrou');
+    assert.equal(slung.seats.PLAYER.manaPool.W, 0, 'pagou {W}');
+
+    // Sem criatura virada (só desvirada): bloqueado.
+    const onlyUntapped = hand(
+      table([on('l', LION, 'PLAYER', { tapped: false })], [], { ...DECK, manaPool: { ...NO_MANA, W: 1 } }),
+      'Spider-Man, Web-Slinger'
+    );
+    const hid2 = onlyUntapped.seats.PLAYER.hand[0];
+    const blockedPlay = duel.getHandPlays(onlyUntapped, 'PLAYER', hid2).find((p) => p.kind === 'WEB_SLINGING')!;
+    assert.equal(blockedPlay.returnPermId, undefined, 'criatura desvirada não paga web-slinging');
+    assert.ok(auto.getHandPlayBlock(onlyUntapped, 'PLAYER', hid2, blockedPlay), 'deve recusar sem criatura virada');
+    assert.equal(duel.arenaUseHandPlay(onlyUntapped, 'PLAYER', hid2, blockedPlay).stack.length, 0);
+
+    // No turno do oponente, criatura sem lampejo não pode usar web-slinging.
+    const foeTurn = { ...withTapped, activeSeatId: 'AI_1' as const };
+    assert.ok(auto.getHandPlayBlock(foeTurn, 'PLAYER', hid, webPlay), 'criatura sem flash não conjura no turno do rival');
+
+    // Spiders-Man, Heroic Horde: normal não ganha vida nem fichas; por web-slinging ganha 3 de vida e 2 aranhas 2/1.
+    const normalSpiders = play(table([], [], { ...DECK, life: 20 }), 'Spiders-Man, Heroic Horde');
+    assert.equal(normalSpiders.seats.PLAYER.life, 20, 'normal não ganha vida');
+    assert.equal(normalSpiders.seats.PLAYER.battlefield.filter(isToken).length, 0, 'normal não cria fichas');
+
+    const hordeBase = hand(
+      table([on('l', LION, 'PLAYER', { tapped: true })], [], { ...DECK, life: 20 }),
+      'Spiders-Man, Heroic Horde'
+    );
+    const hordeId = hordeBase.seats.PLAYER.hand[0];
+    const hordePlay = duel.getHandPlays(hordeBase, 'PLAYER', hordeId).find((p) => p.kind === 'WEB_SLINGING')!;
+    const hordeDone = settle(duel.arenaUseHandPlay(hordeBase, 'PLAYER', hordeId, hordePlay));
+    assert.equal(hordeDone.seats.PLAYER.life, 23, 'com web-slinging ganha 3 de vida');
+    assert.equal(hordeDone.seats.PLAYER.battlefield.filter(isToken).length, 2, 'com web-slinging cria 2 aranhas');
+
+    // Spider-Sense (instantânea): anula feitiço do rival pagando {U} + devolvendo criatura virada no turno dele.
+    const stackState = cast(
+      table([on('l', LION, 'PLAYER', { tapped: true })], [], { ...DECK, manaPool: { ...NO_MANA, U: 1 } }, { ...DECK, manaPool: LOTS }),
+      'shock',
+      face('PLAYER'),
+      'AI_1'
+    );
+    const withSense = hand({ ...stackState, activeSeatId: 'AI_1' }, 'Spider-Sense');
+    const senseId = withSense.seats.PLAYER.hand[0];
+    const sensePlay = duel.getHandPlays(withSense, 'PLAYER', senseId).find((p) => p.kind === 'WEB_SLINGING')!;
+    assert.equal(auto.getHandPlayBlock(withSense, 'PLAYER', senseId, sensePlay), undefined);
+    const countered = resolve(duel.arenaUseHandPlay(withSense, 'PLAYER', senseId, sensePlay));
+    assert.equal(countered.seats.PLAYER.life, 20, 'Shock foi anulado por Spider-Sense via web-slinging');
+    assert.equal(get(countered, 'l'), undefined, 'criatura virada voltou para a mão');
+
+    // Rival com 1 Planície e criatura virada usa Web-slinging {W} para baixar Spider-Man, Web-Slinger.
+    const his = rival(
+      table([], [on('l', LION, 'AI_1', { tapped: true }), ...lands('plains', 1, 'AI_1')], DECK, DECK),
+      'Spider-Man, Web-Slinger'
+    );
+    assert.equal(his.seats.AI_1.battlefield.some((p) => p.cardId === id('Spider-Man, Web-Slinger')), true, 'rival usou web-slinging');
+  }],
 ];
 
 let bad = 0;

@@ -18752,7 +18752,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18767,6 +18767,8 @@ export interface HandPlay {
   castCost?: AbilityCost;
   /** NINJUTSU, SNEAK: the unblocked attacker that goes back to the hand. */
   attackerId?: string;
+  /** WEB_SLINGING: the tapped creature you control that goes back to its owner's hand. */
+  returnPermId?: string;
   /** REPLICATE: how many times the cost is paid. */
   times?: number;
   /** ABILITY: Channel, Bloodrush and others that discard the card. */
@@ -18946,6 +18948,21 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       });
     }
   }
+  const webSling = parseWebSlingingCost(card);
+  if (webSling) {
+    const tapped = tappedCreaturesYouControl(state, seatId);
+    for (const perm of tapped.length > 0 ? tapped.slice(0, 5) : [undefined]) {
+      const who = perm && (perm.tokenName ?? getArenaPermanentCardDef(perm)?.name ?? 'criatura');
+      plays.push({
+        kind: 'WEB_SLINGING',
+        label: `Lançar teia${who ? `: volta ${who}` : ''}`,
+        cost: webSling,
+        note: 'Conjure por este custo devolvendo uma criatura virada que você controla para a mão do dono.',
+        card,
+        ...(perm ? { returnPermId: perm.instanceId } : {}),
+      });
+    }
+  }
   const told = (def: CardDef) => describeAbilityScript(getCardScripts(def).spell![0].script).detail;
   for (const { card: joined, others } of getSpliced(card, seat.hand.filter((h) => h !== handId).map((h) => extractCardId(h)))) {
     const extra = getCardScripts(joined).castCost;
@@ -19031,6 +19048,45 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
 
 /** "Sneak {1}{B}". */
 export const parseSneakCost = (card: CardDef): string | null => getFullOracleText(card).match(/^Sneak ((?:\{[^}]+\})+)/m)?.[1] ?? null;
+
+/** "Web-slinging {2}{G}": alternative cost + return a tapped creature you control to its owner's hand. */
+export const parseWebSlingingCost = (card: CardDef): string | null =>
+  getFullOracleText(card).match(/^Web-slinging ((?:\{[^}]+\})+)/im)?.[1] ?? null;
+
+/** Tapped creatures controlled by this player, least valuable first. */
+const tappedCreaturesYouControl = (state: ArenaDuelState, seatId: SeatId): ArenaPermanent[] =>
+  state.seats[seatId].battlefield
+    .filter((p) => p.tapped && isPermanentCurrentlyCreature(state, p))
+    .sort((a, b) => permanentValue(state, a) - permanentValue(state, b));
+
+function webSlingCast(
+  state: ArenaDuelState,
+  seatId: SeatId,
+  handId: string,
+  play: HandPlay,
+  target?: ArenaTarget,
+  chosenModeIndex?: number,
+  xValue?: number
+): ArenaDuelState {
+  const bounced = play.returnPermId
+    ? state.seats[seatId].battlefield.find(
+        (p) => p.instanceId === play.returnPermId && p.tapped && isPermanentCurrentlyCreature(state, p)
+      )
+    : undefined;
+  if (!bounced) return state;
+  const cast = arenaPushSpellToStack(state, seatId, handId, target, chosenModeIndex, xValue, play.cost);
+  if (cast.stack.length <= state.stack.length) {
+    return cast === state ? state : { ...state, log: [...state.log, ...cast.log.slice(state.log.length)] };
+  }
+  const stackId = `stk_${state.nextInstanceSeq}`;
+  const who = bounced.tokenName ?? getArenaPermanentCardDef(bounced)?.name ?? 'uma criatura';
+  const marked: ArenaDuelState = {
+    ...cast,
+    stack: cast.stack.map((s) => (s.id === stackId ? { ...s, kicked: true } : s)),
+    log: [...cast.log, `🕸️ ${state.seats[seatId].name} usou Lançar teia em ${play.card.name}: ${who} voltou para a mão.`],
+  };
+  return returnToHand(marked, seatId, bounced);
+}
 
 /** Attackers of this player nobody blocked, the least worth keeping first. */
 export const unblockedAttackers = (state: ArenaDuelState, seatId: SeatId): ArenaPermanent[] =>
@@ -19301,6 +19357,7 @@ export function arenaUseHandPlay(
   if (play.kind === 'CYCLING') return arenaCycleCard(state, seatId, handId, xValue);
   if (play.kind === 'NINJUTSU') return play.attackerId ? arenaNinjutsuSwap(state, seatId, handId, play.attackerId) : state;
   if (play.kind === 'SNEAK') return sneakCast(state, seatId, handId, play, target, chosenModeIndex);
+  if (play.kind === 'WEB_SLINGING') return webSlingCast(state, seatId, handId, play, target, chosenModeIndex, xValue);
   if (play.kind === 'SUSPEND') return suspendCard(state, seatId, handId, play.card);
   if (play.kind === 'PLOT') return plotCard(state, seatId, handId, play.card);
   if (play.kind === 'FORETELL') return foretellCard(state, seatId, handId, play.card);

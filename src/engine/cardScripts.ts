@@ -566,7 +566,8 @@ const spellOutSneak = (line: string): string =>
   line
     .replace(/^Create (.+? creature tokens?)\. If this spell's sneak cost was paid, they enter tapped and attacking\.?$/i, "If this spell was kicked, create $1 that are tapped and attacking. Otherwise, create $1.")
     .replace(/return target (creature card) from your graveyard to your hand\. If (?:her|his|its) sneak cost was paid this turn, instead return that card to the battlefield\.?$/i, 'bring back the fallen, to your hand or, once sneaked, to the battlefield.')
-    .replace(/\bif (?:his|her|its|~'s|this spell's) sneak cost was paid\b/i, 'if it was kicked');
+    .replace(/\bif (?:his|her|its|~'s|this spell's) sneak cost was paid\b/i, 'if it was kicked')
+    .replace(/\bif (?:he|she|it|they) (?:was|were) cast using web-slinging\b/i, 'if it was kicked');
 
 /** "Afterlife 2", "Exalted"... as the ability they stand for. */
 const KEYWORD_TEXT: Array<[RegExp, (n: string) => string]> = [

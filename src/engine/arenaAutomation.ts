@@ -2267,6 +2267,9 @@ export function getHandPlayBlock(
     if (play.kind === 'SNEAK' && !canCastSpellAtTarget(state, seatId, card)) return 'Não há alvo válido agora.';
     return arenaCanAffordWithAutoTap(state, seatId, getHandPlayCostCard(play), { excludeHandInstanceId: handId }) ? undefined : 'Falta mana.';
   }
+  if (play.kind === 'WEB_SLINGING' && !play.returnPermId) {
+    return 'Precisa de uma criatura virada que você controla para devolver à mão.';
+  }
   const anytime = play.kind === 'CYCLING' || (play.kind === 'FORETELL' && state.activeSeatId === seatId) || hasFlashSpeedForSeat(state, seatId, card);
   const mainPhase = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   if (!anytime && (state.activeSeatId !== seatId || !mainPhase)) return 'Só no seu turno, fora do combate.';
@@ -2410,12 +2413,17 @@ function chooseAiAdventure(
   }
   for (const handId of state.seats[seatId].hand) {
     const card = CARDS_BY_ID.get(extractCardId(handId));
-    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'WARP' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN');
+    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'WARP' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN');
     if (card && other && !getHandPlayBlock(state, seatId, handId, other)) {
       const next = arenaUseHandPlaySmart(state, seatId, handId, other);
       const cast = next.stack.length > state.stack.length;
-      // Warp when the full price is out of reach; overload when the table is better for it.
-      const worth = other.kind === 'WARP' ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
+      // Warp when the full price is out of reach; web-slinging when it improves the board or saves mana; overload when the table is better for it.
+      const worth =
+        other.kind === 'WARP'
+          ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId })
+          : other.kind === 'WEB_SLINGING'
+            ? cast && (!arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) || scorePosition(arenaResolveWholeStack(next), seatId) > scorePosition(state, seatId) + 2)
+            : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
       if (cast && worth) return { next, card: other.card };
     }
     const joined = card && bestJoinedCast(state, seatId, handId, card);
