@@ -13,8 +13,10 @@ import {
   History,
   Info,
   Lock,
+  Maximize2,
   Menu,
   MessageSquare,
+  Minimize2,
   Pause,
   Play,
   RefreshCw,
@@ -26,6 +28,7 @@ import {
   Star,
   Swords,
   Trophy,
+  Undo2,
   Users,
   X,
   Zap,
@@ -768,15 +771,69 @@ export function DuelBoard() {
   const motionLayerRef = useRef<HTMLDivElement | null>(null);
   const [showAutomation, setShowAutomation] = useState(false);
   const [hapticsOn, setHapticsOn] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  /** Snapshots before manual mana taps so Z / ↩ can cleanly untap accidental land taps (MTG Arena style). */
+  const [manaUndoStack, setManaUndoStack] = useState<ArenaDuelState[]>([]);
   useEffect(() => {
     setHapticsOn(isHapticsEnabled());
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    return () => document.removeEventListener('fullscreenchange', syncFs);
   }, []);
+
+  const toggleFullscreen = () => {
+    try {
+      if (document.fullscreenElement) {
+        void document.exitFullscreen();
+      } else {
+        void document.documentElement.requestFullscreen?.();
+      }
+    } catch {
+      // ignore unsupported fullscreen on iOS Safari
+    }
+  };
+
+  const applyManualManaTap = (updater: (cur: ArenaDuelState) => ArenaDuelState) => {
+    setArena((cur) => {
+      if (!cur) return cur;
+      const next = updater(cur);
+      if (next !== cur) {
+        setManaUndoStack((prev) => [...prev.slice(-9), cur]);
+      }
+      return next;
+    });
+  };
+
+  const undoManaTap = () => {
+    setManaUndoStack((prev) => {
+      if (prev.length === 0) return prev;
+      const restored = prev[prev.length - 1];
+      playSfx('CLICK');
+      triggerHaptic('tap');
+      setArena(restored);
+      return prev.slice(0, -1);
+    });
+  };
+
+  // Clear mana undo snapshots whenever turn, phase, stack, or hand changes (cannot undo past real game actions)
+  useEffect(() => {
+    setManaUndoStack([]);
+  }, [arena?.turn, arena?.phase, arena?.stack.length, arena?.seats.PLAYER.hand.length]);
+
   // Only one layout is mounted at a time, so each permanent has a single tile.
   // A phone on its side uses the wide layout in a shorter version (see the board/short variants).
   const [isWide, setIsWide] = useState(true);
   /** Room for four mats side by side. */
   const [fitsFour, setFitsFour] = useState(true);
   const isDesktop = isWide && (fitsFour || !arena || arena.format === '1V1');
+  // Smart Auto-Focus on mobile multiplayer: automatically focus the rival currently taking their turn or attacking you!
+  useEffect(() => {
+    if (!arena || isDesktop || arena.format === '1V1') return;
+    if (arena.activeSeatId !== 'PLAYER' && !arena.seats[arena.activeSeatId]?.eliminated) {
+      setMobileFocusSeatId(arena.activeSeatId);
+    }
+  }, [arena?.activeSeatId, arena?.phase, arena?.format, isDesktop]); // eslint-disable-line react-hooks/exhaustive-deps
   const [isShort, setIsShort] = useState(false);
   const [isTouch, setIsTouch] = useState(false);
   useEffect(() => {
@@ -2135,7 +2192,12 @@ export function DuelBoard() {
       if (e.key === 'a' || e.key === 'A') {
         e.preventDefault();
         playSfx('MANA');
-        setArena((cur) => (cur ? arenaAutoTapAll(cur, 'PLAYER') : cur));
+        applyManualManaTap((cur) => arenaAutoTapAll(cur, 'PLAYER'));
+      } else if ((e.key === 'z' || e.key === 'Z') && !e.ctrlKey && !e.metaKey) {
+        if (manaUndoStack.length > 0) {
+          e.preventDefault();
+          undoManaTap();
+        }
       } else if (e.key === 'c' || e.key === 'C') {
         e.preventDefault();
         document.querySelector<HTMLButtonElement>('[data-commander-zone="ready"]')?.click();
@@ -3243,7 +3305,7 @@ export function DuelBoard() {
           });
         } else {
           playSfx('MANA');
-          setArena(arenaTapMana(arena!, 'PLAYER', perm.instanceId, producible[0]));
+          applyManualManaTap((cur) => arenaTapMana(cur, 'PLAYER', perm.instanceId, producible[0]));
         }
       }
 
@@ -3819,7 +3881,7 @@ export function DuelBoard() {
           });
         } else {
           playSfx('MANA');
-          setArena(arenaTapMana(arena, 'PLAYER', topPerm.instanceId, producible[0]));
+          applyManualManaTap((cur) => arenaTapMana(cur, 'PLAYER', topPerm.instanceId, producible[0]));
         }
       };
       /** Mana first: that is what a land is touched for most of the time. */
@@ -4012,6 +4074,20 @@ export function DuelBoard() {
                   {seat.manaPool[c] > 1 && <span>×{seat.manaPool[c]}</span>}
                 </span>
               ))}
+              {manaUndoStack.length > 0 && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    undoManaTap();
+                  }}
+                  title="Desfazer mana virado [Z]"
+                  aria-label="Desfazer mana"
+                  className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-white/10 text-slate-100 hover:border-[#f2cf84] hover:text-[#f2cf84] active:scale-90"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -5362,6 +5438,21 @@ export function DuelBoard() {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  toggleFullscreen();
+                  setShowAutomation(false);
+                }}
+                className={`flex items-center justify-between rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
+                  isFullscreen
+                    ? 'border-[#d6a954]/70 bg-[#d6a954]/15 text-[#f0cb7f]'
+                    : 'border-white/10 bg-well text-slate-300 hover:text-white'
+                }`}
+              >
+                <span>{isFullscreen ? 'Sair da Tela Cheia' : 'Tela Cheia'}</span>
+                {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   setAutoPrefs((p) => ({
                     ...p,
@@ -5518,7 +5609,7 @@ export function DuelBoard() {
             </div>
           )}
 
-          {/* MOBILE SEAT SWITCHER BAR (< md) */}
+          {/* MOBILE SEAT SWITCHER BAR (< md): shows active turn, attacker badge, hand & creature counts */}
           {!isDesktop && arena.format !== '1V1' && (
           <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto px-1.5 pb-1 board:pt-[62px] short:ml-[215px] short:mr-[80px] short:pt-2.5">
             {orderedQuadrantSeats
@@ -5526,20 +5617,36 @@ export function DuelBoard() {
               .map((sid) => {
                 const s = arena.seats[sid];
                 const focused = mobileFocusSeatId === sid;
+                const isTurnHere = arena.activeSeatId === sid && !s.eliminated;
+                const isAttackingMe = isPlayerBlocking && arena.activeSeatId === sid;
+                const creatureCount = s.battlefield.filter((p) => isPermanentCurrentlyCreature(arena, p)).length;
                 return (
                   <button
                     key={sid}
                     type="button"
                     onClick={() => {
+                      playSfx('CLICK');
                       setMobileFocusSeatId(sid);
                       if (s.teamId !== 'A' && !s.eliminated) setTargetSeatId(sid);
                     }}
-                    className={`flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold ${
-                      focused
-                        ? 'border-[#d6a954] bg-[#241c0d] text-[#f8df9c]'
-                        : 'border-white/10 bg-panel text-slate-300'
+                    className={`relative flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold transition ${
+                      s.eliminated
+                        ? 'border-white/5 bg-black/50 text-slate-500 opacity-50'
+                        : isAttackingMe
+                          ? 'border-orange-400 bg-orange-950/80 text-orange-100 shadow-[0_0_12px_rgba(251,146,60,0.45)]'
+                          : isTurnHere
+                            ? 'border-rose-400/90 bg-rose-950/65 text-rose-100'
+                            : focused
+                              ? 'border-[#d6a954] bg-[#241c0d] text-[#f8df9c]'
+                              : 'border-white/10 bg-panel text-slate-300'
                     }`}
                   >
+                    {isTurnHere && (
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 shrink-0 rounded-full ${isAttackingMe ? 'bg-orange-400 animate-ping' : 'bg-rose-400 animate-pulse'}`}
+                      />
+                    )}
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={s.portraitUrl}
@@ -5548,8 +5655,13 @@ export function DuelBoard() {
                       decoding="async"
                       className="h-5 w-5 rounded-full object-cover"
                     />
-                    <span className="max-w-[100px] truncate">{s.name}</span>
-                    <span className="font-mono font-bold text-white">{s.life}</span>
+                    <span className="max-w-[78px] truncate">{s.name.split(' ')[0]}</span>
+                    <span className="font-mono font-extrabold text-white">{s.eliminated ? '☠' : s.life}</span>
+                    {!s.eliminated && (
+                      <span className="hidden min-[360px]:inline-flex items-center gap-1 rounded bg-black/45 px-1 py-0.5 font-mono text-[9.5px] text-slate-300">
+                        {isAttackingMe ? '⚔️' : `⚔${creatureCount}`} · ✋{s.hand.length}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -5826,7 +5938,7 @@ export function DuelBoard() {
                           type="button"
                           onClick={() => {
                             playSfx('MANA');
-                            setArena(arenaAutoTapAll(arena, 'PLAYER'));
+                            applyManualManaTap((cur) => arenaAutoTapAll(cur, 'PLAYER'));
                           }}
                           title="Virar todos os terrenos para gerar mana [A]"
                           aria-label="Gerar Mana"
@@ -5872,40 +5984,98 @@ export function DuelBoard() {
                     </button>
                   )}
 
-                  {isPlayerBlocking && arena.stack.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={handleConfirmPlayerBlocks}
-                      className={`inline-flex h-11 flex-col items-center justify-center whitespace-nowrap rounded-full border-2 px-4 font-display shadow-lg transition active:scale-95 board:h-12 board:w-full short:h-10 ${
-                        playerBlockPairs.length > 0
-                          ? 'border-emerald-300 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_0_20px_rgba(16,185,129,0.55)] hover:brightness-110'
-                          : 'border-sky-300 bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-white shadow-[0_0_20px_rgba(59,130,246,0.6)] hover:brightness-110'
-                      }`}
-                    >
-                      <span className="text-xs font-extrabold leading-none">
-                        {playerBlockPairs.length > 0
-                          ? `Bloquear (${playerBlockPairs.length})`
-                          : 'Sem bloqueios'}
-                      </span>
-                      <span className="mt-0.5 font-mono text-[9px] text-white/80 leading-none">
-                        Para o dano
-                      </span>
-                    </button>
-                  )}
+                  {isPlayerBlocking && arena.stack.length === 0 && (() => {
+                    const atkSeat = arena.seats[arena.activeSeatId];
+                    let incoming = 0;
+                    if (atkSeat && playerSeat) {
+                      for (const aid of arena.combat.attackers) {
+                        const atkPerm = atkSeat.battlefield.find((p) => p.instanceId === aid);
+                        const atkCard = atkPerm && getArenaPermanentCardDef(atkPerm);
+                        if (!atkPerm || !atkCard) continue;
+                        const atkStats = arenaGetEffectiveStats(arena, atkPerm);
+                        const kws = new Set([...atkCard.keywords, ...(atkPerm.tempKeywords ?? [])].map((k) => k.toLowerCase()));
+                        const mult = kws.has('double strike') ? 2 : 1;
+                        const blockers = playerBlockPairs
+                          .filter((b) => b.attackerId === aid)
+                          .map((b) => playerSeat.battlefield.find((p) => p.instanceId === b.blockerId))
+                          .filter((p): p is ArenaPermanent => Boolean(p));
+                        if (blockers.length === 0) {
+                          incoming += Math.max(0, atkStats.power) * mult;
+                        } else if (kws.has('trample')) {
+                          const absorb = kws.has('deathtouch')
+                            ? blockers.length
+                            : blockers.reduce((sum, bp) => sum + Math.max(1, arenaGetEffectiveStats(arena, bp).toughness), 0);
+                          incoming += Math.max(0, atkStats.power * mult - absorb);
+                        }
+                      }
+                    }
+                    const isLethalIncoming = Boolean(playerSeat && incoming >= playerSeat.life && incoming > 0);
+                    return (
+                      <button
+                        type="button"
+                        onClick={handleConfirmPlayerBlocks}
+                        className={`inline-flex h-11 flex-col items-center justify-center whitespace-nowrap rounded-full border-2 px-4 font-display shadow-lg transition active:scale-95 board:h-12 board:w-full short:h-10 ${
+                          isLethalIncoming
+                            ? 'border-rose-300 bg-gradient-to-b from-rose-600 to-rose-800 text-white shadow-[0_0_22px_rgba(244,63,94,0.75)]'
+                            : playerBlockPairs.length > 0
+                              ? 'border-emerald-300 bg-gradient-to-b from-emerald-500 to-emerald-700 text-white shadow-[0_0_20px_rgba(16,185,129,0.55)] hover:brightness-110'
+                              : 'border-sky-300 bg-gradient-to-b from-[#3b82f6] to-[#1d4ed8] text-white shadow-[0_0_20px_rgba(59,130,246,0.6)] hover:brightness-110'
+                        }`}
+                      >
+                        <span className="text-xs font-extrabold leading-none">
+                          {playerBlockPairs.length > 0
+                            ? `Bloquear (${playerBlockPairs.length})`
+                            : 'Sem bloqueios'}
+                        </span>
+                        <span className={`mt-0.5 font-mono text-[9.5px] font-bold leading-none ${isLethalIncoming ? 'text-rose-100' : 'text-white/85'}`}>
+                          {incoming === 0
+                            ? '🛡️ 0 dano'
+                            : isLethalIncoming
+                              ? `💀 LETAL (-${incoming})`
+                              : `🩸 Sofre ${incoming}`}
+                        </span>
+                      </button>
+                    );
+                  })()}
 
-                  {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={handlePhaseButton}
-                      className={`inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border-2 px-5 font-display text-sm font-extrabold uppercase shadow-lg transition active:scale-95 board:h-12 board:w-full board:text-base short:h-10 short:text-sm ${
-                        isAttackStep && selectedAttackers.length > 0
-                          ? 'border-orange-300 bg-gradient-to-b from-orange-500 to-rose-600 text-white shadow-[0_0_22px_rgba(249,115,22,0.65)] hover:brightness-110'
-                          : 'border-[#ffe2a4] bg-gradient-to-b from-[#f2cf84] to-[#b98632] text-[#1a1003] shadow-[0_0_20px_rgba(214,169,84,0.45)] hover:brightness-110'
-                      }`}
-                    >
-                      <span>{primaryActionLabel}</span>
-                    </button>
-                  )}
+                  {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (() => {
+                    let attackPower = 0;
+                    if (isAttackStep && selectedAttackers.length > 0 && playerSeat) {
+                      for (const aid of selectedAttackers) {
+                        if (planeswalkerAttacks[aid]) continue;
+                        const p = playerSeat.battlefield.find((b) => b.instanceId === aid);
+                        const c = p && getArenaPermanentCardDef(p);
+                        if (!p || !c) continue;
+                        const kws = new Set([...c.keywords, ...(p.tempKeywords ?? [])].map((k) => k.toLowerCase()));
+                        const mult = kws.has('double strike') ? 2 : 1;
+                        attackPower += Math.max(0, arenaGetEffectiveStats(arena, p).power) * mult;
+                      }
+                    }
+                    const defLife = arena.seats[targetSeatId]?.life ?? 999;
+                    const attackIsLethal = isAttackStep && attackPower > 0 && attackPower >= defLife;
+                    return (
+                      <button
+                        type="button"
+                        onClick={handlePhaseButton}
+                        className={`inline-flex h-11 flex-col items-center justify-center whitespace-nowrap rounded-full border-2 px-5 font-display shadow-lg transition active:scale-95 board:h-12 board:w-full short:h-10 ${
+                          attackIsLethal
+                            ? 'border-amber-200 bg-gradient-to-b from-rose-500 to-red-700 text-white shadow-[0_0_26px_rgba(244,63,94,0.8)] hover:brightness-110'
+                            : isAttackStep && selectedAttackers.length > 0
+                              ? 'border-orange-300 bg-gradient-to-b from-orange-500 to-rose-600 text-white shadow-[0_0_22px_rgba(249,115,22,0.65)] hover:brightness-110'
+                              : 'border-[#ffe2a4] bg-gradient-to-b from-[#f2cf84] to-[#b98632] text-[#1a1003] shadow-[0_0_20px_rgba(214,169,84,0.45)] hover:brightness-110'
+                        }`}
+                      >
+                        <span className="text-sm font-extrabold uppercase leading-none board:text-base short:text-sm">
+                          {primaryActionLabel}
+                        </span>
+                        {isAttackStep && attackPower > 0 && (
+                          <span className="mt-0.5 font-mono text-[9.5px] font-bold leading-none text-white/95">
+                            {attackIsLethal ? `💀 ${attackPower} dano · LETAL!` : `⚔️ ${attackPower} dano`}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })()}
 
                   {arena.activeSeatId === 'PLAYER' && arena.stack.length === 0 && (
                     <button
@@ -6916,9 +7086,7 @@ export function DuelBoard() {
                 title={`${pendingManaPicker.cardName}: +${out.join('')}`}
                 onClick={() => {
                   playSfx('MANA');
-                  setArena((cur) =>
-                    cur ? arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, undefined, { out }) : cur
-                  );
+                  applyManualManaTap((cur) => arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, undefined, { out }));
                   setPendingManaPicker(null);
                 }}
                 className="flex h-11 items-center justify-center gap-0.5 rounded-full border-2 border-[#d6a954]/80 bg-[#d6a954]/15 px-2 transition-transform hover:scale-110 hover:bg-[#d6a954]/30 active:scale-95"
@@ -6944,11 +7112,7 @@ export function DuelBoard() {
                   title={`${pendingManaPicker.cardName}: +${color}`}
                   onClick={() => {
                     playSfx('MANA');
-                    setArena((cur) =>
-                      cur
-                        ? arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, color)
-                        : cur
-                    );
+                    applyManualManaTap((cur) => arenaTapMana(cur, 'PLAYER', pendingManaPicker.permId, color));
                     setPendingManaPicker(null);
                   }}
                   className={`flex h-11 w-11 items-center justify-center rounded-full border-2 transition-transform hover:scale-110 active:scale-95 ${ringMap[color]}`}

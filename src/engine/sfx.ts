@@ -73,8 +73,57 @@ function playTone(
   osc.stop(now + duration + 0.02);
 }
 
+let noiseBufferCache: AudioBuffer | null = null;
+
+function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  if (noiseBufferCache && noiseBufferCache.sampleRate === ctx.sampleRate) {
+    return noiseBufferCache;
+  }
+  const length = Math.floor(ctx.sampleRate * 0.25);
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  noiseBufferCache = buffer;
+  return buffer;
+}
+
+function playNoise(
+  ctx: AudioContext,
+  duration: number,
+  filterType: BiquadFilterType,
+  freq: number,
+  gainPeak: number,
+  delay = 0,
+  endFreq?: number
+) {
+  const now = ctx.currentTime + delay;
+  const src = ctx.createBufferSource();
+  src.buffer = getNoiseBuffer(ctx);
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(freq, now);
+  if (endFreq !== undefined) {
+    filter.frequency.exponentialRampToValueAtTime(Math.max(80, endFreq), now + duration);
+  }
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(gainPeak, now + Math.min(0.012, duration * 0.25));
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  src.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+
+  src.start(now);
+  src.stop(now + duration + 0.02);
+}
+
 /**
- * Plays a lightweight, smooth synthesized Web Audio sound effect.
+ * Plays a lightweight, tactile synthesized Web Audio sound effect (cards, steel, arcane chimes).
  * Zero external audio assets; safe no-op in SSR or when muted.
  */
 export function playSfx(name: SfxName): void {
@@ -83,33 +132,43 @@ export function playSfx(name: SfxName): void {
 
   switch (name) {
     case 'CLICK':
-      playTone(ctx, 560, 0.06, 0, 'triangle', 0.04, 680);
+      playNoise(ctx, 0.032, 'bandpass', 2200, 0.045, 0, 1400);
+      playTone(ctx, 540, 0.045, 0, 'triangle', 0.03, 680);
       break;
     case 'LAND':
-      playTone(ctx, 220, 0.14, 0, 'triangle', 0.07, 170);
-      playTone(ctx, 330, 0.12, 0.04, 'sine', 0.05, 390);
+      // Paper snap + earthy tabletop thud
+      playNoise(ctx, 0.085, 'bandpass', 1700, 0.055, 0, 700);
+      playTone(ctx, 165, 0.14, 0.02, 'triangle', 0.085, 88);
+      playTone(ctx, 290, 0.1, 0.04, 'sine', 0.04, 340);
       break;
     case 'MANA':
-      playTone(ctx, 660, 0.12, 0, 'sine', 0.06, 880);
+      // Crystalline mana chime
+      playTone(ctx, 659.25, 0.13, 0, 'sine', 0.055, 880);
+      playTone(ctx, 987.77, 0.16, 0.03, 'triangle', 0.035, 1318.5);
       break;
     case 'SPELL':
-      playTone(ctx, 380, 0.2, 0, 'triangle', 0.07, 760);
-      playTone(ctx, 570, 0.18, 0.05, 'sine', 0.05, 920);
+      // Airy arcane sweep + shimmering chord
+      playNoise(ctx, 0.18, 'bandpass', 900, 0.045, 0, 3200);
+      playTone(ctx, 392, 0.22, 0, 'triangle', 0.065, 784);
+      playTone(ctx, 587.33, 0.2, 0.05, 'sine', 0.05, 1174.66);
       break;
     case 'MUGIC':
-      playTone(ctx, 523.25, 0.22, 0, 'sine', 0.07);
-      playTone(ctx, 659.25, 0.22, 0.06, 'sine', 0.07);
-      playTone(ctx, 783.99, 0.28, 0.12, 'triangle', 0.07);
+      playNoise(ctx, 0.14, 'highpass', 2400, 0.03, 0, 4200);
+      playTone(ctx, 523.25, 0.22, 0, 'sine', 0.065);
+      playTone(ctx, 659.25, 0.22, 0.06, 'sine', 0.065);
+      playTone(ctx, 783.99, 0.3, 0.12, 'triangle', 0.07);
       break;
     case 'ATTACK':
-      playTone(ctx, 180, 0.15, 0, 'sawtooth', 0.06, 90);
-      playTone(ctx, 300, 0.1, 0.03, 'triangle', 0.05, 140);
+      // Steel unsheathe shimmer + low war drum punch
+      playNoise(ctx, 0.13, 'bandpass', 3600, 0.06, 0, 1800);
+      playTone(ctx, 140, 0.18, 0.01, 'triangle', 0.095, 58);
+      playTone(ctx, 340, 0.1, 0.02, 'sawtooth', 0.035, 150);
       break;
     case 'VICTORY':
       playTone(ctx, 523.25, 0.18, 0, 'triangle', 0.08);
       playTone(ctx, 659.25, 0.18, 0.11, 'triangle', 0.08);
       playTone(ctx, 783.99, 0.2, 0.22, 'triangle', 0.08);
-      playTone(ctx, 1046.5, 0.42, 0.34, 'sine', 0.09);
+      playTone(ctx, 1046.5, 0.45, 0.34, 'sine', 0.09);
       break;
     case 'DEFEAT':
       playTone(ctx, 340, 0.24, 0, 'triangle', 0.07, 260);
@@ -123,8 +182,8 @@ export function playSfx(name: SfxName): void {
       playTone(ctx, 880, 0.24, 0.09, 'sine', 0.08);
       break;
     case 'SCAN_ALERT':
-      playTone(ctx, 440, 0.14, 0, 'sawtooth', 0.05, 360);
-      playTone(ctx, 440, 0.18, 0.18, 'sawtooth', 0.05, 310);
+      playTone(ctx, 260, 0.11, 0, 'triangle', 0.055, 195);
+      playTone(ctx, 210, 0.14, 0.12, 'triangle', 0.05, 160);
       break;
     case 'PORTAL':
       playTone(ctx, 240, 0.28, 0, 'sine', 0.06, 680);
