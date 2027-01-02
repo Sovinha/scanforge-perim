@@ -45,6 +45,8 @@ export type TableRule =
   | { rule: 'WEAK_BLOCK'; filter?: PermFilter; than: ScriptAmount }
   /** "If you tap a permanent for mana, it produces twice as much of that mana instead." */
   | { rule: 'MANA_TIMES'; filter: PermFilter; times: number }
+  /** "Treasures you control have '{T}, Sacrifice this artifact: Add two mana of any one color.'" */
+  | { rule: 'TREASURE_MANA'; amount: number; level?: number }
   /** "If a land is tapped for mana, it produces {B} instead of any other type and amount." */
   | { rule: 'MANA_INSTEAD'; filter: PermFilter; adds: ManaColor[]; one?: boolean }
   | { rule: 'AS_IF_HASTE'; filter: PermFilter; to: 'ABILITIES' | 'ATTACK' }
@@ -251,6 +253,9 @@ function readRule(raw: string): TableRule[] | null {
     const filter = permFilter(m[1]);
     return filter && [{ rule: 'MANA_TIMES', filter, times: /twice/i.test(m[2]) ? 2 : 3 }];
   }
+  if (/^treasures you control have "\{T\}, sacrifice (?:~|this artifact|this token): add two mana of any one color\."$/i.test(text)) {
+    return [{ rule: 'TREASURE_MANA', amount: 2 }];
+  }
   if ((m = text.match(/^if an? (.+?) (?:you control )?is tapped for mana, it produces (\{[WUBRG]\}|colorless mana|mana of a color of your choice) instead of any other type( and amount)?$/i))) {
     const filter = permFilter(`${m[1]}${/ you control is tapped/i.test(text) ? ' you control' : ''}`);
     return filter && [{ rule: 'MANA_INSTEAD', filter, adds: /your choice/i.test(m[2]) ? WUBRG : [/colorless/i.test(m[2]) ? 'C' : (m[2][1].toUpperCase() as ManaColor)], ...(m[3] ? { one: true } : {}) }];
@@ -318,8 +323,8 @@ export function getTableRules(card: CardDef): TableRule[] {
       const side = line.match(/^• ([A-Z]\w+) — (.+)$/);
       const found = readTableRule(nameSourceAsTilde(card, stripReminder(side ? side[2] : line)));
       if (side) for (const rule of found ?? []) WHEN.set(rule, { is: 'CHOSE', kind: side[1].toLowerCase() });
-      // A Class shows what it does only from that level on: counters are the only such rule there is.
-      if (found) out.push(...(level > 1 ? found.flatMap((r) => (r.rule === 'COUNTERS' ? [{ ...r, level }] : [])) : found));
+      // A Class shows what it does only from that level on.
+      if (found) out.push(...(level > 1 ? found.flatMap((r) => (r.rule === 'COUNTERS' || r.rule === 'TREASURE_MANA' ? [{ ...r, level }] : [])) : found));
     }
   }
   RULES.set(card.id, out.length > 0 ? out : NONE);
@@ -597,6 +602,14 @@ export const weakBlockers = (state: ArenaDuelState, attacker: ArenaPermanent): n
 /** How many times over this permanent makes its mana, and what it has to make instead of its own. */
 export const manaTimes = (state: ArenaDuelState, perm: ArenaPermanent): number =>
   live(state, 'MANA_TIMES').reduce((n, { seatId, perm: holder, rule }) => (seatId === perm.controller && matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId) ? n * rule.times : n), 1);
+
+/** How much mana of any one color a Treasure token produces when sacrificed (1 normally, 2 with Goldspan Dragon / Alchemist's Talent Lv2). */
+export const treasureManaAmount = (state: ArenaDuelState, seatId: SeatId): number =>
+  live(state, 'TREASURE_MANA').reduce(
+    (best, { seatId: holder, perm, rule }) =>
+      holder === seatId && (!rule.level || (perm.counters.charge ?? 0) >= rule.level) ? Math.max(best, rule.amount) : best,
+    1
+  );
 
 export const manaInstead = (state: ArenaDuelState, perm: ArenaPermanent): { adds: ManaColor[]; one?: boolean } | undefined =>
   live(state, 'MANA_INSTEAD').filter(({ seatId, perm: holder, rule }) => matchesPermFilter(state, seatId, perm, rule.filter, holder.instanceId)).at(-1)?.rule;

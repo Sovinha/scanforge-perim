@@ -551,6 +551,40 @@ const tests: Array<[string, () => void]> = [
     const castInstant = cast(afterLion, 'Overmaster');
     assert.equal(duel.isStackItemCounterable(castInstant, castInstant.stack[castInstant.stack.length - 1]), false, 'sorcery usa escudo do Overmaster');
   }],
+
+  ['Treasures add two mana: Goldspan Dragon dobra mana do Tesouro sem acumular e só para você', () => {
+    const totalMana = (s: ArenaDuelState, sid: SeatId) => Object.values(s.seats[sid].manaPool).reduce((a, b) => a + b, 0);
+    const EMPTY_SEAT = { ...DECK, manaPool: NO_MANA };
+
+    // Sem Goldspan Dragon: Tesouro gera 1 mana.
+    const plain0 = duel.arenaCreateToken(table([], [], EMPTY_SEAT, EMPTY_SEAT), 'PLAYER', 'TREASURE');
+    const plainT = plain0.seats.PLAYER.battlefield[0].instanceId;
+    const plain1 = duel.arenaActivateToken(plain0, 'PLAYER', plainT);
+    assert.equal(totalMana(plain1, 'PLAYER'), 1, 'Tesouro comum gera 1 mana');
+
+    // Com Goldspan Dragon: Tesouro seu gera 2 manas de uma cor.
+    const gd0 = duel.arenaCreateToken(table([on('g1', 'goldspan-dragon', 'PLAYER')], [], EMPTY_SEAT, EMPTY_SEAT), 'PLAYER', 'TREASURE');
+    const gdT = gd0.seats.PLAYER.battlefield.find((p) => p.isToken)!.instanceId;
+    const gd1 = duel.arenaActivateToken(gd0, 'PLAYER', gdT);
+    assert.equal(totalMana(gd1, 'PLAYER'), 2, 'Goldspan Dragon faz Tesouro gerar 2 manas');
+    assert.equal(Object.values(gd1.seats.PLAYER.manaPool).filter((v) => v > 0).length, 1, '2 manas da mesma cor');
+
+    // Regra oficial: dois Goldspan Dragons NÃO acumulam para 4 manas (continuam 2).
+    const twoGd0 = duel.arenaCreateToken(
+      table([on('g1', 'goldspan-dragon', 'PLAYER'), on('g2', 'goldspan-dragon', 'PLAYER')], [], EMPTY_SEAT, EMPTY_SEAT),
+      'PLAYER',
+      'TREASURE'
+    );
+    const twoGdT = twoGd0.seats.PLAYER.battlefield.find((p) => p.isToken)!.instanceId;
+    const twoGd1 = duel.arenaActivateToken(twoGd0, 'PLAYER', twoGdT);
+    assert.equal(totalMana(twoGd1, 'PLAYER'), 2, 'dois Goldspan Dragons ainda geram 2 manas, não 4');
+
+    // Negativo: Tesouro do oponente gera apenas 1 mana.
+    const opp0 = duel.arenaCreateToken(table([on('g1', 'goldspan-dragon', 'PLAYER')], [], EMPTY_SEAT, EMPTY_SEAT), 'AI_1', 'TREASURE');
+    const oppT = opp0.seats.AI_1.battlefield.find((p) => p.isToken)!.instanceId;
+    const opp1 = duel.arenaActivateToken(opp0, 'AI_1', oppT);
+    assert.equal(totalMana(opp1, 'AI_1'), 1, 'Tesouro do oponente não ganha bônus do seu Goldspan Dragon');
+  }],
 ];
 
 let bad = 0;

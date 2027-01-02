@@ -80,7 +80,7 @@ const OLD_CARD_GAPS: Record<string, RegExp> = {
   'murktide-regent-perim': /leaves your graveyard/i,
   'god-eternal-kefnet': /reveal the first card/i,
   'nicol-bolas-dragon-god': /all loyalty abilities/i,
-  'goldspan-dragon': /two mana|becomes the target/i,
+  'goldspan-dragon': /becomes the target/i,
   'spark-double': /as a copy/i,
   'orzhov-vault-angel': /when this creature dies|when .* dies/i,
   'bonecrusher-giant': /becomes the target/i,

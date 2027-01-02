@@ -70,7 +70,7 @@ import { combatIsSure, incoming, type LiveShield } from './prevention';
 import { readEquip, type EquipOffer } from './equip';
 import { getCardColorIdentity } from './officialMtgRules';
 import { readManaBonus, type ManaBonus } from './staticText';
-import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, treasureManaAmount, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { ONLY_COLORS, ONLY_TYPES, TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -17993,13 +17993,14 @@ function resolveTokenAbility(
     case 'ADD_ANY_COLOR': {
       const col = pickBestDefaultManaColor(['W', 'U', 'B', 'R', 'G'], next.seats[seatId]);
       const s = next.seats[seatId];
+      const qty = spec.cardId === PREDEFINED_TOKEN_SPECS.TREASURE.cardId ? treasureManaAmount(next, seatId) : 1;
       next = {
         ...next,
         seats: {
           ...next.seats,
-          [seatId]: { ...s, manaPool: { ...s.manaPool, [col]: s.manaPool[col] + 1 } },
+          [seatId]: { ...s, manaPool: { ...s.manaPool, [col]: s.manaPool[col] + qty } },
         },
-        log: [...next.log, `💰 ${seat.name} sacrificou ${spec.label} para +{${col}}!`],
+        log: [...next.log, `💰 ${seat.name} sacrificou ${spec.label} para +${qty > 1 ? qty : ''}{${col}}!`],
       };
       break;
     }
