@@ -406,6 +406,71 @@ const tests: Array<[string, () => void]> = [
     );
     assert.equal(his.seats.AI_1.hand.length, 3, 'rival atacou com Assassino e conjurou Eagle Vision via Freerunning na Main 2');
   }],
+  ['Prototype (CR 702.160 / 718): custo, cor, tamanho, MV, cópias de protótipo e decisão do rival', () => {
+    whole('Skitterbeam Battalion', 'Steel Seraph', 'Combat Thresher');
+
+    // Combat Thresher como Protótipo {2}{W} — 1/1 branca (MV 3), mantendo Golpe Duplo e comprando carta.
+    const thresherBase = hand(table([], [], { ...DECK, manaPool: { ...NO_MANA, W: 1, C: 2 } }), 'Combat Thresher');
+    const thId = thresherBase.seats.PLAYER.hand[0];
+    const thPlay = duel.getHandPlays(thresherBase, 'PLAYER', thId).find((p) => p.kind === 'PROTOTYPE')!;
+    assert.equal(auto.getHandPlayBlock(thresherBase, 'PLAYER', thId, thPlay), undefined);
+    const thProto = settle(duel.arenaUseHandPlay(thresherBase, 'PLAYER', thId, thPlay));
+    const pTh = thProto.seats.PLAYER.battlefield.find((p) => p.cardId === id('Combat Thresher'))!;
+    assert.deepEqual(duel.arenaGetEffectiveStats(thProto, pTh), { power: 1, toughness: 1 }, 'protótipo entra 1/1');
+    assert.deepEqual(duel.permanentColors(pTh), ['W'], 'protótipo assume cor branca');
+    assert.equal(pTh.prototypeMv, 3, 'valor de mana do protótipo é 3');
+    assert.equal(duel.arenaHasKeyword(pTh, 'double strike'), true, 'mantém Golpe Duplo');
+    assert.equal(thProto.seats.PLAYER.hand.length, 1, 'ETB de comprar carta funcionou');
+
+    // Combat Thresher normal ({7}): 3/3 incolor (sem prototypeMv).
+    const thFull = settle(play(table([], [], { ...DECK, manaPool: LOTS }), 'Combat Thresher'));
+    const fTh = thFull.seats.PLAYER.battlefield.find((p) => p.cardId === id('Combat Thresher'))!;
+    assert.deepEqual(duel.arenaGetEffectiveStats(thFull, fTh), { power: 3, toughness: 3 }, 'normal entra 3/3');
+    assert.deepEqual(duel.permanentColors(fTh), [], 'normal é incolor');
+    assert.equal(fTh.prototypeMv, undefined);
+
+    // Casos negativos: sem mana branca (só {3} incolor) ou no turno do oponente, Protótipo é recusado.
+    const noWhite = hand(table([], [], { ...DECK, manaPool: { ...NO_MANA, C: 3 } }), 'Combat Thresher');
+    const nwId = noWhite.seats.PLAYER.hand[0];
+    const nwPlay = duel.getHandPlays(noWhite, 'PLAYER', nwId).find((p) => p.kind === 'PROTOTYPE')!;
+    assert.ok(auto.getHandPlayBlock(noWhite, 'PLAYER', nwId, nwPlay), 'sem {W} não pode conjurar protótipo');
+    assert.equal(duel.arenaUseHandPlay(noWhite, 'PLAYER', nwId, nwPlay).stack.length, 0);
+    assert.ok(auto.getHandPlayBlock({ ...thresherBase, activeSeatId: 'AI_1' }, 'PLAYER', thId, thPlay), 'sem flash não conjura no turno do rival');
+
+    // CR 718.3b: Skitterbeam Battalion como Protótipo {3}{R}{R} (2/2 vermelho) cria 2 cópias TAMBÉM 2/2 vermelhas!
+    const skBase = hand(table([], [], { ...DECK, manaPool: { ...NO_MANA, R: 2, C: 3 } }), 'Skitterbeam Battalion');
+    const skId = skBase.seats.PLAYER.hand[0];
+    const skPlay = duel.getHandPlays(skBase, 'PLAYER', skId).find((p) => p.kind === 'PROTOTYPE')!;
+    const skProto = settle(duel.arenaUseHandPlay(skBase, 'PLAYER', skId, skPlay));
+    const bats = skProto.seats.PLAYER.battlefield;
+    assert.equal(bats.length, 3, 'original + 2 fichas cópia');
+    for (const b of bats) {
+      assert.deepEqual(duel.arenaGetEffectiveStats(skProto, b), { power: 2, toughness: 2 }, 'todas as cópias são 2/2');
+      assert.deepEqual(duel.permanentColors(b), ['R'], 'todas as cópias são vermelhas');
+      assert.equal(b.prototypeMv, 5, 'todas as cópias têm MV 5');
+    }
+
+    // Skitterbeam Battalion normal ({9}): original + 2 fichas 4/4 incolores.
+    const skFull = settle(play(table([], [], { ...DECK, manaPool: LOTS }), 'Skitterbeam Battalion'));
+    assert.equal(skFull.seats.PLAYER.battlefield.length, 3);
+    for (const b of skFull.seats.PLAYER.battlefield) {
+      assert.deepEqual(duel.arenaGetEffectiveStats(skFull, b), { power: 4, toughness: 4 }, 'normal cria cópias 4/4');
+      assert.deepEqual(duel.permanentColors(b), [], 'normal cria cópias incolores');
+    }
+
+    // Rival com 3 Planícies conjura Steel Seraph como Protótipo 3/3; com 6 Planícies conjura normal 5/4!
+    const rivalProto = rival(table([], [...lands('plains', 3, 'AI_1')], DECK, DECK), 'Steel Seraph');
+    const rp = rivalProto.seats.AI_1.battlefield.find((p) => p.cardId === id('Steel Seraph'))!;
+    assert.ok(rp, 'rival baixou Steel Seraph como protótipo com 3 manas');
+    assert.deepEqual(duel.arenaGetEffectiveStats(rivalProto, rp), { power: 3, toughness: 3 });
+    assert.deepEqual(duel.permanentColors(rp), ['W']);
+
+    const rivalFull = rival(table([], [...lands('plains', 6, 'AI_1')], DECK, DECK), 'Steel Seraph');
+    const rf = rivalFull.seats.AI_1.battlefield.find((p) => p.cardId === id('Steel Seraph'))!;
+    assert.ok(rf, 'rival baixou Steel Seraph completo com 6 manas');
+    assert.deepEqual(duel.arenaGetEffectiveStats(rivalFull, rf), { power: 5, toughness: 4 });
+    assert.deepEqual(duel.permanentColors(rf), []);
+  }],
 ];
 
 let bad = 0;

@@ -301,7 +301,7 @@ export function lastKnown(state: ArenaDuelState, seatId: SeatId, perm: ArenaPerm
       ? ('BLOCKER' as const)
       : undefined;
   if (role) perm = { ...perm, leftCombatAs: role };
-  return { seatId, perm, power, toughness, mv: perm.isToken && !cardOf(perm.cardId) ? 0 : (getArenaPermanentCardDef(perm)?.cmc ?? 0) };
+  return { seatId, perm, power, toughness, mv: perm.prototypeMv ?? (perm.isToken && !cardOf(perm.cardId) ? 0 : (getArenaPermanentCardDef(perm)?.cmc ?? 0)) };
 }
 
 function findPerm(state: ArenaDuelState, id: string | undefined): { sid: SeatId; perm: ArenaPermanent } | undefined {
@@ -4498,10 +4498,11 @@ function copyPermanent(
     isToken: true,
     tokenName: model.tokenName ?? def?.name,
     tokenSubtype: model.tokenSubtype,
-    tokenPower: extra.size?.[0] ?? model.tokenPower ?? def?.power,
-    tokenToughness: extra.size?.[1] ?? model.tokenToughness ?? def?.toughness,
+    tokenPower: extra.size?.[0] ?? model.basePower ?? model.tokenPower ?? def?.power,
+    tokenToughness: extra.size?.[1] ?? model.baseToughness ?? model.tokenToughness ?? def?.toughness,
     tokenKeywords: [...new Set([...(model.tokenKeywords ?? (printed ? getPrintedKeywords(printed) : [])), ...(extra.keywords ?? [])])],
     tokenColors: extra.colors ?? model.tokenColors,
+    ...(model.prototypeMv !== undefined ? { prototypeMv: model.prototypeMv } : {}),
     notLegendary: extra.notLegendary || model.notLegendary,
     counters: { ...emptyCounters(), loyalty },
   };

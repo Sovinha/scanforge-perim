@@ -2444,7 +2444,7 @@ function chooseAiAdventure(
     const other = getHandPlays(state, seatId, handId).find((p) =>
       postCombatOnly
         ? p.kind === 'SPECTACLE' || p.kind === 'FREERUNNING'
-        : p.kind === 'SPECTACLE' || p.kind === 'FREERUNNING' || p.kind === 'WARP' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN'
+        : p.kind === 'SPECTACLE' || p.kind === 'FREERUNNING' || p.kind === 'WARP' || p.kind === 'PROTOTYPE' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN'
     );
     if (card && other && !getHandPlayBlock(state, seatId, handId, other)) {
       const isDiscountCast = other.kind === 'SPECTACLE' || other.kind === 'FREERUNNING';
@@ -2458,11 +2458,11 @@ function chooseAiAdventure(
       }
       const next = arenaUseHandPlaySmart(state, seatId, handId, other, target, plan?.modeIndex);
       const cast = next.stack.length > state.stack.length;
-      // Spectacle/Freerunning when unlocked and worthwhile; Warp when full price is out of reach; Web-slinging when it improves the board or saves mana; Overload when table is better for it.
+      // Spectacle/Freerunning when unlocked and worthwhile; Warp/Prototype when full price is out of reach; Web-slinging when it improves the board or saves mana; Overload when table is better for it.
       const worth =
         isDiscountCast
           ? cast
-          : other.kind === 'WARP'
+          : other.kind === 'WARP' || other.kind === 'PROTOTYPE'
             ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId })
             : other.kind === 'WEB_SLINGING'
               ? cast && (!arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId }) || scorePosition(arenaResolveWholeStack(next), seatId) > scorePosition(state, seatId) + 2)

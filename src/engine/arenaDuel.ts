@@ -1088,6 +1088,8 @@ export interface ArenaPermanent {
   isCreatureForever?: boolean;
   basePower?: number;
   baseToughness?: number;
+  /** CR 718.3b: mana value of a prototyped permanent (and copies of it) on the battlefield. */
+  prototypeMv?: number;
   /** Cards exiled until this permanent leaves the battlefield. */
   holding?: Array<{ cardId: string; owner: SeatId }>;
   /** Hideaway: cards it keeps face down in exile. Only its controller may look at them. */
@@ -1291,8 +1293,8 @@ export interface StackItem {
   gains?: string;
   /** Cast from hand with Rebound: exiled as it resolves and cast again next turn (CR 702.88). */
   rebounds?: boolean;
-  /** Alternative way this card was cast from hand: Evoke or Dash. */
-  castAs?: 'SNEAK' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'ESCAPE';
+  /** Alternative way this card was cast from hand: Evoke, Dash, Prototype... */
+  castAs?: 'SNEAK' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'ESCAPE' | 'PROTOTYPE';
   /** Place in the graveyard of the card discarded to cast it. */
   discardedAt?: number;
   /** Creatures tapped for Convoke. */
@@ -9255,6 +9257,15 @@ function resolveTopItem(state: ArenaDuelState): ArenaDuelState {
     if (item.castAs === 'ESCAPE') perm.escaped = true;
     if (item.castAs === 'WARP') perm.leavesAtEndStep = 'WARP';
     if (item.castAs === 'IMPENDING') perm.impending = parseImpending(card)?.time;
+    if (item.castAs === 'PROTOTYPE') {
+      const proto = parsePrototype(card);
+      if (proto) {
+        perm.basePower = proto.power;
+        perm.baseToughness = proto.toughness;
+        perm.tokenColors = proto.colors;
+        perm.prototypeMv = proto.mv;
+      }
+    }
     if (entersWith > 0) {
       perm.counters = normalizeCounters({
         ...perm.counters,
@@ -14338,7 +14349,7 @@ export function matchesPermFilter(
   const def = getArenaPermanentCardDef(perm);
   const sized = filter.maxPower ?? filter.minPower ?? filter.maxToughness ?? filter.minToughness ?? filter.maxTotal ?? filter.than;
   const stats = sized === undefined ? { power: 0, toughness: 0 } : arenaGetEffectiveStats(state, perm);
-  const mv = def?.cmc ?? 0;
+  const mv = perm.prototypeMv ?? def?.cmc ?? 0;
   // The old catalog writes the mana a land makes as its colour; a land has none (CR 202.2).
   const landOnly = def?.type === 'LAND' && !getDynamicCardRecord(def.id) && !perm.tokenColors;
   const colors: ManaColor[] = landOnly && !onlyMark(perm, ONLY_COLORS) && !isAllColors(perm) ? [] : permanentColors(perm);
@@ -18770,7 +18781,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'SPECTACLE' | 'FREERUNNING' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PROTOTYPE' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'SPECTACLE' | 'FREERUNNING' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18884,6 +18895,16 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
   const later = parseImpending(card);
   if (later) {
     plays.push({ kind: 'IMPENDING', label: 'Iminente', cost: later.cost, note: `Entra com ${later.time} marcadores de tempo e só vira criatura quando o último sair: sai um no fim de cada turno seu.`, card });
+  }
+  const proto = parsePrototype(card);
+  if (proto) {
+    plays.push({
+      kind: 'PROTOTYPE',
+      label: `Protótipo ${proto.power}/${proto.toughness}`,
+      cost: proto.cost,
+      note: `Conjure como protótipo ${proto.power}/${proto.toughness} com as cores deste custo, mantendo tipos e habilidades.`,
+      card,
+    });
   }
   const plot = plotCost(card);
   if (plot) {
@@ -19188,6 +19209,30 @@ function parseImpending(card: CardDef): { time: number; cost: string } | null {
   return m && { time: Number(m[1]), cost: m[2] };
 }
 
+export interface PrototypeSpec {
+  cost: string;
+  power: number;
+  toughness: number;
+  colors: ManaColor[];
+  mv: number;
+}
+
+/** CR 702.160 / 718: "Prototype {2}{G} — 1/3". */
+export function parsePrototype(card: CardDef): PrototypeSpec | null {
+  const m = getFullOracleText(card).match(/^Prototype ((?:\{[^}]+\})+) — (\d+)\/(\d+)/im);
+  if (!m) return null;
+  const cost = m[1];
+  const colors: ManaColor[] = [];
+  for (const sym of cost.match(/\{([^}]+)\}/g) ?? []) {
+    for (const ch of sym.slice(1, -1).toUpperCase()) {
+      if (['W', 'U', 'B', 'R', 'G'].includes(ch) && !colors.includes(ch as ManaColor)) {
+        colors.push(ch as ManaColor);
+      }
+    }
+  }
+  return { cost, power: Number(m[2]), toughness: Number(m[3]), colors, mv: manaValueOf(cost) };
+}
+
 const plotCost = (card: CardDef): string | undefined => getFullOracleText(card).match(/^Plot ((?:\{[^}]+\})+)/im)?.[1];
 
 /** Foretell (CR 702.143): a special action any time you have priority on your turn. */
@@ -19452,7 +19497,7 @@ export function arenaUseHandPlay(
     ...cast,
     stack: cast.stack.map((s) =>
       s.id === stackId
-        ? play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'BLITZ' || play.kind === 'WARP' || play.kind === 'IMPENDING'
+        ? play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'BLITZ' || play.kind === 'WARP' || play.kind === 'IMPENDING' || play.kind === 'PROTOTYPE'
           ? { ...s, castAs: play.kind }
           : play.kind === 'SPECTACLE' || play.kind === 'FREERUNNING'
             ? { ...s, kicked: true }
