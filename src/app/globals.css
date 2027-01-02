@@ -744,10 +744,13 @@ html[data-duel-live] .page-enter {
   gap: var(--gap);
 }
 
-/* Sits where no card is: beside the table, or on the line between both halves on a phone. */
+/* Sits where no card is: beside the table on desktop, top strip on phones so both creature rows stay clear. */
 .duel-target-prompt { left: 16px; top: 64px; width: min(340px, 27vw); }
 @media (max-width: 767px) and (orientation: portrait) {
-  .duel-target-prompt { left: 4vw; top: 42dvh; width: 92vw; transform: translateY(-50%); }
+  .duel-target-prompt { left: 8px; right: 8px; top: 52px; width: auto; transform: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .duel-target-prompt { left: 50%; top: 6px; width: min(460px, 62vw); transform: translateX(-50%); }
 }
 /* A card with its Auras and Equipment behind it, each showing its name strip. */
 .duel-attached {
@@ -803,6 +806,40 @@ html[data-duel-live] .page-enter {
   translate: 0 calc(var(--fan) * var(--fan) * 2.2px - var(--hand-w) * 0.08);
 }
 
+.duel-hand-card.is-selected {
+  z-index: 45;
+  rotate: 0deg;
+  translate: 0 calc(var(--hand-w) * -0.4);
+  scale: 1.18;
+}
+
+.duel-hand.is-expanded {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: max(58px, calc(54px + env(safe-area-inset-bottom)));
+  z-index: 54;
+  --hand-w: clamp(92px, 26vw, 130px);
+  --hand-tilt: 1.5deg;
+  --hand-pad: 0.06;
+  height: calc(var(--hand-w) * 1.38);
+  padding-inline: 10px;
+  padding-bottom: 6px;
+  background: linear-gradient(to top, rgba(6, 9, 15, 0.95) 55%, rgba(6, 9, 15, 0.65) 85%, transparent);
+}
+
+.duel-hand.is-expanded .duel-hand-card {
+  margin-bottom: 0;
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .duel-hand.is-expanded {
+    bottom: 4px;
+    --hand-w: clamp(82px, 25dvh, 118px);
+    height: calc(var(--hand-w) * 1.32);
+  }
+}
+
 @media (hover: hover) {
   .duel-hand-card:hover {
     z-index: 40;
@@ -847,7 +884,7 @@ html[data-duel-live] .page-enter {
 .duel-drag-card {
   position: absolute;
   left: 0;
-  bottom: -34px;
+  bottom: 14px;
   width: clamp(92px, 15dvh, 150px);
   translate: -50% 0;
   border-radius: 8px;
@@ -863,11 +900,12 @@ html[data-duel-live] .page-enter {
   border-radius: 8px;
   background: #0f2b3a;
   color: #fff;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 700;
   text-align: center;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75);
 }
-.duel-drag-label { position: absolute; left: 0; top: 42px; translate: -50% 0; }
+.duel-drag-label { position: absolute; left: 50%; bottom: calc(100% + 8px); translate: -50% 0; }
 .duel-drag-label.is-blocked,
 .duel-drop-notice { background: #5b1626; }
 .duel-drop-notice {

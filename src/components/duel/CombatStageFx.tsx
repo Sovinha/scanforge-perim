@@ -346,7 +346,7 @@ export const CombatStageFx = memo(function CombatStageFx({
           ? getScryfallCardImageUrl(topCard.id, 'art_crop')
           : null;
         return (
-          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-1/2 md:top-[38%] short:left-2 short:right-auto short:top-[52%] z-40 flex w-[148px] sm:w-[225px] short:w-[180px] -translate-y-1/2 flex-col gap-1.5 sm:gap-2">
+          <div className="pointer-events-none absolute right-1.5 sm:right-3 top-[34%] sm:top-1/2 md:top-[38%] short:left-2 short:right-auto short:top-[50%] z-40 flex w-[132px] sm:w-[225px] short:w-[168px] -translate-y-1/2 flex-col gap-1 sm:gap-2">
 
             <div
               key={topItem.id}
@@ -436,7 +436,7 @@ export const CombatStageFx = memo(function CombatStageFx({
                   <button
                     type="button"
                     onClick={onResolveStackTop}
-                    className="w-full min-h-[38px] rounded-lg bg-gradient-to-b from-[#7dd3fc] to-[#38bdf8] py-2 font-display text-[11px] sm:text-xs font-extrabold uppercase text-[#07111e] shadow-[0_4px_12px_rgba(56,189,248,0.45)] hover:brightness-110 active:scale-[0.98] transition-transform"
+                    className="hidden sm:block w-full min-h-[38px] rounded-lg bg-gradient-to-b from-[#7dd3fc] to-[#38bdf8] py-2 font-display text-[11px] sm:text-xs font-extrabold uppercase text-[#07111e] shadow-[0_4px_12px_rgba(56,189,248,0.45)] hover:brightness-110 active:scale-[0.98] transition-transform"
                   >
                     {playerCanRespondToStack ? 'Deixar Resolver' : 'Resolver'}
                   </button>

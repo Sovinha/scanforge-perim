@@ -43,51 +43,52 @@ export function HandPlaySheet({
         aria-label={`Como usar ${card.name}`}
         data-mana="M"
         onClick={(e) => e.stopPropagation()}
-        className="loyalty-sheet mtg-frame flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden max-sm:!rounded-b-none"
+        className="loyalty-sheet mtg-frame flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden max-sm:!rounded-b-none"
       >
-        <div className="relative h-32 shrink-0 overflow-hidden sm:h-44 [@media(max-height:480px)]:!h-16">
+        <div className="relative h-20 shrink-0 overflow-hidden sm:h-28 [@media(max-height:480px)]:!h-12">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={getScryfallCardImageUrl(card.id, 'art_crop') ?? undefined} alt="" className="h-full w-full object-cover object-[center_25%]" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0b0f18] via-black/35 to-transparent" />
+          <div className="absolute bottom-2 left-3 right-12">
+            <NamePlate>{card.name}</NamePlate>
+          </div>
           <button
             type="button"
             autoFocus
             aria-label="Fechar"
             onClick={onClose}
-            className="absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
+            className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
         <div className="min-h-0 overflow-y-auto p-3 pb-[max(12px,env(safe-area-inset-bottom))]">
-          <NamePlate>{card.name}</NamePlate>
-          <p className="px-1 py-2 text-[14px] text-slate-200">
-            {options.length > 1 ? 'Escolha como usar esta carta.' : 'Confira antes de conjurar.'}
+          <p className="px-1 pb-2 text-[13px] text-slate-300">
+            {options.length > 1 ? 'Escolha como conjurar esta carta:' : 'Confira antes de conjurar:'}
           </p>
-          <ul className="space-y-2">
+          <ul className={`grid gap-2 ${options.length === 2 ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
             {options.map((option) => (
               <li key={option.key}>
                 <button
                   type="button"
                   disabled={Boolean(option.reason)}
                   onClick={option.use}
-                  className={`loyalty-option flex w-full items-center gap-3 rounded-lg p-3 text-left ${option.reason ? 'opacity-60' : ''}`}
+                  className={`loyalty-option flex h-full w-full flex-col justify-between gap-1.5 rounded-xl border border-white/15 p-3 text-left transition active:scale-[0.98] enabled:hover:border-[#f2cf84]/70 ${option.reason ? 'opacity-55' : ''}`}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center justify-between gap-2 text-[15px] font-bold leading-snug text-white">
-                      {option.label}
-                      <span className="shrink-0 text-[18px]">{option.cost === '{0}' ? '' : <ManaText text={option.cost} />}</span>
-                    </span>
-                    {option.note && (
-                      <span className="mt-1 block text-[14px] leading-snug text-slate-200">
-                        <ManaText text={option.note} />
-                      </span>
-                    )}
-                    {(option.reason ?? option.warning) && (
-                      <span className={`mt-1 block text-[13px] ${option.reason ? 'text-rose-200' : 'text-amber-200'}`}>
-                        {option.reason ?? option.warning}
-                      </span>
-                    )}
+                  <span className="flex w-full flex-wrap items-center justify-between gap-2 text-[15px] font-bold leading-snug text-white">
+                    <span>{option.label}</span>
+                    <span className="shrink-0 text-[17px]">{option.cost === '{0}' ? '' : <ManaText text={option.cost} />}</span>
                   </span>
+                  {option.note && (
+                    <span className="block text-[13px] leading-snug text-slate-200">
+                      <ManaText text={option.note} />
+                    </span>
+                  )}
+                  {(option.reason ?? option.warning) && (
+                    <span className={`block text-[12.5px] font-semibold ${option.reason ? 'text-rose-200' : 'text-amber-200'}`}>
+                      {option.reason ?? option.warning}
+                    </span>
+                  )}
                 </button>
               </li>
             ))}

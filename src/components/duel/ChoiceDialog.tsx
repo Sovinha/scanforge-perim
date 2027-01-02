@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowUp, Info, Search, X } from 'lucide-react';
 import { ManaText } from '@/components/duel/ManaText';
 import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { GameButton } from '@/components/ui/GameControls';
@@ -33,6 +34,8 @@ const FROM_PT: Record<NonNullable<PendingHandReveal['zone']>, string> = {
   OPPONENT_GRAVEYARD: 'do cemitério do rival',
   LOOKED: 'do topo do seu grimório',
 };
+
+type TypeFilter = 'ALL' | 'LAND' | 'CREATURE' | 'SPELL';
 
 function describe(rev: PendingHandReveal, rival: string, any: boolean): string {
   const left = rev.remaining ?? 1;
@@ -75,20 +78,56 @@ export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state:
   const [away, setAway] = useState<boolean[]>([]);
   /** Looked at cards as they will be on top, the next draw first. */
   const [sequence, setSequence] = useState<number[]>(() => (rev ? [] : (scry?.cardIds ?? []).map((_, i) => i)));
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
   const box = useRef<HTMLDivElement>(null);
+
+  const choiceKey = rev
+    ? `rev:${rev.action}:${rev.remaining ?? 1}:${rev.cards?.length ?? state.seats[rev.targetSeatId]?.hand.length ?? 0}`
+    : scry
+      ? `scry:${scry.kind}:${scry.cardIds.join(',')}`
+      : '';
+
+  useEffect(() => {
+    setPicked(null);
+    setSearch('');
+    setTypeFilter('ALL');
+    setAway([]);
+    setSequence(rev ? [] : (scry?.cardIds ?? []).map((_, i) => i));
+  }, [choiceKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     playSfx('CLICK');
     box.current?.focus();
   }, []);
+
+  const revCards = useMemo(() => {
+    if (!rev) return [];
+    return (rev.cards ?? state.seats[rev.targetSeatId].hand).map((id, index) => ({
+      id,
+      index,
+      card: cardOf(id),
+    }));
+  }, [rev, state.seats]);
+
   if (!rev && !scry) return null;
 
   const answer = (index: number | null) => onAnswer({ answer: index });
-  const read = (card: CardDef) => (
-    <button type="button" onClick={() => onRead(card)} className="min-h-10 w-full rounded-lg text-sm font-bold text-slate-300 underline-offset-4 hover:text-white hover:underline">
-      Ler
+  const readIcon = (card: CardDef) => (
+    <button
+      type="button"
+      aria-label={`Ler ${card.name}`}
+      title={`Ler ${card.name}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onRead(card);
+      }}
+      className="absolute right-1.5 top-1.5 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/25 bg-black/80 text-slate-100 shadow-lg hover:border-[#f2cf84] hover:text-[#f2cf84] active:scale-95"
+    >
+      <Info className="h-4 w-4" />
     </button>
   );
-  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-3 sm:grid-cols-[repeat(auto-fill,minmax(132px,1fr))]';
+  const grid = 'grid grid-cols-[repeat(auto-fill,minmax(106px,1fr))] gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))] sm:gap-3';
 
   let text: string;
   let body: React.ReactNode;
@@ -96,42 +135,101 @@ export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state:
 
   if (scry) {
     const bury = scry.kind === 'SURVEIL' ? 'Cemitério' : 'Fundo';
-    text = `${scry.cardIds.length === 1 ? 'A carta do topo fica ou vai' : 'Cada carta do topo fica ou vai'} para o ${bury.toLowerCase()}?${scry.drawAfter ? ` Depois você compra ${scry.drawAfter}.` : ''}`;
-    const side = (on: boolean) => `min-h-11 rounded-lg border text-sm font-bold ${on ? 'border-[#f2cf84] bg-[#c99a45] text-[#171005]' : 'border-white/20 bg-white/5 text-slate-200'}`;
+    text = `Toque na carta para alternar entre Topo e ${bury}.${scry.drawAfter ? ` Depois você compra ${scry.drawAfter}.` : ''}`;
     const staying = sequence.filter((i) => !away[i]);
-    if (scry.cardIds.length > 1) text += ' A 1ª é a próxima que você compra.';
+    if (scry.cardIds.length > 1) text += ' A 1ª é a próxima compra.';
+
+    const toggleCard = (i: number) => {
+      playSfx('CLICK');
+      setAway(scry.cardIds.map((_, j) => (j === i ? !away[j] : Boolean(away[j]))));
+    };
+
     body = (
-      <ul className="flex flex-wrap justify-center gap-3">
-        {sequence.map((i) => {
-          const id = scry.cardIds[i];
-          const card = cardOf(id);
-          const place = staying.indexOf(i);
-          return (
-            card && (
-              <li key={`${id}_${i}`} className="w-36 space-y-1.5 sm:w-40">
-                <RealMtgCard card={card} disableHoverZoom />
-                <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={card.name}>
-                  {[false, true].map((goes) => (
-                    <button key={String(goes)} type="button" aria-pressed={Boolean(away[i]) === goes} className={side(Boolean(away[i]) === goes)} onClick={() => setAway(scry.cardIds.map((_, j) => (j === i ? goes : Boolean(away[j]))))}>
-                      {goes ? bury : 'Topo'}
+      <div className="space-y-3">
+        {scry.cardIds.length > 1 && (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('CLICK');
+                setAway(scry.cardIds.map(() => false));
+              }}
+              className="min-h-9 rounded-full border border-[#f2cf84]/50 bg-[#f2cf84]/12 px-3.5 font-display text-xs font-bold text-[#fbeecb] hover:bg-[#f2cf84]/25 active:scale-95"
+            >
+              Todas no Topo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSfx('CLICK');
+                setAway(scry.cardIds.map(() => true));
+              }}
+              className="min-h-9 rounded-full border border-white/20 bg-white/8 px-3.5 font-display text-xs font-bold text-slate-200 hover:bg-white/15 active:scale-95"
+            >
+              Todas no {bury}
+            </button>
+          </div>
+        )}
+        <ul className="flex flex-wrap justify-center gap-3">
+          {sequence.map((i) => {
+            const id = scry.cardIds[i];
+            const card = cardOf(id);
+            const goesAway = Boolean(away[i]);
+            const place = staying.indexOf(i);
+            return (
+              card && (
+                <li key={`${id}_${i}`} className="w-36 space-y-1.5 sm:w-44">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-pressed={goesAway}
+                      aria-label={`${card.name}: ${goesAway ? bury : 'Topo'}. Toque para trocar`}
+                      onClick={() => toggleCard(i)}
+                      className={`relative block w-full rounded-[6%] transition-all duration-200 ${
+                        goesAway
+                          ? 'translate-y-2 opacity-65 ring-2 ring-slate-400/70'
+                          : '-translate-y-1 ring-2 ring-[#f2cf84] shadow-[0_8px_24px_rgba(242,207,132,0.35)]'
+                      }`}
+                    >
+                      <RealMtgCard card={card} disableHoverZoom />
+                      <span
+                        className={`absolute inset-x-1.5 bottom-2 rounded-md py-1 text-center font-display text-xs font-extrabold uppercase tracking-wide shadow-lg ${
+                          goesAway
+                            ? 'bg-slate-900/95 text-slate-200 ring-1 ring-white/25'
+                            : 'bg-[#d6a954] text-[#140e04]'
+                        }`}
+                      >
+                        {goesAway
+                          ? `↓ ${bury}`
+                          : scry.cardIds.length > 1
+                            ? `↑ Topo (${place + 1}ª)`
+                            : '↑ Topo'}
+                      </span>
                     </button>
-                  ))}
-                </div>
-                {scry.cardIds.length > 1 && (
-                  <button type="button" disabled={place <= 0} onClick={() => setSequence([i, ...sequence.filter((j) => j !== i)])} className="min-h-10 w-full rounded-lg text-sm font-bold text-[#f2cf84] disabled:text-slate-400">
-                    {place < 0 ? 'Sai do topo' : place === 0 ? '1ª do topo' : `${place + 1}ª: pôr em 1º`}
-                  </button>
-                )}
-                {read(card)}
-              </li>
-            )
-          );
-        })}
-      </ul>
+                    {readIcon(card)}
+                  </div>
+                  {scry.cardIds.length > 1 && place > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playSfx('CLICK');
+                        setSequence([i, ...sequence.filter((j) => j !== i)]);
+                      }}
+                      className="flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border border-[#f2cf84]/40 bg-[#f2cf84]/10 font-display text-xs font-bold text-[#fbeecb] hover:bg-[#f2cf84]/20 active:scale-95"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" /> Pôr em 1º
+                    </button>
+                  )}
+                </li>
+              )
+            );
+          })}
+        </ul>
+      </div>
     );
     footer = (
       <GameButton variant="primary" disabled={busy} onClick={() => onAnswer({ away: scry.cardIds.map((_, i) => Boolean(away[i])), order: sequence })}>
-        Confirmar
+        Confirmar ({staying.length} topo · {scry.cardIds.length - staying.length} {bury.toLowerCase()})
       </GameButton>
     );
   } else if (rev!.action === 'OWN_OPTION') {
@@ -142,7 +240,7 @@ export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state:
           const card = option.cardId ? cardOf(option.cardId) : undefined;
           return (
             <li key={`${option.label}_${i}`} className="flex items-center gap-2">
-              <button type="button" disabled={busy} onClick={() => answer(i)} className="flex min-h-12 flex-1 items-center gap-3 rounded-lg border border-white/20 bg-white/5 px-3 py-2 text-left text-[15px] leading-snug text-white hover:border-[#d6a954] disabled:opacity-60">
+              <button type="button" disabled={busy} onClick={() => answer(i)} className="flex min-h-12 flex-1 items-center gap-3 rounded-lg border border-white/20 bg-white/5 px-3 py-2 text-left text-[15px] leading-snug text-white hover:border-[#d6a954] active:bg-white/10 disabled:opacity-60">
                 {card && (
                   <span className="w-12 shrink-0">
                     <RealMtgCard card={card} size="small" disableHoverZoom />
@@ -152,7 +250,16 @@ export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state:
                   <ManaText text={option.label} />
                 </span>
               </button>
-              {card && <span className="w-12">{read(card)}</span>}
+              {card && (
+                <button
+                  type="button"
+                  aria-label={`Ler ${card.name}`}
+                  onClick={() => onRead(card)}
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-slate-200 hover:border-[#f2cf84]"
+                >
+                  <Info className="h-4 w-4" />
+                </button>
+              )}
             </li>
           );
         })}
@@ -160,49 +267,136 @@ export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state:
     );
   } else {
     const r = rev!;
-    const cards = (r.cards ?? state.seats[r.targetSeatId].hand).map((id, index) => ({ id, index, card: cardOf(id) }));
     const fits = (card?: CardDef) => card !== undefined && isCardEligibleForHandReveal(card, r.action);
-    const any = cards.some((c) => fits(c.card));
+    const any = revCards.some((c) => fits(c.card));
+    const canPick = any && r.action !== 'REVEAL_ONLY';
     text = describe(r, state.seats[r.targetSeatId].name, any);
-    const tile = ({ id, index, card }: (typeof cards)[number], choosable: boolean) =>
+
+    const showFilters = r.action !== 'OWN_PILE' && revCards.length >= 8;
+    const query = search.trim().toLowerCase();
+    const visibleCards = showFilters
+      ? revCards.filter(({ card }) => {
+          if (!card) return false;
+          if (typeFilter === 'LAND' && card.type !== 'LAND') return false;
+          if (typeFilter === 'CREATURE' && card.type !== 'CREATURE') return false;
+          if (typeFilter === 'SPELL' && (card.type === 'LAND' || card.type === 'CREATURE')) return false;
+          if (query && !card.name.toLowerCase().includes(query)) return false;
+          return true;
+        })
+      : revCards;
+
+    const tile = ({ id, index, card }: (typeof revCards)[number], choosable: boolean) =>
       card && (
-        <li key={`${id}_${index}`}>
+        <li key={`${id}_${index}`} className="relative">
           <button
             type="button"
             aria-label={card.name}
             aria-pressed={choosable ? picked === index : undefined}
             disabled={!choosable}
-            onClick={() => setPicked(picked === index ? null : index)}
-            className={`block w-full rounded-[5%] outline outline-[3px] outline-offset-2 ${picked === index ? 'outline-[#f2cf84]' : 'outline-transparent'} ${choosable ? 'hover:outline-white/50' : 'opacity-60'}`}
+            onClick={() => {
+              if (!choosable || busy) return;
+              if (picked === index && canPick) {
+                // Second tap on the selected card confirms immediately (MTG Arena style!)
+                answer(index);
+                return;
+              }
+              playSfx('CLICK');
+              setPicked(index);
+            }}
+            className={`relative block w-full rounded-[5%] outline outline-[3px] outline-offset-1 transition-transform ${
+              picked === index
+                ? 'scale-[1.03] outline-[#f2cf84] shadow-[0_0_22px_rgba(242,207,132,0.55)]'
+                : 'outline-transparent'
+            } ${choosable ? 'hover:outline-white/50 active:scale-[0.98]' : 'opacity-45'}`}
           >
             <RealMtgCard card={card} size="small" disableHoverZoom />
+            {picked === index && canPick && (
+              <span className="absolute inset-x-1 bottom-1.5 rounded bg-[#d6a954] py-0.5 text-center font-display text-[11px] font-extrabold uppercase text-[#140e04] shadow">
+                Toque p/ confirmar
+              </span>
+            )}
           </button>
-          {read(card)}
+          {readIcon(card)}
         </li>
       );
+
     if (r.action === 'OWN_PILE') {
       const size = r.pileSize ?? 0;
-      body = [cards.slice(0, size), cards.slice(size)].map((pile, i) => (
+      body = [revCards.slice(0, size), revCards.slice(size)].map((pile, i) => (
         <section key={i} className="space-y-2">
           <GameButton variant="primary" disabled={busy || pile.length === 0} onClick={() => answer(pile[0].index)}>
-            Ficar com a pilha {i + 1}
+            Ficar com a pilha {i + 1} ({pile.length})
           </GameButton>
           <ul className={grid}>{pile.map((c) => tile(c, false))}</ul>
         </section>
       ));
     } else {
-      body = <ul className={grid}>{cards.map((c) => tile(c, fits(c.card)))}</ul>;
-      const chosen = picked === null ? undefined : cards[picked]?.card;
+      body = (
+        <div className="space-y-3">
+          {showFilters && (
+            <div className="sticky top-0 z-20 -mx-1 flex flex-wrap items-center gap-1.5 rounded-xl border border-white/10 bg-[#0b101a]/95 p-2 backdrop-blur-md">
+              <label className="relative flex min-w-[140px] flex-1 items-center">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filtrar por nome..."
+                  className="h-9 w-full rounded-lg border border-white/15 bg-black/50 pl-8 pr-7 text-xs text-white placeholder:text-slate-400 focus:border-[#f2cf84] focus:outline-none"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    aria-label="Limpar busca"
+                    onClick={() => setSearch('')}
+                    className="absolute right-2 text-slate-400 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </label>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    ['ALL', 'Todas'],
+                    ['LAND', 'Terrenos'],
+                    ['CREATURE', 'Criaturas'],
+                    ['SPELL', 'Mágicas'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setTypeFilter(k)}
+                    className={`h-8 rounded-full border px-2.5 font-display text-[11px] font-bold ${
+                      typeFilter === k
+                        ? 'border-[#f2cf84] bg-[#f2cf84] text-[#140e04]'
+                        : 'border-white/15 bg-white/5 text-slate-200 hover:border-white/30'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          <ul className={grid}>{visibleCards.map((c) => tile(c, fits(c.card)))}</ul>
+          {showFilters && visibleCards.length === 0 && (
+            <p className="py-4 text-center text-sm text-slate-400">Nenhuma carta encontrada com esse filtro.</p>
+          )}
+        </div>
+      );
+      const chosen = picked === null ? undefined : revCards[picked]?.card;
       footer = (
         <>
-          {any && r.action !== 'REVEAL_ONLY' && (
+          {canPick && (
             <GameButton variant="primary" disabled={busy || !chosen} onClick={() => answer(picked)}>
-              {chosen ? `Escolher ${chosen.name}` : 'Toque em uma carta'}
+              {chosen ? `Escolher ${chosen.name}` : 'Toque em uma carta (2× confirma)'}
             </GameButton>
           )}
           {(r.optional || !any) && (
             <GameButton disabled={busy} onClick={() => answer(null)}>
-              {any && r.action !== 'REVEAL_ONLY' ? 'Não escolher' : 'Continuar'}
+              {canPick ? 'Não escolher' : 'Continuar'}
             </GameButton>
           )}
         </>
@@ -214,19 +408,23 @@ export function ChoiceDialog({ state, busy, onAnswer, onHide, onRead }: { state:
   return (
     <div className="fixed inset-0 z-[68] flex items-end justify-center bg-black/70 sm:items-center sm:p-4">
       <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={name} className="flex max-h-[88dvh] w-full max-w-3xl flex-col rounded-t-2xl border border-[#c99a45]/70 bg-panel shadow-2xl outline-none sm:rounded-2xl">
-        <header className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3">
-          <div>
-            <h2 className="font-display text-xl font-extrabold leading-tight text-[#fbeecb]">{name}</h2>
-            <p className="mt-1 text-[15px] leading-snug text-slate-200">
+        <header className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-2.5 sm:py-3">
+          <div className="min-w-0">
+            <h2 className="truncate font-display text-lg font-extrabold leading-tight text-[#fbeecb] sm:text-xl">{name}</h2>
+            <p className="mt-0.5 text-[13.5px] leading-snug text-slate-200 sm:text-[15px]">
               <ManaText text={text} />
             </p>
           </div>
-          <GameButton variant="ghost" className="shrink-0" onClick={onHide}>
+          <GameButton variant="ghost" size="sm" className="shrink-0" onClick={onHide}>
             Ver mesa
           </GameButton>
         </header>
-        <div className="space-y-4 overflow-y-auto px-4 py-4">{body}</div>
-        {footer && <footer className="flex flex-wrap justify-center gap-2 border-t border-white/10 px-4 py-3">{footer}</footer>}
+        <div className="space-y-3 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4">{body}</div>
+        {footer && (
+          <footer className="flex flex-wrap justify-center gap-2 border-t border-white/10 px-4 py-2.5 pb-[max(0.65rem,env(safe-area-inset-bottom))]">
+            {footer}
+          </footer>
+        )}
       </div>
     </div>
   );
