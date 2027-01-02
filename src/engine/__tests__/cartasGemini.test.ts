@@ -6,6 +6,7 @@ import type { ArenaDuelState, SeatId } from '../arenaDuel';
 import { parseCardActivatedAbilities } from '../activatedAbilities';
 import { CARDS_BY_ID } from '../catalog';
 import { refreshStatics } from '../statics';
+import { fireScriptEvents } from '../scriptRunner';
 import { getUnplayedText } from '../unplayedText';
 import { at, cast, count, face, get, hand, id, isToken, LION, on, play, resolve, seat, settle, table, tryCast } from './helpers/realCards';
 import { LOTS, NO_MANA } from './helpers/duelTrace';
@@ -661,6 +662,32 @@ const tests: Array<[string, () => void]> = [
     const aiEmpty: ArenaDuelState = { ...table([on('lm1', 'Laboratory Maniac', 'PLAYER')], [], DECK, { deck: [] }), activeSeatId: 'PLAYER', phase: 'MAIN_2' };
     const aiLost = duel.arenaPassTurn(aiEmpty);
     assert.equal(aiLost.winnerTeam, 'A', 'AI_1 perde com grimório vazio mesmo com Laboratory Maniac do PLAYER');
+  }],
+
+  ['Whenever you tap ~ for mana: Forbidden Orchard e Zhur-Taa Druid disparam só ao virar a si mesmos', () => {
+    whole('Forbidden Orchard', 'Zhur-Taa Druid');
+    const base = table(
+      [on('fo1', 'Forbidden Orchard', 'PLAYER'), on('zd1', 'Zhur-Taa Druid', 'PLAYER'), on('pl1', 'plains', 'PLAYER')],
+      [],
+      { ...DECK, manaPool: NO_MANA },
+      DECK
+    );
+
+    // Negativo: virar outro terreno (Plains) não dispara Forbidden Orchard nem Zhur-Taa Druid.
+    const afterPlains = settle(fireScriptEvents(duel.arenaTapMana(base, 'PLAYER', 'pl1')));
+    assert.equal(afterPlains.seats.AI_1.battlefield.length, 0, 'Plains não dispara Forbidden Orchard');
+    assert.equal(afterPlains.seats.AI_1.life, 20, 'Plains não dispara Zhur-Taa Druid');
+
+    // Positivo: virar Forbidden Orchard para mana -> gera mana + oponente cria ficha Espírito 1/1.
+    const afterFo = settle(fireScriptEvents(duel.arenaTapMana(base, 'PLAYER', 'fo1', 'U')));
+    assert.equal(afterFo.seats.PLAYER.manaPool.U, 1, 'Forbidden Orchard gerou {U}');
+    assert.equal(afterFo.seats.AI_1.battlefield.length, 1, 'Forbidden Orchard deu ficha 1/1 Espírito ao oponente');
+    assert.equal(afterFo.seats.AI_1.battlefield[0].isToken, true);
+
+    // Positivo: virar Zhur-Taa Druid para mana -> gera {G} + causa 1 de dano a cada oponente.
+    const afterZd = settle(fireScriptEvents(duel.arenaTapMana(base, 'PLAYER', 'zd1', 'G')));
+    assert.equal(afterZd.seats.PLAYER.manaPool.G, 1, 'Zhur-Taa Druid gerou {G}');
+    assert.equal(afterZd.seats.AI_1.life, 19, 'Zhur-Taa Druid causou 1 de dano ao oponente');
   }],
 ];
 

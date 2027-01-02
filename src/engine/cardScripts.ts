@@ -536,8 +536,9 @@ function readEvent(raw: string): ReadEvent | null {
   if ((m = text.match(/^(.+?) (?:enters? or )?(?:is|are) turned face up$/i))) {
     return read(m[1], (what) => [...(/ or is /i.test(text) ? [{ on: 'ENTERS' as const, what }] : []), { on: 'FACE_UP', what, batch }]);
   }
-  if ((m = text.match(/^(?:(you|an opponent|a player) taps? (an? .+?)|(an? .+?) is tapped) for mana$/i))) {
-    return read(m[3] ?? `${m[2]}${/^you$/i.test(m[1]) ? ' you control' : /^an/i.test(m[1]) ? ' an opponent controls' : ''}`, (what) => [{ on: 'TAPPED_FOR_MANA', what }], 'EVENT');
+  if ((m = text.match(/^(?:(you|an opponent|a player) taps? (~|an? .+?)|(~|an? .+?) is tapped) for mana$/i))) {
+    const rawWhat = m[3] ?? (m[2] === '~' ? '~' : `${m[2]}${/^you$/i.test(m[1]) ? ' you control' : /^an/i.test(m[1]) ? ' an opponent controls' : ''}`);
+    return read(rawWhat, (what) => [{ on: 'TAPPED_FOR_MANA', what }], 'EVENT');
   }
   if ((m = text.match(/^(.+?) becomes? (tapped|untapped)$/i))) return read(m[1], (what) => [{ on: m![2].toUpperCase() as 'TAPPED' | 'UNTAPPED', what, batch }]);
   if ((m = text.match(/^one or more \+1\/\+1 counters are put on (.+)$/i))) {
