@@ -3957,6 +3957,14 @@ export function DuelBoard() {
       !seat.eliminated &&
       Boolean(pendingTarget?.allowFace || dragAimSpell?.allowFace);
     const canTargetThisFace = canTargetEnemyFace || canTargetOwnFace;
+    const cmdEntries = (Object.entries(seat.commanderDamageTaken ?? {}) as Array<[SeatId, number]>).filter(
+      ([, dmg]) => (dmg ?? 0) > 0
+    );
+    const maxCmdTaken = cmdEntries.reduce((m, [, d]) => Math.max(m, d), 0);
+    const cmdTooltip = cmdEntries
+      .map(([fromId, d]) => `${arena.seats[fromId]?.name ?? fromId}: ${d}/21`)
+      .join(' · ');
+
     const renderLifeMedallion = () => (
       <button
         type="button"
@@ -3973,6 +3981,18 @@ export function DuelBoard() {
         }}
         className="group relative flex flex-col items-center focus:outline-none"
       >
+          {maxCmdTaken > 0 && !seat.eliminated && (
+            <span
+              title={`Dano de Comandante recebido: ${cmdTooltip}`}
+              className={`absolute -top-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold leading-none shadow-md ${
+                maxCmdTaken >= 15
+                  ? 'animate-pulse border-rose-300 bg-rose-700 text-white'
+                  : 'border-[#f2cf84]/80 bg-[#241806]/95 text-[#fbeecb]'
+              }`}
+            >
+              👑 {maxCmdTaken}/21
+            </span>
+          )}
           {/* Circular Avatar Ring + Overlapping Life Total Orb */}
           <div
             data-life-orb={seatId}
@@ -5620,6 +5640,8 @@ export function DuelBoard() {
                 const isTurnHere = arena.activeSeatId === sid && !s.eliminated;
                 const isAttackingMe = isPlayerBlocking && arena.activeSeatId === sid;
                 const creatureCount = s.battlefield.filter((p) => isPermanentCurrentlyCreature(arena, p)).length;
+                const myCmdOnThem = s.commanderDamageTaken?.PLAYER ?? 0;
+                const theirCmdOnMe = playerSeat?.commanderDamageTaken?.[sid] ?? 0;
                 return (
                   <button
                     key={sid}
@@ -5660,6 +5682,18 @@ export function DuelBoard() {
                     {!s.eliminated && (
                       <span className="hidden min-[360px]:inline-flex items-center gap-1 rounded bg-black/45 px-1 py-0.5 font-mono text-[9.5px] text-slate-300">
                         {isAttackingMe ? '⚔️' : `⚔${creatureCount}`} · ✋{s.hand.length}
+                      </span>
+                    )}
+                    {!s.eliminated && (myCmdOnThem > 0 || theirCmdOnMe > 0) && (
+                      <span
+                        title={`Dano de Comandante — Você neles: ${myCmdOnThem}/21 · Eles em você: ${theirCmdOnMe}/21`}
+                        className={`inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[9.5px] font-extrabold ${
+                          theirCmdOnMe >= 15 || myCmdOnThem >= 15
+                            ? 'bg-rose-700 text-white'
+                            : 'bg-[#2a1d08] text-[#f2cf84]'
+                        }`}
+                      >
+                        👑{myCmdOnThem > 0 ? myCmdOnThem : ''}{myCmdOnThem > 0 && theirCmdOnMe > 0 ? '/' : ''}{theirCmdOnMe > 0 ? `-${theirCmdOnMe}` : '/21'}
                       </span>
                     )}
                   </button>

@@ -1,7 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Crown, Flag, Hand, Heart, Layers, MessageCircle, ScrollText, Shield, Skull, Swords, X } from 'lucide-react';
+import { BookOpen, ChevronDown, Crown, Flag, Hand, Heart, Info, Layers, Maximize2, MessageCircle, Minimize2, ScrollText, Shield, Skull, Swords, X } from 'lucide-react';
+import { ManaText } from '@/components/duel/ManaText';
+import { getRulesLines } from '@/engine/abilityText';
+import { triggerHaptic } from '@/engine/haptics';
 import { AbilityActionMenu, type AbilityPromptAction } from '@/components/duel/AbilityActionMenu';
 import { ArenaInspectOverlay } from '@/components/duel/ArenaInspectOverlay';
 import { ChoiceDialog } from '@/components/duel/ChoiceDialog';
@@ -159,6 +162,42 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
   const [emotes, setEmotes] = useState(false);
   /** Looking at the table before answering. */
   const [choiceHidden, setChoiceHidden] = useState(false);
+  const [shaking, setShaking] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  /** Touch-only MTG Arena expandable hand + horizontal scrub + upward drag-to-play. */
+  const [handExpanded, setHandExpanded] = useState(false);
+  const [selectedHandId, setSelectedHandId] = useState<string | null>(null);
+  const [handDrag, setHandDrag] = useState<{ handId: string; ready: boolean } | null>(null);
+  const handExpandedRef = useRef(false);
+  handExpandedRef.current = handExpanded;
+  const isTouchRef = useRef(false);
+  isTouchRef.current = isTouch;
+  const handPlayMapRef = useRef(new Map<string, { label: string; reason?: string; play: () => void }>());
+  const pressRef = useRef<{ pointerId: number; x: number; y: number; handId: string | null; mode: 'idle' | 'scrub' | 'drag' } | null>(null);
+  const handDragRef = useRef<{ handId: string; ready: boolean; handTop: number; x: number; y: number } | null>(null);
+  const dragGhostRef = useRef<HTMLDivElement>(null);
+  const suppressClickRef = useRef(false);
+
+  const triggerMicroShake = useCallback(() => {
+    setShaking(true);
+    window.setTimeout(() => setShaking(false), 260);
+  }, []);
+
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    syncFs();
+    document.addEventListener('fullscreenchange', syncFs);
+    return () => document.removeEventListener('fullscreenchange', syncFs);
+  }, []);
+
+  const toggleFullscreen = () => {
+    try {
+      if (document.fullscreenElement) void document.exitFullscreen();
+      else void document.documentElement.requestFullscreen?.();
+    } catch {
+      // ignore unsupported fullscreen
+    }
+  };
 
   const stageRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -167,6 +206,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
     layerRef,
     arena: room.opening ? null : state,
     speed: '1x',
+    onHeavyImpact: triggerMicroShake,
     layoutKey: `${attackers?.join()}|${blocker}|${blocks.map((b) => b.blockerId).join()}`,
   });
 
@@ -187,8 +227,158 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
     setBlocker(null);
     setBlocks([]);
     setChoiceHidden(false);
+    setHandExpanded(false);
+    setSelectedHandId(null);
     setSheet((s) => (s?.kind === 'HAND' ? null : s));
   }, [moment]);
+
+  useEffect(() => {
+    if (!isTouch) {
+      setHandExpanded(false);
+      setSelectedHandId(null);
+    }
+  }, [isTouch]);
+
+  useEffect(() => {
+    if (ask || sheet || choice || room.opening) {
+      setHandExpanded(false);
+      setSelectedHandId(null);
+    }
+  }, [ask, sheet, choice, room.opening]);
+
+  useEffect(() => {
+    if (!selectedHandId) return;
+    if (!me.hand.includes(selectedHandId)) {
+      setSelectedHandId(me.hand[0] ?? null);
+      if (me.hand.length === 0) setHandExpanded(false);
+    }
+  }, [me.hand, selectedHandId]);
+
+  const handleStagePointerDown = (e: React.PointerEvent) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    const handId = (e.target as Element).closest('[data-hand-id]')?.getAttribute('data-hand-id') ?? null;
+    if (!handId) return;
+    pressRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, handId, mode: 'idle' };
+  };
+
+  useEffect(() => {
+    const placeGhost = (x: number, y: number) => {
+      if (dragGhostRef.current) dragGhostRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    };
+    const releaseClick = () => {
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 140);
+    };
+    const findHandIdAt = (x: number, y: number): string | null => {
+      for (const el of document.elementsFromPoint(x, y)) {
+        const hid = el.closest('[data-hand-id]')?.getAttribute('data-hand-id');
+        if (hid) return hid;
+      }
+      return null;
+    };
+    const onMove = (e: PointerEvent) => {
+      const press = pressRef.current;
+      if (!press || e.pointerId !== press.pointerId) return;
+      const drag = handDragRef.current;
+      const dx = e.clientX - press.x;
+      const dy = e.clientY - press.y;
+      if (!drag) {
+        if (Math.hypot(dx, dy) <= 10) return;
+        const hand = document.querySelector('.duel-hand');
+        if (!press.handId || !hand) return;
+        if (isTouchRef.current) {
+          if (press.mode === 'idle') {
+            if (dy > 28 && Math.abs(dy) > Math.abs(dx) && handExpandedRef.current) {
+              suppressClickRef.current = true;
+              setHandExpanded(false);
+              setSelectedHandId(null);
+              press.mode = 'scrub';
+              return;
+            }
+            const isUpwardPull = dy < -14 && Math.abs(dy) > Math.abs(dx) * 1.1;
+            if (!isUpwardPull) {
+              press.mode = 'scrub';
+              suppressClickRef.current = true;
+              setHandExpanded(true);
+            }
+          }
+          if (press.mode === 'scrub') {
+            const handRect = hand.getBoundingClientRect();
+            if (e.clientY < handRect.top - 18) {
+              const activeHid = findHandIdAt(e.clientX, handRect.top + 20) ?? press.handId;
+              press.mode = 'drag';
+              press.handId = activeHid;
+              handDragRef.current = { handId: activeHid, ready: true, handTop: handRect.top, x: e.clientX, y: e.clientY };
+              setHandExpanded(false);
+              setSelectedHandId(null);
+              setHandDrag({ handId: activeHid, ready: true });
+              return;
+            }
+            e.preventDefault();
+            const hoveredHid = findHandIdAt(e.clientX, e.clientY);
+            if (hoveredHid && hoveredHid !== press.handId) {
+              press.handId = hoveredHid;
+              triggerHaptic('scrub');
+              setSelectedHandId(hoveredHid);
+            }
+            return;
+          }
+        }
+        press.mode = 'drag';
+        suppressClickRef.current = true;
+        handDragRef.current = { handId: press.handId, ready: false, handTop: hand.getBoundingClientRect().top, x: e.clientX, y: e.clientY };
+        setHandExpanded(false);
+        setSelectedHandId(null);
+        setHandDrag({ handId: press.handId, ready: false });
+        return;
+      }
+      e.preventDefault();
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      placeGhost(drag.x, drag.y);
+      const ready = e.clientY < drag.handTop - 14;
+      if (ready !== drag.ready) {
+        drag.ready = ready;
+        setHandDrag({ handId: drag.handId, ready });
+      }
+    };
+    const onEnd = (e: PointerEvent) => {
+      const press = pressRef.current;
+      if (!press || e.pointerId !== press.pointerId) return;
+      pressRef.current = null;
+      const drag = handDragRef.current;
+      handDragRef.current = null;
+      if (drag || press.mode === 'scrub') releaseClick();
+      if (!drag) return;
+      setHandDrag(null);
+      if (e.type === 'pointercancel' || !drag.ready) return;
+      const entry = handPlayMapRef.current.get(drag.handId);
+      if (!entry) return;
+      if (entry.reason) {
+        playSfx('SCAN_ALERT');
+        setError(entry.reason);
+        return;
+      }
+      triggerHaptic('play');
+      entry.play();
+    };
+    const onClick = (e: MouseEvent) => {
+      if (!suppressClickRef.current) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener('click', onClick, true);
+    window.addEventListener('pointermove', onMove, { passive: false });
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('click', onClick, true);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [setError]);
 
   const myMove = live ? (waiting ? waiting.mine : myTurn) : room.opening ? state.mulligan.status !== 'DONE' : false;
   useEffect(() => {
@@ -504,6 +694,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
     const key = mine ? 'PLAYER' : 'AI_1';
     const face = faceTarget(key);
     const active = live && state.activeSeatId === key;
+    const maxCmdTaken = Math.max(0, ...Object.values(seat.commanderDamageTaken ?? {}).map((v) => v ?? 0));
     const count = 'flex min-h-9 items-center gap-1 text-[15px] font-semibold tabular-nums text-slate-100';
     return (
       <div className={`flex items-center gap-x-3 px-3 sm:gap-x-5 ${mine ? '' : 'pr-14'}`}>
@@ -520,6 +711,11 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
           <Heart className="h-4 w-4 shrink-0 fill-rose-500 text-rose-500" />
           <span className="text-xl font-black tabular-nums text-white">{seat.life}</span>
           <span className="truncate font-display text-base font-bold text-[#fbeecb]">{seat.name}</span>
+          {maxCmdTaken > 0 && (
+            <span className={`shrink-0 rounded-full px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${maxCmdTaken >= 15 ? 'animate-pulse bg-rose-700 text-white' : 'bg-[#2a1d08] text-[#f2cf84]'}`}>
+              👑 {maxCmdTaken}/21
+            </span>
+          )}
         </button>
         <span data-opp-hand={mine ? undefined : key} className={count} title="Cartas na mão" aria-label={`${seat.hand.length} cartas na mão`}>
           <Hand className="h-4 w-4 text-slate-300" /> {seat.hand.length}
@@ -572,8 +768,19 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       </>
     );
   } else if (attackers) {
-    message = attackers.length === 0 ? 'Escolha quem ataca' : `${attackers.length} atacando`;
-    const swing = (planeswalkerId?: string) => act({ action: 'attack', attackerIds: attackers, planeswalkerId });
+    const atkPower = attackers.reduce((sum, aid) => {
+      const p = me.battlefield.find((b) => b.instanceId === aid);
+      const c = p && getArenaPermanentCardDef(p);
+      if (!p || !c) return sum;
+      const kws = new Set([...c.keywords, ...(p.tempKeywords ?? [])].map((k) => k.toLowerCase()));
+      return sum + Math.max(0, arenaGetEffectiveStats(state, p).power) * (kws.has('double strike') ? 2 : 1);
+    }, 0);
+    const atkLethal = atkPower > 0 && atkPower >= them.life;
+    message = attackers.length === 0 ? 'Escolha quem ataca' : `${attackers.length} atacando · ${atkPower} dano${atkLethal ? ' (LETAL!)' : ''}`;
+    const swing = (planeswalkerId?: string) => {
+      triggerHaptic('attack');
+      act({ action: 'attack', attackerIds: attackers, planeswalkerId });
+    };
     buttons = (
       <>
         {attackers.length === 0 ? (
@@ -581,7 +788,7 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
         ) : (
           <>
             <GameButton variant="primary" disabled={busy} onClick={() => swing()}>
-              <Swords className="h-4 w-4" /> Atacar {them.name}
+              <Swords className="h-4 w-4" /> {atkLethal ? `💀 Atacar (${atkPower} LETAL!)` : `Atacar (${atkPower})`}
             </GameButton>
             {walkers.map((w) => (
               <GameButton key={w.instanceId} disabled={busy} onClick={() => swing(w.instanceId)}>
@@ -604,10 +811,33 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
     );
   } else if (waiting?.mine) {
     if (waiting.kind === 'BLOCK') {
-      message = blocker ? 'Toque no atacante que ela bloqueia' : `${them.name} ataca. Toque na sua criatura para bloquear`;
+      let incoming = 0;
+      for (const aid of state.combat.attackers) {
+        const atkPerm = them.battlefield.find((p) => p.instanceId === aid);
+        const atkCard = atkPerm && getArenaPermanentCardDef(atkPerm);
+        if (!atkPerm || !atkCard) continue;
+        const atkStats = arenaGetEffectiveStats(state, atkPerm);
+        const kws = new Set([...atkCard.keywords, ...(atkPerm.tempKeywords ?? [])].map((k) => k.toLowerCase()));
+        const mult = kws.has('double strike') ? 2 : 1;
+        const assigned = blocks
+          .filter((b) => b.attackerId === aid)
+          .map((b) => me.battlefield.find((p) => p.instanceId === b.blockerId))
+          .filter((p): p is ArenaPermanent => Boolean(p));
+        if (assigned.length === 0) incoming += Math.max(0, atkStats.power) * mult;
+        else if (kws.has('trample')) {
+          const absorb = kws.has('deathtouch')
+            ? assigned.length
+            : assigned.reduce((s, bp) => s + Math.max(1, arenaGetEffectiveStats(state, bp).toughness), 0);
+          incoming += Math.max(0, atkStats.power * mult - absorb);
+        }
+      }
+      const lethalIn = incoming > 0 && incoming >= me.life;
+      message = blocker
+        ? 'Toque no atacante que ela bloqueia'
+        : `${them.name} ataca · ${incoming === 0 ? '🛡️ 0 dano' : lethalIn ? `💀 LETAL (-${incoming})` : `🩸 Sofre ${incoming}`}`;
       buttons = (
-        <GameButton variant="primary" disabled={busy} onClick={() => act({ action: 'block', blockers: blocks })}>
-          <Shield className="h-4 w-4" /> {blocks.length > 0 ? `Confirmar ${blocks.length} ${blocks.length === 1 ? 'bloqueio' : 'bloqueios'}` : 'Não bloquear'}
+        <GameButton variant="primary" disabled={busy} onClick={() => { triggerHaptic('play'); act({ action: 'block', blockers: blocks }); }}>
+          <Shield className="h-4 w-4" /> {blocks.length > 0 ? `Bloquear (${blocks.length})` : 'Não bloquear'}
         </GameButton>
       );
     } else {
@@ -653,19 +883,32 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
 
   return (
     <TokenArtsProvider state={state}>
-    <div ref={stageRef} className="pvp-table">
+    <div ref={stageRef} onPointerDownCapture={handleStagePointerDown} className={`pvp-table ${shaking ? 'arena-shake' : ''}`}>
       <SeatGround battlefield={them.battlefield} mine={false} />
       <SeatGround battlefield={me.battlefield} mine />
       {!room.opening && <CombatStageFx key={room.currentGame} containerRef={stageRef} eventQueue={state.eventQueue} speed="1x" skipFirst />}
       <div ref={layerRef} aria-hidden="true" className="pointer-events-none absolute inset-0 z-[35] overflow-hidden" />
+      {live && me.life <= 5 && !me.eliminated && (
+        <div aria-hidden="true" className="duel-critical-vignette pointer-events-none absolute inset-0 z-[34]" />
+      )}
       {live && <TurnBanner key={`${room.currentGame}-${state.turn}-${state.activeSeatId}`} turn={state.turn} name={them.name} isPlayer={myTurn} isAlly={myTurn} />}
       {/* Rival */}
       <div className="pt-2">{seatStrip(false)}</div>
       {renderSide(false)}
 
-      {/* The line between both sides: what is happening and what can be done. */}
-      <div className="relative z-30 flex min-h-14 flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-y border-[#c99a45]/35 bg-black/65 px-3 py-1.5" role="status">
-        <p className="text-center font-display text-[17px] font-bold leading-tight text-[#fbeecb]">
+      {/* The line between both sides: reactive seam + status and actions. */}
+      <div className="relative z-30 flex min-h-12 flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-black/70 px-3 py-1.5" role="status">
+        <span
+          aria-hidden="true"
+          className={`duel-seam pointer-events-none absolute inset-x-0 top-0 h-[2px] ${
+            Boolean(attackers) || blocking || state.phase.startsWith('COMBAT')
+              ? 'duel-seam-combat'
+              : myTurn
+                ? 'duel-seam-ally'
+                : 'duel-seam-enemy'
+          }`}
+        />
+        <p className="text-center font-display text-[15px] sm:text-[17px] font-bold leading-tight text-[#fbeecb]">
           {message}
           {notice && <span className="block font-sans text-sm font-normal text-amber-200">{notice}</span>}
         </p>
@@ -682,13 +925,33 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
       {renderSide(true)}
       <div className="pb-1">{seatStrip(true)}</div>
 
-      {/* Hand */}
-      <div className="duel-hand" style={{ '--n': me.hand.length + (me.adventureReady?.length ?? 0) + yardLands(state, 'PLAYER').length + (topPlay ? 1 : 0) } as React.CSSProperties}>
+      {/* Hand (expands full-width over bottom edge on touch without covering the board) */}
+      {isTouch && handExpanded && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            setHandExpanded(false);
+            setSelectedHandId(null);
+          }}
+          className="fixed inset-0 z-[52] bg-black/15"
+        />
+      )}
+      <div className={`duel-hand ${isTouch && handExpanded ? 'is-expanded !bottom-1' : ''}`} style={{ '--n': Math.max(1, me.hand.length + (me.adventureReady?.length ?? 0) + yardLands(state, 'PLAYER').length + (topPlay ? 1 : 0)) } as React.CSSProperties}>
         {me.hand.map((handId, i) => {
           const card = cardOf(handId);
           if (!card) return null;
           const options = handOptions(handId);
-          const playable = live && options.some((o) => !o.reason);
+          const ready = options.filter((o) => !o.reason);
+          const playable = live && ready.length > 0;
+          const playAction = () => {
+            if (options.length === 1 && ready.length === 1 && !ready[0].warning) ready[0].use();
+            else setSheet({ kind: 'HAND', handId });
+          };
+          handPlayMapRef.current.set(handId, {
+            label: card.type === 'LAND' ? 'Baixar terreno' : 'Jogar carta',
+            reason: playable ? undefined : (options[0]?.reason ?? 'Não pode jogar agora.'),
+            play: playAction,
+          });
           return (
             <button
               key={handId}
@@ -701,13 +964,34 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
               onMouseLeave={() => setHover(null)}
               onClick={() => {
                 setHover(null);
-                const ready = options.filter((o) => !o.reason);
-                if (isTouch) setSheet({ kind: 'READ', card, owner: 'Sua mão', handId });
-                else if (options.length === 1 && ready.length === 1 && !ready[0].warning) ready[0].use();
-                else setSheet({ kind: 'HAND', handId });
+                if (isTouch) {
+                  if (!handExpanded) {
+                    playSfx('CLICK');
+                    setHandExpanded(true);
+                    setSelectedHandId(handId);
+                    return;
+                  }
+                  if (selectedHandId !== handId) {
+                    playSfx('CLICK');
+                    setSelectedHandId(handId);
+                    return;
+                  }
+                  if (playable) {
+                    triggerHaptic('play');
+                    setHandExpanded(false);
+                    setSelectedHandId(null);
+                    playAction();
+                  } else {
+                    setSheet({ kind: 'READ', card, owner: 'Sua mão', handId });
+                  }
+                } else {
+                  playAction();
+                }
               }}
               style={{ '--fan': i - (me.hand.length - 1) / 2 } as React.CSSProperties}
-              className={`duel-hand-card shrink-0 rounded-[7px] ${playable ? 'is-playable shadow-[0_0_18px_rgba(56,189,248,0.75)] ring-2 ring-[#38bdf8]' : ''}`}
+              className={`duel-hand-card shrink-0 rounded-[7px] ${handDrag?.handId === handId ? 'is-dragged' : ''} ${
+                isTouch && handExpanded && selectedHandId === handId ? 'is-selected ring-2 ring-[#f2cf84] shadow-[0_0_24px_rgba(242,207,132,0.85)]' : ''
+              } ${playable ? 'is-playable shadow-[0_0_18px_rgba(56,189,248,0.75)] ring-2 ring-[#38bdf8]' : ''}`}
             >
               <RealMtgCard card={card} size="normal" disableHoverZoom />
             </button>
@@ -790,6 +1074,9 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
               </button>
             ))}
             <div className="flex gap-1.5 border-t border-white/10 pt-2">
+              <button type="button" aria-label={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'} title={isFullscreen ? 'Sair da tela cheia' : 'Tela cheia'} onClick={() => (setEmotes(false), toggleFullscreen())} className={`${iconButton} flex-1`}>
+                {isFullscreen ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
+              </button>
               <button type="button" aria-label="Histórico da partida" onClick={() => (setEmotes(false), setSheet({ kind: 'LOG' }))} className={`${iconButton} flex-1`}>
                 <ScrollText className="h-5 w-5" />
               </button>
@@ -807,8 +1094,109 @@ export function PvpTable({ pvp, room, state }: { pvp: ReturnType<typeof usePvpRo
         </p>
       )}
 
-      {/* Stack */}
-      {state.stack.length > 0 && (
+      {/* Touch Quick-Card Dock on the center seam (zero overlap with hand cards!) */}
+      {isTouch && handExpanded && selectedHandId && (() => {
+        const card = cardOf(selectedHandId);
+        const entry = handPlayMapRef.current.get(selectedHandId);
+        if (!card || !entry) return null;
+        const rulesPreview = getRulesLines(card)
+          .map((l) => (l.cost ? `${l.cost}: ${l.text}` : l.text))
+          .join(' · ');
+        return (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-x-2.5 top-[44dvh] -translate-y-1/2 short:top-2 short:translate-y-0 z-[56] mx-auto max-w-md rounded-xl border border-[#f2cf84]/70 bg-[#0b101c]/95 px-3 py-2 shadow-[0_14px_38px_rgba(0,0,0,0.9)] backdrop-blur-md"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <p className="truncate font-display text-[13px] font-extrabold text-[#fbeecb]">{card.name}</p>
+                  {card.manaCost && (
+                    <span className="shrink-0 text-[12px]">
+                      <ManaText text={card.manaCost.split('//')[0].trim()} />
+                    </span>
+                  )}
+                  {card.type === 'CREATURE' && (
+                    <span className="shrink-0 rounded bg-white/12 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                      {card.power ?? 0}/{card.toughness ?? 0}
+                    </span>
+                  )}
+                </div>
+                {rulesPreview && (
+                  <p className="mt-0.5 line-clamp-2 font-readable text-[11.5px] leading-snug text-slate-200">
+                    <ManaText text={rulesPreview} />
+                  </p>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  aria-label={`Ler detalhes de ${card.name}`}
+                  onClick={() => setSheet({ kind: 'READ', card, owner: 'Sua mão', handId: selectedHandId })}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-100 active:bg-white/20"
+                >
+                  <Info className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Recolher mão"
+                  onClick={() => {
+                    setHandExpanded(false);
+                    setSelectedHandId(null);
+                  }}
+                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/10 text-slate-200 active:bg-white/20"
+                >
+                  <ChevronDown className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="mt-2 flex items-center gap-2">
+              {entry.reason ? (
+                <p className="flex-1 rounded-lg border border-rose-400/35 bg-rose-950/60 px-2.5 py-1.5 text-center font-display text-[12px] font-semibold text-rose-200">
+                  {entry.reason}
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    triggerHaptic('play');
+                    setHandExpanded(false);
+                    setSelectedHandId(null);
+                    entry.play();
+                  }}
+                  className="h-10 flex-1 rounded-lg bg-gradient-to-b from-[#f7d894] to-[#cfa046] font-display text-[13px] font-extrabold uppercase tracking-wide text-[#140e04] shadow-[0_4px_16px_rgba(242,207,132,0.4)] active:scale-[0.98] disabled:opacity-50"
+                >
+                  {entry.label}
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Dragging card ghost in PvP */}
+      {handDrag && (() => {
+        const card = cardOf(handDrag.handId);
+        const at = handDragRef.current;
+        const entry = handPlayMapRef.current.get(handDrag.handId);
+        if (!card || !at) return null;
+        return (
+          <div ref={dragGhostRef} className="duel-drag-ghost" style={{ transform: `translate3d(${at.x}px, ${at.y}px, 0)` }}>
+            <div className={`duel-drag-card ${handDrag.ready ? (entry?.reason ? 'is-blocked' : 'is-ready') : ''}`}>
+              <RealMtgCard card={card} size="normal" disableHoverZoom />
+              {handDrag.ready && (
+                <p className={`duel-drag-label ${entry?.reason ? 'is-blocked' : ''}`}>
+                  {entry?.reason ?? (card.type === 'LAND' ? 'Solte para baixar' : 'Solte para jogar')}
+                </p>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Stack (hides while picking targets so it never blocks cards on mobile) */}
+      {state.stack.length > 0 && !picking && (
         <ol className="absolute right-2 top-1/2 z-40 flex -translate-y-1/2 flex-col-reverse gap-1.5" aria-label="Pilha">
           {state.stack.slice(-4).map((item, i, list) => {
             const card = cardOf(item.cardId);
