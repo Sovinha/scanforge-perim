@@ -102,6 +102,8 @@ export type TriggerEvent = { cursed?: boolean } & (
   | { on: 'EXILED_OFF' }
   /** You activated an ability with {X} in its cost. */
   | { on: 'ACTIVATED_X' }
+  /** CR 700.12: you spent mana to cast a spell, bringing total mana spent on spells this turn from < amount to >= amount. */
+  | { on: 'EXPEND'; amount: number }
   | { on: 'SCRIES'; kind?: 'SCRY' | 'SURVEIL' }
   | { on: 'LEVELED'; level: number }
   /** "Whenever the Ring tempts you". */
@@ -360,6 +362,7 @@ function readEvent(raw: string): ReadEvent | null {
   if (/^the ring tempts you$/i.test(text)) return { events: [{ on: 'TEMPTED' }] };
   if (/^you choose a creature as your ring-bearer$/i.test(text)) return { events: [{ on: 'TEMPTED', chosen: true }] };
   if ((m = text.match(/^~ becomes level (\d)$/i))) return { events: [{ on: 'LEVELED', level: Number(m[1]) }] };
+  if ((m = text.match(/^you expend (\d+)$/i))) return { events: [{ on: 'EXPEND', amount: Number(m[1]) }] };
   if ((m = text.match(/^you (scry|surveil|scry or surveil)$/i))) {
     return { events: [{ on: 'SCRIES', ...(/ or /i.test(m[1]) ? {} : { kind: m[1].toUpperCase() as 'SCRY' | 'SURVEIL' }) }] };
   }

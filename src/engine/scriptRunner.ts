@@ -144,6 +144,8 @@ export interface ScriptEventInfo {
   /** The other player involved: attacked, damaged, whose turn it is, who cast the spell. */
   seatId?: SeatId;
   amount?: number;
+  /** Previous total before this event (e.g. EXPEND threshold crossing). */
+  prevAmount?: number;
   cardId?: string;
   /** Everything that made a "one or more cards" ability trigger. */
   cardIds?: string[];
@@ -4616,6 +4618,8 @@ export interface ScriptEvent {
   cardId?: string;
   stackId?: string;
   amount?: number;
+  /** Previous total before this event (e.g. EXPEND threshold crossing). */
+  prevAmount?: number;
   /** Which one it is this turn (second spell, second card drawn). */
   nth?: number;
   /** The card everyone draws in their draw step. */
@@ -4719,6 +4723,8 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
       return event.perm?.perm.instanceId === holder.instanceId && event.amount! >= spec.min;
     case 'EXILED_OFF':
       return event.seatId === me;
+    case 'EXPEND':
+      return event.seatId === me && (event.prevAmount ?? 0) < spec.amount && (event.amount ?? 0) >= spec.amount;
     case 'CAST':
       if (spec.self || !sideOf(state, me, spec.who, event.seatId)) return false;
       if (spec.turn && (spec.turn === 'YOURS') !== (state.activeSeatId === me)) return false;

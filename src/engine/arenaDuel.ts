@@ -1417,6 +1417,8 @@ export interface ArenaDuelState {
     /** Permissions to play from another zone already used, when each may be used once a turn. */
     permitsUsed?: string[];
     spellsCastBySeat?: Partial<Record<SeatId, number>>;
+    /** Total mana spent to cast spells this turn (CR 700.12 Expend). */
+    spellManaSpentBySeat?: Partial<Record<SeatId, number>>;
     creatureSpellsBySeat?: Partial<Record<SeatId, number>>;
     /** Cards drawn this turn; counted only under Sombra da Desconfiança. */
     drawnBySeat?: Partial<Record<SeatId, number>>;
@@ -8549,6 +8551,9 @@ export function arenaPushSpellToStack(
 
   const prevCastCount = state.turnFlags.spellsCastBySeat?.[seatId] ?? 0;
   const nextCastCount = prevCastCount + 1;
+  const spentMana = stackItem.mana?.length ?? 0;
+  const prevSpentMana = state.turnFlags.spellManaSpentBySeat?.[seatId] ?? 0;
+  const nextSpentMana = prevSpentMana + spentMana;
 
   let next: ArenaDuelState = {
     ...state,
@@ -8573,6 +8578,14 @@ export function arenaPushSpellToStack(
         ...(state.turnFlags.spellsCastBySeat ?? {}),
         [seatId]: nextCastCount,
       },
+      ...(spentMana > 0
+        ? {
+            spellManaSpentBySeat: {
+              ...(state.turnFlags.spellManaSpentBySeat ?? {}),
+              [seatId]: nextSpentMana,
+            },
+          }
+        : {}),
     },
     log: [
       ...state.log,
@@ -8594,6 +8607,9 @@ export function arenaPushSpellToStack(
       next = drawCards(applyHpDelta(next, seatId, half, card.name), seatId, half);
       next = pushTrigger(next, 'CAST', card.name, seat.name, `Ganhou ${half} de vida e comprou ${half} carta(s)!`);
     }
+  }
+  if (spentMana > 0) {
+    next = noteEvent(next, { on: 'EXPEND', seatId, amount: nextSpentMana, prevAmount: prevSpentMana });
   }
   next = applyAllCastTriggers(next, seatId, card, nextCastCount);
 

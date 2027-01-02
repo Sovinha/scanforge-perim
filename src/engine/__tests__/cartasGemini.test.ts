@@ -175,6 +175,61 @@ const tests: Array<[string, () => void]> = [
     );
     assert.equal(his.seats.AI_1.battlefield.some((p) => p.cardId === id('Spider-Man, Web-Slinger')), true, 'rival usou web-slinging');
   }],
+  ['Expend (CR 700.12): soma mana gasta em mágicas no turno, dispara uma vez por patamar, ignora habilidades', () => {
+    whole('Teapot Slinger', 'Muerra, Trash Tactician', 'Wandertale Mentor');
+
+    // 1) Gasta 2 de mana (Grizzly Bears = {1}{G}): ainda < 4, nada dispara.
+    const start = table(
+      [on('ts', 'Teapot Slinger'), on('mu', 'Muerra, Trash Tactician'), on('wm', 'Wandertale Mentor')],
+      [],
+      { ...DECK, life: 20 },
+      { ...DECK, life: 20 }
+    );
+    const s1 = play(start, 'Goblin Piker'); // {1}{R} = 2 mana
+    assert.equal(s1.seats.AI_1.life, 20, '2 de mana ainda não chega a expend 4');
+    assert.equal(s1.seats.PLAYER.life, 20, 'Muerra não ganha vida com 2 de mana');
+    assert.equal(get(s1, 'wm')!.counters.plusOne, 0, 'Wandertale Mentor sem marcador');
+
+    // 2) Gasta mais 2 de mana (total 4): dispara expend 4 em todas!
+    const s2 = play(s1, 'Goblin Piker');
+    assert.equal(s2.seats.AI_1.life, 18, 'Teapot Slinger causou 2 de dano ao cruzar 4');
+    assert.equal(s2.seats.PLAYER.life, 23, 'Muerra ganhou 3 de vida ao cruzar 4');
+    assert.equal(get(s2, 'wm')!.counters.plusOne, 1, 'Wandertale Mentor ganhou +1/+1 ao cruzar 4');
+
+    // 3) Gasta mais 2 de mana (total 6): expend 4 NÃO dispara de novo no mesmo turno.
+    const s3 = play(s2, 'Goblin Piker');
+    assert.equal(s3.seats.AI_1.life, 18, 'expend 4 não dispara segunda vez no turno');
+    assert.equal(s3.seats.PLAYER.life, 23, 'Muerra expend 4 não repete no turno');
+    assert.equal(get(s3, 'wm')!.counters.plusOne, 1, 'Mentor não ganha segundo marcador');
+    assert.equal(s3.seats.PLAYER.hand.filter((h) => h.includes('#impulse_')).length, 0, '6 de mana ainda não chega a expend 8');
+
+    // 4) Gasta mais 2 de mana (total 8): dispara expend 8 da Muerra (exila 2 do topo jogáveis até o fim do próximo turno).
+    const s4 = play(s3, 'Goblin Piker');
+    assert.equal(s4.seats.PLAYER.hand.filter((h) => h.includes('#impulse_')).length, 2, 'Muerra exilou 2 cartas jogáveis ao cruzar expend 8');
+    assert.equal(s4.seats.PLAYER.deck.length, 38, 'Muerra tirou 2 cartas do topo do grimório');
+
+    // 5) Mana gasta em habilidade ativada (Outlast) NÃO conta para expend; mana gasta pelo oponente também NÃO.
+    const onlyAbility = table(
+      [on('ts', 'Teapot Slinger'), on('d', 'Disowned Ancestor', 'PLAYER', { summoningSickness: false })],
+      [],
+      { ...DECK, life: 20 },
+      { ...DECK, life: 20 }
+    );
+    const afterOutlast = resolve(use(onlyAbility, 'd', 'Disowned Ancestor')); // {1}{B} = 2 mana em habilidade
+    const afterTwoSpell = play(afterOutlast, 'Goblin Piker'); // +2 mana em mágica (total mágicas = 2, não 4!)
+    assert.equal(afterTwoSpell.seats.AI_1.life, 20, 'mana de habilidade ativada não soma para expend');
+
+    const foeSpent = play({ ...start, activeSeatId: 'AI_1' }, 'serra-angel', undefined, 'AI_1'); // oponente gastou 5
+    assert.equal(foeSpent.seats.AI_1.life, 20, 'expend do oponente não dispara seus gatilhos');
+    assert.equal(foeSpent.seats.PLAYER.life, 20, 'Muerra não dispara com expend do oponente');
+
+    // 6) Rival com Teapot Slinger conjura mágica de custo 5 e causa 2 de dano ao jogador via expend 4.
+    const his = rival(
+      table([], [on('ts', 'Teapot Slinger', 'AI_1', { summoningSickness: true }), ...lands('plains', 5, 'AI_1')], { ...DECK, life: 20 }, DECK),
+      'serra-angel'
+    );
+    assert.equal(his.seats.PLAYER.life, 18, 'Teapot Slinger do rival disparou expend 4 e causou 2 de dano');
+  }],
 ];
 
 let bad = 0;
