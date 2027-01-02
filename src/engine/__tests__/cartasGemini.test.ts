@@ -757,6 +757,35 @@ const tests: Array<[string, () => void]> = [
     const ssTrig = settle(play(ssBase, 'sol-ring'), 0);
     assert.deepEqual(ssTrig.seats.PLAYER.hand, ['plains'], 'artefato (Sol Ring) dispara Sarinth Steelseeker e põe terreno na mão');
   }],
+
+  ['Mill replacement: Bruvac dobra e The Water Crystal soma +4 para oponentes (e ignora mill 0)', () => {
+    whole('Bruvac the Grandiloquent', 'The Water Crystal');
+
+    // The Water Crystal sozinho com 2 cartas na mão: oponente tritura 2 + 4 = 6 cartas.
+    const wcBase = table([on('wc1', 'The Water Crystal', 'PLAYER')], [], { ...DECK, hand: ['plains#1', 'plains#2'], manaPool: LOTS }, DECK);
+    const afterWc = settle(use(wcBase, 'wc1', 'The Water Crystal', 0));
+    assert.equal(afterWc.seats.AI_1.graveyard.length, 6, 'Water Crystal soma +4 (2 + 4 = 6)');
+
+    // Bruvac + The Water Crystal com 2 cartas na mão: CR 616.1 (oponente escolhe ordem: 2*2 + 4 = 8).
+    const bothBase = table(
+      [on('wc1', 'The Water Crystal', 'PLAYER'), on('br1', 'Bruvac the Grandiloquent', 'PLAYER')],
+      [],
+      { ...DECK, hand: ['plains#1', 'plains#2'], manaPool: LOTS },
+      DECK
+    );
+    const afterBoth = settle(use(bothBase, 'wc1', 'The Water Crystal', 0));
+    assert.equal(afterBoth.seats.AI_1.graveyard.length, 8, 'Bruvac + Water Crystal: 2*2 + 4 = 8');
+
+    // Negativo: com 0 cartas na mão, "mill 0" NÃO é "one or more cards" -> tritura 0, não 4!
+    const zeroBase = table([on('wc1', 'The Water Crystal', 'PLAYER')], [], { ...DECK, hand: [], manaPool: LOTS }, DECK);
+    const afterZero = settle(use(zeroBase, 'wc1', 'The Water Crystal', 0));
+    assert.equal(afterZero.seats.AI_1.graveyard.length, 0, 'mill 0 não aplica substituição de "one or more"');
+
+    // Negativo: Bruvac do PLAYER não dobra mill no próprio PLAYER (só oponentes).
+    const oppWc = table([on('br1', 'Bruvac the Grandiloquent', 'PLAYER')], [on('wc2', 'The Water Crystal', 'AI_1')], DECK, { ...DECK, hand: ['plains#1'], manaPool: LOTS });
+    const afterOppWc = settle(use(oppWc, 'wc2', 'The Water Crystal', 0, undefined, 'AI_1'));
+    assert.equal(afterOppWc.seats.PLAYER.graveyard.length, 5, 'Water Crystal do rival soma +4 (1+4=5), mas Bruvac do PLAYER não dobra em si mesmo');
+  }],
 ];
 
 let bad = 0;

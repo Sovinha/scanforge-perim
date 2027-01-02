@@ -36,7 +36,7 @@ import type {
 } from './abilityScript';
 import { isScript, moodOf } from './abilityScript';
 import { incoming, sourcesFor, type LiveShield } from './prevention';
-import { entersSilently, extraTriggers, mutedBy, tokenRules } from './tableRules';
+import { entersSilently, extraTriggers, millAmount, mutedBy, tokenRules } from './tableRules';
 import type { ArenaTokenKind } from './mtgAdvancedMechanics';
 import type { CardDef, ManaColor } from './types';
 import {
@@ -1153,7 +1153,8 @@ export function dredgeable(state: ArenaDuelState, seatId: SeatId): Array<{ cardI
 
 function millCards(state: ArenaDuelState, seatId: SeatId, count: number): { state: ArenaDuelState; gone: string[] } {
   const seat = state.seats[seatId];
-  const gone = seat.deck.slice(0, Math.max(0, count));
+  const actual = millAmount(state, seatId, count);
+  const gone = seat.deck.slice(0, Math.max(0, actual));
   return {
     state: editSeat(state, seatId, { deck: seat.deck.slice(gone.length), graveyard: [...seat.graveyard, ...gone.map((id) => extractCardId(id))] }),
     gone,

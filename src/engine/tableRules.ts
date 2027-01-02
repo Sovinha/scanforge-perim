@@ -74,6 +74,8 @@ export type TableRule =
   | { rule: 'DRAWS'; who: Who; to: 'TWO' | 'MINE' | 'TREASURE'; all?: boolean }
   /** "If you would draw a card while your library has no cards in it, ... instead." */
   | { rule: 'EMPTY_DRAW'; mode: 'WIN' | 'SKIP' | 'COUNTERS'; counters?: number }
+  /** "If an opponent would mill one or more cards, they mill twice that many / plus N instead." */
+  | { rule: 'MILL'; who: Who; times: number; plus: number }
   /** "Each other Vampire you control enters with an additional +1/+1 counter on it". */
   | { rule: 'ENTERS_MORE'; filter: PermFilter; amount: ScriptAmount; condition?: ScriptCondition }
   /** "Untap ... during each other player's untap step": without a filter, only itself. */
@@ -195,6 +197,11 @@ function readRule(raw: string): TableRule[] | null {
   if (/^if you would draw a card while your library has no cards in it, skip that draw instead$/i.test(text)) return [{ rule: 'EMPTY_DRAW', mode: 'SKIP' }];
   if ((m = text.match(/^if you would draw a card while your library has no cards in it, instead put (\w+) \+1\/\+1 counters? on ~$/i)) && NUMBERS[m[1].toLowerCase()]) {
     return [{ rule: 'EMPTY_DRAW', mode: 'COUNTERS', counters: NUMBERS[m[1].toLowerCase()] }];
+  }
+  if ((m = text.match(/^if an opponent would mill one or more cards, they mill (?:(twice) that many cards|that many cards plus (\w+)) instead$/i))) {
+    const plus = m[2] ? (NUMBERS[m[2].toLowerCase()] ?? Number(m[2])) : 0;
+    if (m[2] && !(plus > 0)) return null;
+    return [{ rule: 'MILL', who: 'OPPONENTS', times: m[1] ? 2 : 1, plus }];
   }
   if ((m = text.match(/^untap (~|(?:all|each) .+? you control) during each other player's untap step$/i))) {
     if (m[1] === '~') return [{ rule: 'UNTAP_TOO' }];
@@ -470,6 +477,15 @@ export const emptyDrawRule = (state: ArenaDuelState, seatId: SeatId) => {
     .filter((l) => l.seatId === seatId)
     .sort((a, b) => rank[b.rule.mode] - rank[a.rule.mode])[0];
 };
+
+/** How many cards `seatId` actually mills (CR 616.1: affected player picks order, so multiply before adding to mill less). */
+export function millAmount(state: ArenaDuelState, seatId: SeatId, base: number): number {
+  if (base <= 0) return 0;
+  const rules = live(state, 'MILL').filter(({ seatId: holder, rule }) => reaches(state, rule.who, holder, seatId));
+  const mult = rules.reduce((n, { rule }) => n * rule.times, 1);
+  const add = rules.reduce((n, { rule }) => n + rule.plus, 0);
+  return base * mult + add;
+}
 
 /** Whether it untaps in the untap step of the player whose turn just began, who isn't its controller (Seedborn Muse). */
 export const untapsNow = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent): boolean =>
