@@ -70,7 +70,7 @@ import { combatIsSure, incoming, type LiveShield } from './prevention';
 import { readEquip, type EquipOffer } from './equip';
 import { getCardColorIdentity } from './officialMtgRules';
 import { readManaBonus, type ManaBonus } from './staticText';
-import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, treasureManaAmount, asIfHaste, deathKeeper, drawRules, emptyDrawRule, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, treasureManaAmount, asIfHaste, deathKeeper, drawRules, emptyDrawRule, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, usesToughnessForCombat, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { ONLY_COLORS, ONLY_TYPES, TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -11619,13 +11619,14 @@ function combatDamageTo(state: ArenaDuelState): ArenaDuelState {
         .filter((p): p is ArenaPermanent => Boolean(p));
 
       // Attacker's damage
-      if (actsNow(atk) && !isPrevented(atk) && aSt.power > 0) {
+      const aDmg = usesToughnessForCombat(board, atk, aSt.power, aSt.toughness) ? aSt.toughness : aSt.power;
+      if (actsNow(atk) && !isPrevented(atk) && aDmg > 0) {
         const aTrample = arenaHasKeyword(atk, 'trample');
         const aDeathtouch = arenaHasKeyword(atk, 'deathtouch');
         if (declared.length === 0 || hasMark(atk, AS_UNBLOCKED)) {
-          hitDefender(atk, aSt.power, false, first);
+          hitDefender(atk, aDmg, false, first);
         } else {
-          let remaining = aSt.power;
+          let remaining = aDmg;
           blockers.forEach((blk, idx) => {
             const bSt = arenaGetEffectiveStats(board, blk);
             const isLast = idx === blockers.length - 1;
@@ -11677,16 +11678,17 @@ function combatDamageTo(state: ArenaDuelState): ArenaDuelState {
       // Blockers' damage
       for (const blk of blockers) {
         const bSt = arenaGetEffectiveStats(board, blk);
+        const bDmg = usesToughnessForCombat(board, blk, bSt.power, bSt.toughness) ? bSt.toughness : bSt.power;
         if (
           !actsNow(blk) ||
-          bSt.power <= 0 ||
+          bDmg <= 0 ||
           isPrevented(blk) ||
           isPrevented(atk) ||
           (!sureHit && permProtectedFromPerm(atk, blk))
         ) {
           continue;
         }
-        const hit = incoming(next, { seatId: defSeatId, cardId: blk.cardId, perm: blk }, { seatId: atkSeatId, perm: atk }, bSt.power, true);
+        const hit = incoming(next, { seatId: defSeatId, cardId: blk.cardId, perm: blk }, { seatId: atkSeatId, perm: atk }, bDmg, true);
         next = hit.state;
         const dealt = hit.amount;
         if (dealt <= 0) continue;

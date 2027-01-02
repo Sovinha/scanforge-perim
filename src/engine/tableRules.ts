@@ -76,6 +76,8 @@ export type TableRule =
   | { rule: 'EMPTY_DRAW'; mode: 'WIN' | 'SKIP' | 'COUNTERS'; counters?: number }
   /** "If an opponent would mill one or more cards, they mill twice that many / plus N instead." */
   | { rule: 'MILL'; who: Who; times: number; plus: number }
+  /** "Each creature [you control] assigns combat damage equal to its toughness rather than its power." */
+  | { rule: 'TOUGHNESS_DAMAGE'; who: Who; biggerOnly?: boolean; selfOnly?: boolean; yourTurn?: boolean }
   /** "Each other Vampire you control enters with an additional +1/+1 counter on it". */
   | { rule: 'ENTERS_MORE'; filter: PermFilter; amount: ScriptAmount; condition?: ScriptCondition }
   /** "Untap ... during each other player's untap step": without a filter, only itself. */
@@ -206,6 +208,18 @@ function readRule(raw: string): TableRule[] | null {
     const plus = m[2] ? (NUMBERS[m[2].toLowerCase()] ?? Number(m[2])) : 0;
     if (m[2] && !(plus > 0)) return null;
     return [{ rule: 'MILL', who: 'OPPONENTS', times: m[1] ? 2 : 1, plus }];
+  }
+  if (/^each creature you control assigns combat damage equal to its toughness rather than its power$/i.test(text)) {
+    return [{ rule: 'TOUGHNESS_DAMAGE', who: 'YOU' }];
+  }
+  if (/^(during your turn, )?each creature assigns combat damage equal to its toughness rather than its power$/i.test(text)) {
+    return [{ rule: 'TOUGHNESS_DAMAGE', who: 'ALL', ...(/^during your turn/i.test(text) ? { yourTurn: true } : {}) }];
+  }
+  if (/^each creature you control with toughness greater than its power assigns combat damage equal to its toughness rather than its power$/i.test(text)) {
+    return [{ rule: 'TOUGHNESS_DAMAGE', who: 'YOU', biggerOnly: true }];
+  }
+  if (/^~ assigns combat damage equal to its toughness rather than its power$/i.test(text)) {
+    return [{ rule: 'TOUGHNESS_DAMAGE', who: 'YOU', selfOnly: true }];
   }
   if ((m = text.match(/^untap (~|(?:all|each) .+? you control) during each other player's untap step$/i))) {
     if (m[1] === '~') return [{ rule: 'UNTAP_TOO' }];
@@ -490,6 +504,15 @@ export function millAmount(state: ArenaDuelState, seatId: SeatId, base: number):
   const add = rules.reduce((n, { rule }) => n + rule.plus, 0);
   return base * mult + add;
 }
+
+/** Whether `perm` assigns combat damage equal to its toughness rather than its power (Doran, Huatli, Assault Formation). */
+export const usesToughnessForCombat = (state: ArenaDuelState, perm: ArenaPermanent, power: number, toughness: number): boolean =>
+  live(state, 'TOUGHNESS_DAMAGE').some(
+    ({ seatId: holder, perm: source, rule }) =>
+      (!rule.yourTurn || state.activeSeatId === holder) &&
+      (rule.selfOnly ? source.instanceId === perm.instanceId : reaches(state, rule.who, holder, perm.controller)) &&
+      (!rule.biggerOnly || toughness > power)
+  );
 
 /** Whether it untaps in the untap step of the player whose turn just began, who isn't its controller (Seedborn Muse). */
 export const untapsNow = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent): boolean =>

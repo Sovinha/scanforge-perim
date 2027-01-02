@@ -863,6 +863,53 @@ const tests: Array<[string, () => void]> = [
     assert.equal(get(hk2, 'c1'), undefined, "Captain's Hook destruiu c1 ao desanexar");
     assert.ok(get(hk2, 'c2'), 'c2 continua em campo');
   }],
+
+  ['Toughness combat damage: Huatli, Doran e Ancient Lumberknot aplicam resistência no dano de combate', () => {
+    whole("Huatli, the Sun's Heart", 'Doran, the Siege Tower', 'Ancient Lumberknot');
+
+    // Huatli: Mangara (2/4) causa 4 e LION (2/1) causa 1.
+    const h0: ArenaDuelState = {
+      ...table([on('hu1', "Huatli, the Sun's Heart", 'PLAYER'), on('m1', 'Mangara, the Diplomat', 'PLAYER'), on('l1', LION, 'PLAYER')], [], DECK, DECK),
+      activeSeatId: 'PLAYER',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const hAfter = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(h0, ['m1', 'l1'], 'AI_1')));
+    assert.equal(hAfter.seats.AI_1.life, 15, 'Huatli: Mangara (4) + Lion (1) = 5 de dano (20 -> 15)');
+
+    // Negativo: Huatli do PLAYER NÃO muda dano da criatura do oponente (Mangara 2/4 do AI_1 causa 2).
+    const hOpp: ArenaDuelState = {
+      ...table([on('hu1', "Huatli, the Sun's Heart", 'PLAYER')], [on('om1', 'Mangara, the Diplomat', 'AI_1')], DECK, DECK),
+      activeSeatId: 'AI_1',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const hOppAfter = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(hOpp, ['om1'], 'PLAYER')));
+    assert.equal(hOppAfter.seats.PLAYER.life, 18, 'Huatli não muda dano da criatura do oponente (20 -> 18)');
+
+    // Doran (0/5): afeta TODAS as criaturas (Doran causa 5; Mangara 2/4 do oponente causa 4).
+    const d0: ArenaDuelState = {
+      ...table([on('d1', 'Doran, the Siege Tower', 'PLAYER')], [], DECK, DECK),
+      activeSeatId: 'PLAYER',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const dAfter = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(d0, ['d1'], 'AI_1')));
+    assert.equal(dAfter.seats.AI_1.life, 15, 'Doran (0/5) causa 5 de dano');
+    const dOpp: ArenaDuelState = {
+      ...table([on('d1', 'Doran, the Siege Tower', 'PLAYER')], [on('om1', 'Mangara, the Diplomat', 'AI_1')], DECK, DECK),
+      activeSeatId: 'AI_1',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const dOppAfter = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(dOpp, ['om1'], 'PLAYER')));
+    assert.equal(dOppAfter.seats.PLAYER.life, 16, 'Doran também faz Mangara (2/4) do oponente causar 4 (20 -> 16)');
+
+    // Ancient Lumberknot: só criaturas com resistência > poder usam resistência (Mangara 2/4 -> 4, Lion 2/1 -> 2).
+    const al0: ArenaDuelState = {
+      ...table([on('al1', 'Ancient Lumberknot', 'PLAYER'), on('m1', 'Mangara, the Diplomat', 'PLAYER'), on('l1', LION, 'PLAYER')], [], DECK, DECK),
+      activeSeatId: 'PLAYER',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const alAfter = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(al0, ['m1', 'l1'], 'AI_1')));
+    assert.equal(alAfter.seats.AI_1.life, 14, 'Ancient Lumberknot: Mangara (4) + Lion (2, poder) = 6 de dano (20 -> 14)');
+  }],
 ];
 
 let bad = 0;
