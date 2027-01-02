@@ -585,6 +585,53 @@ const tests: Array<[string, () => void]> = [
     const opp1 = duel.arenaActivateToken(opp0, 'AI_1', oppT);
     assert.equal(totalMana(opp1, 'AI_1'), 1, 'Tesouro do oponente não ganha bônus do seu Goldspan Dragon');
   }],
+
+  ['Each other opponent: Hydra Omnivore e Kediss causam dano aos outros oponentes em mesa de 4 e não repetem no atingido', () => {
+    whole('Kediss, Emberclaw Familiar', 'Hydra Omnivore', "Grenzo's Ruffians");
+
+    // Helper para mesa de 4 jogadores (PLAYER vs AI_1, AI_2, AI_3, cada um com 40 de vida).
+    const fourPlayer = (mine: ReturnType<typeof on>[]): ArenaDuelState => {
+      const b = table(mine, [], { ...DECK, life: 40 }, { ...DECK, life: 40 });
+      const ai = b.seats.AI_1;
+      return {
+        ...b,
+        activeSeatId: 'PLAYER',
+        phase: 'COMBAT_DECLARE_ATTACKERS',
+        seatOrder: ['PLAYER', 'AI_1', 'AI_2', 'AI_3'],
+        seats: {
+          ...b.seats,
+          AI_2: { ...ai, seatId: 'AI_2', teamId: 'C', name: 'Rival 2', battlefield: [], hand: [] },
+          AI_3: { ...ai, seatId: 'AI_3', teamId: 'D', name: 'Rival 3', battlefield: [], hand: [] },
+        },
+      };
+    };
+
+    // Hydra Omnivore (8/8) bate em AI_1 -> AI_1 perde 8 (não 16), AI_2 e AI_3 perdem 8 cada.
+    const h0 = fourPlayer([on('h1', 'Hydra Omnivore', 'PLAYER')]);
+    const hDmg = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(h0, ['h1'], 'AI_1')));
+    assert.equal(hDmg.seats.AI_1.life, 32, 'AI_1 sofre 8 de combate e não sofre dano extra');
+    assert.equal(hDmg.seats.AI_2.life, 32, 'AI_2 sofre 8 do gatilho da Hydra Omnivore');
+    assert.equal(hDmg.seats.AI_3.life, 32, 'AI_3 sofre 8 do gatilho da Hydra Omnivore');
+
+    // Negativo em 1v1: Hydra Omnivore bate em AI_1 e não causa dano dobrado em AI_1.
+    const h1v1 = { ...table([on('h1', 'Hydra Omnivore', 'PLAYER')], [], DECK, DECK), activeSeatId: 'PLAYER' as const, phase: 'COMBAT_DECLARE_ATTACKERS' as const };
+    const h1v1Dmg = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(h1v1, ['h1'], 'AI_1')));
+    assert.equal(h1v1Dmg.seats.AI_1.life, 12, 'em 1v1 não há outro oponente: AI_1 sofre apenas 8');
+
+    // Kediss + comandante (2/4) batendo em AI_1 -> AI_2 e AI_3 perdem 2 cada.
+    const k0 = fourPlayer([on('k1', 'Kediss, Emberclaw Familiar', 'PLAYER'), on('cmd', 'Mangara, the Diplomat', 'PLAYER', { isCommander: true })]);
+    const kDmg = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(k0, ['cmd'], 'AI_1')));
+    assert.equal(kDmg.seats.AI_1.life, 38, 'AI_1 sofre 2 de combate do comandante');
+    assert.equal(kDmg.seats.AI_2.life, 38, 'AI_2 sofre 2 via Kediss');
+    assert.equal(kDmg.seats.AI_3.life, 38, 'AI_3 sofre 2 via Kediss');
+
+    // Negativo: criatura NÃO-comandante (LION 2/1) batendo em AI_1 com Kediss -> não dispara Kediss.
+    const kNon = fourPlayer([on('k1', 'Kediss, Emberclaw Familiar', 'PLAYER'), on('p1', LION, 'PLAYER')]);
+    const kNonDmg = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(kNon, ['p1'], 'AI_1')));
+    assert.equal(kNonDmg.seats.AI_1.life, 38, 'AI_1 sofre 2 do leão');
+    assert.equal(kNonDmg.seats.AI_2.life, 40, 'Kediss não dispara para não-comandante');
+    assert.equal(kNonDmg.seats.AI_3.life, 40, 'Kediss não dispara para não-comandante');
+  }],
 ];
 
 let bad = 0;

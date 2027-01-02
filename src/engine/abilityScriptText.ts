@@ -342,6 +342,7 @@ function refText(ref: ScriptRef, script: AbilityScript): string {
 function who(players: ScriptPlayers, script: AbilityScript): string {
   if (players === 'YOU') return 'você';
   if (players === 'EACH_OPPONENT') return 'cada oponente';
+  if (players === 'EACH_OTHER_OPPONENT') return 'cada outro oponente';
   if (players === 'GIFTED') return 'o oponente que recebe o presente';
   if (players === 'CHOSEN') return 'o jogador escolhido';
   if (players === 'ACTIVE') return 'o jogador atacante';

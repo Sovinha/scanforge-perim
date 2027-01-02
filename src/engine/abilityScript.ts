@@ -291,6 +291,7 @@ export type ScriptRef =
 export type ScriptPlayers =
   | 'YOU'
   | 'EACH_OPPONENT'
+  | 'EACH_OTHER_OPPONENT'
   | 'EACH_PLAYER'
   /** The player the trigger was about: attacked, damaged, whose turn it is, who cast the spell. */
   | 'EVENT'
@@ -1351,6 +1352,7 @@ function parsePlayers(raw: string, ctx: Context): ScriptPlayers | null {
   };
   if (text === '' || text === 'you') return 'YOU';
   if (/^(?:each opponent|your opponents|each other player)$/.test(text)) return keep('EACH_OPPONENT');
+  if (text === 'each other opponent' && ctx.lastPlayer) return keep('EACH_OTHER_OPPONENT');
   if (text === 'each player') return keep('EACH_PLAYER');
   if (text === 'that player' && !ctx.lastPlayer && ctx.last?.ref === 'TARGET') return keep({ controllerOf: ctx.last });
   if (/^(?:that player|that opponent|they|the player)$/.test(text) || (text === 'them' && !ctx.last)) return ctx.lastPlayer ?? null;

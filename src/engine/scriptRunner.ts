@@ -544,6 +544,7 @@ function playersOf(state: ArenaDuelState, run: ScriptRun, who: ScriptPlayers): S
   const alive = (ids: Array<SeatId | undefined>) => ids.filter((id): id is SeatId => id !== undefined && !state.seats[id].eliminated);
   if (who === 'YOU') return alive([run.seatId]);
   if (who === 'EACH_OPPONENT') return getEnemySeatIds(state, run.seatId);
+  if (who === 'EACH_OTHER_OPPONENT') return getEnemySeatIds(state, run.seatId).filter((sid) => sid !== run.event?.seatId);
   if (who === 'EACH_PLAYER') return alive([...state.seatOrder]);
   if (who === 'EVENT') return alive([run.event?.seatId]);
   // The promise is made as the spell is cast; whoever is losing the most gets the least out of it.
