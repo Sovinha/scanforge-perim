@@ -50,9 +50,53 @@ const THEME_MANA: Record<PlaymatTheme, SiteMana> = {
   CITADEL: 'R',
 };
 
+const WEATHER_SEEDS = [
+  { left: '9%', top: '24%', size: 4, dur: 9, delay: -2, wx: '20px' },
+  { left: '22%', top: '58%', size: 5, dur: 11, delay: -6, wx: '-18px' },
+  { left: '38%', top: '34%', size: 3.5, dur: 8.5, delay: -1, wx: '26px' },
+  { left: '54%', top: '68%', size: 4.5, dur: 10.5, delay: -4, wx: '-22px' },
+  { left: '71%', top: '28%', size: 4, dur: 9.5, delay: -7, wx: '16px' },
+  { left: '86%', top: '54%', size: 5, dur: 12, delay: -3, wx: '-20px' },
+] as const;
+
+function BiomeWeather({ theme }: { theme: PlaymatTheme }) {
+  if (theme === 'AURORA') {
+    return <div aria-hidden="true" className="playmat-weather-aurora pointer-events-none absolute inset-0" />;
+  }
+  const cls =
+    theme === 'ICE'
+      ? 'playmat-weather-snow'
+      : theme === 'CITADEL'
+        ? 'playmat-weather-ember'
+        : theme === 'FOREST'
+          ? 'playmat-weather-firefly'
+          : 'playmat-weather-sand';
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      {WEATHER_SEEDS.map((s) => (
+        <span
+          key={s.left}
+          className={`absolute ${cls}`}
+          style={
+            {
+              left: s.left,
+              top: theme === 'ICE' ? '-6%' : theme === 'FOREST' ? s.top : '96%',
+              width: `${s.size}px`,
+              height: `${s.size}px`,
+              '--wx': s.wx,
+              animationDuration: `${s.dur}s`,
+              animationDelay: `${s.delay}s`,
+            } as React.CSSProperties
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
 /**
  * MTG Arena-style interactive playmat backdrop.
- * Painting plus a few drifting motes in the colour of the place: no canvas, no JS loops.
+ * Painting plus biome-specific atmospheric weather and drifting motes: no canvas, no JS loops.
  * Always pointer-events-none and overflow-hidden so it never blocks
  * card interactions or creates scrollbars on mobile/desktop.
  */
@@ -94,7 +138,8 @@ export function PlaymatBackdrop({
         }}
       />
 
-      <ManaAmbient mana={THEME_MANA[theme]} count={4} />
+      <BiomeWeather theme={theme} />
+      <ManaAmbient mana={THEME_MANA[theme]} count={3} />
     </div>
   );
 }

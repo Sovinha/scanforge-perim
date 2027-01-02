@@ -234,6 +234,7 @@ import {
   getScryfallCardImageUrl,
 } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
+import { isHapticsEnabled, setHapticsEnabled, triggerHaptic } from '@/engine/haptics';
 import {
   STORY_CHAPTERS_BY_ID,
   STORY_EXPANSIONS,
@@ -766,6 +767,10 @@ export function DuelBoard() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const motionLayerRef = useRef<HTMLDivElement | null>(null);
   const [showAutomation, setShowAutomation] = useState(false);
+  const [hapticsOn, setHapticsOn] = useState(true);
+  useEffect(() => {
+    setHapticsOn(isHapticsEnabled());
+  }, []);
   // Only one layout is mounted at a time, so each permanent has a single tile.
   // A phone on its side uses the wide layout in a shorter version (see the board/short variants).
   const [isWide, setIsWide] = useState(true);
@@ -890,6 +895,9 @@ export function DuelBoard() {
       }
     }
     if (changed) {
+      const playerDelta = updates.PLAYER?.delta ?? 0;
+      if (playerDelta <= -4) triggerHaptic('heavy');
+      else if (playerDelta !== 0) triggerHaptic('play');
       setLifeFlash((old) => ({ ...old, ...updates }));
       // Not cancelled by the next state change: `ts` already protects newer flashes.
       window.setTimeout(() => {
@@ -2488,6 +2496,7 @@ export function DuelBoard() {
     layerRef: motionLayerRef,
     arena,
     speed: autoPrefs.speed,
+    onHeavyImpact: triggerMicroShake,
     layoutKey: `${selectedAttackers.join()}|${playerBlockPairs
       .map((b) => b.blockerId)
       .join()}|${selectedBlockerId ?? ''}|${mobileFocusSeatId}|${isDesktop}`,
@@ -2740,8 +2749,9 @@ export function DuelBoard() {
             }
             e.preventDefault();
             const hoveredHid = findHandIdAt(e.clientX, e.clientY);
-            if (hoveredHid) {
+            if (hoveredHid && hoveredHid !== press.handId) {
               press.handId = hoveredHid;
+              triggerHaptic('scrub');
               setSelectedHandId(hoveredHid);
             }
             return;
@@ -3906,6 +3916,12 @@ export function DuelBoard() {
             data-life-orb={seatId}
             data-target-ok={canTargetThisFace || undefined}
             className={`relative flex h-14 w-14 items-center justify-center rounded-full border-[3px] bg-black p-0.5 shadow-2xl transition board:h-[clamp(52px,8.4dvh,88px)] board:w-[clamp(52px,8.4dvh,88px)] short:h-11 short:w-11 ${
+              (lifeFlash[seatId]?.delta ?? 0) > 0
+                ? 'duel-orb-heal'
+                : (lifeFlash[seatId]?.delta ?? 0) <= -3
+                  ? 'duel-orb-hit'
+                  : ''
+            } ${
               canTargetThisFace
                 ? 'border-emerald-300 ring-2 ring-emerald-300 target-ring shadow-[0_0_26px_rgba(52,211,153,0.85)]'
                 : lifeFlash[seatId]?.delta && (lifeFlash[seatId]?.delta ?? 0) < 0
@@ -4515,6 +4531,7 @@ export function DuelBoard() {
                             }
                             // Second tap on already-focused playable card casts/plays immediately (MTG Arena style)
                             if (!playBlock) {
+                              triggerHaptic('play');
                               setHandExpanded(false);
                               setSelectedHandId(null);
                               playFromHand();
@@ -5329,6 +5346,22 @@ export function DuelBoard() {
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  const next = !hapticsOn;
+                  setHapticsOn(next);
+                  setHapticsEnabled(next);
+                  if (next) triggerHaptic('tap');
+                }}
+                className={`rounded-md border px-3 py-2 text-left font-display text-xs font-semibold transition ${
+                  hapticsOn
+                    ? 'border-sky-400/60 bg-sky-500/15 text-sky-200'
+                    : 'border-white/10 bg-well text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                📳 Vibração (Celular): {hapticsOn ? 'ON' : 'OFF'}
+              </button>
+              <button
+                type="button"
                 onClick={() =>
                   setAutoPrefs((p) => ({
                     ...p,
@@ -5569,10 +5602,16 @@ export function DuelBoard() {
               ).map(renderSeatQuadrant)}
             </div>
 
-            {/* Glowing seams where the mats meet */}
+            {/* Reactive glowing seam where the mats meet: shifts hue & tempo by phase/turn */}
             <div
               aria-hidden="true"
-              className={`pointer-events-none absolute inset-x-0 z-[5] h-[2px] bg-gradient-to-r from-transparent via-[#f2cf84]/70 to-transparent shadow-[0_0_18px_3px_rgba(242,207,132,0.35)] ${
+              className={`duel-seam pointer-events-none absolute inset-x-0 z-[5] h-[2.5px] ${
+                PHASE_META[arena.phase]?.tone === 'combat'
+                  ? 'duel-seam-combat'
+                  : liveActiveIsPlayer
+                    ? 'duel-seam-ally'
+                    : 'duel-seam-enemy'
+              } ${
                 !isDesktop ? 'top-[42%]' : arena.format === '1V1' ? 'top-[43%]' : 'top-[45%]'
               }`}
             />
@@ -5580,6 +5619,14 @@ export function DuelBoard() {
               <div
                 aria-hidden="true"
                 className="pointer-events-none absolute inset-y-0 left-1/2 z-[5] w-px bg-gradient-to-b from-transparent via-[#f2cf84]/45 to-transparent"
+              />
+            )}
+
+            {/* Critical life (<= 5) edge tension vignette */}
+            {playerSeat && !playerSeat.eliminated && playerSeat.life <= 5 && !arena.winnerTeam && !isPreGamePending && (
+              <div
+                aria-hidden="true"
+                className="duel-critical-vignette pointer-events-none absolute inset-0 z-[34]"
               />
             )}
 
@@ -5619,7 +5666,52 @@ export function DuelBoard() {
           )}
 
           {/* Actions: MTG Arena thumb-zone bar — fixed single-row height on portrait (primary CTA always bottom-right!), compact stack on landscape, full column on desktop */}
-          <div className="z-40 flex shrink-0 items-center justify-between gap-1.5 border-t border-white/10 bg-well px-2 py-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] board:absolute board:bottom-3 board:right-3 board:w-[236px] board:flex-col short:bottom-1.5 short:right-1.5 short:w-[196px] short:gap-1 board:items-center board:gap-2 board:border-0 board:bg-transparent board:p-0">
+          <div className="relative z-40 flex shrink-0 items-center justify-between gap-1.5 border-t border-white/10 bg-well px-2 py-1.5 pb-[max(0.45rem,env(safe-area-inset-bottom))] board:absolute board:bottom-3 board:right-3 board:w-[236px] board:flex-col short:bottom-1.5 short:right-1.5 short:w-[196px] short:gap-1 board:items-center board:gap-2 board:border-0 board:bg-transparent board:p-0">
+            {/* Micro 3px turn-phase progress ribbon on portrait mobile (zero extra vertical space) */}
+            {!arena.winnerTeam && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 grid h-[3px] grid-cols-5 gap-[2px] bg-black/70 board:hidden"
+              >
+                {(
+                  [
+                    ['UNTAP', 'UPKEEP', 'DRAW'],
+                    ['MAIN_1'],
+                    ['COMBAT_DECLARE_ATTACKERS', 'COMBAT_DECLARE_BLOCKERS', 'COMBAT_DAMAGE'],
+                    ['MAIN_2'],
+                    ['END'],
+                  ] as const
+                ).map((group, idx) => {
+                  const activeIdx = ['UNTAP', 'UPKEEP', 'DRAW'].includes(arena.phase)
+                    ? 0
+                    : arena.phase === 'MAIN_1'
+                      ? 1
+                      : arena.phase.startsWith('COMBAT')
+                        ? 2
+                        : arena.phase === 'MAIN_2'
+                          ? 3
+                          : 4;
+                  const isCur = idx === activeIdx;
+                  const isPast = idx < activeIdx;
+                  return (
+                    <span
+                      key={group[0]}
+                      className={`h-full transition-colors duration-300 ${
+                        isCur
+                          ? idx === 2
+                            ? 'bg-orange-400 shadow-[0_0_8px_rgba(251,146,60,0.9)]'
+                            : liveActiveIsPlayer
+                              ? 'bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.9)]'
+                              : 'bg-rose-400 shadow-[0_0_8px_rgba(244,63,94,0.85)]'
+                          : isPast
+                            ? 'bg-white/35'
+                            : 'bg-white/10'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
+            )}
             {actionPrompt && (
               <p
                 key={actionPrompt}
@@ -5972,6 +6064,7 @@ export function DuelBoard() {
                     <button
                       type="button"
                       onClick={() => {
+                        triggerHaptic('play');
                         setHandExpanded(false);
                         setSelectedHandId(null);
                         entry.play();
@@ -6522,15 +6615,15 @@ export function DuelBoard() {
                 fill="none"
                 stroke={stroke}
                 strokeWidth="3.5"
-                strokeDasharray={arrow.kind === 'ATTACK_PREVIEW' ? '9 6' : undefined}
+                strokeDasharray={arrow.kind === 'ATTACK_PREVIEW' ? '9 6' : '11 4'}
                 strokeLinecap="round"
                 markerEnd={markerEnd}
                 opacity="0.92"
-                className={
+                className={`duel-arrow-flow ${
                   arrow.kind === 'BLOCK'
                     ? 'drop-shadow-[0_0_10px_rgba(56,189,248,0.85)]'
                     : 'drop-shadow-[0_0_12px_rgba(251,146,60,0.88)]'
-                }
+                }`}
               />
             );
           })}
@@ -6568,10 +6661,10 @@ export function DuelBoard() {
               fill="none"
               stroke={dragBlock.hoverAttackerId ? '#34d399' : '#38bdf8'}
               strokeWidth="4"
-              strokeDasharray="8 5"
+              strokeDasharray="10 5"
               strokeLinecap="round"
               markerEnd="url(#drag-block-arrow)"
-              className="drop-shadow-[0_0_12px_rgba(56,189,248,0.85)]"
+              className="duel-arrow-flow drop-shadow-[0_0_12px_rgba(56,189,248,0.85)]"
             />
           </svg>
         )}
@@ -6607,10 +6700,10 @@ export function DuelBoard() {
               fill="none"
               stroke={dragAttack.hoverSeatId ? '#fb923c' : '#f2cf84'}
               strokeWidth="4"
-              strokeDasharray="8 6"
+              strokeDasharray="10 5"
               strokeLinecap="round"
               markerEnd="url(#drag-attack-arrow)"
-              className="drop-shadow-[0_0_12px_rgba(251,146,60,0.9)]"
+              className="duel-arrow-flow drop-shadow-[0_0_12px_rgba(251,146,60,0.9)]"
             />
           </svg>
         )}

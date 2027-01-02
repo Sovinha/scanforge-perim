@@ -228,6 +228,21 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
     perm.tempKeywords?.some((k) => k.toLowerCase() === 'hexproof')
   );
 
+  const kwSet = new Set(
+    [...card.keywords, ...(perm.tempKeywords ?? [])].map((k) => k.toLowerCase())
+  );
+  const hasFlying = isCreature && kwSet.has('flying');
+  const hasHaste = kwSet.has('haste');
+  const hasDeathtouch = isCreature && kwSet.has('deathtouch');
+  const hasIndestructible = kwSet.has('indestructible') || shieldCounters > 0;
+  const isSummoningSick = Boolean(isCreature && perm.summoningSickness && !hasHaste);
+  const isFoilCard = Boolean(
+    perm.isCommander ||
+      isPlaneswalker ||
+      card.tierCap === 'MYTHIC' ||
+      card.tierCap === 'RELIC'
+  );
+
   const hasReadyUltimate = Boolean(loyaltyQuickActions?.some((act) => act.canPay && isUltimateCost(act.costDelta)));
 
   const pointsUp = facesUp ?? !isEnemy;
@@ -281,9 +296,18 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
             : 'translate-y-[14%] z-20'
           : perm.tapped
             ? 'translate-y-0.5'
-            : 'hover:-translate-y-1.5 hover:z-30'
+            : hasFlying
+              ? 'duel-flying hover:-translate-y-1.5 hover:z-30'
+              : 'hover:-translate-y-1.5 hover:z-30'
       } ${isFxHighlighted ? 'animate-[perm-hit_420ms_ease-out]' : ''}`}
     >
+      {/* Elevated shadow underneath levitating Flying creatures (MTG Arena visual cue) */}
+      {hasFlying && !perm.tapped && (
+        <span
+          aria-hidden="true"
+          className="duel-flying-shadow pointer-events-none absolute -bottom-2 left-[12%] right-[12%] h-2 rounded-full bg-black/70 blur-[3px]"
+        />
+      )}
       {/* Fanned back layers for stacked identical lands (like Floresta x3 in MTG Arena) */}
       {stackCount >= 3 && (
         <div
@@ -304,7 +328,9 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
           faceUrl
             ? 'rounded-[7%] bg-black'
             : `rounded-[10px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
-        } ${auraClass}`}
+        } ${auraClass} ${hasDeathtouch && !auraClass ? 'duel-aura-deathtouch' : ''} ${
+          hasIndestructible && !auraClass ? 'duel-aura-shield' : ''
+        }`}
       >
         {/* Inner Bezel + Full-Bleed Art */}
         <div
@@ -370,6 +396,16 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
                 className="pointer-events-none absolute inset-0 rounded-[7%] bg-[linear-gradient(135deg,rgba(255,255,255,0.14)_0%,transparent_38%)] opacity-60 mix-blend-overlay"
               />
             </>
+          )}
+
+          {/* Holographic foil sheen on Commanders, Planeswalkers, and Mythics */}
+          {isFoilCard && !perm.tapped && (
+            <span aria-hidden="true" className="duel-foil-sweep pointer-events-none absolute inset-0 z-[5]" />
+          )}
+
+          {/* Ethereal swirling mist on creatures with Summoning Sickness (MTG Arena style) */}
+          {isSummoningSick && !perm.tapped && (
+            <span aria-hidden="true" className="duel-sick-swirl pointer-events-none absolute inset-0 z-[6]" />
           )}
 
           {/* Top Crisp Nameplate — fallback tiles only (full card already shows its title) */}

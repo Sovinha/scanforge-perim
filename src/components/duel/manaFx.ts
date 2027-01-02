@@ -175,6 +175,46 @@ export function bolt(layer: HTMLElement, from: Point, to: Point, mana: FxMana, {
   impact(layer, to, 96, mana, { delay: ms * 0.92, k, heavy });
 }
 
+/** A glowing mana orb arcing gracefully from a tapped land to a cast spell or entering permanent. */
+export function manaOrb(layer: HTMLElement, from: Point, to: Point, mana: FxMana, { delay = 0, k = 1 } = {}) {
+  if (reducedMotion() || layer.childElementCount >= MAX_LIVE) return;
+  const size = 18;
+  const midX = (from.x + to.x) / 2 + (from.x < to.x ? -24 : 24);
+  const midY = Math.min(from.y, to.y) - 42;
+  const ms = Math.min(460, 260 + Math.hypot(to.x - from.x, to.y - from.y) * 0.22) * k;
+  spawn(
+    layer,
+    piece('fx-mana-orb', mana),
+    around(from, size),
+    [
+      { transform: 'translate(0, 0) scale(0.45)', opacity: 0 },
+      { transform: `translate(${(midX - from.x) * 0.9}px, ${(midY - from.y) * 0.9}px) scale(1.15)`, opacity: 1, offset: 0.45 },
+      { transform: `translate(${to.x - from.x}px, ${to.y - from.y}px) scale(0.35)`, opacity: 0.15 },
+    ],
+    { duration: ms, delay, easing: 'cubic-bezier(0.22, 0.85, 0.36, 1)' }
+  );
+}
+
+/** Crisp bright cross-slash spark where attacker and blocker collide. */
+export function clashSlash(layer: HTMLElement, at: Point, size: number, { delay = 0, k = 1 } = {}) {
+  if (reducedMotion() || layer.childElementCount >= MAX_LIVE) return;
+  const w = Math.max(54, size * 0.95);
+  const h = 5;
+  for (const deg of [-34, 34]) {
+    spawn(
+      layer,
+      piece('fx-clash', 'R'),
+      { x: at.x - w / 2, y: at.y - h / 2, w, h },
+      [
+        { transform: `rotate(${deg}deg) scaleX(0.15)`, opacity: 0 },
+        { transform: `rotate(${deg}deg) scaleX(1.15)`, opacity: 1, offset: 0.28 },
+        { transform: `rotate(${deg}deg) scaleX(1.4)`, opacity: 0 },
+      ],
+      { duration: 300 * k, delay, easing: 'ease-out' }
+    );
+  }
+}
+
 /** Events not shown yet. `last` keeps the number of the newest one; a new game starts counting again. */
 export function takeNewEvents<T extends { id: string }>(queue: readonly T[], last: { current: number }): T[] {
   const seq = (e: T) => Number(e.id.replace(/\D/g, '')) || 0;

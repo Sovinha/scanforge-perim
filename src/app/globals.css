@@ -1912,3 +1912,225 @@ html[data-duel-live] .page-enter {
 .pvp-ground > img { width: 100%; height: 100%; object-fit: cover; opacity: 0.4; animation: land-in 900ms ease-out backwards; }
 .pvp-ground::after { content: ''; position: absolute; inset: 0; background: linear-gradient(to top, rgba(8, 7, 8, 0.95), rgba(8, 7, 8, 0.25) 45%, rgba(8, 7, 8, 0.7)); }
 .pvp-ground.is-mine::after { transform: scaleY(-1); }
+
+/* ==========================================================================
+   Board Vivo: Flying levitation, foil shimmer, keyword auras, weather, seam,
+   energy arrows, mana orbs, combat clash slash, and critical-life vignette
+   ========================================================================== */
+@keyframes duel-fly-bob {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -4.5px, 0); }
+}
+@keyframes duel-fly-shadow {
+  0%, 100% { transform: scale(1); opacity: 0.72; }
+  50% { transform: scale(0.84); opacity: 0.42; }
+}
+.duel-flying {
+  animation: duel-fly-bob 3.1s ease-in-out infinite;
+  will-change: transform;
+}
+.duel-flying-shadow {
+  animation: duel-fly-shadow 3.1s ease-in-out infinite;
+}
+
+@keyframes duel-foil-glide {
+  0%, 62% { transform: translate3d(-145%, 0, 0) skewX(-22deg); opacity: 0; }
+  74% { opacity: 0.55; }
+  88% { transform: translate3d(145%, 0, 0) skewX(-22deg); opacity: 0; }
+  100% { transform: translate3d(145%, 0, 0) skewX(-22deg); opacity: 0; }
+}
+.duel-foil-sweep {
+  overflow: hidden;
+  border-radius: inherit;
+}
+.duel-foil-sweep::after {
+  content: '';
+  position: absolute;
+  inset: -10% -35%;
+  background: linear-gradient(
+    90deg,
+    transparent 20%,
+    rgba(255, 245, 210, 0.28) 44%,
+    rgba(165, 232, 255, 0.42) 50%,
+    rgba(255, 210, 245, 0.24) 56%,
+    transparent 80%
+  );
+  mix-blend-mode: screen;
+  animation: duel-foil-glide 6.8s ease-in-out infinite;
+}
+
+@keyframes duel-sick-spin {
+  to { transform: rotate(360deg); }
+}
+.duel-sick-swirl {
+  border-radius: inherit;
+  background: radial-gradient(circle at 50% 50%, transparent 45%, rgba(99, 102, 241, 0.22) 82%, rgba(56, 189, 248, 0.34) 100%);
+  box-shadow: inset 0 0 12px rgba(99, 102, 241, 0.42);
+}
+.duel-sick-swirl::before {
+  content: '';
+  position: absolute;
+  inset: -35%;
+  background: conic-gradient(from 0deg, transparent 0deg, rgba(125, 211, 252, 0.3) 65deg, transparent 140deg, rgba(167, 139, 250, 0.26) 235deg, transparent 320deg);
+  animation: duel-sick-spin 7.5s linear infinite;
+  mix-blend-mode: screen;
+}
+
+.duel-aura-deathtouch {
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.75), 0 0 14px rgba(52, 211, 153, 0.48), inset 0 -10px 16px rgba(16, 185, 129, 0.3);
+}
+.duel-aura-shield {
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.75), 0 0 16px rgba(250, 204, 21, 0.52), inset 0 0 12px rgba(254, 240, 138, 0.28);
+}
+
+/* Flowing energy along SVG combat & drag arrows */
+@keyframes duel-arrow-march {
+  to { stroke-dashoffset: -30; }
+}
+.duel-arrow-flow {
+  animation: duel-arrow-march 0.75s linear infinite;
+}
+
+/* Mana orb flying from tapped land to spell/stack */
+.fx-mana-orb {
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 35%, #ffffff 0%, var(--fx-hi) 42%, rgb(var(--fx-rgb)) 76%, transparent 100%);
+  box-shadow: 0 0 16px 4px rgba(var(--fx-rgb), 0.9), 0 0 30px 6px rgba(var(--fx-rgb), 0.45);
+}
+
+/* Combat clash slash spark at collision point */
+.fx-clash {
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent 0%, #fff 45%, #fde047 52%, #fff 58%, transparent 100%);
+  box-shadow: 0 0 18px 4px rgba(251, 191, 36, 0.9);
+}
+
+/* Reactive centre seam between mats */
+@keyframes duel-seam-flow {
+  0% { transform: translateX(-60%); opacity: 0.35; }
+  50% { opacity: 0.95; }
+  100% { transform: translateX(60%); opacity: 0.35; }
+}
+.duel-seam {
+  overflow: hidden;
+  transition: background 360ms ease, box-shadow 360ms ease;
+}
+.duel-seam::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 15%, rgba(255, 255, 255, 0.9) 50%, transparent 85%);
+  animation: duel-seam-flow 3.6s ease-in-out infinite;
+}
+.duel-seam-ally {
+  background: linear-gradient(90deg, transparent, rgba(125, 211, 252, 0.8) 28%, rgba(242, 207, 132, 0.95) 50%, rgba(125, 211, 252, 0.8) 72%, transparent);
+  box-shadow: 0 0 18px 3px rgba(94, 194, 230, 0.42);
+}
+.duel-seam-combat {
+  background: linear-gradient(90deg, transparent, rgba(251, 146, 60, 0.95) 25%, #fef08a 50%, rgba(244, 63, 94, 0.95) 75%, transparent);
+  box-shadow: 0 0 24px 5px rgba(251, 146, 60, 0.65);
+}
+.duel-seam-combat::after {
+  animation-duration: 1.5s;
+}
+.duel-seam-enemy {
+  background: linear-gradient(90deg, transparent, rgba(244, 63, 94, 0.8) 30%, rgba(251, 113, 133, 0.9) 50%, rgba(244, 63, 94, 0.8) 70%, transparent);
+  box-shadow: 0 0 18px 3px rgba(244, 63, 94, 0.42);
+}
+
+/* Biome-specific playmat atmospheric weather (pure GPU transform/opacity) */
+@keyframes weather-snow {
+  0% { transform: translate3d(-12px, -10%, 0); opacity: 0; }
+  15% { opacity: 0.78; }
+  85% { opacity: 0.65; }
+  100% { transform: translate3d(38px, 115%, 0); opacity: 0; }
+}
+@keyframes weather-ember {
+  0% { transform: translate3d(0, 108%, 0) scale(0.7); opacity: 0; }
+  20% { opacity: 0.95; }
+  75% { opacity: 0.7; }
+  100% { transform: translate3d(var(--wx, 24px), -14%, 0) scale(0.25); opacity: 0; }
+}
+@keyframes weather-firefly {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.6); opacity: 0.15; }
+  35% { transform: translate3d(var(--wx, 22px), -18px, 0) scale(1.15); opacity: 0.92; }
+  70% { transform: translate3d(calc(var(--wx, 22px) * -0.6), 12px, 0) scale(0.8); opacity: 0.45; }
+}
+@keyframes weather-aurora {
+  0%, 100% { transform: translate3d(-8%, 0, 0) scale(1.04); opacity: 0.34; }
+  50% { transform: translate3d(8%, -4%, 0) scale(1.12); opacity: 0.56; }
+}
+.playmat-weather-aurora {
+  background: radial-gradient(ellipse 65% 42% at 28% 25%, rgba(56, 189, 248, 0.28), transparent 70%),
+              radial-gradient(ellipse 58% 40% at 74% 35%, rgba(167, 139, 250, 0.26), transparent 70%),
+              radial-gradient(ellipse 50% 35% at 50% 20%, rgba(52, 211, 153, 0.18), transparent 70%);
+  filter: blur(18px);
+  animation: weather-aurora 11s ease-in-out infinite;
+}
+.playmat-weather-snow {
+  border-radius: 9999px;
+  background: radial-gradient(circle, #ffffff 30%, rgba(186, 230, 253, 0.6) 100%);
+  box-shadow: 0 0 6px rgba(186, 230, 253, 0.7);
+  animation: weather-snow linear infinite;
+}
+.playmat-weather-ember {
+  border-radius: 9999px;
+  background: radial-gradient(circle, #fef08a 15%, #fb923c 55%, #ef4444 100%);
+  box-shadow: 0 0 8px rgba(251, 146, 60, 0.9);
+  animation: weather-ember ease-out infinite;
+}
+.playmat-weather-firefly {
+  border-radius: 9999px;
+  background: radial-gradient(circle, #ecfccb 10%, #4ade80 55%, transparent 100%);
+  box-shadow: 0 0 10px 2px rgba(74, 222, 128, 0.8);
+  animation: weather-firefly ease-in-out infinite;
+}
+.playmat-weather-sand {
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(254, 243, 199, 0.85), rgba(217, 119, 6, 0.35));
+  animation: weather-ember linear infinite;
+}
+
+/* Critical life (<= 5) edge tension vignette */
+@keyframes duel-critical-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+.duel-critical-vignette {
+  box-shadow: inset 0 0 68px 10px rgba(225, 29, 72, 0.55);
+  animation: duel-critical-pulse 2.2s ease-in-out infinite;
+}
+
+/* Life orb heal wave & heavy damage shake */
+@keyframes orb-heal-wave {
+  0% { transform: scale(0.95); opacity: 0.9; }
+  100% { transform: scale(1.75); opacity: 0; }
+}
+@keyframes orb-hit-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 2px, 0) rotate(-4deg); }
+  45% { transform: translate3d(5px, -2px, 0) rotate(4deg); }
+  70% { transform: translate3d(-3px, 1px, 0) rotate(-2deg); }
+}
+.duel-orb-heal::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid #4ade80;
+  box-shadow: 0 0 16px rgba(74, 222, 128, 0.75);
+  pointer-events: none;
+  animation: orb-heal-wave 650ms ease-out forwards;
+}
+.duel-orb-hit {
+  animation: orb-hit-shake 380ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duel-flying, .duel-flying-shadow, .duel-foil-sweep::after, .duel-sick-swirl::before,
+  .duel-arrow-flow, .duel-seam::after, .playmat-weather-aurora, .playmat-weather-snow,
+  .playmat-weather-ember, .playmat-weather-firefly, .playmat-weather-sand,
+  .duel-critical-vignette, .duel-orb-heal::after, .duel-orb-hit {
+    animation: none !important;
+  }
+}

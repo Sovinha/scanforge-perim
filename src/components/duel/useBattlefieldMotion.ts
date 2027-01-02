@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import type { AnimationSpeed } from '@/engine/arenaAutomation';
 import type { ArenaDuelState, SeatId } from '@/engine/arenaDuel';
 import { extractCardId as cardIdOf } from '@/engine/duelTypes';
-import { getCardMana, getFxCard, impact as flash, land, motes, reducedMotion, spawn, takeNewEvents, type Box } from './manaFx';
+import { bolt, clashSlash, getCardMana, getFxCard, impact as flash, land, manaOrb, motes, reducedMotion, spawn, takeNewEvents, type Box } from './manaFx';
+import { triggerHaptic } from '@/engine/haptics';
 
 interface Tracked {
   el: HTMLElement;
@@ -13,9 +14,10 @@ interface Tracked {
 
 interface Snapshot {
   matchKey: string;
-  perms: Map<string, { seatId: SeatId; cardId: string }>;
+  perms: Map<string, { seatId: SeatId; cardId: string; tapped: boolean }>;
   hand: string[];
   stackSize: number;
+  counteredStackIds: Set<string>;
   attackers: Set<string>;
   tiles: Map<string, Tracked>;
   /** Copies hidden inside a pile -> the pile's tile. */
@@ -112,6 +114,7 @@ export function useBattlefieldMotion({
   arena,
   speed,
   layoutKey,
+  onHeavyImpact,
 }: {
   stageRef: RefObject<HTMLDivElement | null>;
   layerRef: RefObject<HTMLDivElement | null>;
@@ -119,6 +122,8 @@ export function useBattlefieldMotion({
   speed: AnimationSpeed;
   /** Changes whenever UI state (not the arena) may move tiles. */
   layoutKey: string;
+  /** Optional board micro-shake trigger for big creature slams & heavy trample hits. */
+  onHeavyImpact?: () => void;
 }) {
   const prevRef = useRef<Snapshot | null>(null);
   const lastEventRef = useRef(0);
@@ -150,6 +155,7 @@ export function useBattlefieldMotion({
       perms: new Map(),
       hand: arena.seats.PLAYER.hand,
       stackSize: arena.stack.length,
+      counteredStackIds: new Set(arena.stack.filter((s) => s.countered).map((s) => s.id)),
       attackers: new Set(arena.combat.attackers),
       tiles,
       piles: collectPiles(tiles),
@@ -157,7 +163,7 @@ export function useBattlefieldMotion({
     };
     for (const seatId of arena.seatOrder) {
       for (const p of arena.seats[seatId].battlefield) {
-        next.perms.set(p.instanceId, { seatId, cardId: p.cardId });
+        next.perms.set(p.instanceId, { seatId, cardId: p.cardId, tapped: p.tapped });
       }
     }
     prevRef.current = next;
@@ -180,10 +186,22 @@ export function useBattlefieldMotion({
     const ghosts = new Map<string, HTMLElement>();
     const struck = new Set<string>();
     const lunged = new Set<string>();
+    const blockedHitByAttacker = new Map<string, { at: { x: number; y: number }; impact: number }>();
     for (const ev of strikes) {
       const src = ev.sourcePermId;
-      if (!src || lunged.has(src) || lunged.size >= 8) continue;
+      if (!src || lunged.size >= 8) continue;
       if (prev.attackers.size > 0 && !prev.attackers.has(src)) continue;
+      // Trample spillover: same attacker already struck a blocker, now hits the defender's life orb!
+      if (lunged.has(src)) {
+        const blockerHit = blockedHitByAttacker.get(src);
+        const orbBox = !ev.targetPermId && ev.targetSeatId ? anchorBox(stage, `[data-life-orb="${ev.targetSeatId}"]`) : null;
+        if (blockerHit && orbBox) {
+          bolt(layer, blockerHit.at, center(orbBox), 'R', { k, heavy: true });
+          triggerHaptic('heavy');
+          onHeavyImpact?.();
+        }
+        continue;
+      }
       const from = prev.tiles.get(src);
       const hit =
         (ev.targetPermId ? prev.tiles.get(ev.targetPermId)?.box : null) ??
@@ -228,10 +246,21 @@ export function useBattlefieldMotion({
       const impact = delay + duration * 0.55;
       combatMs = Math.max(combatMs, delay + duration);
 
+      if (ev.targetPermId) {
+        blockedHitByAttacker.set(src, { at: b, impact });
+      }
+
       const targetId = ev.targetPermId ?? `seat:${ev.targetSeatId}`;
       if (!struck.has(targetId)) {
         struck.add(targetId);
         flash(layer, b, Math.max(80, from.box.w), getCardMana(getFxCard(prev.perms.get(src)?.cardId)), { delay: impact, k, heavy: ev.heavy });
+        if (ev.targetPermId) {
+          clashSlash(layer, b, from.box.w, { delay: impact, k });
+        }
+        if (ev.heavy) {
+          triggerHaptic('heavy');
+          onHeavyImpact?.();
+        }
         const targetEl = ev.targetPermId
           ? next.tiles.get(ev.targetPermId)?.el
           : stage.querySelector<HTMLElement>(`[data-life-orb="${ev.targetSeatId}"]`);
@@ -252,7 +281,7 @@ export function useBattlefieldMotion({
       }
     }
 
-    // --- Permanents that left the battlefield --------------------------------------------
+    // --- Permanents that left the battlefield (differentiated: bounce, exile, combat burn, sacrifice vortex) ---
     let deaths = 0;
     for (const id of prev.perms.keys()) {
       if (next.perms.has(id) || deaths >= 14) continue;
@@ -264,6 +293,8 @@ export function useBattlefieldMotion({
       const seat = arena.seats[seatId];
       const returned = seat.hand.some((h) => cardIdOf(h) === cardId) && !seat.graveyard.some((g) => cardIdOf(g) === cardId);
       const exiled = !returned && seat.exile.some((g) => cardIdOf(g) === cardId) && !seat.graveyard.some((g) => cardIdOf(g) === cardId);
+      const combatKill = !returned && !exiled && (struck.has(id) || lunged.has(id));
+      const sacrificeVortex = !returned && !exiled && !combatKill;
       const lunge = ghost.dataset.lunge
         ? (JSON.parse(ghost.dataset.lunge) as { dx: number; dy: number })
         : null;
@@ -286,20 +317,55 @@ export function useBattlefieldMotion({
       if (hold > 0) frames.push({ transform: rest, opacity: 1, filter: 'brightness(1)', offset: at(hold) });
       frames.push(
         {
-          transform: 'translate(0, 0) scale(1.05)',
+          transform: 'translate(0, 0) scale(1.06)',
           opacity: 1,
-          filter: returned ? 'brightness(1.5)' : exiled ? 'brightness(2.2) saturate(0.2)' : 'brightness(1.9) saturate(0.4)',
+          filter: returned
+            ? 'brightness(1.5)'
+            : exiled
+              ? 'brightness(2.4) saturate(0.2)'
+              : combatKill
+                ? 'brightness(2.1) sepia(0.8) hue-rotate(-25deg)'
+                : 'brightness(1.4) hue-rotate(240deg) saturate(1.6)',
           offset: at(hold + fade * 0.25),
         },
         {
-          // To the hand it lifts off, to exile it folds into light, to the graveyard it crumbles.
-          transform: returned ? 'translate(0, -60px) scale(0.6)' : exiled ? 'translate(0, -10px) scale(0.05, 1.25)' : 'translate(0, 14px) scale(0.86)',
+          // Hand = lifts; Exile = vertical white light beam; Combat = ember shatter; Sacrifice/destroy = dark vortex implosion
+          transform: returned
+            ? 'translate(0, -60px) scale(0.6)'
+            : exiled
+              ? 'translate(0, -14px) scale(0.05, 1.3)'
+              : sacrificeVortex
+                ? 'translate(0, 4px) scale(0.18) rotate(-22deg)'
+                : 'translate(0, 14px) scale(0.86)',
           opacity: 0,
-          filter: returned ? 'brightness(2)' : exiled ? 'brightness(3) saturate(0)' : 'brightness(0.4) saturate(0)',
+          filter: returned ? 'brightness(2)' : exiled ? 'brightness(3) saturate(0)' : 'brightness(0.35) saturate(0)',
         }
       );
       spawn(layer, ghost, tracked.box, frames, { duration: total });
-      if (!returned) motes(layer, center(tracked.box), tracked.box.w, exiled ? 'W' : getCardMana(getFxCard(cardId)), { delay: hold + fade * 0.2, k });
+      if (!returned) {
+        motes(
+          layer,
+          center(tracked.box),
+          tracked.box.w,
+          exiled ? 'W' : combatKill ? 'R' : sacrificeVortex ? 'B' : getCardMana(getFxCard(cardId)),
+          { delay: hold + fade * 0.2, k, amount: combatKill ? 1.15 : 0.95 }
+        );
+      }
+    }
+
+    // --- Countered spell shatter on the stack --------------------------------------------
+    const stackBox: Box = {
+      x: Math.max(20, stage.clientWidth - 170),
+      y: stage.clientHeight * 0.34,
+      w: 130,
+      h: 182,
+    };
+    for (const cid of next.counteredStackIds) {
+      if (!prev.counteredStackIds.has(cid)) {
+        flash(layer, center(stackBox), 110, 'U', { k, heavy: true });
+        motes(layer, center(stackBox), 120, 'U', { k, amount: 1.4 });
+        triggerHaptic('heavy');
+      }
     }
 
     // --- Cards that left the player's hand -----------------------------------------------
@@ -312,21 +378,17 @@ export function useBattlefieldMotion({
       usedHand.add(id);
       return prev.handEls.get(id)?.box ?? null;
     };
-    const stackBox: Box = {
-      x: stage.clientWidth - 200,
-      y: stage.clientHeight * 0.32,
-      w: 130,
-      h: 182,
-    };
 
     // --- New permanents land -------------------------------------------------------------
     let landing = 0;
+    let firstLandedBox: Box | null = null;
     for (const [id, info] of next.perms) {
       if (prev.perms.has(id)) continue;
       const own = info.seatId === 'PLAYER' ? takeFromHand(info.cardId) : null;
       const pile = next.piles.get(id);
       const tile = next.tiles.get(id) ?? pile;
       if (!tile || landing >= 16) continue;
+      if (!firstLandedBox) firstLandedBox = tile.box;
       const from =
         own ??
         (prev.stackSize > next.stackSize
@@ -335,8 +397,15 @@ export function useBattlefieldMotion({
       const isToken = id.includes('token') || info.cardId.startsWith('token');
       const delay = combatMs + landing * 70 * k;
       const card = getFxCard(info.cardId);
-      // The entrances everybody at the table should notice.
-      const grand = !isToken && card?.type !== 'LAND' && (card?.tierCap === 'MYTHIC' || card?.tierCap === 'RELIC' || arena.seats[info.seatId].commanderCardId === info.cardId);
+      const isHeavyBody = !isToken && card?.type === 'CREATURE' && ((card.power ?? 0) >= 5 || card.cmc >= 6);
+      // The entrances everybody at the table should notice: mythics, commanders, planeswalkers, and big fatties!
+      const grand =
+        !isToken &&
+        card?.type !== 'LAND' &&
+        (card?.tierCap === 'MYTHIC' ||
+          card?.tierCap === 'RELIC' ||
+          arena.seats[info.seatId].commanderCardId === info.cardId ||
+          isHeavyBody);
       const duration = (isToken ? 380 : grand ? 640 : 520) * k;
       landing++;
       const frames: Keyframe[] =
@@ -348,17 +417,40 @@ export function useBattlefieldMotion({
             ]
           : [
               { transform: offsetTransform(from, tile.box), opacity: own ? 1 : 0, zIndex: 40, easing: EASE_OUT },
-              { transform: grand ? 'translate(0, -30px) scale(1.42)' : 'translate(0, -16px) scale(1.2)', opacity: 1, zIndex: 40, offset: 0.7, easing: 'ease-in' },
+              { transform: grand ? 'translate(0, -34px) scale(1.45)' : 'translate(0, -16px) scale(1.2)', opacity: 1, zIndex: 40, offset: 0.7, easing: 'ease-in' },
               { transform: 'translate(0, 0) scale(1)', opacity: 1, zIndex: 40 },
             ];
       // A copy joining a pile flies in on its own; the pile itself stays put.
       if (pile) spawn(layer, ghostOf(tile.el), tile.box, frames, { duration, delay });
       else play(tile.el, frames, { duration, delay, fill: 'backwards' });
       land(layer, tile.box, getCardMana(card), { delay: delay + duration * 0.9, k, grand, quiet: landing > 4 });
+      if (grand && landing === 1) {
+        window.setTimeout(() => {
+          triggerHaptic('heavy');
+          onHeavyImpact?.();
+        }, delay + duration * 0.85);
+      }
+    }
+
+    // --- Mana orbs flying from newly tapped lands/rocks to cast spell or entering permanent ---
+    const toStack = next.stackSize > prev.stackSize;
+    const manaDest = toStack ? center(stackBox) : firstLandedBox ? center(firstLandedBox) : null;
+    if (manaDest) {
+      let orbCount = 0;
+      for (const [pid, nInfo] of next.perms) {
+        if (orbCount >= 6) break;
+        const pInfo = prev.perms.get(pid);
+        if (!pInfo || pInfo.tapped || !nInfo.tapped) continue;
+        const pCard = getFxCard(nInfo.cardId);
+        if (!pCard || (pCard.type !== 'LAND' && pCard.type !== 'ARTIFACT')) continue;
+        const srcBox = (prev.tiles.get(pid) ?? prev.piles.get(pid) ?? next.tiles.get(pid) ?? next.piles.get(pid))?.box;
+        if (!srcBox) continue;
+        manaOrb(layer, center(srcBox), manaDest, getCardMana(pCard), { delay: orbCount * 42 * k, k });
+        orbCount++;
+      }
     }
 
     // Spells fly to the stack; anything else that left the hand fades upwards.
-    const toStack = next.stackSize > prev.stackSize;
     for (const id of leftHand) {
       const tracked = prev.handEls.get(id);
       if (usedHand.has(id) || !tracked) continue;
@@ -411,5 +503,5 @@ export function useBattlefieldMotion({
         { duration: 340 * k, delay, easing: EASE_OUT, fill: 'backwards' }
       );
     }
-  }, [arena, layoutKey, speed, stageRef, layerRef]);
+  }, [arena, layoutKey, onHeavyImpact, speed, stageRef, layerRef]);
 }
