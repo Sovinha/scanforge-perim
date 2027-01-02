@@ -911,6 +911,50 @@ const tests: Array<[string, () => void]> = [
     assert.equal(alAfter.seats.AI_1.life, 14, 'Ancient Lumberknot: Mangara (4) + Lion (2, poder) = 6 de dano (20 -> 14)');
   }],
 
+  ['Revisão: Outlast não tira o bloqueador do rival em perigo', () => {
+    const at5 = (life: number) => ({
+      ...table([on('a', 'serra-angel')], [on('p', 'Salt Road Patrol', 'AI_1'), on('l1', 'plains', 'AI_1'), on('l2', 'plains', 'AI_1')], DECK, { ...DECK, life }),
+      activeSeatId: 'AI_1',
+      phase: 'MAIN_2',
+    }) as ArenaDuelState;
+    assert.equal(get(auto.arenaExecuteSingleAiStep(at5(5), 'END_TURN', 0).nextState, 'p')!.tapped, false, 'com 5 de vida, guarda o bloqueador');
+    assert.equal(get(auto.arenaExecuteSingleAiStep(at5(20), 'END_TURN', 0).nextState, 'p')!.tapped, true, 'com 20 de vida, cresce');
+  }],
+
+  ['Revisão: cópia não leva o tamanho de "vira 5/5" (CR 707.2)', () => {
+    const s = table([on('l', LION, 'PLAYER', { basePower: 5, baseToughness: 5 })], [], DECK);
+    const copied = settle(tryCast(s, 'Cackling Counterpart', at('PLAYER', 'l')));
+    const copy = copied.seats.PLAYER.battlefield.find((p) => p.isToken)!;
+    assert.deepEqual([copy.tokenPower, copy.tokenToughness], [2, 1]);
+  }],
+
+  ['Revisão: Clone de um protótipo leva tamanho, cor e custo (CR 718.3b)', () => {
+    const stats = (s: ArenaDuelState, p: duel.ArenaPermanent) => {
+      const { power, toughness } = duel.arenaGetEffectiveStats(s, p);
+      return [power, toughness, duel.permanentColors(p).join(), p.prototypeMv];
+    };
+    const h = hand(table([], [], DECK), 'Steel Seraph');
+    const proto = duel.getHandPlays(h, 'PLAYER', h.seats.PLAYER.hand[0]).find((p) => p.kind === 'PROTOTYPE')!;
+    const small = settle(duel.arenaUseHandPlay(h, 'PLAYER', h.seats.PLAYER.hand[0], proto));
+    const cloned = settle(tryCast(small, 'Clone'), 0);
+    assert.deepEqual(cloned.seats.PLAYER.battlefield.map((p) => stats(cloned, p)), [[3, 3, 'W', 3], [3, 3, 'W', 3]]);
+    const big = settle(tryCast(table([on('a', 'Steel Seraph')], [], DECK), 'Clone'), 0);
+    assert.deepEqual(big.seats.PLAYER.battlefield.map((p) => stats(big, p)), [[5, 4, '', undefined], [5, 4, '', undefined]]);
+  }],
+
+  ['Revisão: Xorn vale também para o Tesouro de Ragavan', () => {
+    const made = (extra: ReturnType<typeof on>[]) => {
+      const s = {
+        ...table([on('r', 'ragavan-nimble-pilferer'), ...extra], [], DECK, { ...DECK, life: 20 }),
+        phase: 'COMBAT_DECLARE_ATTACKERS',
+      } as ArenaDuelState;
+      const hit = settle(duel.arenaResolveCombat(settle(duel.arenaDeclareAttackers(s, ['r'], 'AI_1'))));
+      return hit.seats.PLAYER.battlefield.filter((p) => p.cardId === 'token-treasure').length;
+    };
+    assert.equal(made([]), 1);
+    assert.equal(made([on('x', 'Xorn')]), 2);
+  }],
+
   ['Players have no maximum hand size: Folio of Fancies remove limite de mão de ambos os jogadores', () => {
     whole('Folio of Fancies', 'Anvil of Bogardan', 'Price of Knowledge');
     const nine = Array.from({ length: 9 }, (_, i) => `plains#c${i}`);

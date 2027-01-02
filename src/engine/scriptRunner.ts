@@ -121,6 +121,7 @@ import {
   applyEquipmentGrant,
   parseEquipmentGrant,
   arenaLandsAllowed,
+  parsePrototype,
 } from './arenaDuel';
 
 /**
@@ -4497,13 +4498,26 @@ export const endCopy = (perm: ArenaPermanent): ArenaPermanent => {
 /** Turns a permanent into a copy of a card; what is on it (counters, Auras, damage) stays. */
 function becomeCopy(perm: ArenaPermanent, modelId: string, as: CopyChanges, model?: ArenaPermanent): ArenaPermanent {
   const def = cardOf(modelId);
-  const before = { cardId: perm.cardId, copying: perm.copying, notLegendary: perm.notLegendary, permanentKeywords: perm.permanentKeywords };
+  const proto = model?.prototypeMv !== undefined && def ? parsePrototype(def) : null;
+  // A prototype's size, colour and mana value are copiable (CR 718.3b), and its own are gone once it copies something else.
+  const shape = proto
+    ? { basePower: proto.power, baseToughness: proto.toughness, tokenColors: proto.colors, prototypeMv: proto.mv }
+    : perm.prototypeMv !== undefined
+      ? { basePower: undefined, baseToughness: undefined, tokenColors: perm.isToken ? def?.colors : undefined, prototypeMv: undefined }
+      : {};
+  const before = {
+    cardId: perm.cardId, copying: perm.copying, notLegendary: perm.notLegendary, permanentKeywords: perm.permanentKeywords,
+    ...(proto || perm.prototypeMv !== undefined
+      ? { basePower: perm.basePower, baseToughness: perm.baseToughness, tokenColors: perm.tokenColors, prototypeMv: perm.prototypeMv }
+      : {}),
+  };
   return {
     ...perm,
     cardId: extractCardId(modelId),
     ...(perm.isToken
       ? { tokenName: def?.name, tokenSubtype: undefined, tokenPower: def?.power, tokenToughness: def?.toughness, tokenKeywords: def ? getPrintedKeywords(def) : [], tokenColors: def?.colors }
       : {}),
+    ...shape,
     usedAbilities: undefined,
     notLegendary: as.nonlegendary || model?.notLegendary || undefined,
     permanentKeywords: as.keywords ? [...(perm.permanentKeywords ?? []), ...as.keywords] : perm.permanentKeywords,
@@ -4530,6 +4544,7 @@ function copyPermanent(
   if (state.seats[seatId].battlefield.length >= TOKEN_LIMIT) return state;
   const def = getArenaPermanentCardDef(model);
   const printed = cardOf(model.cardId);
+  const proto = model.prototypeMv !== undefined && def ? parsePrototype(def) : null;
   const id = `tok_copy_${state.nextInstanceSeq}`;
   const loyalty = printed && isPlaneswalkerCard(printed) ? Math.max(model.counters.loyalty, 1) : 0;
   const token: ArenaPermanent = {
@@ -4543,8 +4558,9 @@ function copyPermanent(
     isToken: true,
     tokenName: model.tokenName ?? def?.name,
     tokenSubtype: model.tokenSubtype,
-    tokenPower: extra.size?.[0] ?? model.basePower ?? model.tokenPower ?? def?.power,
-    tokenToughness: extra.size?.[1] ?? model.baseToughness ?? model.tokenToughness ?? def?.toughness,
+    // Only the prototype's printed size is copiable; "becomes a 5/5" effects are not (CR 707.2).
+    tokenPower: extra.size?.[0] ?? proto?.power ?? model.tokenPower ?? def?.power,
+    tokenToughness: extra.size?.[1] ?? proto?.toughness ?? model.tokenToughness ?? def?.toughness,
     tokenKeywords: [...new Set([...(model.tokenKeywords ?? (printed ? getPrintedKeywords(printed) : [])), ...(extra.keywords ?? [])])],
     tokenColors: extra.colors ?? model.tokenColors,
     ...(model.prototypeMv !== undefined ? { prototypeMv: model.prototypeMv } : {}),

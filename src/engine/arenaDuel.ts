@@ -11935,7 +11935,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
     state = arenaResolveWholeStack(raiseTriggers(state, checkArenaWinner(withEndStep)));
     if (state.winnerTeam) return state;
   }
-  if (state.turnFlags.loseAtEndStep === state.activeSeatId) {
+  if (state.turnFlags.loseAtEndStep === state.activeSeatId && !hasOwnPermanent(state, state.activeSeatId, CANT_LOSE)) {
     state = checkArenaWinner(
       { ...state, log: [...state.log, `☠️ ${state.seats[state.activeSeatId].name} perdeu o jogo na etapa final do turno extra!`] },
       { [state.activeSeatId]: 'fim do turno extra' }

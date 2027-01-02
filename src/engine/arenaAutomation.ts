@@ -598,6 +598,17 @@ export function pickPlannedCast(state: ArenaDuelState, seatId: SeatId, castable:
     .find((hid) => planSmartAutoTap(state, seatId, cardOf(hid), { excludeHandInstanceId: hid, extraGeneric: answer.cmc + (/\{X\}/i.test(cardOf(hid).manaCost) ? 2 : 0) }).canAfford);
 }
 
+/** The strongest enemy board could take half of this player's life or more: its creatures should stay untapped. */
+function needsBlockers(state: ArenaDuelState, seatId: SeatId): boolean {
+  const me = state.seats[seatId];
+  return Object.values(state.seats).some(
+    (foe) =>
+      foe.teamId !== me.teamId &&
+      !foe.eliminated &&
+      foe.battlefield.reduce((sum, p) => sum + (isPermanentCurrentlyCreature(state, p) ? Math.max(0, arenaGetEffectiveStats(state, p).power) : 0), 0) * 2 >= me.life
+  );
+}
+
 /**
  * Executes ONE visible, readable step of the active AI seat's turn so the player
  * can clearly watch every land drop, spell cast, Mugic, attack declaration, and
@@ -1420,7 +1431,7 @@ export function arenaExecuteSingleAiStep(
     if (!card) continue;
     for (const ab of permanentAbilities(card, perm)) {
       if (ab.outlast) {
-        if (!arenaCanAffordActivatedAbility(state, seatId, perm, ab)) continue;
+        if (needsBlockers(state, seatId) || !arenaCanAffordActivatedAbility(state, seatId, perm, ab)) continue;
         return {
           nextState: arenaActivateCardAbilitySmart(state, seatId, perm.instanceId, ab),
           nextStage: 'END_TURN',
