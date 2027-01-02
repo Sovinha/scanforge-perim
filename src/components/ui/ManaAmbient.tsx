@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { SiteMana } from './manaTheme';
 
 /** Where each mote starts, how far it drifts and how long it takes. Few on purpose: each one is a small layer. */
@@ -14,9 +15,9 @@ const SPOTS = [
  * Air of a place in the colour of its mana: light, drops, smoke, embers or leaves crossing slowly.
  * Only transform and opacity move, so the browser never repaints because of it.
  */
-export function ManaAmbient({ mana, count = SPOTS.length, className = '' }: { mana: SiteMana; count?: number; className?: string }) {
+export const ManaAmbient = memo(function ManaAmbient({ mana, count = SPOTS.length, className = '' }: { mana: SiteMana; count?: number; className?: string }) {
   return (
-    <div aria-hidden="true" data-fx={mana} className={`mana-ambient ${className}`}>
+    <div aria-hidden="true" data-fx={mana} className={`mana-ambient [contain:layout_style_paint] ${className}`}>
       {SPOTS.slice(0, count).map(([left, top, drift, seconds, start]) => (
         <span
           key={left}
@@ -27,4 +28,4 @@ export function ManaAmbient({ mana, count = SPOTS.length, className = '' }: { ma
       ))}
     </div>
   );
-}
+});

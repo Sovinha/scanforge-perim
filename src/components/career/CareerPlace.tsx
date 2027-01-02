@@ -32,7 +32,7 @@ import {
 } from '@/engine/career';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
-import { CardArt, PowerBadge } from '@/components/deckbuilder/deckUi';
+import { CardArt } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
 import { BossPoster, EventPoster } from './CareerHub';
 import { CareerDialog } from './CareerDialog';
@@ -258,7 +258,6 @@ function StoryBossPoster({ save, boss, onStart }: { save: CareerSave; boss: Care
       <h3 className="mtg-plate font-display text-lg font-bold">{foe.name}</h3>
       <p className="mt-2 text-[13px] text-slate-300">{boss.chapter.title}</p>
       <div className="my-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-slate-200">
-        <PowerBadge size="sm" value={rateCareerOpponent(foe, save.formatId).overall} />
         <FightBadge level={terms.difficulty} formatId={save.formatId} />
         <span>+{boss.extraLife} de vida</span>
         {!boss.beaten && <span className="text-sky-200">1 {describeCareerEditionPrize(boss.setCode, save.formatId)}</span>}
@@ -341,7 +340,7 @@ function Conversation({ save, person, onSave, onStartEvent, onClose }: CareerPla
               <MessageCircle className="h-4 w-4" /> {fresh ? 'Conversar' : 'Já conversaram'}
             </GameButton>
             <GameButton disabled={!event || Boolean(save.pendingMatch)} onClick={() => event && onStartEvent(event.id)}>
-              <Swords className="h-4 w-4" /> Duelar{foe ? `, força ${rateCareerOpponent(foe, save.formatId).overall}` : ''}
+              <Swords className="h-4 w-4" /> Duelar
             </GameButton>
             <GameButton disabled={!canGiftCareerCast(save, person.id)} onClick={() => setGifting(true)}>
               <Gift className="h-4 w-4" /> {canGiftCareerCast(save, person.id) ? 'Presentear' : 'Já ganhou hoje'}

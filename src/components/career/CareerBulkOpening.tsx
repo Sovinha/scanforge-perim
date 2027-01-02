@@ -192,7 +192,7 @@ export function CareerBulkOpening({ save, setCode, onOpenPack, onSave, onClose }
                     onClick={() => equipUpgrade(pull.cardId, outId)}
                     className="mt-1 inline-flex min-h-7 items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-0.5 font-display text-[11px] font-extrabold text-[#061810] hover:bg-emerald-400 active:scale-95"
                   >
-                    <ArrowUp className="h-3 w-3" /> +{gain} · Pôr no deck
+                    <ArrowUp className="h-3 w-3" /> Pôr no deck
                   </button>
                 </div>
               </li>

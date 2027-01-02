@@ -1,9 +1,8 @@
 'use client';
 
-import { Flame, Mail, PackageOpen, Settings } from 'lucide-react';
+import { Flame, Layers, Mail, PackageOpen, Settings } from 'lucide-react';
 import {
   CAREER_SEASON_DAYS,
-  getCareerDeckPower,
   getCareerLeague,
   getCareerLevel,
   getCareerSeasonView,
@@ -13,7 +12,6 @@ import {
 } from '@/engine/career';
 import { PageHero } from '@/components/ui/PageHero';
 import { GameButton } from '@/components/ui/GameControls';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { Gold, LeagueEmblem, ProgressBar } from './careerUi';
 
 interface CareerHeaderProps {
@@ -94,8 +92,9 @@ export function CareerHeader({
           </div>
         </div>
 
-        <button type="button" onClick={onOpenDeck} className="rounded-lg bg-black/55 px-4 py-2.5 transition hover:bg-black/80" aria-label={`Abrir o deck, força ${getCareerDeckPower(save)}`}>
-          <PowerBadge value={getCareerDeckPower(save)} label="Força do deck" />
+        <button type="button" onClick={onOpenDeck} className="inline-flex items-center gap-2 rounded-lg bg-black/55 px-4 py-2.5 font-display text-sm font-bold text-white transition hover:bg-black/80 hover:text-[#f2cf84]" aria-label="Abrir o deck">
+          <Layers className="h-4 w-4 text-[#f2cf84]" aria-hidden="true" />
+          Meu deck
         </button>
 
         <div className="w-full max-w-[300px]">

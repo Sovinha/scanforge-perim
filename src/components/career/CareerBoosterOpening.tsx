@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { ArrowUp, Check, Star, X } from 'lucide-react';
 import { getCareerEdition, getCareerBoosterPayment, getCareerBoosterPrice, getCareerUpgradeFinder, type CareerBoosterOutcome, type CareerBoosterPull, type CareerSave } from '@/engine/career';
 import { CARDS_BY_ID } from '@/engine/catalog';
-import { applyDeckSwap, getCardPower } from '@/engine/deckRating';
+import { applyDeckSwap } from '@/engine/deckRating';
 import { triggerHaptic } from '@/engine/haptics';
 import { dynamicPersistFailed } from '@/engine/dynamicCards';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
@@ -189,7 +189,6 @@ export function CareerBoosterOpening({ save, setCode, onOpenPack, onSave, onClos
               const inCard = CARDS_BY_ID.get(pull.cardId);
               const swap = !pull.recycled && !isEquipped && inCard ? upgradeFinder(inCard) : null;
               const outCard = swap ? CARDS_BY_ID.get(swap.outId) : undefined;
-              const gain = swap && inCard && outCard ? Math.max(1, getCardPower(inCard) - getCardPower(outCard)) : 0;
               const glow = { '--rarity-glow': isWished ? '#f2cf84' : RARITY_COLOR[pull.rarity] } as CSSProperties;
               return (
                 <li key={`${pull.cardId}-${i}`} className={`booster-card-deal flex flex-col items-center ${big || isWished ? 'w-36 sm:w-44' : 'w-[96px] sm:w-[122px]'}`} style={{ animationDelay: `${i * 45}ms` }}>
@@ -238,12 +237,12 @@ export function CareerBoosterOpening({ save, setCode, onOpenPack, onSave, onClos
                   {isOpen && swap && outCard && onSave && (
                     <button
                       type="button"
-                      title={`Trocar ${outCard.name} por ${pull.name} (+${gain} força)`}
+                      title={`Trocar ${outCard.name} por ${pull.name}`}
                       onClick={() => equipPulledUpgrade(pull.cardId, swap.outId)}
                       className="mt-1 inline-flex min-h-7 items-center gap-1 rounded-full border border-emerald-400/70 bg-emerald-950/90 px-2.5 py-0.5 font-display text-[11px] font-bold text-emerald-200 shadow hover:bg-emerald-800 active:scale-95"
                     >
                       <ArrowUp className="h-3 w-3 shrink-0" />
-                      <span>+{gain} · Pôr no deck</span>
+                      <span>Pôr no deck</span>
                     </button>
                   )}
                 </li>

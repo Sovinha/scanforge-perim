@@ -32,6 +32,7 @@ import {
   isVorinclexTransformCard,
 } from '@/engine/mtgAdvancedMechanics';
 import { frontCardId } from '@/engine/cardFaces';
+import { isLegendaryCardId } from '@/engine/officialMtgRules';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { isTokenCard, tokenImage } from '@/engine/tokenCatalog';
 import type { CardDef, ManaColor } from '@/engine/types';
@@ -102,6 +103,77 @@ function getArenaFrameGradient(card: CardDef): string {
       return 'from-[#2c7a48] to-[#164527] border-[#4bb572]';
     default:
       return 'from-[#7d8896] to-[#3c434f] border-[#a4b0bf]';
+  }
+}
+
+interface LegendaryBorderPalette {
+  hi: string;
+  mid: string;
+  lo: string;
+  glow: string;
+  crownStroke: string;
+}
+
+function getLegendaryBorderPalette(card: CardDef): LegendaryBorderPalette {
+  const realColors = card.colors.filter((c) => c !== 'C');
+  if (realColors.length >= 2) {
+    return {
+      hi: '#fff2b2',
+      mid: '#e0aa3e',
+      lo: '#7c5311',
+      glow: 'rgba(245, 196, 81, 0.65)',
+      crownStroke: '#5c3b07',
+    };
+  }
+  switch (realColors[0]) {
+    case 'W':
+      return {
+        hi: '#fffef5',
+        mid: '#e8d8b0',
+        lo: '#9e8b62',
+        glow: 'rgba(255, 244, 214, 0.65)',
+        crownStroke: '#6b5b3b',
+      };
+    case 'U':
+      return {
+        hi: '#b5eaff',
+        mid: '#3898f0',
+        lo: '#134278',
+        glow: 'rgba(56, 189, 248, 0.68)',
+        crownStroke: '#0c3059',
+      };
+    case 'B':
+      return {
+        hi: '#e9d5ff',
+        mid: '#9333ea',
+        lo: '#33124a',
+        glow: 'rgba(168, 85, 247, 0.68)',
+        crownStroke: '#2a0a42',
+      };
+    case 'R':
+      return {
+        hi: '#ffd0b8',
+        mid: '#ef4444',
+        lo: '#7f1d1d',
+        glow: 'rgba(249, 115, 22, 0.72)',
+        crownStroke: '#5c1111',
+      };
+    case 'G':
+      return {
+        hi: '#bbf7d0',
+        mid: '#22c55e',
+        lo: '#14532d',
+        glow: 'rgba(34, 197, 94, 0.68)',
+        crownStroke: '#0d3b20',
+      };
+    default:
+      return {
+        hi: '#f1f5f9',
+        mid: '#94a3b8',
+        lo: '#334155',
+        glow: 'rgba(203, 213, 225, 0.6)',
+        crownStroke: '#1e293b',
+      };
   }
 }
 
@@ -246,6 +318,15 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
       card.tierCap === 'MYTHIC' ||
       card.tierCap === 'RELIC'
   );
+  const isLegendaryCreature = Boolean(
+    isCreature &&
+      !perm.notLegendary &&
+      (perm.isCommander ||
+        isLegendaryCardId(shownId) ||
+        perm.copying?.types?.includes('legendary') ||
+        kwSet.has('legendary'))
+  );
+  const legendaryPalette = isLegendaryCreature ? getLegendaryBorderPalette(card) : null;
 
   const hasReadyUltimate = Boolean(loyaltyQuickActions?.some((act) => act.canPay && isUltimateCost(act.costDelta)));
 
@@ -326,12 +407,49 @@ export const ArenaPermanentTile = memo(function ArenaPermanentTile({
         />
       )}
 
+      {/* Color-matched MTG Legendary Crown resting along the top edge of Legendary creatures */}
+      {legendaryPalette && (
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 120 14"
+          preserveAspectRatio="none"
+          className="pointer-events-none absolute -top-[5px] left-[8%] right-[8%] z-20 h-[10px] w-[84%] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)]"
+        >
+          <path
+            d="M2,13 L9,4 L24,9 L44,2 L60,7 L76,2 L96,9 L111,4 L118,13 Q60,9 2,13 Z"
+            fill={legendaryPalette.mid}
+            stroke={legendaryPalette.hi}
+            strokeWidth="1.2"
+          />
+          <circle
+            cx="60"
+            cy="6.5"
+            r="2.4"
+            fill={legendaryPalette.hi}
+            stroke={legendaryPalette.crownStroke}
+            strokeWidth="0.9"
+          />
+        </svg>
+      )}
+
       {/* Main MTG Arena Full-Card Face (vertical 5:7 like the real Arena battlefield) */}
       <div
+        style={
+          legendaryPalette
+            ? ({
+                '--leg-hi': legendaryPalette.hi,
+                '--leg-mid': legendaryPalette.mid,
+                '--leg-lo': legendaryPalette.lo,
+                '--leg-glow': legendaryPalette.glow,
+              } as React.CSSProperties)
+            : undefined
+        }
         className={`relative z-10 aspect-[5/5.6] w-full overflow-hidden shadow-[0_10px_22px_rgba(0,0,0,0.75)] [container-type:inline-size] transition-shadow duration-200 ${
-          faceUrl
-            ? 'rounded-[7%] bg-black'
-            : `rounded-[10px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
+          legendaryPalette
+            ? 'duel-legendary-frame rounded-[10px] p-[2.5px]'
+            : faceUrl
+              ? 'rounded-[7%] bg-black'
+              : `rounded-[10px] border-[2px] bg-gradient-to-b p-[2px] ${frameCls}`
         } ${auraClass} ${hasDeathtouch && !auraClass ? 'duel-aura-deathtouch' : ''} ${
           hasIndestructible && !auraClass ? 'duel-aura-shield' : ''
         }`}

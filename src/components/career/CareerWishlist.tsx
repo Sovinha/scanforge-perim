@@ -42,11 +42,11 @@ function WishSearch({ save, onSave, onClose }: { save: CareerSave; onSave: (next
       </label>
       <p className="my-3 text-sm text-slate-300" aria-live="polite">
         {full ? 'Lista cheia. Tire uma carta para marcar outra.' : `${wishes.length} de ${CAREER_WISH_MAX} marcadas.`}
-        {found.length > RESULTS && ` Mostrando as ${RESULTS} mais fortes de ${found.length}.`}
+        {found.length > RESULTS && ` Mostrando ${RESULTS} de ${found.length} cartas.`}
       </p>
       {found.length === 0 && <p className="py-6 text-center text-sm text-slate-300">Nenhuma carta com esse nome no seu formato.</p>}
       <ul className="space-y-1.5">
-        {found.slice(0, RESULTS).map(({ card, power }) => {
+        {found.slice(0, RESULTS).map(({ card }) => {
           const on = wishes.includes(card.id);
           return (
             <li key={card.id} className="flex items-center gap-3 rounded-lg bg-white/[0.04] p-1.5 pr-2.5">
@@ -54,7 +54,7 @@ function WishSearch({ save, onSave, onClose }: { save: CareerSave; onSave: (next
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-white">{card.name}</p>
                 <p className="text-[13px] text-slate-300">
-                  <span style={{ color: RARITY_COLOR[card.tierCap] }}>{RARITY_LABEL[card.tierCap]}</span>, força {power}, <Gold value={getCareerCardPrice(card)} />
+                  <span style={{ color: RARITY_COLOR[card.tierCap] }}>{RARITY_LABEL[card.tierCap]}</span>, <Gold value={getCareerCardPrice(card)} />
                 </p>
               </div>
               <GameButton size="sm" variant={on ? 'primary' : 'secondary'} disabled={!on && full} aria-pressed={on} aria-label={`${on ? 'Tirar' : 'Marcar'} ${card.name}`} onClick={() => onSave(toggleCareerWish(save, card.id))}>

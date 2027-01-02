@@ -102,6 +102,7 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
       pool={pool}
       entries={entries}
       targetSize={target}
+      showPower={false}
       limitOf={limitOf}
       ownedOf={(id) => save.collection[id] ?? 0}
       onAdd={(id) => change(id, 1)}
@@ -143,8 +144,8 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
                 const next = autoBuildDeck(options);
                 const before = rateDeck(entries, target).overall;
                 const after = rateDeck(next, target).overall;
-                if (after <= before) notify('Seu deck já é o mais forte que dá para montar com essa coleção.');
-                else replace(next, `Deck montado: força ${before} para ${after}.`);
+                if (after <= before) notify('Seu deck já está bem montado com essa coleção.');
+                else replace(next, 'Deck montado com as melhores cartas da sua coleção.');
               }}
             >
               <Wand2 className="h-4 w-4" /> Montar o melhor
@@ -182,7 +183,7 @@ export function CareerDeckbuilder({ save, onSave, notify }: CareerDeckbuilderPro
                           <span className="block truncate font-semibold text-white">{incoming.name}</span>
                           <span className="block truncate text-slate-400">no lugar de {outgoing.name}</span>
                         </span>
-                        <span className="font-display font-bold text-emerald-300">+{swap.gain}</span>
+                        <span className="font-display text-xs font-bold text-emerald-300">Trocar</span>
                         <ArrowRight className="h-4 w-4 text-emerald-300" aria-hidden="true" />
                       </button>
                     </li>

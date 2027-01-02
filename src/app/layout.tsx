@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(process.env.SITE_URL || 'https://143-95-215-217.sslip.io'),
   title: "ScanForge: Planeswalker's Perim",
   description:
-    'Mesa de duelo estilo MTG Arena com cartas originais de Magic, Draft & Selado, Carreira com Torre de 50 andares, 9 Eras de História e IA DeepSeek.',
+    'Mesa de duelo estilo MTG Arena com cartas originais de Magic, Draft & Selado, Carreira com Torre de 50 andares, 9 Eras de História e IA ao vivo.',
   manifest: '/manifest.json',
   icons: {
     icon: '/icon-perim.svg',
@@ -54,7 +54,9 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className={`${alegreya.variable} ${inter.variable}`}>
       <head>
-        <link rel="preconnect" href="https://cards.scryfall.io" />
+        <link rel="preconnect" href="https://cards.scryfall.io" crossOrigin="anonymous" />
+        <link rel="preconnect" href="https://svgs.scryfall.io" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://cards.scryfall.io" />
         <link rel="dns-prefetch" href="https://svgs.scryfall.io" />
       </head>
       <body className="min-h-dvh text-[#f1ece2] antialiased selection:bg-[#d6a954]/30 selection:text-amber-50">

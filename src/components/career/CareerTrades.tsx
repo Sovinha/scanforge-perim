@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeftRight, Check } from 'lucide-react';
 import { getCareerTradePayment, getCareerTrades, getMaxCopiesForCard, makeCareerTrade, type CareerSave, type CareerTrade } from '@/engine/career';
-import { getCardPower } from '@/engine/deckRating';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef } from '@/engine/types';
@@ -55,9 +54,6 @@ export function CareerTrades({ save, onSave, notify }: CareerTradesProps) {
               <p className="flex flex-wrap justify-between gap-x-3 text-[13px]">
                 <span style={{ color: RARITY_COLOR[trade.card.tierCap] }}>
                   {trade.featured ? 'Destaque da semana' : RARITY_LABEL[trade.card.tierCap]}
-                </span>
-                <span className="text-slate-300">
-                  Força <strong className="font-display text-white">{getCardPower(trade.card)}</strong>
                 </span>
               </p>
               <p className="flex items-center gap-2 text-[13px] leading-snug text-slate-200">

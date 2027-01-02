@@ -27,7 +27,6 @@ import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine
 import { GameButton } from '@/components/ui/GameControls';
 import { getColorsMana } from '@/components/ui/manaTheme';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { AdviceBoard } from './AdviceBoard';
 import { OccasionPanel, WeekendPoster } from './CareerDatedEvents';
 import { RoundPoster, SeasonLadder } from './CareerRanking';
@@ -69,12 +68,11 @@ function eventButtonLabel(save: CareerSave, cost: number, verb = 'Jogar'): strin
   return cost === 0 ? 'Jogar grátis' : `${verb} por ${cost}`;
 }
 
-/** What a scout would whisper: how strong the deck is and which colours it plays. */
+/** What a scout would whisper: which colours the rival plays and match difficulty. */
 function OpponentDeck({ save, opponent, level }: { save: CareerSave; opponent: ReturnType<typeof getCareerEventOpponent>; level: number }) {
   const rating = rateCareerOpponent(opponent, save.formatId);
   return (
     <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-      <PowerBadge size="sm" value={rating.overall} />
       <span className="flex gap-0.5">
         {rating.shape.colors.map((c) => (
           <MtgManaIcon key={c} color={c} size="sm" />

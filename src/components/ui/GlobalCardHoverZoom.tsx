@@ -45,6 +45,9 @@ export function GlobalCardHoverZoom() {
   const activeElRef = useRef<Element | null>(null);
 
   useEffect(() => {
+    // Touch-only devices don't hover: avoid attaching global capture listeners on mobile.
+    if (!window.matchMedia('(hover: hover)').matches) return;
+
     const clearTimer = () => {
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
@@ -109,11 +112,11 @@ export function GlobalCardHoverZoom() {
       if (e.key === 'Escape') handleDismiss();
     };
 
-    document.addEventListener('pointerover', handlePointerOver, true);
-    document.addEventListener('pointerout', handlePointerOut, true);
+    document.addEventListener('pointerover', handlePointerOver, { capture: true, passive: true });
+    document.addEventListener('pointerout', handlePointerOut, { capture: true, passive: true });
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', handleDismiss, true);
-    window.addEventListener('mousedown', handleDismiss);
+    window.addEventListener('scroll', handleDismiss, { capture: true, passive: true });
+    window.addEventListener('mousedown', handleDismiss, { passive: true });
 
     return () => {
       clearTimer();

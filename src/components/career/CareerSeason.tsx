@@ -18,7 +18,6 @@ import {
   getCareerSavingsBonus,
   getCareerSeasonView,
   getCareerSponsorOffers,
-  rateCareerOpponent,
   sumCareerLedger,
   type CareerLedgerCategory,
   type CareerSave,
@@ -27,7 +26,6 @@ import {
 } from '@/engine/career';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { CareerDialog } from './CareerDialog';
 import { FightBadge, Gold, LeagueEmblem, PANEL, ProgressBar, RewardChips, SectionTitle } from './careerUi';
 
@@ -155,7 +153,6 @@ export function CupPoster({ save, onStart }: { save: CareerSave; onStart: (event
         </p>
         {event && opponent && !closed && (
           <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <PowerBadge size="sm" value={rateCareerOpponent(opponent, save.formatId).overall} />
             <FightBadge level={getCareerEventTerms(save, event).difficulty} formatId={save.formatId} />
             <GameButton variant="primary" size="lg" onClick={() => onStart(event.id)}>
               Jogar por {getCareerEventTerms(save, event).rewardGold}
@@ -274,8 +271,7 @@ export function SeasonRecapDialog({ recaps, onClose }: { recaps: ReadonlyArray<C
           ))}
         </ol>
       )}
-      <div className="mt-7 grid grid-cols-3 gap-3 border-y border-white/10 py-5">
-        <Delta label="Força do deck" from={recap.powerStart} to={recap.powerEnd} />
+      <div className="mt-7 grid grid-cols-2 gap-3 border-y border-white/10 py-5">
         <Delta label="Cartas diferentes" from={recap.cardsStart} to={recap.cardsEnd} />
         <Delta label="Gold" from={recap.goldStart} to={recap.goldEnd} />
       </div>

@@ -6,7 +6,6 @@ import {
   CAREER_TOWER_FLOORS,
   CAREER_TOWER_STRATA,
   describeCareerBoon,
-  getCareerDeckPower,
   getCareerEventTerms,
   getCareerTowerEvent,
   getCareerTowerExtraLife,
@@ -18,7 +17,6 @@ import {
   type CareerSave,
 } from '@/engine/career';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { PageHero } from '@/components/ui/PageHero';
@@ -155,7 +153,6 @@ function NextGuardian({ save, onStart, onResumeMatch, onOpenDeck }: Omit<CareerT
         <h2 className="font-display text-3xl font-extrabold text-white sm:text-4xl">{guardian.name}</h2>
         <p className="text-[15px] text-slate-200">{guardian.title}</p>
         <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] text-slate-200">
-          <PowerBadge value={rating.overall} />
           <span className="flex items-center gap-1.5">
             {rating.shape.colors.map((c) => <MtgManaIcon key={c} color={c} size="md" />)}
             {guardian.style}
@@ -180,7 +177,7 @@ function NextGuardian({ save, onStart, onResumeMatch, onOpenDeck }: Omit<CareerT
             </GameButton>
           )}
           <GameButton size="lg" onClick={onOpenDeck}>
-            <Layers className="h-4 w-4" /> Ajustar deck ({getCareerDeckPower(save)})
+            <Layers className="h-4 w-4" /> Ajustar deck
           </GameButton>
         </div>
       </section>

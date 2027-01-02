@@ -2,11 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Target } from 'lucide-react';
-import { buildCareerTableDeck, expandCareerDeck, getCareerDeckPower, getCareerPartner, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
+import { buildCareerTableDeck, expandCareerDeck, getCareerPartner, getCareerOpponentAce, rateCareerOpponent, type CareerSave } from '@/engine/career';
 import { CARDS_BY_ID } from '@/engine/catalog';
 import { getBracket, getFightLevel, readDeckBracket } from '@/engine/commanderBrackets';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { getCharacterPortraitUrl } from '@/engine/scryfallArt';
 import { GameButton } from '@/components/ui/GameControls';
 import { useGameStore } from '@/store/useGameStore';
@@ -48,7 +47,6 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
     : partner
       ? `${partner.name} joga ao seu lado contra uma dupla rival.`
       : TABLE_NOTE[pending.arenaFormat];
-  const mine = getCareerDeckPower(save);
   const theirs = pending.opponent ? rateCareerOpponent(pending.opponent, save.formatId) : null;
   const isCommander = save.formatId === 'COMMANDER';
   const level = isCommander ? (pending.opponent?.difficulty ?? pending.difficulty) : pending.difficulty;
@@ -58,7 +56,6 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
   const leaderId = table?.commanderCardId ?? pending.opponent?.commander;
   const leader = leaderId ? CARDS_BY_ID.get(leaderId) : undefined;
   const ace = pending.opponent ? getCareerOpponentAce(pending.opponent, save.formatId) : undefined;
-  const gap = theirs ? mine - theirs.overall : 0;
 
   return (
     <div role="dialog" aria-modal="true" aria-label={`Duelo: ${pending.label}`} className="fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-well">
@@ -72,7 +69,6 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
             <p className="text-sm text-slate-200">
               {save.wins} vitórias, {save.losses} derrotas
             </p>
-            <div className="mt-2"><PowerBadge value={mine} /></div>
           </div>
         </div>
         <div className="vs-right relative">
@@ -83,13 +79,10 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
             <p className="font-display text-xl font-extrabold text-white sm:text-4xl">{pending.opponent?.name ?? 'Adversário'}</p>
             <p className="text-sm text-slate-200">{pending.opponent?.title}</p>
             {theirs && (
-              <div className="mt-2 flex items-center justify-end gap-3">
-                <span className="flex gap-1">
-                  {theirs.shape.colors.map((c) => (
-                    <MtgManaIcon key={c} color={c} size="md" />
-                  ))}
-                </span>
-                <PowerBadge value={theirs.overall} />
+              <div className="mt-2 flex items-center justify-end gap-1.5">
+                {theirs.shape.colors.map((c) => (
+                  <MtgManaIcon key={c} color={c} size="md" />
+                ))}
               </div>
             )}
           </div>
@@ -125,9 +118,9 @@ export function CareerMatchIntro({ save, onStake, onPlay, onForfeit, onClose }: 
               : `Pelas cartas, seu deck é de Bracket ${myBracket.minimum} (${getBracket(myBracket.minimum).name}) ou mais.`}
           </p>
         )}
-        {theirs && (
+        {theirs && myBracket && level >= 3 && level > myBracket.minimum && (
           <p className="mt-1 text-sm text-slate-300">
-            {myBracket && level >= 3 && level > myBracket.minimum ? 'O deck dele é de um Bracket acima do seu. Jogue com cuidado e segure as respostas.' : gap >= 5 ? 'Seu deck é mais forte. O favoritismo é seu.' : gap <= -5 ? 'O deck adversário é mais forte. Jogue com cuidado e segure as respostas.' : 'Decks equilibrados: quem jogar melhor leva.'}
+            O deck dele é de um Bracket acima do seu. Jogue com cuidado e segure as respostas.
           </p>
         )}
         {leader && (

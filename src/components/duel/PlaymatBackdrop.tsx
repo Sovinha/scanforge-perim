@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { SeatId } from '@/engine/arenaDuel';
 import { getPlaymatArtUrl } from '@/engine/scryfallArt';
 import { ManaAmbient } from '@/components/ui/ManaAmbient';
@@ -72,11 +72,11 @@ function BiomeWeather({ theme }: { theme: PlaymatTheme }) {
           ? 'playmat-weather-firefly'
           : 'playmat-weather-sand';
   return (
-    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-      {WEATHER_SEEDS.map((s) => (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden [contain:layout_style]">
+      {WEATHER_SEEDS.map((s, idx) => (
         <span
           key={s.left}
-          className={`absolute ${cls}`}
+          className={`absolute ${cls}${idx >= 4 ? ' playmat-weather-extra' : ''}`}
           style={
             {
               left: s.left,
@@ -100,7 +100,7 @@ function BiomeWeather({ theme }: { theme: PlaymatTheme }) {
  * Always pointer-events-none and overflow-hidden so it never blocks
  * card interactions or creates scrollbars on mobile/desktop.
  */
-export function PlaymatBackdrop({
+export const PlaymatBackdrop = memo(function PlaymatBackdrop({
   theme,
   seam,
 }: {
@@ -114,7 +114,7 @@ export function PlaymatBackdrop({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+      className="pointer-events-none absolute inset-0 overflow-hidden select-none [contain:layout_style_paint]"
       style={{ background: FALLBACK_GRADIENT[theme] }}
     >
       {/* Official MTG Landscape Art Backdrop */}
@@ -142,4 +142,4 @@ export function PlaymatBackdrop({
       <ManaAmbient mana={THEME_MANA[theme]} count={3} />
     </div>
   );
-}
+});

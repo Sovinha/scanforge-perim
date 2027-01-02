@@ -25,7 +25,6 @@ import {
   setCareerHardness,
   formatCareerDay,
   getCareerDayEvents,
-  getCareerDeckPower,
   getCareerSeasonView,
   getCareerToday,
   isCareerEmailClaimable,
@@ -80,7 +79,6 @@ import { CareerInbox } from '@/components/career/CareerInbox';
 import { CareerMatchIntro } from '@/components/career/CareerMatchIntro';
 import { CareerRewardPopup } from '@/components/career/CareerRewardPopup';
 import { Gold } from '@/components/career/careerUi';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
 
 const TabLoading = () => <div className="page-hero animate-pulse" aria-label="Carregando" />;
@@ -360,9 +358,10 @@ export default function CareerPage() {
           type="button"
           onClick={() => setTab('deck')}
           title="Abrir seu deck ativo"
-          className="inline-flex h-9 items-center rounded-lg bg-black/45 px-2.5 ring-1 ring-white/[0.08] transition hover:ring-[#f2cf84]/60"
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-black/45 px-3 font-display text-xs font-bold text-slate-100 ring-1 ring-white/[0.08] transition hover:text-[#f2cf84] hover:ring-[#f2cf84]/60"
         >
-          <PowerBadge size="sm" value={getCareerDeckPower(save)} />
+          <Layers className="h-4 w-4 text-[#f2cf84]" aria-hidden="true" />
+          Meu deck
         </button>
 
         {freeBoosterTotal > 0 && (

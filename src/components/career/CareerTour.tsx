@@ -7,7 +7,6 @@ import {
   CAREER_TOUR_STAGES,
   describeCareerTourMythics,
   describeCareerTourPlace,
-  getCareerDeckPower,
   getCareerEventOpponent,
   getCareerEventTerms,
   getCareerTour,
@@ -21,7 +20,6 @@ import {
   type CareerTourView,
 } from '@/engine/career';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { NamePlate } from '@/components/ui/ManaPentagon';
@@ -142,7 +140,6 @@ function NextDuel({ save, view, onStart, onResumeMatch, onOpenDeck }: Omit<Caree
       <h2 className="font-display text-3xl font-extrabold text-white sm:text-4xl">{rival.name}</h2>
       <p className="text-[15px] text-slate-200">{rival.title}</p>
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] text-slate-200">
-        <PowerBadge value={rating.overall} />
         <span className="flex items-center gap-1.5">
           {rating.shape.colors.map((c) => <MtgManaIcon key={c} color={c} size="md" />)}
         </span>
@@ -175,7 +172,7 @@ function NextDuel({ save, view, onStart, onResumeMatch, onOpenDeck }: Omit<Caree
           </GameButton>
         )}
         <GameButton size="lg" onClick={onOpenDeck}>
-          <Layers className="h-4 w-4" /> Ajustar deck ({getCareerDeckPower(save)})
+          <Layers className="h-4 w-4" /> Ajustar deck
         </GameButton>
       </div>
     </section>

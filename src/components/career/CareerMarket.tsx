@@ -27,7 +27,7 @@ import {
   type CareerMarketOffer,
   type CareerSave,
 } from '@/engine/career';
-import { getCardPower, getDeckShape, type DeckSwap } from '@/engine/deckRating';
+import { getDeckShape, type DeckSwap } from '@/engine/deckRating';
 import { getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import type { CardDef } from '@/engine/types';
@@ -52,19 +52,19 @@ type MarketResult = { ok: boolean; save?: CareerSave; error?: string };
 const PAGE = 24;
 
 /** What the card would do for the deck, in one line. */
-function DeckFit({ card, swap, inColors, spare }: { card: CardDef; swap: DeckSwap | null; inColors: boolean; spare: boolean }) {
+function DeckFit({ swap, inColors, spare }: { card: CardDef; swap: DeckSwap | null; inColors: boolean; spare: boolean }) {
   const out = swap && CARDS_BY_ID.get(swap.outId);
   if (!out && spare) return <>Você já tem uma no banco</>;
-  if (!out) return <>{inColors ? 'Não supera as cartas do seu deck' : 'Fora das cores do deck'}</>;
+  if (!out) return <>{inColors ? 'Cabe nas cores do seu deck' : 'Fora das cores do deck'}</>;
   return (
     <span className="text-emerald-300">
       <ArrowUp className="mr-0.5 inline h-3.5 w-3.5" aria-hidden="true" />
-      No lugar de {out.name}, força {getCardPower(out)} para {getCardPower(card)}
+      Boa troca no lugar de {out.name}
     </span>
   );
 }
 
-/** A card with its strength and how it compares with what the deck runs today. */
+/** A card with its rarity and how it fits what the deck runs today. */
 function OfferCard({ card, fit, onInspect, children }: { card: CardDef; fit?: React.ReactNode; onInspect: () => void; children: React.ReactNode }) {
   return (
     <li className="flex flex-col gap-2">
@@ -73,9 +73,6 @@ function OfferCard({ card, fit, onInspect, children }: { card: CardDef; fit?: Re
       </button>
       <p className="flex justify-between text-[13px]">
         <span style={{ color: RARITY_COLOR[card.tierCap] }}>{RARITY_LABEL[card.tierCap]}</span>
-        <span className="text-slate-300">
-          Força <strong className="font-display text-white">{getCardPower(card)}</strong>
-        </span>
       </p>
       {fit && <p className="flex-1 text-[13px] leading-snug text-slate-400">{fit}</p>}
       {children}
@@ -157,7 +154,7 @@ export function CareerMarket({ save, onSave, notify, onOpenBoosters }: CareerMar
               <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                 <h3 className="break-words font-display text-xl font-extrabold leading-tight text-[#fbeecb]">{dealCard.name}</h3>
                 <p className="text-sm text-slate-300">
-                  <span style={{ color: RARITY_COLOR[dealCard.tierCap] }}>{RARITY_LABEL[dealCard.tierCap]}</span>, força {getCardPower(dealCard)}
+                  <span style={{ color: RARITY_COLOR[dealCard.tierCap] }}>{RARITY_LABEL[dealCard.tierCap]}</span>
                 </p>
                 <p className="text-sm leading-snug text-slate-300">{fitOf(dealCard)}</p>
                 <p className="flex flex-wrap items-baseline gap-x-2.5">

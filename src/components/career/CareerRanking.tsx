@@ -28,7 +28,6 @@ import { CARDS_BY_ID } from '@/engine/catalog';
 import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { useGameStore } from '@/store/useGameStore';
-import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { MtgManaIcon } from '@/components/duel/MtgManaIcon';
 import { GameButton } from '@/components/ui/GameControls';
 import { getColorsMana } from '@/components/ui/manaTheme';
@@ -97,7 +96,6 @@ export function RoundPoster({ save, onStart, onOpenTable }: { save: CareerSave; 
           </h3>
           <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-2 text-[15px] text-slate-100 [text-shadow:0_1px_6px_#000]">
             <DeckLine deck={first.deck} />
-            <PowerBadge size="sm" value={rating.overall} />
             <FightBadge level={terms.difficulty} formatId={save.formatId} />
             <span>
               Vale 3 pontos e <Gold value={terms.rewardGold} />
@@ -200,7 +198,6 @@ function Profile({ save, view, id, onBack }: { save: CareerSave; view: CareerSea
           {row.deck && <DeckLine deck={row.deck} className="mt-1 text-[15px] text-slate-200" />}
           {row.deck?.commander && <p className="mt-1 text-[15px] text-slate-200">Comandante: {CARDS_BY_ID.get(row.deck.commander)?.name}</p>}
         </div>
-        {opponent && <PowerBadge value={rateCareerOpponent(opponent, save.formatId).overall} label="Força do deck" />}
       </div>
       {mine && (
         <p className="mt-4 text-[15px] text-slate-100">
