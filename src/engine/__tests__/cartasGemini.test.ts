@@ -813,6 +813,24 @@ const tests: Array<[string, () => void]> = [
     const afterOppAtk = settle(duel.arenaDeclareAttackers(oppBase, ['og1'], 'PLAYER'));
     assert.equal(afterOppAtk.seats.AI_1.battlefield.filter((p) => p.isToken).length, 1, 'Xorn não dá Tesouro extra ao oponente');
   }],
+
+  ['Extra turn lose at end step: Final Fortune dá turno extra e faz perder na etapa final dele', () => {
+    whole('Final Fortune', 'Last Chance', "Warrior's Oath");
+
+    const base = table([], [], { ...DECK, manaPool: LOTS }, DECK);
+    const castFf = settle(play(base, 'Final Fortune'));
+    assert.equal(castFf.winnerTeam, null, 'ainda não perdeu no turno atual');
+
+    // Passa o turno atual -> entra no turno extra do PLAYER (ainda não perdeu!).
+    const extraTurn = duel.arenaPassTurn(castFf);
+    assert.equal(extraTurn.activeSeatId, 'PLAYER', 'PLAYER joga o turno extra');
+    assert.equal(extraTurn.winnerTeam, null, 'não perdeu ao iniciar o turno extra');
+    assert.equal(extraTurn.turnFlags.loseAtEndStep, 'PLAYER', 'turno extra marcado para perder no fim');
+
+    // Passa o turno extra -> etapa final do turno extra faz PLAYER perder o jogo!
+    const afterExtra = duel.arenaPassTurn(extraTurn);
+    assert.equal(afterExtra.winnerTeam, 'B', 'PLAYER perde o jogo na etapa final do turno extra');
+  }],
 ];
 
 let bad = 0;

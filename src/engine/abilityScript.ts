@@ -538,7 +538,7 @@ export type ScriptOp =
   /** "The Ring tempts you" (CR 701.54). */
   | { op: 'TEMPT' }
   | { op: 'ADAPT' | 'MONSTROSITY' | 'BOLSTER' | 'AMASS' | 'DISCOVER' | 'CASCADE'; amount: ScriptAmount; orcs?: boolean }
-  | { op: 'EXTRA_TURN'; who?: ScriptPlayers }
+  | { op: 'EXTRA_TURN'; who?: ScriptPlayers; loseAtEnd?: boolean }
   | { op: 'PROLIFERATE'; doubled?: boolean; times?: ScriptAmount }
   /** Their whole graveyard goes under their library, in a random order. */
   | { op: 'YARD_TO_BOTTOM'; who: ScriptPlayers }
@@ -3130,6 +3130,10 @@ const WHOLE: typeof PARAGRAPHS = [
       const x: ScriptAmount = { of: 'X', times: 1 };
       return filter && ctx.trigger ? [{ op: 'TAP_ANY', filter: { ...filter, tapped: false }, then: [{ op: 'PUMP', power: x, toughness: 0, keywords: [], on: { ref: 'SELF' } }, { op: 'HIT_ATTACKED', amount: x }] }] : null;
     },
+  ],
+  [
+    /^take an extra turn after this one\. at the beginning of that turn's end step, you lose the game(?:\.|$)/i,
+    () => [{ op: 'EXTRA_TURN', loseAtEnd: true }],
   ],
   [
     /^you may reselect which player or permanent (target attacking creature) is attacking(?:\.|$)/i,

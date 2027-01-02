@@ -3976,10 +3976,18 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
     }
 
     // ── Turn and game ───────────────────────────────────────────────────────────────────────
-    case 'EXTRA_TURN':
-      next = { ...next, extraTurns: [...(op.who ? players(op.who) : [seatId]), ...(next.extraTurns ?? [])] };
-      say(`${next.seats[seatId].name} vai jogar mais um turno depois deste.`);
+    case 'EXTRA_TURN': {
+      const added = op.who ? players(op.who) : [seatId];
+      next = {
+        ...next,
+        extraTurns: [...added, ...(next.extraTurns ?? [])],
+        ...(op.loseAtEnd || next.extraTurnLose
+          ? { extraTurnLose: [...added.map(() => Boolean(op.loseAtEnd)), ...(next.extraTurnLose ?? (next.extraTurns ?? []).map(() => false))] }
+          : {}),
+      };
+      say(`${next.seats[seatId].name} vai jogar mais um turno depois deste${op.loseAtEnd ? ' (e perder na etapa final dele)' : ''}.`);
       return { state: next };
+    }
     case 'EXTRA_COMBAT':
       next =
         next.combat.defenderSeatId !== null

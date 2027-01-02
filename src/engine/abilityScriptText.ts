@@ -972,7 +972,9 @@ function describeOp(op: ScriptOp, script: AbilityScript): [string, string] {
     case 'POPULATE':
       return ['Povoar', 'cria uma cópia de uma ficha de criatura sua'];
     case 'EXTRA_TURN':
-      return ['Turno extra', `${who(op.who ?? 'YOU', script)} joga mais um turno depois deste`];
+      return op.loseAtEnd
+        ? ['Turno extra (perde no fim)', `${who(op.who ?? 'YOU', script)} joga mais um turno depois deste e perde o jogo na etapa final dele`]
+        : ['Turno extra', `${who(op.who ?? 'YOU', script)} joga mais um turno depois deste`];
     case 'EXTRA_COMBAT':
       return ['Combate extra', 'há uma fase de combate adicional'];
     case 'EXTRA_LAND':

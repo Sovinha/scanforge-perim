@@ -1443,6 +1443,8 @@ export interface ArenaDuelState {
     uncounterableCreaturesBySeat?: Partial<Record<SeatId, boolean>>;
     /** "The next [filter] spell you cast this turn can't be countered" (Mistrise Village, Insist, Overmaster). */
     nextSafeSpellsBySeat?: Partial<Record<SeatId, (CardFilter | null)[]>>;
+    /** Final Fortune / Last Chance / Warrior's Oath: this seat loses the game at the beginning of this turn's end step. */
+    loseAtEndStep?: SeatId;
     lifeLostBySeat?: Partial<Record<SeatId, number>>;
     /** Abilities that act only the first time they resolve each turn (Nissa, Leyline Tamer). */
     resolvedOnce?: string[];
@@ -1505,6 +1507,8 @@ export interface ArenaDuelState {
   scriptEvents?: ScriptEvent[];
   /** Who plays the next turns before the order goes on. */
   extraTurns?: SeatId[];
+  /** Parallel to `extraTurns`: whether that extra turn ends with its player losing the game. */
+  extraTurnLose?: boolean[];
   pendingScry?: PendingScryState | null;
   /** Tower scry and surveil waiting for the open one to be answered. */
   scryQueue?: Array<{ seatId: SeatId; amount: number; sourceCardName: string; kind: 'SCRY' | 'SURVEIL' }>;
@@ -11922,6 +11926,13 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
     state = arenaResolveWholeStack(raiseTriggers(state, checkArenaWinner(withEndStep)));
     if (state.winnerTeam) return state;
   }
+  if (state.turnFlags.loseAtEndStep === state.activeSeatId) {
+    state = checkArenaWinner(
+      { ...state, log: [...state.log, `☠️ ${state.seats[state.activeSeatId].name} perdeu o jogo na etapa final do turno extra!`] },
+      { [state.activeSeatId]: 'fim do turno extra' }
+    );
+    if (state.winnerTeam) return state;
+  }
   state = returnBorrowed(towerEndStep(state), true);
 
   const cleanedSeats = { ...state.seats };
@@ -11999,7 +12010,9 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
     }
   }
 
-  const extra = state.extraTurns?.find((sid) => !cleanedSeats[sid].eliminated);
+  const extraIdx = state.extraTurns?.findIndex((sid) => !cleanedSeats[sid].eliminated) ?? -1;
+  const extra = extraIdx >= 0 ? state.extraTurns![extraIdx] : undefined;
+  const doomedExtra = extraIdx >= 0 && Boolean(state.extraTurnLose?.[extraIdx]);
   if (extra) {
     nextSeatId = extra;
     wrappedTurn = true;
@@ -12160,13 +12173,15 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
         most: Math.max(0, ...Object.values(state.turnFlags.spellsCastBySeat ?? {}).map((n) => n ?? 0)),
         active: state.turnFlags.spellsCastBySeat?.[state.activeSeatId] ?? 0,
       },
-      extraTurns: extra ? state.extraTurns?.filter((_, i) => i !== state.extraTurns?.indexOf(extra)) : state.extraTurns,
+      extraTurns: extraIdx >= 0 ? state.extraTurns?.filter((_, i) => i !== extraIdx) : state.extraTurns,
+      extraTurnLose: extraIdx >= 0 ? state.extraTurnLose?.filter((_, i) => i !== extraIdx) : state.extraTurnLose,
       combat: { defenderSeatId: null, attackers: [], blockers: [] },
       turnFlags: {
         firstInstantCast: false,
         creaturesDiedThisTurn: false,
         revoltActiveThisTurn: false,
         drawnBySeat: { [nextSeatId]: drawQty },
+        ...(doomedExtra ? { loseAtEndStep: extra } : {}),
       },
       highlights: wrappedTurn
         ? {
