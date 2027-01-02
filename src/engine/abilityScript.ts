@@ -3092,11 +3092,10 @@ function parseReveal(text: string, ctx: Context): { ops: ScriptOp[]; used: numbe
   const filter = m && parseCardFilter(m[1].trim());
   if (!m || !filter) return null;
   if (/ card of the chosen type, /i.test(m[0])) filter.chosen = true;
-  // "If you don't put it there, you may ..." is one more question than this op can ask.
-  if (m[5] && /if you don't put the card [^,]+, you may put it /i.test(m[0])) return null;
+  const noMay = Boolean(m[5] && /if you don't put the card [^,]+, you may put it /i.test(m[0]));
   ctx.revealed = true;
   if (/battlefield/i.test(m[3])) ctx.last = { ref: 'CREATED' };
-  return { ops: [{ op: 'REVEAL_TOP', filter, yes: revealTo(m[3]), no: revealTo(m[4] ?? m[5]), ...(m[2] ? { optional: true } : {}) }], used: m[0].length };
+  return { ops: [{ op: 'REVEAL_TOP', filter, yes: revealTo(m[3]), no: revealTo(m[4] ?? m[5]), ...(m[2] ? { optional: true } : {}), ...(noMay ? { noMay: true } : {}) }], used: m[0].length };
 }
 
 /** Whole paragraphs that only make sense read together. */

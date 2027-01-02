@@ -722,6 +722,41 @@ const tests: Array<[string, () => void]> = [
     // Mas dispara o Dirtcowl Wurm do rival!
     assert.equal(get(afterOwnLand, 'rw1')?.counters.plusOne, 1, 'seu terreno dispara o Dirtcowl Wurm do rival');
   }],
+
+  ['REVEAL_TOP optional + noMay: Territory Culler e Sarinth Steelseeker oferecem mão/cemitério/topo', () => {
+    whole('Territory Culler', 'Sarinth Steelseeker');
+
+    // Top card é criatura (LION): jogador escolhe 0 (mão), 1 (cemitério) ou 2 (topo).
+    const tcCreature = table([on('tc1', 'Territory Culler', 'PLAYER')], [], { deck: [LION, 'plains'], hand: ['forest#f1'] }, DECK);
+    const toHand = settle(duel.arenaPlayLand(tcCreature, 'PLAYER', 'forest#f1'), 0);
+    assert.deepEqual(toHand.seats.PLAYER.hand, [LION], 'escolha 0 põe a criatura na mão');
+    assert.equal(toHand.seats.PLAYER.graveyard.length, 0);
+
+    const toYard = settle(duel.arenaPlayLand(tcCreature, 'PLAYER', 'forest#f1'), 1);
+    assert.equal(toYard.seats.PLAYER.hand.length, 0, 'escolha 1 não põe na mão');
+    assert.deepEqual(toYard.seats.PLAYER.graveyard, [LION], 'escolha 1 põe a criatura no cemitério');
+
+    const keepTop = settle(duel.arenaPlayLand(tcCreature, 'PLAYER', 'forest#f1'), 2);
+    assert.equal(keepTop.seats.PLAYER.hand.length, 0);
+    assert.equal(keepTop.seats.PLAYER.graveyard.length, 0);
+    assert.equal(keepTop.seats.PLAYER.deck[0], LION, 'escolha 2 deixa a criatura no topo');
+
+    // Top card NÃO é criatura (plains): jogador escolhe 0 (cemitério) ou 1 (topo).
+    const tcLand = table([on('tc1', 'Territory Culler', 'PLAYER')], [], { deck: ['plains', LION], hand: ['forest#f1'] }, DECK);
+    const millNonMatch = settle(duel.arenaPlayLand(tcLand, 'PLAYER', 'forest#f1'), 0);
+    assert.deepEqual(millNonMatch.seats.PLAYER.graveyard, ['plains'], 'não-criatura escolha 0 vai ao cemitério');
+
+    const keepNonMatch = settle(duel.arenaPlayLand(tcLand, 'PLAYER', 'forest#f1'), 1);
+    assert.equal(keepNonMatch.seats.PLAYER.graveyard.length, 0);
+    assert.equal(keepNonMatch.seats.PLAYER.deck[0], 'plains', 'não-criatura escolha 1 fica no topo');
+
+    // Negativo: Sarinth Steelseeker dispara quando artefato entra, não quando criatura não-artefato entra.
+    const ssBase = table([on('ss1', 'Sarinth Steelseeker', 'PLAYER')], [], { deck: ['plains', LION], manaPool: LOTS }, DECK);
+    const ssNoTrig = settle(play(ssBase, LION));
+    assert.equal(ssNoTrig.seats.PLAYER.hand.length, 0, 'criatura não-artefato não dispara Sarinth Steelseeker');
+    const ssTrig = settle(play(ssBase, 'sol-ring'), 0);
+    assert.deepEqual(ssTrig.seats.PLAYER.hand, ['plains'], 'artefato (Sol Ring) dispara Sarinth Steelseeker e põe terreno na mão');
+  }],
 ];
 
 let bad = 0;

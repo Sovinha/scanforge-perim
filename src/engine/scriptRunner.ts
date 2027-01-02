@@ -4282,13 +4282,28 @@ function runOp(state: ArenaDuelState, run: ScriptRun, op: RunOp): Step {
       if (run.answer === undefined) {
         say(`revelou ${cardNames([id])}.`);
         if (fits && op.optional && canAsk(next, owner)) {
+          if (op.noMay && op.no !== 'TOP') {
+            return {
+              state: next,
+              ask: {
+                seatId: owner,
+                title: `${cardNames([id])}: o que fazer?`,
+                options: [
+                  { label: REVEAL_PT[op.yes], cardId: id },
+                  { label: REVEAL_PT[op.no], cardId: id },
+                  { label: 'Deixar no topo' },
+                ],
+              },
+            };
+          }
           return { state: next, ask: { seatId: owner, title: `${cardNames([id])}: ${REVEAL_PT[op.yes]}?`, options: [{ label: 'Sim', cardId: id }, { label: 'Não' }] } };
         }
       }
+      if (fits && op.optional && op.noMay && op.no !== 'TOP' && run.answer === 2) return { state: next, run: shown };
       const to = fits && (run.answer ?? 0) === 0 ? op.yes : op.no;
       if (to === 'TOP') return { state: next, run: shown };
       if (!fits && op.noMay && canAsk(next, owner)) {
-        if (run.answer === undefined) return { state: next, ask: { seatId: owner, title: `${cardNames([id])}: pôr no fundo do grimório?`, options: [{ label: 'Pôr no fundo', cardId: id }, { label: 'Deixar no topo' }] } };
+        if (run.answer === undefined) return { state: next, ask: { seatId: owner, title: `${cardNames([id])}: ${REVEAL_PT[op.no]}?`, options: [{ label: REVEAL_PT[op.no], cardId: id }, { label: 'Deixar no topo' }] } };
         if (run.answer === 1) return { state: next, run: shown };
       }
       next = editSeat(next, owner, { deck: seat.deck.slice(1) });
