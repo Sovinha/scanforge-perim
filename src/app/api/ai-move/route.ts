@@ -67,7 +67,7 @@ function getActiveProvider(): {
     return {
       configured: true,
       provider: 'gemini',
-      model: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+      model: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
     };
   }
   const openaiKey = process.env.OPENAI_API_KEY?.trim();
