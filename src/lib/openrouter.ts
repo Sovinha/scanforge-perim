@@ -125,6 +125,7 @@ export async function requestOpenRouterJson(
         model: getOpenRouterModel(),
         messages: request.messages,
         response_format: { type: 'json_object' },
+        reasoning: { enabled: false },
         temperature: request.temperature,
         max_tokens: request.maxTokens,
       }),
