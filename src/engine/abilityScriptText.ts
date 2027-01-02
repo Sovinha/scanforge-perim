@@ -454,6 +454,8 @@ function conditionText(cond: ScriptCondition, script: AbilityScript): string {
       return 'ainda houver carta exilada com ela';
     case 'OPPONENT_HURT':
       return `um oponente tiver sofrido ${cond.min} ou mais de dano neste turno`;
+    case 'ATTACKING_YOU':
+      return `${cond.min} ou mais dessas criaturas estiverem atacando você`;
     case 'LIBRARY_AT_MOST':
       return `algum grimório tiver ${cond.max} cartas ou menos`;
     case 'EVENT_TURN':

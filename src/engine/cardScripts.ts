@@ -75,7 +75,7 @@ export type TriggerEvent = { cursed?: boolean } & (
       hurtBy?: boolean;
     }
   | { on: 'HITS_PLAYER'; what: Watch; /** Only damage to you, or to you as the monarch. */ atYou?: boolean; monarch?: boolean; batch?: boolean; anyDamage?: boolean; /** Planeswalkers too. */ walkers?: boolean }
-  | { on: 'YOU_ATTACK'; /** Whoever attacks, not only you. */ anyone?: boolean; min: number; /** Only these attackers count. */ filter?: PermFilter }
+  | { on: 'YOU_ATTACK'; /** Whoever attacks, not only you. */ anyone?: boolean; /** Only an opponent attacking. */ opponent?: boolean; min: number; /** Only these attackers count. */ filter?: PermFilter }
   | { on: 'CAST'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; multi?: 'NONCREATURE'; nth?: number; self?: boolean; kicked?: boolean; turn?: 'YOURS' | 'OTHERS'; /** Mana value equal to the counters on the source. */ mvCounters?: 'charge'; /** Where it was cast from. */ from?: CastFrom; notFrom?: CastFrom }
   | { on: 'UPKEEP' | 'DRAW_STEP' | 'MAIN' | 'COMBAT' | 'END_COMBAT' | 'MAIN_2' | 'END_STEP'; whose: 'YOU' | 'EACH' | 'OPPONENT' | 'ATTACHED' }
   | { on: 'DRAWS' | 'DISCARDS' | 'GAINS_LIFE' | 'LOSES_LIFE'; who: 'YOU' | 'OPPONENT' | 'ANY'; filter?: CardFilter; nth?: number; batch?: boolean; /** Not the card of the draw step. */ extra?: boolean; /** Only the card of the draw step. */ step?: boolean }
@@ -396,6 +396,9 @@ function readEvent(raw: string): ReadEvent | null {
   // The player acting.
   if ((m = text.match(/^you attack(?: with (\w+) or more creatures)?$/i))) {
     return { events: [{ on: 'YOU_ATTACK', min: m[1] ? (NUMBERS[m[1].toLowerCase()] ?? 1) : 1 }], player: 'EVENT' };
+  }
+  if ((m = text.match(/^an opponent attacks with (?:(\w+) or more )?creatures$/i))) {
+    return { events: [{ on: 'YOU_ATTACK', opponent: true, min: m[1] ? (NUMBERS[m[1].toLowerCase()] ?? 1) : 1 }], player: 'EVENT' };
   }
   if ((m = text.match(/^(you|an opponent|a player) casts? a spell with mana value equal to the number of charge counters on ~$/i))) {
     return { events: [{ on: 'CAST', who: /^you$/i.test(m[1]) ? 'YOU' : /opponent/i.test(m[1]) ? 'OPPONENT' : 'ANY', mvCounters: 'charge' }], player: 'EVENT' };

@@ -879,6 +879,8 @@ export function holds(state: ArenaDuelState, run: ScriptRun, cond: ScriptConditi
       return hiddenBy(state, run).length > 0;
     case 'OPPONENT_HURT':
       return getEnemySeatIds(state, run.seatId).some((sid) => (state.turnFlags.damageBySeat?.[sid] ?? 0) >= cond.min);
+    case 'ATTACKING_YOU':
+      return state.combat.defenderSeatId === run.seatId && state.combat.attackers.length >= cond.min;
     case 'LIBRARY_AT_MOST':
       return state.seatOrder.some((sid) => !state.seats[sid].eliminated && state.seats[sid].deck.length <= cond.max);
     case 'EVENT_TURN':
@@ -4721,7 +4723,8 @@ function answers(state: ArenaDuelState, me: SeatId, holder: ArenaPermanent, spec
     case 'YOU_ATTACK': {
       const { filter } = spec;
       const n = filter ? everyPerm(state).filter(({ perm }) => state.combat.attackers.includes(perm.instanceId) && matchesPermFilter(state, me, perm, filter, holder.instanceId)).length : (event.amount ?? 0);
-      return (spec.anyone || event.seatId === me) && n >= spec.min;
+      const whoOk = spec.opponent ? sideOf(state, me, 'OPPONENT', event.seatId) : spec.anyone || event.seatId === me;
+      return whoOk && n >= spec.min;
     }
     case 'SEARCHES':
       return sideOf(state, me, spec.who, event.seatId);
@@ -5043,7 +5046,7 @@ export function fireScriptEvents(before: ArenaDuelState): ArenaDuelState {
         const info: ScriptEventInfo = {
           on: event.on === 'HITS_PLAYER' && !event.combat ? undefined : event.on,
           perm: event.perm,
-          seatId: event.otherSeatId ?? event.seatId,
+          seatId: spec.on === 'YOU_ATTACK' && spec.opponent ? event.seatId : (event.otherSeatId ?? event.seatId),
           amount,
           cardId: event.cardId,
           ...(spec.on === 'YARD_ENTERED' ? { cardIds: ('batch' in spec && spec.batch ? events.filter((e) => answers(next, sid, perm, spec, e)) : [event]).flatMap((e) => e.cardId ?? []) } : {}),

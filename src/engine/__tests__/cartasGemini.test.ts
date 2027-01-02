@@ -471,6 +471,52 @@ const tests: Array<[string, () => void]> = [
     assert.deepEqual(duel.arenaGetEffectiveStats(rivalFull, rf), { power: 5, toughness: 4 });
     assert.deepEqual(duel.permanentColors(rf), []);
   }],
+
+  ['Opponent attacks with creatures: Mangara e Tomik disparam com 2+ atacantes e não com 1', () => {
+    whole('Mangara, the Diplomat', 'Tomik, Wielder of Law');
+    const a1 = on('a1', LION, 'AI_1');
+    const a2 = on('a2', LION, 'AI_1');
+    const base = {
+      ...table([on('m1', 'Mangara, the Diplomat', 'PLAYER'), on('t1', 'Tomik, Wielder of Law', 'PLAYER')], [a1, a2], DECK, DECK),
+      activeSeatId: 'AI_1' as const,
+      phase: 'COMBAT_DECLARE_ATTACKERS' as const,
+    };
+
+    // Negativo: oponente ataca com apenas 1 criatura -> nenhum dispara.
+    const oneAtk = settle(duel.arenaDeclareAttackers(base, ['a1'], 'PLAYER'));
+    assert.equal(oneAtk.seats.PLAYER.hand.length, 0, 'com 1 atacante não compra carta');
+    assert.equal(oneAtk.seats.AI_1.life, 20, 'com 1 atacante oponente não perde vida');
+
+    // Positivo: oponente ataca com 2 criaturas -> Mangara compra 1, Tomik faz oponente perder 3 e compra 1.
+    const twoAtk = settle(duel.arenaDeclareAttackers(base, ['a1', 'a2'], 'PLAYER'));
+    assert.equal(twoAtk.seats.PLAYER.hand.length, 2, 'Mangara + Tomik compram 2 cartas');
+    assert.equal(twoAtk.seats.AI_1.life, 17, 'Tomik tira 3 de vida do oponente atacante');
+
+    // Negativo: você ataca com 2 criaturas controlando Mangara e Tomik -> nenhum dispara.
+    const ownAtk = {
+      ...table(
+        [on('m1', 'Mangara, the Diplomat', 'PLAYER'), on('t1', 'Tomik, Wielder of Law', 'PLAYER'), on('p1', LION, 'PLAYER'), on('p2', LION, 'PLAYER')],
+        [],
+        DECK,
+        DECK
+      ),
+      activeSeatId: 'PLAYER' as const,
+      phase: 'COMBAT_DECLARE_ATTACKERS' as const,
+    };
+    const afterOwn = settle(duel.arenaDeclareAttackers(ownAtk, ['p1', 'p2'], 'AI_1'));
+    assert.equal(afterOwn.seats.PLAYER.hand.length, 0, 'seu próprio ataque não dispara Mangara/Tomik');
+    assert.equal(afterOwn.seats.AI_1.life, 20, 'seu próprio ataque não dispara perda de vida do Tomik');
+
+    // Rival controla Tomik: quando você ataca o rival com 2 criaturas, rival compra 1 e você perde 3 de vida.
+    const rivalTomik = {
+      ...table([on('p1', LION, 'PLAYER'), on('p2', LION, 'PLAYER')], [on('rt1', 'Tomik, Wielder of Law', 'AI_1')], DECK, DECK),
+      activeSeatId: 'PLAYER' as const,
+      phase: 'COMBAT_DECLARE_ATTACKERS' as const,
+    };
+    const afterRivalTomik = settle(duel.arenaDeclareAttackers(rivalTomik, ['p1', 'p2'], 'AI_1'));
+    assert.equal(afterRivalTomik.seats.AI_1.hand.length, 1, 'Tomik do rival compra 1 carta');
+    assert.equal(afterRivalTomik.seats.PLAYER.life, 17, 'Tomik do rival tira 3 de vida do jogador');
+  }],
 ];
 
 let bad = 0;

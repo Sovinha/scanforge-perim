@@ -667,6 +667,7 @@ export type ScriptCondition =
   /** A card like this was exiled by an earlier part of this effect. */
   | { is: 'EXILED_CARD'; filter: CardFilter }
   | { is: 'OPPONENT_HURT'; min: number }
+  | { is: 'ATTACKING_YOU'; min: number }
   /** "That player has more cards in hand than each other player." */
   | { is: 'EVENT_MOST'; what: 'HAND' | 'LANDS' | 'LIFE' }
   | { is: 'LIBRARY_AT_MOST'; max: number }
@@ -1350,7 +1351,7 @@ function parsePlayers(raw: string, ctx: Context): ScriptPlayers | null {
   if (/^(?:each opponent|your opponents|each other player)$/.test(text)) return keep('EACH_OPPONENT');
   if (text === 'each player') return keep('EACH_PLAYER');
   if (text === 'that player' && !ctx.lastPlayer && ctx.last?.ref === 'TARGET') return keep({ controllerOf: ctx.last });
-  if (/^(?:that player|they|the player)$/.test(text) || (text === 'them' && !ctx.last)) return ctx.lastPlayer ?? null;
+  if (/^(?:that player|that opponent|they|the player)$/.test(text) || (text === 'them' && !ctx.last)) return ctx.lastPlayer ?? null;
   if (/^(?:the chosen player|enchanted player|enchanted opponent)$/.test(text) && !ctx.isSpell) return keep('CHOSEN');
   if (text === 'that attacking player' && ctx.trigger) return keep('ACTIVE');
   if (text === 'whoever gets the gift') return keep('GIFTED');
@@ -2501,6 +2502,10 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
   if (/^each player has no cards in hand$/i.test(text)) return { is: 'HANDS_EMPTY' };
   if (/^there are cards exiled with (?:~|it)$/i.test(text)) return { is: 'HIDES' };
   if ((m = text.match(/^an opponent was dealt (\d+) or more damage this turn$/i))) return { is: 'OPPONENT_HURT', min: Number(m[1]) };
+  if ((m = text.match(/^(\w+) or more of those creatures are attacking you(?: and\/or planeswalkers you control)?$/i))) {
+    const min = NUMBERS[m[1].toLowerCase()] ?? Number(m[1]);
+    if (min > 0) return { is: 'ATTACKING_YOU', min };
+  }
   if ((m = text.match(/^a library has (\w+) or fewer cards in it$/i)) && NUMBERS[m[1].toLowerCase()]) return { is: 'LIBRARY_AT_MOST', max: NUMBERS[m[1].toLowerCase()] };
   if (/^it's not your turn$/i.test(text)) return { is: 'YOUR_TURN', not: true };
   if ((m = text.match(/^x is (\d+) or (more|less|greater)$/i))) {
