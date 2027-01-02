@@ -1,0 +1,81 @@
+# Guia do Gemini: cartas que faltam no motor
+
+Sua tarefa neste projeto: **ensinar ao motor os efeitos que faltam**. Estado em 02/01/2027, validado: motor da `main` com 53 de 53 testes, build ok e 130 partidas simuladas sem erro. Faltam 12.071 cartas de 33.443, 128 delas em decks do projeto.
+
+## Regras que não mudam
+1. Trabalhe só na branch `feat/cartas-gemini`. **Não mexa na `main` nem na `dados-cartas`**, e não publique na VPS: o dono junta e publica depois de conferir.
+2. Só regras e textos oficiais do Magic. Na dúvida, use as regras completas (Comprehensive Rules) e as decisões oficiais da carta. Não invente texto nem efeito.
+3. O efeito tem de **acontecer de verdade no duelo**. Nunca faça a carta contar como completa sem isso. Em especial, não ponha exceção em `unplayedText.ts`, nem uma expressão que aceita a frase sem ninguém executar o efeito.
+4. Se a frase só dá para fazer pela metade, deixe a carta incompleta e anote o porquê.
+5. Não apague, não pule e não afrouxe teste que já existe para ele passar. Se um teste antigo estiver errado pela regra oficial, diga qual e cite a regra.
+6. Um efeito por vez: código, teste, `npm test` inteiro, commit, push. Nunca junte cartas com mudança de tela ou de carreira no mesmo commit.
+7. Ensine o **padrão da frase**, não o nome da carta: um efeito bem lido completa várias cartas. Nada de `if (card.name === ...)`.
+8. Não faça: o ataque da Azusa, o aviso de combo infinito (Tarefa 3) e Emrakul, the Promised End.
+9. Não use a API do Scryfall para ler cartas. Não comite `.env*`, chaves, endereço de servidor nem o arquivo de cartas.
+
+## Ferramentas
+Rodam no Windows. A explicação completa está no começo de `scripts/cartas.ts`.
+
+```
+npx tsx scripts/cartas.ts baixar                     # uma vez; guarda fora do projeto
+npx tsx scripts/cartas.ts foto antes.json            # antes de começar (guarde fora do projeto)
+npx tsx scripts/cartas.ts texto "Idol of Oblivion"   # texto oficial
+npx tsx scripts/cartas.ts falta "Idol of Oblivion"   # o que o jogo ainda não faz
+npx tsx scripts/cartas.ts busca "^outlast"           # quem mais usa a frase
+npx tsx scripts/cartas.ts frase "Draw a card."       # como o motor lê um efeito (null = não lê)
+npx tsx scripts/cartas.ts gatilho "a creature dies"  # como lê um "sempre que"
+npx tsx scripts/cartas.ts traz "Idol of Oblivion"    # põe a carta real nos testes (só aceita carta completa)
+npx tsx scripts/cartas.ts compara antes.json         # o que completou, o que piorou, o que não tem teste
+```
+O arquivo de cartas tem 46 MB: nunca abra nem mostre inteiro. Os arquivos do motor também são enormes: procure com busca e leia só o trecho.
+
+## Como o motor funciona
+O texto em inglês vira script, e o script roda na mesa.
+
+| Arquivo em `src/engine` | O que faz |
+|---|---|
+| `abilityScript.ts` | Lê a frase e devolve passos (`ScriptOp`). `parseSimple` lê uma frase; `PARAGRAPHS`, várias juntas; `parseCondition`, os "se"; `readAmount`, as quantidades |
+| `cardScripts.ts` | Lê a carta inteira: gatilhos (`parseEvent`), palavras-chave (`KEYWORD_TEXT`), entrar em campo, custo |
+| `scriptRunner.ts` | Executa cada passo (`runOp`), confere condições (`holds`) e pergunta ao jogador (`ask`) |
+| `abilityScriptText.ts` | Texto em português de cada passo. Passo novo sem texto aqui não compila |
+| `staticText.ts`, `statics.ts` | Efeitos contínuos ("criaturas que você controla têm…") |
+| `tableRules.ts` | Regras que mudam a mesa ("jogadores não podem…", "se fosse…, em vez disso…") |
+| `activatedAbilities.ts` | Habilidades com custo ("{T}: …") |
+| `manaUse.ts`, `manaOnly.ts` | "Gaste esta mana só para…" |
+| `arenaDuel.ts` | A mesa: conjurar, combate, mana, zonas |
+| `arenaAutomation.ts` | O rival: o que conjurar, usar, atacar, e como pagar |
+| `unplayedText.ts` | Diz o que falta em cada carta. Só muda quando o efeito já funciona |
+
+Os eventos (`noteEvent`) são anotados na hora e vão para a pilha depois. Muitas peças já existem: antes de criar um passo, procure um parecido em `ScriptOp`.
+
+## O que fazer, nesta ordem
+1. `PRIORIDADES.md`, **parte 1**, de cima para baixo. Comece pelos que liberam várias cartas: Outlast, "entra virado a menos que um jogador tenha N de vida ou menos", Web-slinging, Expend, "Equipped creature gets +N/+N and loses flying", Spectacle, Freerunning, Prototype. Deixe Mutate, Kicker, Soulbond, masmorra e iniciativa para depois: são grandes.
+2. `PRIORIDADES.md`, **parte 2**: Idol of Oblivion, Gyre Sage, Herald of War, Metallic Mimic, Jarad, Kwain, Chain of Vapor, Tamiyo, Devourer of Destiny, Superior Spider-Man, Drannith Magistrate e as seguintes.
+
+## Cada efeito só está pronto quando
+- [ ] `falta` diz COMPLETA para as cartas-alvo;
+- [ ] há um teste com **carta real** em `src/engine/__tests__/cartasGemini.test.ts` (crie no molde de `deckStaples.test.ts`, com as ajudas de `helpers/realCards.ts`), que joga a carta e confere o resultado na mesa: vida, cartas, marcadores, zonas;
+- [ ] o teste cobre também **quando o efeito não deve acontecer** (condição falsa, alvo errado, turno errado, segunda vez no turno);
+- [ ] o **rival** sabe usar, com teste quando há decisão dele;
+- [ ] a pergunta ao jogador funciona, se houver escolha;
+- [ ] `npm test` passa inteiro. O teste `pendingCards` pede a lista em dia: rode `npx tsx scripts/sync-pending.ts <cartas.json>` antes;
+- [ ] `compara` não mostra nenhuma carta em PIORARAM.
+
+## Ao fechar um lote (cerca de 10 efeitos)
+`baixar` mostra onde ficou o `cartas.json`; use esse caminho abaixo.
+1. `npx tsx scripts/cartas.ts compara antes.json`. Da lista "sem nenhum teste", leia o texto oficial de pelo menos 10 cartas e confira se o motor faz **tudo** o que está escrito.
+2. Simule com as cartas novas. No PowerShell: `npx tsx scripts/cartas.ts decks antes.json novas.json`, depois `$env:DECKS='novas.json'; npx tsx scripts/fuzz-duels.ts <cartas.json> 60 1 STANDARD`. Limpe `DECKS` e rode também `... 20 1 COMMANDER_4`. Linha com ✘ é erro: corrija antes de seguir. "Sem vencedor" no turno 31 é só partida longa.
+3. Refaça as listas: `rules-coverage.ts <cartas.json> lacunas.json`, `rules-gaps.ts lacunas.json` (com `CARDS=<cartas.json>` e `OUT=PRIORIDADES.md`), `card-gaps.ts <cartas.json> CARTAS-FALTANDO.md` e `sync-pending.ts <cartas.json>`. Todos em `scripts/`, com `npx tsx`. Os arquivos temporários ficam fora do projeto.
+4. `npm run build` (nunca junto com `npm test`).
+5. Escreva abaixo, no Diário, e **pare para o dono pedir a revisão** antes do próximo lote.
+
+## Erros que já aconteceram aqui
+- Carta marcada como completa com a restrição ignorada (a mana de Cavern of Souls pagava qualquer coisa).
+- Custo ignorado (Lotus Petal dava mana e não era sacrificada).
+- Rival pondo Aura ruim na própria criatura, porque a Aura também tinha um efeito bom.
+- Turno do rival que nunca acabava quando todos os atacantes morriam antes do dano.
+- Saída cortada escondendo teste que falhou: confira o código de saída do `npm test`.
+
+## Diário
+| Data | Commit | Efeitos prontos | Ficou de fora e por quê | Não testado |
+|---|---|---|---|---|
