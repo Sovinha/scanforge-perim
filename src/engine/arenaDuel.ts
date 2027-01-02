@@ -1419,6 +1419,8 @@ export interface ArenaDuelState {
     spellsCastBySeat?: Partial<Record<SeatId, number>>;
     /** Total mana spent to cast spells this turn (CR 700.12 Expend). */
     spellManaSpentBySeat?: Partial<Record<SeatId, number>>;
+    /** CR 702.173 Freerunning: dealt combat damage to a player this turn with an Assassin or commander. */
+    freerunBySeat?: Partial<Record<SeatId, boolean>>;
     creatureSpellsBySeat?: Partial<Record<SeatId, number>>;
     /** Cards drawn this turn; counted only under Sombra da Desconfiança. */
     drawnBySeat?: Partial<Record<SeatId, number>>;
@@ -18768,7 +18770,7 @@ function resolveTransform(state: ArenaDuelState, item: StackItem): ArenaDuelStat
 
 /** Another way of using a card besides casting its front face for its printed cost. */
 export interface HandPlay {
-  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'SPECTACLE' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
+  kind: 'ADVENTURE' | 'LAND' | 'BESTOW' | 'EVOKE' | 'DASH' | 'BLITZ' | 'WARP' | 'IMPENDING' | 'PLOT' | 'FORETELL' | 'FACE_DOWN' | 'OVERLOAD' | 'SPLICE' | 'SPREE' | 'NINJUTSU' | 'SNEAK' | 'WEB_SLINGING' | 'SPECTACLE' | 'FREERUNNING' | 'PITCH' | 'CYCLING' | 'SUSPEND' | 'KICKER' | 'ENTWINE' | 'AWAKEN' | 'REPLICATE' | 'COST' | 'ABILITY' | 'MANA';
   label: string;
   /** Mana to pay, or '{0}'. */
   cost: string;
@@ -18989,6 +18991,16 @@ export function getHandPlays(state: ArenaDuelState, seatId: SeatId, handId: stri
       card,
     });
   }
+  const freerunning = parseFreerunningCost(card);
+  if (freerunning) {
+    plays.push({
+      kind: 'FREERUNNING',
+      label: 'Parkour',
+      cost: freerunning,
+      note: 'Conjure por este custo se você causou dano de combate a um jogador neste turno com um Assassino ou comandante.',
+      card,
+    });
+  }
   const told = (def: CardDef) => describeAbilityScript(getCardScripts(def).spell![0].script).detail;
   for (const { card: joined, others } of getSpliced(card, seat.hand.filter((h) => h !== handId).map((h) => extractCardId(h)))) {
     const extra = getCardScripts(joined).castCost;
@@ -19078,6 +19090,13 @@ export const parseSpectacleCost = (card: CardDef): string | null =>
 
 export const opponentLostLifeThisTurn = (state: ArenaDuelState, seatId: SeatId): boolean =>
   getEnemySeatIds(state, seatId).some((eid) => (state.turnFlags.lifeLostBySeat?.[eid] ?? 0) > 0);
+
+/** "Freerunning {1}{U}" (CR 702.173): alternative cost if an Assassin or commander dealt combat damage to a player this turn. */
+export const parseFreerunningCost = (card: CardDef): string | null =>
+  getFullOracleText(card).match(/^Freerunning ((?:\{[^}]+\})+)/im)?.[1] ?? null;
+
+export const hasFreerunningThisTurn = (state: ArenaDuelState, seatId: SeatId): boolean =>
+  Boolean(state.turnFlags.freerunBySeat?.[seatId]);
 
 /** "Sneak {1}{B}". */
 export const parseSneakCost = (card: CardDef): string | null => getFullOracleText(card).match(/^Sneak ((?:\{[^}]+\})+)/m)?.[1] ?? null;
@@ -19392,6 +19411,7 @@ export function arenaUseHandPlay(
   if (play.kind === 'SNEAK') return sneakCast(state, seatId, handId, play, target, chosenModeIndex);
   if (play.kind === 'WEB_SLINGING') return webSlingCast(state, seatId, handId, play, target, chosenModeIndex, xValue);
   if (play.kind === 'SPECTACLE' && !opponentLostLifeThisTurn(state, seatId)) return state;
+  if (play.kind === 'FREERUNNING' && !hasFreerunningThisTurn(state, seatId)) return state;
   if (play.kind === 'SUSPEND') return suspendCard(state, seatId, handId, play.card);
   if (play.kind === 'PLOT') return plotCard(state, seatId, handId, play.card);
   if (play.kind === 'FORETELL') return foretellCard(state, seatId, handId, play.card);
@@ -19434,7 +19454,7 @@ export function arenaUseHandPlay(
       s.id === stackId
         ? play.kind === 'EVOKE' || play.kind === 'DASH' || play.kind === 'BLITZ' || play.kind === 'WARP' || play.kind === 'IMPENDING'
           ? { ...s, castAs: play.kind }
-          : play.kind === 'SPECTACLE'
+          : play.kind === 'SPECTACLE' || play.kind === 'FREERUNNING'
             ? { ...s, kicked: true }
             : s
         : s

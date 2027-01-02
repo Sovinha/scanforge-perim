@@ -111,6 +111,7 @@ import {
   getHandPlays,
   lockedDoors,
   hasFlashSpeedForSeat,
+  hasFreerunningThisTurn,
   opponentLostLifeThisTurn,
   type ArenaTarget,
   type HandPlay,
@@ -1395,6 +1396,23 @@ export function arenaExecuteSingleAiStep(
     };
   }
 
+  // Post-combat Main 2: combat damage may have unlocked Spectacle or Freerunning spells.
+  if (state.phase === 'MAIN_2' && castsDone < 5) {
+    const post = chooseAiAdventure(state, seatId, true);
+    if (post) {
+      return {
+        nextState: post.next,
+        nextStage: 'END_TURN',
+        castsDone: castsDone + 1,
+        acted: true,
+        actionLabel: `${seat.name} conjurou ${post.card.name}!`,
+        spotlightCardId: post.card.id,
+        actorSeatId: seatId,
+        delayMs: getAiStepDelayMs('CAST', speed),
+      };
+    }
+  }
+
   // Windbrisk Heights, Spinerock Knoll: what the combat did may open what was hidden.
   // Outlast creatures that didn't attack can safely grow with spare mana in Main 1/2.
   for (const perm of seat.battlefield) {
@@ -2274,6 +2292,9 @@ export function getHandPlayBlock(
   if (play.kind === 'SPECTACLE' && !opponentLostLifeThisTurn(state, seatId)) {
     return 'Um oponente precisa ter perdido vida neste turno.';
   }
+  if (play.kind === 'FREERUNNING' && !hasFreerunningThisTurn(state, seatId)) {
+    return 'Um Assassino ou comandante seu precisa ter causado dano de combate a um jogador neste turno.';
+  }
   const anytime = play.kind === 'CYCLING' || (play.kind === 'FORETELL' && state.activeSeatId === seatId) || hasFlashSpeedForSeat(state, seatId, card);
   const mainPhase = state.phase === 'MAIN_1' || state.phase === 'MAIN_2';
   if (!anytime && (state.activeSeatId !== seatId || !mainPhase)) return 'Só no seu turno, fora do combate.';
@@ -2408,30 +2429,38 @@ function bestJoinedCast(state: ArenaDuelState, seatId: SeatId, handId: string, c
 /** The AI goes on an Adventure when its target dies or it just makes a token, then casts the creature. */
 function chooseAiAdventure(
   state: ArenaDuelState,
-  seatId: SeatId
+  seatId: SeatId,
+  postCombatOnly = false
 ): { next: ArenaDuelState; card: CardDef } | undefined {
-  for (const cardId of state.seats[seatId].adventureReady ?? []) {
-    if (!canCastAdventurer(state, seatId, cardId)) continue;
-    const next = arenaCastAdventurerSmart(state, seatId, cardId);
-    if (next.stack.length > state.stack.length) return { next, card: CARDS_BY_ID.get(cardId)! };
+  if (!postCombatOnly) {
+    for (const cardId of state.seats[seatId].adventureReady ?? []) {
+      if (!canCastAdventurer(state, seatId, cardId)) continue;
+      const next = arenaCastAdventurerSmart(state, seatId, cardId);
+      if (next.stack.length > state.stack.length) return { next, card: CARDS_BY_ID.get(cardId)! };
+    }
   }
   for (const handId of state.seats[seatId].hand) {
     const card = CARDS_BY_ID.get(extractCardId(handId));
-    const other = getHandPlays(state, seatId, handId).find((p) => p.kind === 'SPECTACLE' || p.kind === 'WARP' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN');
+    const other = getHandPlays(state, seatId, handId).find((p) =>
+      postCombatOnly
+        ? p.kind === 'SPECTACLE' || p.kind === 'FREERUNNING'
+        : p.kind === 'SPECTACLE' || p.kind === 'FREERUNNING' || p.kind === 'WARP' || p.kind === 'WEB_SLINGING' || p.kind === 'OVERLOAD' || p.kind === 'ENTWINE' || p.kind === 'AWAKEN'
+    );
     if (card && other && !getHandPlayBlock(state, seatId, handId, other)) {
-      const plan = other.kind === 'SPECTACLE' && getSpellScript(other.card) ? chooseScriptCast(state, seatId, handId, other) : undefined;
-      if (other.kind === 'SPECTACLE' && getSpellScript(other.card) && !plan) continue;
+      const isDiscountCast = other.kind === 'SPECTACLE' || other.kind === 'FREERUNNING';
+      const plan = isDiscountCast && getSpellScript(other.card) ? chooseScriptCast(state, seatId, handId, other) : undefined;
+      if (isDiscountCast && getSpellScript(other.card) && !plan) continue;
       let target = plan?.target;
-      if (!target && other.kind === 'SPECTACLE' && getArenaSpellTargetKind(other.card, { rulesMode: state.rulesMode }) !== 'NONE') {
+      if (!target && isDiscountCast && getArenaSpellTargetKind(other.card, { rulesMode: state.rulesMode }) !== 'NONE') {
         const foe = getEnemySeatIds(state, seatId)[0];
         if (!foe) continue;
         target = chooseAiSpellTarget(state, seatId, other.card, foe, undefined) ?? { seatId: foe, face: true };
       }
       const next = arenaUseHandPlaySmart(state, seatId, handId, other, target, plan?.modeIndex);
       const cast = next.stack.length > state.stack.length;
-      // Spectacle when cheaper or worthwhile; Warp when full price is out of reach; Web-slinging when it improves the board or saves mana; Overload when table is better for it.
+      // Spectacle/Freerunning when unlocked and worthwhile; Warp when full price is out of reach; Web-slinging when it improves the board or saves mana; Overload when table is better for it.
       const worth =
-        other.kind === 'SPECTACLE'
+        isDiscountCast
           ? cast
           : other.kind === 'WARP'
             ? !arenaCanAffordWithAutoTap(state, seatId, card, { excludeHandInstanceId: handId })
@@ -2440,6 +2469,7 @@ function chooseAiAdventure(
               : cast && scorePosition(arenaResolveTopOfStack(next), seatId) > scorePosition(state, seatId) + 4;
       if (cast && worth) return { next, card: other.card };
     }
+    if (postCombatOnly) continue;
     const joined = card && bestJoinedCast(state, seatId, handId, card);
     if (joined) return joined;
     const play = getHandPlays(state, seatId, handId).find((p) => p.kind === 'ADVENTURE');

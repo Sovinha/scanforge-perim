@@ -345,6 +345,67 @@ const tests: Array<[string, () => void]> = [
     );
     assert.equal(get(his, 'l'), undefined, 'rival conjurou Skewer the Critics via Spectacle {R} para remover criatura');
   }],
+  ['Freerunning (CR 702.173): exige dano de combate a jogador por Assassino ou comandante, paga custo reduzido e rival em Main 2', () => {
+    whole('Achilles Davenport', 'Eagle Vision', 'Merciless Harlequin');
+
+    const hitWith = (s: ArenaDuelState, key: string) => {
+      const a = duel.arenaDeclareAttackers({ ...s, phase: 'COMBAT_DECLARE_ATTACKERS' }, [key], 'AI_1');
+      return settle(duel.arenaResolveCombat(duel.arenaAssignBlockers(a, [])));
+    };
+
+    // Sem dano de combate: bloqueado.
+    const cold = hand(table([], [], { ...DECK, manaPool: { ...NO_MANA, U: 2 } }), 'Eagle Vision');
+    const coldId = cold.seats.PLAYER.hand[0];
+    const coldPlay = duel.getHandPlays(cold, 'PLAYER', coldId).find((p) => p.kind === 'FREERUNNING')!;
+    assert.ok(auto.getHandPlayBlock(cold, 'PLAYER', coldId, coldPlay), 'Freerunning bloqueado sem dano de combate');
+    assert.equal(duel.arenaUseHandPlay(cold, 'PLAYER', coldId, coldPlay).stack.length, 0);
+
+    // Dano de combate por criatura comum (não-Assassino, não-comandante) NÃO libera Freerunning.
+    const lionHit = hand(
+      hitWith(table([on('l', LION, 'PLAYER', { summoningSickness: false })], [], { ...DECK, manaPool: { ...NO_MANA, U: 2 } }), 'l'),
+      'Eagle Vision'
+    );
+    const lionPlay = duel.getHandPlays(lionHit, 'PLAYER', lionHit.seats.PLAYER.hand[0]).find((p) => p.kind === 'FREERUNNING')!;
+    assert.ok(auto.getHandPlayBlock(lionHit, 'PLAYER', lionHit.seats.PLAYER.hand[0], lionPlay), 'criatura comum não libera Freerunning');
+
+    // Dano não-combativo (Shock) NÃO libera Freerunning.
+    const shockOnly = hand(
+      play(table([], [], { ...DECK, manaPool: { ...NO_MANA, R: 1, U: 2 } }), 'shock', face('AI_1')),
+      'Eagle Vision'
+    );
+    const shockPlay = duel.getHandPlays(shockOnly, 'PLAYER', shockOnly.seats.PLAYER.hand[0]).find((p) => p.kind === 'FREERUNNING')!;
+    assert.ok(auto.getHandPlayBlock(shockOnly, 'PLAYER', shockOnly.seats.PLAYER.hand[0], shockPlay), 'dano de mágica não libera Freerunning');
+
+    // Dano de combate por Assassino (Merciless Harlequin) libera Freerunning: Eagle Vision ({4}{U}) por {1}{U} compra 3!
+    const assassinHit = hand(
+      hitWith(table([on('h', 'Merciless Harlequin', 'PLAYER', { summoningSickness: false })], [], { ...DECK, manaPool: { ...NO_MANA, U: 2 } }), 'h'),
+      'Eagle Vision'
+    );
+    const evId = assassinHit.seats.PLAYER.hand[0];
+    const evPlay = duel.getHandPlays(assassinHit, 'PLAYER', evId).find((p) => p.kind === 'FREERUNNING')!;
+    assert.equal(auto.getHandPlayBlock(assassinHit, 'PLAYER', evId, evPlay), undefined);
+    const drawn = resolve(duel.arenaUseHandPlay(assassinHit, 'PLAYER', evId, evPlay));
+    assert.equal(drawn.seats.PLAYER.hand.length, 3, 'Eagle Vision via Freerunning comprou 3 cartas');
+    assert.equal(drawn.seats.PLAYER.manaPool.U, 0, 'pagou só {1}{U}');
+
+    // Dano de combate por Comandante (mesmo sem ser Assassino) também libera Freerunning: Achilles Davenport por {U}{B}.
+    const cmdHit = hand(
+      hitWith(table([on('c', 'serra-angel', 'PLAYER', { summoningSickness: false, isCommander: true })], [], { ...DECK, manaPool: { ...NO_MANA, U: 1, B: 1 } }), 'c'),
+      'Achilles Davenport'
+    );
+    const achId = cmdHit.seats.PLAYER.hand[0];
+    const achPlay = duel.getHandPlays(cmdHit, 'PLAYER', achId).find((p) => p.kind === 'FREERUNNING')!;
+    assert.equal(auto.getHandPlayBlock(cmdHit, 'PLAYER', achId, achPlay), undefined);
+    const achDone = resolve(duel.arenaUseHandPlay(cmdHit, 'PLAYER', achId, achPlay));
+    assert.equal(achDone.seats.PLAYER.battlefield.some((p) => p.cardId === id('Achilles Davenport')), true, 'Achilles entrou via Freerunning com comandante');
+
+    // Rival ataca com Assassino (Merciless Harlequin) e na Main 2 conjura Eagle Vision por {1}{U} comprando 3 cartas!
+    const his = rival(
+      table([], [on('h', 'Merciless Harlequin', 'AI_1', { summoningSickness: false }), ...lands('island', 2, 'AI_1')], { ...DECK, life: 20 }, DECK),
+      'Eagle Vision'
+    );
+    assert.equal(his.seats.AI_1.hand.length, 3, 'rival atacou com Assassino e conjurou Eagle Vision via Freerunning na Main 2');
+  }],
 ];
 
 let bad = 0;

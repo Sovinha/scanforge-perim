@@ -4649,7 +4649,18 @@ export function noteEvent(state: ArenaDuelState, event: ScriptEvent): ArenaDuelS
     next = editSeat(next, event.seatId, { castNames: { ...castNames, [event.cardId]: (castNames?.[event.cardId] ?? 0) + 1 } });
   }
   if (event.on === 'HITS_PLAYER' && event.combat && !event.walker && event.perm && event.otherSeatId) {
-    next = { ...next, turnFlags: { ...next.turnFlags, hurt: [...(next.turnFlags.hurt ?? []), `${event.perm.perm.instanceId}|seat:${event.otherSeatId}`] } };
+    const hitter = event.perm.perm;
+    const isFreerunner =
+      Boolean(hitter.isCommander) ||
+      matchesPermFilter(next, event.seatId, hitter, { types: [], subtypes: ['assassin'] });
+    next = {
+      ...next,
+      turnFlags: {
+        ...next.turnFlags,
+        hurt: [...(next.turnFlags.hurt ?? []), `${hitter.instanceId}|seat:${event.otherSeatId}`],
+        ...(isFreerunner ? { freerunBySeat: { ...next.turnFlags.freerunBySeat, [event.seatId]: true } } : {}),
+      },
+    };
     // The crown changes hands before the abilities are looked at.
     if (next.monarchSeatId === event.otherSeatId) event = { ...event, monarch: true };
   }
