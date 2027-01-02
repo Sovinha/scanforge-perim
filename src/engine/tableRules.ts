@@ -72,6 +72,8 @@ export type TableRule =
   | { rule: 'MORE_UPKEEP' }
   /** What a draw becomes; `all` counts the one of the draw step too. */
   | { rule: 'DRAWS'; who: Who; to: 'TWO' | 'MINE' | 'TREASURE'; all?: boolean }
+  /** "If you would draw a card while your library has no cards in it, ... instead." */
+  | { rule: 'EMPTY_DRAW'; mode: 'WIN' | 'SKIP' | 'COUNTERS'; counters?: number }
   /** "Each other Vampire you control enters with an additional +1/+1 counter on it". */
   | { rule: 'ENTERS_MORE'; filter: PermFilter; amount: ScriptAmount; condition?: ScriptCondition }
   /** "Untap ... during each other player's untap step": without a filter, only itself. */
@@ -189,6 +191,11 @@ function readRule(raw: string): TableRule[] | null {
   if (/^if (?:an effect|you) would create one or more tokens(?: under your control)?, (?:it creates|instead create) twice that many(?: of those)? tokens instead$/i.test(text)) return [{ rule: 'TOKENS', who: 'YOU', times: 2 }];
   if ((m = text.match(/^if you would draw a card( except the first one you draw in each of your draw steps)?, draw two cards instead$/i))) return [{ rule: 'DRAWS', who: 'YOU', to: 'TWO', ...(m[1] ? {} : { all: true }) }];
   if ((m = text.match(/^if an opponent would draw a card except the first one they draw in each of their draw steps, instead (you create a treasure token|that player skips that draw and you draw a card)$/i))) return [{ rule: 'DRAWS', who: 'OPPONENTS', to: /treasure/i.test(m[1]) ? 'TREASURE' : 'MINE' }];
+  if (/^if you would draw a card while your library has no cards in it, you win the game instead$/i.test(text)) return [{ rule: 'EMPTY_DRAW', mode: 'WIN' }];
+  if (/^if you would draw a card while your library has no cards in it, skip that draw instead$/i.test(text)) return [{ rule: 'EMPTY_DRAW', mode: 'SKIP' }];
+  if ((m = text.match(/^if you would draw a card while your library has no cards in it, instead put (\w+) \+1\/\+1 counters? on ~$/i)) && NUMBERS[m[1].toLowerCase()]) {
+    return [{ rule: 'EMPTY_DRAW', mode: 'COUNTERS', counters: NUMBERS[m[1].toLowerCase()] }];
+  }
   if ((m = text.match(/^untap (~|(?:all|each) .+? you control) during each other player's untap step$/i))) {
     if (m[1] === '~') return [{ rule: 'UNTAP_TOO' }];
     const filter = permFilter(m[1]);
@@ -455,6 +462,14 @@ export const tokenRules = (state: ArenaDuelState, seatId: SeatId) =>
 /** Who else has a say when this player draws; `firstOfStep` is the draw of the draw step. */
 export const drawRules = (state: ArenaDuelState, seatId: SeatId, firstOfStep: boolean) =>
   live(state, 'DRAWS').filter(({ seatId: holder, rule }) => reaches(state, rule.who, holder, seatId) && (!firstOfStep || rule.all));
+
+/** Replacement effect when `seatId` would draw from an empty library (CR 616.1: player picks best, WIN > COUNTERS > SKIP). */
+export const emptyDrawRule = (state: ArenaDuelState, seatId: SeatId) => {
+  const rank = { WIN: 3, COUNTERS: 2, SKIP: 1 } as const;
+  return live(state, 'EMPTY_DRAW')
+    .filter((l) => l.seatId === seatId)
+    .sort((a, b) => rank[b.rule.mode] - rank[a.rule.mode])[0];
+};
 
 /** Whether it untaps in the untap step of the player whose turn just began, who isn't its controller (Seedborn Muse). */
 export const untapsNow = (state: ArenaDuelState, sid: SeatId, perm: ArenaPermanent): boolean =>

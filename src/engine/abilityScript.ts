@@ -2516,6 +2516,7 @@ export function parseCondition(raw: string, ctx: Context): ScriptCondition | nul
     if (min > 0) return { is: 'ATTACKING_YOU', min };
   }
   if ((m = text.match(/^a library has (\w+) or fewer cards in it$/i)) && NUMBERS[m[1].toLowerCase()]) return { is: 'LIBRARY_AT_MOST', max: NUMBERS[m[1].toLowerCase()] };
+  if (/^your library has no cards in it$/i.test(text)) return { is: 'COMPARE', amount: { of: 'LIBRARY', times: 1 }, max: 0 };
   if (/^it's not your turn$/i.test(text)) return { is: 'YOUR_TURN', not: true };
   if ((m = text.match(/^x is (\d+) or (more|less|greater)$/i))) {
     const amount = ctx.x ?? (ctx.hasX ? ({ of: 'X', times: 1 } as const) : null);

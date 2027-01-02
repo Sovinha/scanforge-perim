@@ -70,7 +70,7 @@ import { combatIsSure, incoming, type LiveShield } from './prevention';
 import { readEquip, type EquipOffer } from './equip';
 import { getCardColorIdentity } from './officialMtgRules';
 import { readManaBonus, type ManaBonus } from './staticText';
-import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, treasureManaAmount, asIfHaste, deathKeeper, drawRules, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
+import { givesRetrace, oneOfEach, keptMana, weakBlockers, manaInstead, manaTimes, treasureManaAmount, asIfHaste, deathKeeper, drawRules, emptyDrawRule, entersAs, entersWithMore, entersSilently, extraTriggers, isSpellSafe, namedTax, sweepYards, tableAbilityBlock, tableCastBlock, tableCounters, tableLandTypes, tableLife, boastsPerTurn, crewRule, equipRules, equipsAnytime, makesLands, moreUpkeeps, tableMana, tokenRules, untapsNow, yardLands } from './tableRules';
 import { readFlashback, readZonePermit, TOP_SEEN, type ZonePermit } from './zonePlay';
 import { ONLY_COLORS, ONLY_TYPES, TYPE_MARK, ALL_COLORS, IS_CREATURE, NOT_CREATURE, STAYS_TAPPED, protectionOf } from './staticText';
 import { getCanonicalCardData } from './cardCanonical';
@@ -1854,27 +1854,38 @@ export function drawCards(
   };
   if (toll > 0) next = applyHpDelta(next, seatId, -toll, 'Sombra da Desconfiança');
   if (state.rulesMode === 'OFFICIAL_MTG' && drawn < count) {
+    const empty = emptyDrawRule(next, seatId);
     const hasJace = seat.battlefield.some(
       (p) => !p.isToken && extractCardId(p.cardId) === 'jace-wielder-of-mysteries'
     );
-    if (hasJace) {
+    if (empty?.rule.mode === 'WIN' || hasJace) {
+      const winnerCard = empty ? (getArenaPermanentCardDef(empty.perm)?.name ?? 'Efeito') : 'Jace, Manipulador de Mistérios';
       return {
         ...next,
         winnerTeam: seat.teamId,
         log: [
           ...next.log,
-          `🏆 [Jace, Manipulador de Mistérios] ${seat.name} comprou com o grimório vazio e venceu!`,
+          `🏆 [${winnerCard}] ${seat.name} comprou com o grimório vazio e venceu!`,
         ],
       };
     }
-    // Rule 704.5b
-    return checkArenaWinner(
-      {
-        ...next,
-        log: [...next.log, `📚 [Regra 704.5b] ${seat.name} comprou com o grimório vazio!`],
-      },
-      { [seatId]: 'grimório vazio (Regra 704.5b)' }
-    );
+    if (empty?.rule.mode === 'COUNTERS') {
+      const missed = count - drawn;
+      const gain = missed * (empty.rule.counters ?? 1);
+      next = addCounterToPermanent(next, seatId, empty.perm.instanceId, { plusOne: gain });
+      next = { ...next, log: [...next.log, `🔁 [${getArenaPermanentCardDef(empty.perm)?.name ?? 'Efeito'}] +${gain} marcadores +1/+1 em vez de comprar com grimório vazio.`] };
+    } else if (empty?.rule.mode === 'SKIP') {
+      next = { ...next, log: [...next.log, `🔁 [${getArenaPermanentCardDef(empty.perm)?.name ?? 'Efeito'}] ${seat.name} pulou a compra com o grimório vazio.`] };
+    } else {
+      // Rule 704.5b
+      return checkArenaWinner(
+        {
+          ...next,
+          log: [...next.log, `📚 [Regra 704.5b] ${seat.name} comprou com o grimório vazio!`],
+        },
+        { [seatId]: 'grimório vazio (Regra 704.5b)' }
+      );
+    }
   }
   const hand = next.seats[seatId].hand;
   for (let i = 1; i <= drawn; i += 1) next = noteEvent(next, { on: 'DRAWS', seatId, amount: 1, nth: before + i, cardId: extractCardId(hand[hand.length - drawn + i - 1] ?? '') });
@@ -12005,12 +12016,15 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
   const looksAhead = fate > 0 && activeSeat.deck.length > 1;
 
   // Official MTG Rule 704.5b: Drawing from an empty library loses the game
-  // (unless controlling Jace, Wielder of Mysteries — wins the game instead!)
+  // (unless a replacement effect replaces drawing from an empty library!)
   if (state.rulesMode === 'OFFICIAL_MTG' && activeSeat.deck.length === 0 && drawQty > 0) {
+    const probe: ArenaDuelState = { ...state, seats: cleanedSeats };
+    const empty = emptyDrawRule(probe, nextSeatId);
     const hasJaceWin = activeSeat.battlefield.some(
       (p) => !p.isToken && extractCardId(p.cardId) === 'jace-wielder-of-mysteries'
     );
-    if (hasJaceWin) {
+    if (empty?.rule.mode === 'WIN' || hasJaceWin) {
+      const winnerCard = empty ? (getArenaPermanentCardDef(empty.perm)?.name ?? 'Efeito') : 'Jace, Manipulador de Mistérios';
       return {
         ...state,
         turn: nextTurn,
@@ -12020,26 +12034,43 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
         log: [
           ...state.log,
           ...cleanupLogs,
-          `🏆 [Jace, Manipulador de Mistérios] ${activeSeat.name} tentou comprar com grimório vazio e VENCEU o jogo!`,
+          `🏆 [${winnerCard}] ${activeSeat.name} tentou comprar com grimório vazio e VENCEU o jogo!`,
         ],
       };
     }
-    const deckOutState = checkArenaWinner(
-      {
-        ...state,
-        turn: nextTurn,
-        activeSeatId: nextSeatId,
-        seats: cleanedSeats,
-        log: [
-          ...state.log,
-          ...cleanupLogs,
-          `📚 [Regra 704.5b] ${activeSeat.name} tentou comprar com o grimório vazio e perdeu o jogo!`,
-        ],
-      },
-      { [nextSeatId]: 'grimório vazio (Regra 704.5b)' }
-    );
-    // Multiplayer: the eliminated seat never gets to act, so hand the turn to the next one.
-    return deckOutState.winnerTeam ? deckOutState : arenaPassTurn(deckOutState);
+    if (empty?.rule.mode === 'COUNTERS') {
+      const gain = drawQty * (empty.rule.counters ?? 1);
+      cleanedSeats[nextSeatId] = {
+        ...cleanedSeats[nextSeatId],
+        battlefield: cleanedSeats[nextSeatId].battlefield.map((p) =>
+          p.instanceId === empty.perm.instanceId
+            ? { ...p, counters: { ...p.counters, plusOne: (p.counters.plusOne ?? 0) + gain } }
+            : p
+        ),
+      };
+      cleanupLogs.push(`🔁 [${getArenaPermanentCardDef(empty.perm)?.name ?? 'Efeito'}] +${gain} marcadores +1/+1 em vez de comprar com grimório vazio.`);
+      drawQty = 0;
+    } else if (empty?.rule.mode === 'SKIP') {
+      cleanupLogs.push(`🔁 [${getArenaPermanentCardDef(empty.perm)?.name ?? 'Efeito'}] ${activeSeat.name} pulou a compra com o grimório vazio.`);
+      drawQty = 0;
+    } else {
+      const deckOutState = checkArenaWinner(
+        {
+          ...state,
+          turn: nextTurn,
+          activeSeatId: nextSeatId,
+          seats: cleanedSeats,
+          log: [
+            ...state.log,
+            ...cleanupLogs,
+            `📚 [Regra 704.5b] ${activeSeat.name} tentou comprar com o grimório vazio e perdeu o jogo!`,
+          ],
+        },
+        { [nextSeatId]: 'grimório vazio (Regra 704.5b)' }
+      );
+      // Multiplayer: the eliminated seat never gets to act, so hand the turn to the next one.
+      return deckOutState.winnerTeam ? deckOutState : arenaPassTurn(deckOutState);
+    }
   }
 
   // Dredge may take the place of the draw, so it is made at the end, card by card.

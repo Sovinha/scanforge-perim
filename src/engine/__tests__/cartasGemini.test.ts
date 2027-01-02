@@ -632,6 +632,36 @@ const tests: Array<[string, () => void]> = [
     assert.equal(kNonDmg.seats.AI_2.life, 40, 'Kediss não dispara para não-comandante');
     assert.equal(kNonDmg.seats.AI_3.life, 40, 'Kediss não dispara para não-comandante');
   }],
+
+  ['Empty-library draw replacement: Laboratory Maniac vence ao comprar sem grimório e não antes', () => {
+    whole('Laboratory Maniac');
+
+    // Positivo (compra por mágica): Laboratory Maniac em campo + grimório vazio + Insist -> PLAYER vence!
+    const lmSpell = table([on('lm1', 'Laboratory Maniac', 'PLAYER')], [], { deck: [] }, DECK);
+    const wonBySpell = settle(play(lmSpell, 'Insist'));
+    assert.equal(wonBySpell.winnerTeam, 'A', 'Laboratory Maniac vence ao comprar por mágica com grimório vazio');
+
+    // Positivo (compra da etapa de compra): passa turno do AI_1 para PLAYER com grimório vazio -> PLAYER vence!
+    const lmStep: ArenaDuelState = { ...table([on('lm1', 'Laboratory Maniac', 'PLAYER')], [], { deck: [] }, DECK), activeSeatId: 'AI_1', phase: 'MAIN_2' };
+    const wonByStep = duel.arenaPassTurn(lmStep);
+    assert.equal(wonByStep.winnerTeam, 'A', 'Laboratory Maniac vence na etapa de compra com grimório vazio');
+
+    // Negativo: com carta no grimório, comprar NÃO vence o jogo.
+    const lmHasCard = table([on('lm1', 'Laboratory Maniac', 'PLAYER')], [], { deck: ['plains'] }, DECK);
+    const notYet = settle(play(lmHasCard, 'Insist'));
+    assert.equal(notYet.winnerTeam, null, 'com carta no grimório não vence ainda');
+    assert.equal(notYet.seats.PLAYER.hand.length, 1, 'comprou a última carta normalmente');
+
+    // Negativo: sem Laboratory Maniac, comprar com grimório vazio perde (CR 704.5b).
+    const noLm = table([], [], { deck: [] }, DECK);
+    const lost = settle(play(noLm, 'Insist'));
+    assert.equal(lost.winnerTeam, 'B', 'sem Laboratory Maniac perde ao comprar de grimório vazio');
+
+    // Negativo: Laboratory Maniac do PLAYER não salva nem dá vitória ao AI_1 quando AI_1 compra sem grimório.
+    const aiEmpty: ArenaDuelState = { ...table([on('lm1', 'Laboratory Maniac', 'PLAYER')], [], DECK, { deck: [] }), activeSeatId: 'PLAYER', phase: 'MAIN_2' };
+    const aiLost = duel.arenaPassTurn(aiEmpty);
+    assert.equal(aiLost.winnerTeam, 'A', 'AI_1 perde com grimório vazio mesmo com Laboratory Maniac do PLAYER');
+  }],
 ];
 
 let bad = 0;
