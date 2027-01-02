@@ -809,8 +809,8 @@ html[data-duel-live] .page-enter {
 .duel-hand-card.is-selected {
   z-index: 45;
   rotate: 0deg;
-  translate: 0 calc(var(--hand-w) * -0.4);
-  scale: 1.18;
+  translate: 0 calc(var(--hand-w) * -0.26);
+  scale: 1.12;
 }
 
 .duel-hand.is-expanded {
@@ -819,11 +819,11 @@ html[data-duel-live] .page-enter {
   right: 0;
   bottom: max(58px, calc(54px + env(safe-area-inset-bottom)));
   z-index: 54;
-  --hand-w: clamp(92px, 26vw, 130px);
+  --hand-w: clamp(92px, 25vw, 128px);
   --hand-tilt: 1.5deg;
   --hand-pad: 0.06;
   height: calc(var(--hand-w) * 1.38);
-  padding-inline: 10px;
+  padding-inline: 18px;
   padding-bottom: 6px;
   background: linear-gradient(to top, rgba(6, 9, 15, 0.95) 55%, rgba(6, 9, 15, 0.65) 85%, transparent);
 }

@@ -5918,7 +5918,7 @@ export function DuelBoard() {
             return (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="fixed inset-x-2 bottom-[calc(max(58px,54px+env(safe-area-inset-bottom))+clamp(92px,26vw,130px)*1.42)] short:bottom-[calc(clamp(82px,25dvh,118px)*1.35+8px)] z-[56] mx-auto max-w-md rounded-xl border border-[#f2cf84]/65 bg-[#0c121e]/95 px-3 py-2 shadow-[0_14px_38px_rgba(0,0,0,0.88)] backdrop-blur-md"
+                className="fixed inset-x-2.5 top-[44dvh] -translate-y-1/2 short:top-2 short:translate-y-0 z-[56] mx-auto max-w-md rounded-xl border border-[#f2cf84]/70 bg-[#0b101c]/95 px-3 py-2 shadow-[0_14px_38px_rgba(0,0,0,0.9)] backdrop-blur-md"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
