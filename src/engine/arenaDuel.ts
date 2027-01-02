@@ -12914,7 +12914,7 @@ export function arenaAdvanceUntilPlayerTurn(
  * Official token-doubling replacement effects (Parallel Lives, Doubling Season,
  * Anointed Procession, Primal Vigor, Mondrak): each copy doubles tokens you create.
  */
-export function arenaTokenMultiplier(state: ArenaDuelState, seatId: SeatId, kind: { creature?: boolean; artifact?: boolean } = { creature: true }): number {
+export function arenaTokenMultiplier(state: ArenaDuelState, seatId: SeatId, kind: { creature?: boolean; artifact?: boolean; treasure?: boolean } = { creature: true }): number {
   if (!state.seats[seatId] || state.turnFlags.plainTokens) return 1;
   const times = tokenRules(state, seatId).reduce((n, rule) => (rule.times && (!rule.only || kind[rule.only]) ? n * rule.times : n), 1);
   return Math.min(times, 12);

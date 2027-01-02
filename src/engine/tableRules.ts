@@ -67,7 +67,7 @@ export type TableRule =
    * What happens to tokens as they are made: more of them, others in their place, or something extra
    * (`each`: one extra for every token). `only` is the kind of token it cares about.
    */
-  | { rule: 'TOKENS'; who: Who; only?: 'creature' | 'artifact'; times?: number; swap?: ScriptOp; plus?: ScriptOp; each?: boolean }
+  | { rule: 'TOKENS'; who: Who; only?: 'creature' | 'artifact' | 'treasure'; times?: number; swap?: ScriptOp; plus?: ScriptOp; each?: boolean }
   /** Paradox Haze: the player it is attached to has one more upkeep step. */
   | { rule: 'MORE_UPKEEP' }
   /** What a draw becomes; `all` counts the one of the draw step too. */
@@ -191,6 +191,10 @@ function readRule(raw: string): TableRule[] | null {
     return [m[4] ? { ...base, swap: op } : { ...base, plus: op, ...(/that many/i.test(m[6]) ? { each: true } : {}) }];
   }
   if (/^if (?:an effect|you) would create one or more tokens(?: under your control)?, (?:it creates|instead create) twice that many(?: of those)? tokens instead$/i.test(text)) return [{ rule: 'TOKENS', who: 'YOU', times: 2 }];
+  if (/^if you would create one or more treasure tokens, instead create those tokens plus an additional treasure token$/i.test(text)) {
+    const plus = parseAbilityScript('Create a Treasure token.')?.ops[0];
+    if (plus) return [{ rule: 'TOKENS', who: 'YOU', only: 'treasure', plus }];
+  }
   if ((m = text.match(/^if you would draw a card( except the first one you draw in each of your draw steps)?, draw two cards instead$/i))) return [{ rule: 'DRAWS', who: 'YOU', to: 'TWO', ...(m[1] ? {} : { all: true }) }];
   if ((m = text.match(/^if an opponent would draw a card except the first one they draw in each of their draw steps, instead (you create a treasure token|that player skips that draw and you draw a card)$/i))) return [{ rule: 'DRAWS', who: 'OPPONENTS', to: /treasure/i.test(m[1]) ? 'TREASURE' : 'MINE' }];
   if (/^if you would draw a card while your library has no cards in it, you win the game instead$/i.test(text)) return [{ rule: 'EMPTY_DRAW', mode: 'WIN' }];

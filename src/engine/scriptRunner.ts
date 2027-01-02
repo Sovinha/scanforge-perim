@@ -1422,7 +1422,8 @@ export function applyTokenRules(state: ArenaDuelState, ids: string[]): ArenaDuel
     if (!fresh().some((p) => !p.ruled)) continue;
     for (const { instanceId } of fresh()) next = setPermanent(next, sid, instanceId, (p) => ({ ...p, ruled: true }));
     const rules = tokenRules(next, sid);
-    const kind = (p: ArenaPermanent, only?: 'creature' | 'artifact') => !only || matchesPermFilter(next, sid, p, { types: [only], subtypes: [] });
+    const kind = (p: ArenaPermanent, only?: 'creature' | 'artifact' | 'treasure') =>
+      !only || (only === 'treasure' ? matchesPermFilter(next, sid, p, { types: [], subtypes: ['Treasure'] }) : matchesPermFilter(next, sid, p, { types: [only], subtypes: [] }));
     /** Makes tokens no rule touches and returns them. */
     const make = (op: ScriptOp, amount: number): ArenaPermanent[] => {
       if ((op.op !== 'TOKEN' && op.op !== 'ARTIFACT_TOKEN') || amount <= 0) return [];

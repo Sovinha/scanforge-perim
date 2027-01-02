@@ -786,6 +786,33 @@ const tests: Array<[string, () => void]> = [
     const afterOppWc = settle(use(oppWc, 'wc2', 'The Water Crystal', 0, undefined, 'AI_1'));
     assert.equal(afterOppWc.seats.PLAYER.graveyard.length, 5, 'Water Crystal do rival soma +4 (1+4=5), mas Bruvac do PLAYER não dobra em si mesmo');
   }],
+
+  ['Treasure token replacement: Xorn adiciona +1 Tesouro só aos seus Tesouros e não a outras fichas', () => {
+    whole('Xorn');
+
+    // Positivo: com Xorn em campo, atacar com Goldspan Dragon (cria 1 Tesouro) cria 2 Tesouros!
+    const xBase: ArenaDuelState = {
+      ...table([on('x1', 'Xorn', 'PLAYER'), on('g1', 'goldspan-dragon', 'PLAYER')], [], DECK, DECK),
+      activeSeatId: 'PLAYER',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const afterAtk = settle(duel.arenaDeclareAttackers(xBase, ['g1'], 'AI_1'));
+    const treasures = afterAtk.seats.PLAYER.battlefield.filter((p) => p.isToken && p.cardId === 'token-treasure');
+    assert.equal(treasures.length, 2, 'Xorn adiciona +1 Tesouro (1 -> 2)');
+
+    // Negativo: criar ficha de Pista (não-Tesouro) com Xorn em campo não cria Tesouro extra.
+    const clueState = settle(fireScriptEvents(duel.arenaCreateToken(table([on('x1', 'Xorn', 'PLAYER')], [], DECK, DECK), 'PLAYER', 'CLUE')));
+    assert.equal(clueState.seats.PLAYER.battlefield.filter((p) => p.isToken).length, 1, 'Xorn não se aplica a fichas que não são Tesouro');
+
+    // Negativo: oponente criar Tesouro enquanto você controla Xorn não dá Tesouro extra ao oponente.
+    const oppBase: ArenaDuelState = {
+      ...table([on('x1', 'Xorn', 'PLAYER')], [on('og1', 'goldspan-dragon', 'AI_1')], DECK, DECK),
+      activeSeatId: 'AI_1',
+      phase: 'COMBAT_DECLARE_ATTACKERS',
+    };
+    const afterOppAtk = settle(duel.arenaDeclareAttackers(oppBase, ['og1'], 'PLAYER'));
+    assert.equal(afterOppAtk.seats.AI_1.battlefield.filter((p) => p.isToken).length, 1, 'Xorn não dá Tesouro extra ao oponente');
+  }],
 ];
 
 let bad = 0;
