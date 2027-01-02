@@ -52,7 +52,7 @@ const getPlayedLines = (): RegExp[] => (playedLines ??= [
   TOP_SEEN,
   /^~ enters(?: the battlefield)? tapped\.?$/i,
   /^~ enters(?: the battlefield)? tapped unless (?:you control \w+ or (?:fewer|more) (?:other|basic) lands|you have two or more opponents|you control a basic land)\.?$/i,
-  /^you have no maximum hand size\.?$/i,
+  /^(?:you|players) have no maximum hand size\.?$/i,
   /^~ enters with a charge counter on it for each time it was kicked\.?$/i,
   /^as long as you have one or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead\.?$/i,
   /^when ~ is put into a graveyard from anywhere, (?:its owner shuffles (?:their graveyard|it) into their library|shuffle it into its owner's library)\.?$/i,

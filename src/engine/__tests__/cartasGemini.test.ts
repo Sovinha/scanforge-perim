@@ -910,6 +910,32 @@ const tests: Array<[string, () => void]> = [
     const alAfter = settle(duel.arenaResolveCombat(duel.arenaDeclareAttackers(al0, ['m1', 'l1'], 'AI_1')));
     assert.equal(alAfter.seats.AI_1.life, 14, 'Ancient Lumberknot: Mangara (4) + Lion (2, poder) = 6 de dano (20 -> 14)');
   }],
+
+  ['Players have no maximum hand size: Folio of Fancies remove limite de mão de ambos os jogadores', () => {
+    whole('Folio of Fancies', 'Anvil of Bogardan', 'Price of Knowledge');
+    const nine = Array.from({ length: 9 }, (_, i) => `plains#c${i}`);
+
+    // Sem Folio of Fancies: excesso é 2 e ao passar turno descarta para 7.
+    const plain = table([], [], { ...DECK, hand: nine }, DECK);
+    assert.equal(duel.arenaCleanupExcess(plain), 2, 'sem Folio tem 2 cartas em excesso');
+    const plainPass = duel.arenaPassTurn(plain);
+    assert.equal(plainPass.seats.PLAYER.hand.length, 7, 'sem Folio descarta para 7');
+
+    // Com Folio of Fancies em campo do PLAYER: PLAYER mantém 9 cartas E oponente (AI_1) também mantém 9 cartas!
+    const withFolio = table([on('ff1', 'Folio of Fancies', 'PLAYER')], [], { ...DECK, hand: nine }, { ...DECK, hand: nine });
+    assert.equal(duel.arenaCleanupExcess(withFolio), 0, 'com Folio PLAYER não tem excesso');
+    const pPass = duel.arenaPassTurn(withFolio);
+    assert.equal(pPass.seats.PLAYER.hand.length, 9, 'com Folio PLAYER mantém 9 cartas');
+
+    const aiTurn: ArenaDuelState = { ...withFolio, activeSeatId: 'AI_1', phase: 'MAIN_2' };
+    assert.equal(duel.arenaCleanupExcess(aiTurn), 0, 'com Folio AI_1 também não tem excesso');
+    const aiPass = duel.arenaPassTurn(aiTurn);
+    assert.equal(aiPass.seats.AI_1.hand.length, 9, 'com Folio AI_1 também mantém 9 cartas');
+
+    // Negativo: se Folio of Fancies sair de campo, volta o limite de 7.
+    const gone = duel.destroyPermanent(withFolio, 'PLAYER', 'ff1', 'teste');
+    assert.equal(duel.arenaCleanupExcess(gone), 2, 'sem Folio em campo volta ao limite de 7');
+  }],
 ];
 
 let bad = 0;

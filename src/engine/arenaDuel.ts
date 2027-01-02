@@ -11880,12 +11880,19 @@ function applyEndStepTriggers(
 }
 
 const NO_HAND_LIMIT = /\byou have no maximum hand size\b/i;
+const ALL_NO_HAND_LIMIT = /\bplayers have no maximum hand size\b/i;
+
+function hasNoMaxHandSize(state: ArenaDuelState, seatId: SeatId): boolean {
+  const seat = state.seats[seatId];
+  if (hasOwnPermanent(state, seatId, NO_HAND_LIMIT) || seat?.emblems?.some((e) => NO_HAND_LIMIT.test(e.text))) return true;
+  return state.seatOrder.some((sid) => !state.seats[sid].eliminated && hasOwnPermanent(state, sid, ALL_NO_HAND_LIMIT));
+}
 
 /** Cards the active player still has to discard down to the hand limit (CR 514.1). */
 export function arenaCleanupExcess(state: ArenaDuelState): number {
   const seat = state.seats[state.activeSeatId];
   const kept = seat.hand.filter((h) => !h.includes(IMPULSE_TAG)).length;
-  return hasOwnPermanent(state, state.activeSeatId, NO_HAND_LIMIT) || seat.emblems?.some((e) => NO_HAND_LIMIT.test(e.text)) ? 0 : Math.max(0, kept - 7);
+  return hasNoMaxHandSize(state, state.activeSeatId) ? 0 : Math.max(0, kept - 7);
 }
 
 /** Online: the end step on its own, so its triggers wait on the stack and can be answered. */
@@ -11964,8 +11971,7 @@ export function arenaPassTurn(state: ArenaDuelState, endStepDone = false): Arena
       state.rulesMode === 'OFFICIAL_MTG' &&
       sid === state.activeSeatId &&
       nextHand.length > 7 &&
-      !hasOwnPermanent(state, sid, NO_HAND_LIMIT) &&
-      !s.emblems?.some((e) => NO_HAND_LIMIT.test(e.text))
+      !hasNoMaxHandSize(state, sid)
     ) {
       const excess = nextHand.length - 7;
       const dropped = nextHand.slice(-excess);
