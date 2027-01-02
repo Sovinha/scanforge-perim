@@ -59,7 +59,7 @@ function readBonus(raw: string): Omit<StaticAbility, 'filter' | 'condition'> | n
     text = where[1];
   }
   while (text) {
-    let m = text.match(/^gets? ([+-])(\d+|x)\/([+-])(\d+|x)(?: for each (.+?))?(?=$|,? and (?:has|have|can't|attacks?|is) |, (?:has|have) )/i);
+    let m = text.match(/^gets? ([+-])(\d+|x)\/([+-])(\d+|x)(?: for each (.+?))?(?=$|,? and (?:has|have|can't|attacks?|is|loses?) |, (?:has|have|loses?) )/i);
     if (m) {
       const each = m[5] ? readAmount(`the number of ${m[5]}`) : 1;
       if (each === null) return null;
@@ -72,7 +72,7 @@ function readBonus(raw: string): Omit<StaticAbility, 'filter' | 'condition'> | n
       if (power === null || toughness === null) return null;
       out.power = power;
       out.toughness = toughness;
-    } else if ((m = text.match(new RegExp(`^(?:has|have) (${KW_LIST})(?=$|,? and (?:can't|attacks?|gets?) |, )`, 'i')))) out.keywords.push(...keywordsOf(m[1]));
+    } else if ((m = text.match(new RegExp(`^(?:has|have) (${KW_LIST})(?=$|,? and (?:can't|attacks?|gets?|loses?) |, )`, 'i')))) out.keywords.push(...keywordsOf(m[1]));
     else if ((m = text.match(/^can't be blocked(?=$| and |, )/i))) out.keywords.push("Can't Be Blocked");
     else if ((m = text.match(/^can't be blocked by (?:creatures with power (\d+) or (less|greater)|(more than one creature))(?=$| and |, )/i))) out.keywords.push(m[3] ? "Can't Be Blocked By More Than One" : `Can't Be Blocked By Power ${m[1]} Or ${/less/i.test(m[2]) ? 'Less' : 'Greater'}`);
     else if ((m = text.match(/^can't be blocked except by creatures with (flying|haste|defender)(?=$| and |, )/i))) out.keywords.push(`Can't Be Blocked Except By ${titleCase(m[1])}`);

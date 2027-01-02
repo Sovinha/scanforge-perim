@@ -230,6 +230,46 @@ const tests: Array<[string, () => void]> = [
     );
     assert.equal(his.seats.PLAYER.life, 18, 'Teapot Slinger do rival disparou expend 4 e causou 2 de dano');
   }],
+  ['Equipped/Enchanted creature gets +N/+N (ou has keyword) and loses flying', () => {
+    whole('Colossus Hammer', 'Tightening Coils', 'Sky Tether');
+
+    // Colossus Hammer na Serra Angel (4/4 Voar Vigilância): vira 14/14, perde Voar, mantém Vigilância e pode ser bloqueada no chão.
+    const s0 = table(
+      [on('a', 'serra-angel', 'PLAYER', { summoningSickness: false }), on('h', 'Colossus Hammer')],
+      [on('b', LION, 'AI_1')]
+    );
+    assert.equal(duel.arenaCanBlock(get(s0, 'b')!, get(s0, 'a')!, s0), false, 'antes do martelo, Leão não bloqueia Voar');
+    const equipped = refreshStatics(resolve(duel.arenaEquipArtifact(s0, 'PLAYER', 'h', 'a')));
+    const buffed = get(equipped, 'a')!;
+    assert.deepEqual(duel.arenaGetEffectiveStats(equipped, buffed), { power: 14, toughness: 14 }, '+10/+10 exato sem duplicar');
+    assert.equal(duel.arenaHasKeyword(buffed, 'flying'), false, 'perdeu Voar');
+    assert.equal(duel.arenaHasKeyword(buffed, 'vigilance'), true, 'manteve Vigilância');
+    assert.equal(duel.arenaCanBlock(get(equipped, 'b')!, buffed, equipped), true, 'agora pode ser bloqueada por criatura sem Voar');
+
+    // Destruindo Colossus Hammer: volta a ser 4/4 com Voar.
+    const unequipped = refreshStatics(duel.killArenaCreature(equipped, 'PLAYER', 'h', 'teste', false, true, true));
+    const plain = get(unequipped, 'a')!;
+    assert.deepEqual(duel.arenaGetEffectiveStats(unequipped, plain), { power: 4, toughness: 4 }, 'voltou a 4/4');
+    assert.equal(duel.arenaHasKeyword(plain, 'flying'), true, 'recuperou Voar ao sair o equipamento');
+
+    // Sky Tether em criatura inimiga: ganha Defensor (não ataca) e perde Voar.
+    const tethered = refreshStatics(play(table([], [on('e', 'serra-angel', 'AI_1', { summoningSickness: false })]), 'Sky Tether', at('AI_1', 'e')));
+    const foeAngel = get(tethered, 'e')!;
+    assert.equal(duel.arenaHasKeyword(foeAngel, 'defender'), true, 'Sky Tether dá Defensor');
+    assert.equal(duel.arenaHasKeyword(foeAngel, 'flying'), false, 'Sky Tether tira Voar');
+    assert.equal(duel.arenaCanAttack(foeAngel, { ...tethered, activeSeatId: 'AI_1' }), false, 'não pode atacar com Defensor');
+
+    // Tightening Coils: -6/-0 e perde Voar; rival põe na criatura do jogador, nunca na própria!
+    const his = rival(
+      table([on('mine', 'serra-angel')], [on('foe', 'serra-angel', 'AI_1', { summoningSickness: true }), ...lands('island', 2, 'AI_1')], DECK, DECK),
+      'Tightening Coils'
+    );
+    const mine = get(his, 'mine')!;
+    const foe = get(his, 'foe')!;
+    assert.equal(duel.arenaHasKeyword(mine, 'flying'), false, 'rival colocou Tightening Coils na criatura do jogador');
+    assert.equal(duel.arenaGetEffectiveStats(his, mine).power, 0, 'poder reduzido por -6/-0');
+    assert.equal(duel.arenaHasKeyword(foe, 'flying'), true, 'rival não encantou a própria criatura');
+  }],
 ];
 
 let bad = 0;
