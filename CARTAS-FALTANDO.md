@@ -1,6 +1,6 @@
 # Cartas que ainda faltam
 
-128 de 1272 cartas com alguma linha que o jogo ainda não faz. As mais usadas vêm primeiro.
+125 de 1272 cartas com alguma linha que o jogo ainda não faz. As mais usadas vêm primeiro.
 
 Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`: não edite à mão, rode de novo. O texto é só o trecho que ainda não funciona; `||` separa trechos.
 
@@ -60,7 +60,6 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Gluntch, the Bestower** (1 deck, 1 cópia; Commander): At the beginning of your end step, choose a player. They put two +1/+1 counters on a creature they control. Choose a second player to draw a card. Then choose a third player to create two Treasure tokens.
 - [ ] **Goblin Recruiter** (1 deck, 1 cópia; Commander): When ~ enters, search your library for any number of Goblin cards, reveal them, then shuffle and put those cards on top in any order. || When this creature enters, search your library for any number of Goblin cards, reveal them, then shuffle and put those cards on top in any order.
 - [ ] **God-Eternal Bontu** (1 deck, 1 cópia; Commander): When ~ dies or is put into exile from the battlefield, you may put her into her owner's library third from the top.
-- [ ] **Goldspan Dragon** (1 deck, 1 cópia; Commander): Treasures you control have "{T}, Sacrifice this artifact: Add two mana of any one color."
 - [ ] **Grenzo, Havoc Raiser** (1 deck, 1 cópia; Commander): Whenever a creature you control deals combat damage to a player, choose one — / • Goad target creature that player controls. / • Exile the top card of that player's library. Until end of turn, you may cast that card and you may spend mana as though it were mana of any color to cast that spell. || Whenever a creature you control deals combat damage to a player, choose one —
 - [ ] **Grishnákh, Brash Instigator** (1 deck, 1 cópia; Commander): When ~ enters, amass Orcs 2. When you do, until end of turn, gain control of target nonlegendary creature an opponent controls with power less than or equal to the amassed Army's power. Untap that creature. It gains haste until end of turn. || When Grishnákh enters, amass Orcs 2. When you do, until end of turn, gain control of target nonlegendary creature an opponent controls with power less than or equal to the amassed Army's power. Untap that creature. It gains haste until end of turn.
 - [ ] **Hellkite Courser** (1 deck, 1 cópia; Commander): When ~ enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step. || When this creature enters, you may put a commander you own from the command zone onto the battlefield. It gains haste. Return it to the command zone at the beginning of the next end step.
@@ -76,10 +75,8 @@ Lista gerada por `npx tsx scripts/card-gaps.ts <cartas.json> CARTAS-FALTANDO.md`
 - [ ] **Kwain, Itinerant Meddler** (1 deck, 1 cópia; Commander): {T}: Each player may draw a card, then each player who drew a card this way gains 1 life.
 - [ ] **Lord of the Nazgûl** (1 deck, 1 cópia; Commander): Wraiths you control have protection from Ring-bearers.
 - [ ] **Lord of the Void** (1 deck, 1 cópia; Commander): Whenever ~ deals combat damage to a player, exile the top seven cards of that player's library, then put a creature card from among them onto the battlefield under your control. || Whenever this creature deals combat damage to a player, exile the top seven cards of that player's library, then put a creature card from among them onto the battlefield under your control.
-- [ ] **Mangara, the Diplomat** (1 deck, 1 cópia; Commander): Whenever an opponent attacks with creatures, if two or more of those creatures are attacking you and/or planeswalkers you control, draw a card.
 - [ ] **Master of Cruelties** (1 deck, 1 cópia; Commander): Whenever ~ attacks a player and isn't blocked, that player's life total becomes 1. ~ assigns no combat damage this combat. || This creature can only attack alone. || Whenever this creature attacks a player and isn't blocked, that player's life total becomes 1. This creature assigns no combat damage this combat.
 - [ ] **Minas Morgul, Dark Fortress** (1 deck, 1 cópia; Commander): {3}{B}, {T}: Put a shadow counter on target creature. For as long as that creature has a shadow counter on it, it's a Wraith in addition to its other types.
-- [ ] **Mistrise Village** (1 deck, 1 cópia; Commander): {U}, {T}: The next spell you cast this turn can't be countered.
 - [ ] **Moria Scavenger** (1 deck, 1 cópia; Commander): {T}, Discard a card: Draw a card. If the discarded card was a creature card, amass Orcs 1.
 - [ ] **Morophon, the Boundless** (1 deck, 1 cópia; Commander): Spells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay.
 - [ ] **Mount Doom** (1 deck, 1 cópia; Commander): {5}{B}{R}, {T}, Sacrifice Mount Doom and a legendary artifact: Choose up to two creatures, then destroy the rest. Activate only as a sorcery.

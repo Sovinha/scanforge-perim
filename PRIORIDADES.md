@@ -2,7 +2,7 @@
 
 Gerado por `scripts/rules-gaps.ts` (comando no fim). Não editar à mão.
 
-12004 cartas têm efeito faltando. 11271 delas valem em algum formato do site (Standard, Pauper, Commander, Modern ou Legacy), e só essas contam aqui. 733 são muito usadas (5 pontos ou mais).
+11952 cartas têm efeito faltando. 11220 delas valem em algum formato do site (Standard, Pauper, Commander, Modern ou Legacy), e só essas contam aqui. 715 são muito usadas (5 pontos ou mais).
 
 **Pontos de cada carta**: 5 por deck do projeto que a usa, mais a posição no EDHREC (10 entre as 1.000 mais usadas, 5 até 3.000, 2 até 10.000, 0,2 depois). O efeito soma os pontos das cartas que ele libera. Nas mecânicas com nome, a carta que ainda precisa de outra coisa soma um terço.
 
@@ -11,46 +11,46 @@ Gerado por `scripts/rules-gaps.ts` (comando no fim). Não editar à mão.
 
 | Nº | Efeito | Pontos | Libera | Ajuda | Cartas mais usadas |
 |---|---|---|---|---|---|
-| 1 | Gatilho: Whenever an opponent attacks with creatures | 17 | 2 | 0 | Mangara, the Diplomat; Tomik, Wielder of Law |
-| 2 | Mecânica: Mutate | 17 | 2 | 32 | Parcelbeast; Sea-Dasher Octopus; Archipelagore; Auspicious Starrix |
-| 3 | Frase: The next spell you cast this turn can't be countered. | 15 | 2 | 0 | Mistrise Village; Theorist's Proxy |
-| 4 | Frase: Treasures you control have "{T}, Sacrifice ~: Add two mana of any one color." | 15 | 1 | 1 | Goldspan Dragon; Alchemist's Talent |
-| 5 | Gatilho: When ~ dies or is put into exile from the battlefield | 14 | 3 | 2 | God-Eternal Bontu; God-Eternal Oketra; God-Eternal Rhonas; Ilharg, the Raze-Boar |
-| 6 | Frase: it deals that much damage to each other opponent. | 12 | 4 | 1 | Kediss, Emberclaw Familiar; Super State; Hydra Omnivore; Grenzo's Ruffians |
-| 7 | Condição: you would draw a card while your library has no cards in it | 12 | 2 | 3 | Laboratory Maniac; Out of the Tombs; Jace, Wielder of Mysteries; Living Conundrum |
-| 8 | Gatilho: Whenever you tap ~ for mana | 12 | 2 | 0 | Forbidden Orchard; Zhur-Taa Druid |
-| 9 | Frase: Put this card from your hand onto the battlefield. | 12 | 2 | 0 | Talon Gates of Madara; Urban Retreat |
-| 10 | Frase: … If you don't put the card into your hand, you may put it into your graveyard. | 11 | 6 | 0 | Gathering Stone; Archghoul of Thraben; Sarinth Steelseeker; Territory Culler |
-| 11 | Mecânica: Kicker | 11 | 3 | 36 | Choking Miasma; Dwarven Landslide; Prohibit; Inscription of Abundance |
-| 12 | Gatilho: Whenever an opponent plays a land | 10 | 2 | 1 | Burgeoning; Dirtcowl Wurm; Hidden Stag |
-| 13 | Frase: you take the initiative. | 10 | 8 | 11 | Avenging Hunter; Aarakocra Sneak; Seasoned Dungeoneer; Bloodboil Sorcerer |
-| 14 | Condição: an opponent would mill one or more cards | 10 | 2 | 0 | Bruvac the Grandiloquent; The Water Crystal |
-| 15 | Condição: you would create one or more Treasure tokens | 10 | 1 | 1 | Xorn; Jolene, the Plunder Queen |
-| 16 | Condição: you would draw a card | 10 | 8 | 4 | Abundance; Eruth, Tormented Prophet; Underrealm Lich; Obstinate Familiar |
-| 17 | Gatilho: Whenever you cast a creature spell with power # or greater | 10 | 2 | 1 | Gwenna, Eyes of Gaea; Monstrous Vortex; Sarkhan's Unsealing |
-| 18 | Frase: ~ can't attack a player it has already attacked this turn. | 10 | 2 | 0 | Bloodthirster; Port Razer |
-| 19 | Frase: Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one. | 10 | 1 | 1 | Valakut Awakening // Valakut Stoneforge; Into the Fire |
-| 20 | Condição: ~ isn't a creature | 9 | 2 | 2 | Great Hall of the Biblioplex; Iron Man Armor; Romulan Bird-of-Prey; Sarcophagus, Ship of the Dead |
-| 21 | Frase: … At the beginning of that turn's end step, you lose the game. | 9 | 3 | 0 | Final Fortune; Last Chance; Warrior's Oath |
-| 22 | Mecânica: Soulbond | 8 | 0 | 24 | Tandem Lookout; Deadeye Navigator; Doom Weaver; Mirage Phalanx |
-| 23 | Frase: venture into the dungeon. | 8 | 12 | 12 | Midnight Pathlighter; Thorough Investigation; Triumphant Adventurer; Clattering Skeletons |
-| 24 | Gatilho: Whenever ~ becomes unattached from a permanent | 7 | 4 | 0 | Grafted Exoskeleton; Grafted Wargear; Captain's Hook; Stitcher's Graft |
-| 25 | Mecânica: Read ahead | 7 | 5 | 5 | Love Song of Night and Day; The Cruelty of Gix; The Weatherseed Treaty; Braids's Frightful Return |
-| 26 | Gatilho: Whenever a player attacks you | 7 | 2 | 1 | Archnemesis; Suppressor Skyguard; Mirkwood Trapper |
-| 27 | Gatilho: Whenever you cycle or discard another card | 7 | 3 | 0 | Archfiend of Ifnir; Curator of Mysteries; Horror of the Broken Lands |
-| 28 | Frase: ~ deals # damage to the player or planeswalker that creature is attacking. | 7 | 2 | 0 | Raid Bombardment; Cavalcade of Calamity |
-| 29 | Frase: Each creature you control assigns combat damage equal to its toughness rather than its power. | 7 | 3 | 3 | Assault Formation; Huatli, the Sun's Heart; Belligerent Brontodon; Felothar the Steadfast |
-| 30 | Frase: Players have no maximum hand size. | 7 | 3 | 1 | Folio of Fancies; Anvil of Bogardan; Price of Knowledge; The Second Doctor |
-| 31 | Frase: return this card to its owner's hand. | 7 | 3 | 1 | Angelic Destiny; Endless Evil; Weatherseed Totem; Draconic Destiny |
-| 32 | Mecânica: Miracle | 7 | 2 | 0 | Entreat the Angels; Entreat the Dead |
-| 33 | Condição: one or more of them entered from a graveyard or was cast from a graveyard | 7 | 1 | 1 | Kotis, Sibsig Champion; Celes, Rune Knight |
-| 34 | Custo: {T}, Remove a counter from a permanent you control | 7 | 2 | 0 | Scholar of New Horizons; Power Conduit |
-| 35 | Gatilho: Whenever a creature you control that's enchanted or equipped attacks | 7 | 2 | 0 | Reyav, Master Smith; Dogmeat, Ever Loyal |
-| 36 | Gatilho: Whenever a spell or ability you control counters a spell | 7 | 2 | 0 | Baral, Chief of Compliance; Lullmage Mentor |
-| 37 | Gatilho: Whenever an ability of equipped creature is activated | 7 | 2 | 0 | Illusionist's Bracers; Battlemage's Bracers |
-| 38 | Gatilho: Whenever an opponent activates an ability of an artifact | 7 | 2 | 0 | Harsh Mentor; Immolation Shaman |
-| 39 | Frase: airbend up to one target creature. | 7 | 2 | 0 | Airbender Ascension; Glider Staff |
-| 40 | Frase: Counter target spell that targets a permanent you control. | 7 | 2 | 1 | Rebuff the Wicked; Turn Aside; Keep Safe |
+| 1 | Mecânica: Mutate | 17 | 2 | 32 | Parcelbeast; Sea-Dasher Octopus; Archipelagore; Auspicious Starrix |
+| 2 | Gatilho: When ~ dies or is put into exile from the battlefield | 14 | 3 | 2 | God-Eternal Bontu; God-Eternal Oketra; God-Eternal Rhonas; Ilharg, the Raze-Boar |
+| 3 | Frase: Put this card from your hand onto the battlefield. | 12 | 2 | 0 | Talon Gates of Madara; Urban Retreat |
+| 4 | Mecânica: Kicker | 11 | 3 | 36 | Choking Miasma; Dwarven Landslide; Prohibit; Inscription of Abundance |
+| 5 | Frase: you take the initiative. | 10 | 8 | 11 | Avenging Hunter; Aarakocra Sneak; Seasoned Dungeoneer; Bloodboil Sorcerer |
+| 6 | Condição: you would draw a card | 10 | 8 | 4 | Abundance; Eruth, Tormented Prophet; Underrealm Lich; Obstinate Familiar |
+| 7 | Gatilho: Whenever you cast a creature spell with power # or greater | 10 | 2 | 1 | Gwenna, Eyes of Gaea; Monstrous Vortex; Sarkhan's Unsealing |
+| 8 | Frase: ~ can't attack a player it has already attacked this turn. | 10 | 2 | 0 | Bloodthirster; Port Razer |
+| 9 | Frase: Put any number of cards from your hand on the bottom of your library, then draw that many cards plus one. | 10 | 1 | 1 | Valakut Awakening // Valakut Stoneforge; Into the Fire |
+| 10 | Condição: ~ isn't a creature | 9 | 2 | 2 | Great Hall of the Biblioplex; Iron Man Armor; Romulan Bird-of-Prey; Sarcophagus, Ship of the Dead |
+| 11 | Gatilho: Whenever a player attacks | 9 | 2 | 1 | Norn's Decree; Avatar Roku, Firebender; Mirkwood Trapper |
+| 12 | Mecânica: Soulbond | 8 | 0 | 24 | Tandem Lookout; Deadeye Navigator; Doom Weaver; Mirage Phalanx |
+| 13 | Frase: venture into the dungeon. | 8 | 12 | 12 | Midnight Pathlighter; Thorough Investigation; Triumphant Adventurer; Clattering Skeletons |
+| 14 | Mecânica: Read ahead | 7 | 5 | 5 | Love Song of Night and Day; The Cruelty of Gix; The Weatherseed Treaty; Braids's Frightful Return |
+| 15 | Gatilho: Whenever a player attacks you | 7 | 2 | 1 | Archnemesis; Suppressor Skyguard; Mirkwood Trapper |
+| 16 | Gatilho: Whenever you cycle or discard another card | 7 | 3 | 0 | Archfiend of Ifnir; Curator of Mysteries; Horror of the Broken Lands |
+| 17 | Frase: ~ deals # damage to the player or planeswalker that creature is attacking. | 7 | 2 | 0 | Raid Bombardment; Cavalcade of Calamity |
+| 18 | Frase: return this card to its owner's hand. | 7 | 3 | 1 | Angelic Destiny; Endless Evil; Weatherseed Totem; Draconic Destiny |
+| 19 | Mecânica: Miracle | 7 | 2 | 0 | Entreat the Angels; Entreat the Dead |
+| 20 | Condição: one or more of them entered from a graveyard or was cast from a graveyard | 7 | 1 | 1 | Kotis, Sibsig Champion; Celes, Rune Knight |
+| 21 | Custo: {T}, Remove a counter from a permanent you control | 7 | 2 | 0 | Scholar of New Horizons; Power Conduit |
+| 22 | Gatilho: Whenever a creature you control that's enchanted or equipped attacks | 7 | 2 | 0 | Reyav, Master Smith; Dogmeat, Ever Loyal |
+| 23 | Gatilho: Whenever a spell or ability you control counters a spell | 7 | 2 | 0 | Baral, Chief of Compliance; Lullmage Mentor |
+| 24 | Gatilho: Whenever an ability of equipped creature is activated | 7 | 2 | 0 | Illusionist's Bracers; Battlemage's Bracers |
+| 25 | Gatilho: Whenever an opponent activates an ability of an artifact | 7 | 2 | 0 | Harsh Mentor; Immolation Shaman |
+| 26 | Frase: airbend up to one target creature. | 7 | 2 | 0 | Airbender Ascension; Glider Staff |
+| 27 | Frase: Counter target spell that targets a permanent you control. | 7 | 2 | 1 | Rebuff the Wicked; Turn Aside; Keep Safe |
+| 28 | Frase: Creature spells you cast have convoke. | 7 | 2 | 0 | Dazzling Theater // Prop Room; Eirdu, Carrier of Dawn // Isilu, Carrier of Twilight |
+| 29 | Frase: Each player chooses any number of creatures they control with total power # or less, then sacrifices all other creatures they control. | 7 | 2 | 0 | Slaughter the Strong; Destined Confrontation |
+| 30 | Frase: End the turn. | 7 | 2 | 3 | Sundial of the Infinite; Time Stop; Discontinuity; Glorious End |
+| 31 | Frase: Search your library for a creature card with mana value equal to # plus the sacrificed creature's mana value, put that card onto the battlefield, then shuffle. | 7 | 2 | 0 | Birthing Pod; Prime Speaker Vannifar |
+| 32 | Mecânica: Cumulative upkeep | 7 | 12 | 4 | Braid of Fire; Wall of Shards; Aboroth; Arctic Nishoba |
+| 33 | Mecânica: Saddle | 7 | 0 | 30 | Bulwark Ox; Calamity, Galloping Inferno; Caustic Bronco; District Mascot |
+| 34 | Frase: Increment | 7 | 6 | 3 | Berta, Wise Extrapolator; Pensive Professor; Topiary Lecturer; Cuboid Colony |
+| 35 | Mecânica: Craft | 7 | 10 | 14 | Tithing Blade // Consuming Sepulcher; Clay-Fired Bricks // Cosmium Kiln; Idol of the Deep King // Sovereign's Macuahuitl; Inverted Iceberg // Iceberg Titan |
+| 36 | Mecânica: Cipher | 6 | 12 | 0 | Stolen Identity; Whispering Madness; Call of the Nightwing; Hands of Binding |
+| 37 | Gatilho: Whenever you put one or more -#/-# counters on a creature | 6 | 3 | 0 | Hapatra, Vizier of Poisons; Nest of Scarabs; Obelisk Spider |
+| 38 | Frase: Creatures you control can attack as though they didn't have defender. | 6 | 3 | 0 | Felothar the Steadfast; Ghalta the Immovable; High Alert |
+| 39 | Frase: You may pay {M}{M}{M}{M}{M} rather than pay the mana cost for spells you cast. | 6 | 3 | 0 | Fist of Suns; Jodah, Archmage Eternal; Leyline of Mutation |
+| 40 | Frase: incubate #. | 6 | 11 | 2 | Essence of Orthodoxy; Phyrexian Awakening; Blighted Burgeoning; Converter Beast |
 
 ## 2. Cartas mais usadas que precisam de trabalho próprio
 Não ficam completas só com um efeito da lista acima.
