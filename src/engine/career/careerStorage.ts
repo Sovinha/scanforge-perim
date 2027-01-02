@@ -261,6 +261,14 @@ export function normalizeCareerSave(raw: unknown): CareerSave | null {
     wishlist: stringList(input.wishlist).slice(0, CAREER_WISH_MAX),
     keep: [...new Set(stringList(input.keep))],
     storyClaimed: stringList(input.storyClaimed),
+    cardWins:
+      input.cardWins && typeof input.cardWins === 'object'
+        ? Object.fromEntries(
+            Object.entries(input.cardWins as Record<string, unknown>)
+              .map(([k, v]) => [k, numberOr(v, 0)] as const)
+              .filter(([, v]) => v > 0)
+          )
+        : undefined,
     inbox: Array.isArray(input.inbox) ? input.inbox : [],
     editionBoosterCredits:
       input.editionBoosterCredits && typeof input.editionBoosterCredits === 'object'

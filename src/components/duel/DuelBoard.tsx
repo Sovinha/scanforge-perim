@@ -88,7 +88,19 @@ import {
   loadDraftState,
   recordDraftMatchResult,
 } from '@/engine/boosterDraft';
-import { resolveCareerMatch } from '@/engine/career/careerLogic';
+import {
+  collectCareerPrizes,
+  getCareerEventTerms,
+  getCareerRoundEventId,
+  getCareerSeasonView,
+  getCareerTourEvent,
+  getCareerTourView,
+  getCareerTowerEvent,
+  getCareerTowerProgress,
+  getCareerWeekendEvent,
+  resolveCareerMatch,
+  startCareerEvent,
+} from '@/engine/career';
 import { loadCareerSave, saveCareerSave } from '@/engine/career/careerStorage';
 import type { CareerMatchResolveResult } from '@/engine/career/careerTypes';
 import { getCareerAiProfile } from '@/engine/career/careerOpponents';
@@ -6577,11 +6589,97 @@ export function DuelBoard() {
                     Voltar ao torneio
                   </Link>
                 )}
-                {isCareerMode && (
-                  <Link href={careerResult?.eventType === 'RIFT' ? '/career?tab=tower' : careerResult?.eventType === 'TOUR' ? '/career?tab=tour' : '/career'} onClick={() => playSfx('PORTAL')} className={linkClass}>
-                    {careerResult?.eventType === 'RIFT' ? 'Voltar à torre' : careerResult?.eventType === 'TOUR' ? 'Voltar ao campeonato' : 'Voltar à carreira'}
-                  </Link>
-                )}
+                {isCareerMode && careerResult && (() => {
+                  const curSave = careerResult.save;
+                  const collected = collectCareerPrizes(curSave);
+                  const canCollectNow = collected !== curSave;
+                  const freeBoosters =
+                    (curSave.freeBoosterCredits ?? 0) +
+                    Object.values(curSave.editionBoosterCredits ?? {}).reduce((n, q) => n + q, 0);
+
+                  // Find the most natural 1-click "Next Match" in the same mode!
+                  let nextEvent: { id: string; label: string } | null = null;
+                  if (careerResult.eventType === 'TOUR') {
+                    const tv = getCareerTourView(curSave);
+                    if (!careerResult.tour?.finished) {
+                      const ev = getCareerTourEvent(curSave);
+                      if (curSave.gold >= getCareerEventTerms(curSave, ev).entryCost) {
+                        nextEvent = {
+                          id: ev.id,
+                          label: tv.phase === 'ROUND' ? 'Próxima rodada' : 'Próximo jogo (MD3)',
+                        };
+                      }
+                    }
+                  } else if (careerResult.eventType === 'RIFT' && won) {
+                    const ev = getCareerTowerEvent(curSave);
+                    if (ev && curSave.gold >= getCareerEventTerms(curSave, ev).entryCost) {
+                      nextEvent = { id: ev.id, label: `Andar ${getCareerTowerProgress(curSave) + 1} da Torre` };
+                    }
+                  } else if (careerResult.eventType === 'WEEKEND') {
+                    const wEv = getCareerWeekendEvent(curSave);
+                    if (wEv && curSave.gold >= getCareerEventTerms(curSave, wEv).entryCost) {
+                      nextEvent = { id: wEv.id, label: 'Próximo duelo do Sábado' };
+                    }
+                  } else if (careerResult.eventType === 'ROUND') {
+                    const sv = getCareerSeasonView(curSave);
+                    if (sv.waiting.length > 0) {
+                      const evId = getCareerRoundEventId(curSave, sv.waiting[0].npcId);
+                      nextEvent = { id: evId, label: `Próxima rodada (${sv.waiting[0].name.split(',')[0]})` };
+                    }
+                  }
+
+                  return (
+                    <>
+                      {nextEvent && (
+                        <GameButton
+                          variant="primary"
+                          size="lg"
+                          onClick={() => {
+                            const started = startCareerEvent(curSave, nextEvent!.id);
+                            if (!started.ok || !started.save) {
+                              playSfx('SCAN_ALERT');
+                              return;
+                            }
+                            saveCareerSave(started.save);
+                            playSfx('PORTAL');
+                            startArenaMatch();
+                          }}
+                        >
+                          <Swords className="h-4 w-4" />
+                          {nextEvent.label}
+                        </GameButton>
+                      )}
+                      {canCollectNow && (
+                        <GameButton
+                          variant={nextEvent ? 'secondary' : 'primary'}
+                          size="lg"
+                          className="claim-glow"
+                          onClick={() => {
+                            saveCareerSave(collected);
+                            setCareerResult((prev) => (prev ? { ...prev, save: collected } : prev));
+                            playSfx('QUEST_CLAIM');
+                            triggerHaptic('play');
+                          }}
+                        >
+                          <Sparkles className="h-4 w-4" />
+                          Coletar prêmios
+                        </GameButton>
+                      )}
+                      {freeBoosters > 0 && (
+                        <Link href="/career?tab=market" onClick={() => playSfx('PORTAL')} className={linkClass}>
+                          Abrir Booster ({freeBoosters})
+                        </Link>
+                      )}
+                      <Link
+                        href={careerResult.eventType === 'RIFT' ? '/career?tab=tower' : careerResult.eventType === 'TOUR' ? '/career?tab=tour' : '/career'}
+                        onClick={() => playSfx('PORTAL')}
+                        className={nextEvent ? 'inline-flex h-11 items-center justify-center rounded-xl border border-white/15 bg-white/5 px-5 font-display text-sm font-bold text-slate-100 hover:bg-white/10' : linkClass}
+                      >
+                        {careerResult.eventType === 'RIFT' ? 'Voltar à torre' : careerResult.eventType === 'TOUR' ? 'Voltar ao campeonato' : 'Voltar à carreira'}
+                      </Link>
+                    </>
+                  );
+                })()}
                 {playedCup && won && activeTournament?.completed && (
                   <Link href="/" onClick={() => playSfx('PORTAL')} className={linkClass}>
                     Buscar o troféu

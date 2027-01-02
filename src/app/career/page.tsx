@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { BookOpen, Layers, Map as MapIcon, Medal, PackageOpen, Store, Swords, TowerControl, Trophy } from 'lucide-react';
+import { BookOpen, Flame, Gift, Layers, Mail, Map as MapIcon, Medal, PackageOpen, Settings, Store, Swords, TowerControl, Trophy } from 'lucide-react';
 import {
+  addCareerDays,
   bookCareerGold,
   CAREER_MYTHIC_PITY,
   signCareerSponsor,
@@ -24,7 +25,10 @@ import {
   setCareerHardness,
   formatCareerDay,
   getCareerDayEvents,
+  getCareerDeckPower,
   getCareerSeasonView,
+  getCareerToday,
+  isCareerEmailClaimable,
   skipCareerTo,
   type CareerHardness,
   clearCareerSave,
@@ -75,6 +79,8 @@ import { CareerDialog } from '@/components/career/CareerDialog';
 import { CareerInbox } from '@/components/career/CareerInbox';
 import { CareerMatchIntro } from '@/components/career/CareerMatchIntro';
 import { CareerRewardPopup } from '@/components/career/CareerRewardPopup';
+import { Gold } from '@/components/career/careerUi';
+import { PowerBadge } from '@/components/deckbuilder/deckUi';
 import { GameButton } from '@/components/ui/GameControls';
 
 const TabLoading = () => <div className="page-hero animate-pulse" aria-label="Carregando" />;
@@ -84,6 +90,7 @@ const CareerTour = dynamic(() => import('@/components/career/CareerTour').then((
 const CareerMarket = dynamic(() => import('@/components/career/CareerMarket').then((m) => m.CareerMarket), { loading: TabLoading });
 const CareerAlbum = dynamic(() => import('@/components/career/CareerAlbum').then((m) => m.CareerAlbum), { loading: TabLoading });
 const CareerAchievements = dynamic(() => import('@/components/career/CareerAchievements').then((m) => m.CareerAchievements), { loading: TabLoading });
+const CareerBonds = dynamic(() => import('@/components/career/CareerBonds').then((m) => m.CareerBonds), { loading: TabLoading });
 const CareerDeckBar = dynamic(() => import('@/components/career/CareerDeckBar').then((m) => m.CareerDeckBar));
 const CareerDeckbuilder = dynamic(() => import('@/components/career/CareerDeckbuilder').then((m) => m.CareerDeckbuilder), { loading: TabLoading });
 const CareerBoosterOpening = dynamic(() => import('@/components/career/CareerBoosterOpening').then((m) => m.CareerBoosterOpening));
@@ -99,7 +106,7 @@ const TABS = [
   { id: 'cards', label: 'Mercado', icon: Store },
   { id: 'album', label: 'Álbum', icon: BookOpen },
   { id: 'deck', label: 'Deck', icon: Layers },
-  { id: 'achievements', label: 'Conquistas', icon: Medal },
+  { id: 'achievements', label: 'Perfil', icon: Medal },
 ] as const;
 
 type CareerTab = (typeof TABS)[number]['id'];
@@ -197,8 +204,10 @@ export default function CareerPage() {
   const handleAdvice = (action: CareerAdviceAction) => {
     if (action.kind === 'RESUME') setShowIntro(true);
     else if (action.kind === 'COLLECT') claim('Tudo coletado!', (s) => collectCareerPrizes(s));
-    else if (action.kind === 'SPONSOR') document.getElementById('patrocinio')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    else if (action.kind === 'CALENDAR') setDialog('CALENDAR');
+    else if (action.kind === 'SPONSOR') {
+      setTab('circuit');
+      window.setTimeout(() => document.getElementById('patrocinio')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+    } else if (action.kind === 'CALENDAR') setDialog('CALENDAR');
     else if (action.kind === 'EVENT') handleStartEvent(action.eventId);
     else {
       setTab(action.tab);
@@ -304,9 +313,20 @@ export default function CareerPage() {
   if (!hydrated) return <TabLoading />;
   if (!save) return <CareerSetup onStart={handleStart} />;
 
+  const dailyMissionsReady =
+    (save.daily?.missions.filter((m) => !m.claimed && m.progress >= m.target).length ?? 0) +
+    (save.daily && !save.daily.bonusClaimed && save.daily.missions.every((m) => m.claimed) ? 1 : 0);
+  const freeBoosterTotal =
+    (save.freeBoosterCredits ?? 0) +
+    Object.values(save.editionBoosterCredits ?? {}).reduce((n, qty) => n + qty, 0);
+  const unreadMail = (save.inbox ?? []).filter((m) => isCareerEmailClaimable(m) || !m.read).length;
+  const collectPreview = collectCareerPrizes(save);
+  const hasCollectable = collectPreview !== save;
+
   const badges: Partial<Record<CareerTab, number>> = {
     city: countCareerWeeklyReady(save) + countCareerOccasionReady(save),
-    market: getStoryBoosterClaims(save, storyDone).length,
+    circuit: dailyMissionsReady,
+    market: freeBoosterTotal + getStoryBoosterClaims(save, storyDone).length,
     achievements: CAREER_ACHIEVEMENTS.filter((a) => isAchievementReady(save, a)).length,
     // The auction calls once per Sunday, until its first lot opens.
     cards: (getCareerScoutWait(save) === 0 ? 1 : 0) + (save.auction?.lots.every((l) => l.status === 'WAITING') ? 1 : 0),
@@ -314,7 +334,85 @@ export default function CareerPage() {
   };
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-6 pb-10">
+    <div className="mx-auto max-w-[1500px] space-y-5 pb-10">
+      {/* Persistent Career HUD across every single tab */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-panel px-3 py-2 ring-1 ring-white/10">
+        <span className="flex h-9 items-center gap-2.5 rounded-lg bg-black/45 px-3 text-base ring-1 ring-white/[0.08]">
+          <Gold value={save.gold} />
+          {save.streak > 1 && (
+            <span
+              title={
+                save.streak >= 5
+                  ? `Sequência em chamas (${save.streak}): +30% Gold e +1 booster a cada 5 vitórias!`
+                  : save.streak >= 3
+                    ? `Sequência quente (${save.streak}): +15% Gold nas vitórias!`
+                    : `${save.streak} vitórias seguidas (3+ dá bônus de Gold)`
+              }
+              className="inline-flex items-center gap-0.5 font-display text-sm font-extrabold text-orange-300"
+            >
+              <Flame className="h-4 w-4 fill-orange-400/70" aria-hidden="true" />
+              {save.streak}
+            </span>
+          )}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => setTab('deck')}
+          title="Abrir seu deck ativo"
+          className="inline-flex h-9 items-center rounded-lg bg-black/45 px-2.5 ring-1 ring-white/[0.08] transition hover:ring-[#f2cf84]/60"
+        >
+          <PowerBadge size="sm" value={getCareerDeckPower(save)} />
+        </button>
+
+        {freeBoosterTotal > 0 && (
+          <button
+            type="button"
+            onClick={() => setTab('market')}
+            className="claim-glow inline-flex h-9 items-center gap-1.5 rounded-lg bg-sky-950/80 px-3 font-display text-xs font-extrabold text-sky-200 ring-1 ring-sky-400/50 transition hover:bg-sky-900"
+          >
+            <PackageOpen className="h-4 w-4" />
+            {freeBoosterTotal} {freeBoosterTotal === 1 ? 'Booster' : 'Boosters'}
+          </button>
+        )}
+
+        {hasCollectable && (
+          <GameButton
+            size="sm"
+            variant="primary"
+            className="claim-glow !h-9"
+            onClick={() => claim('Tudo coletado!', (s) => collectCareerPrizes(s))}
+          >
+            <Gift className="h-4 w-4" />
+            Coletar tudo
+          </GameButton>
+        )}
+
+        <div className="ml-auto flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDialog('INBOX')}
+            aria-label={unreadMail > 0 ? `Mensagens, ${unreadMail} pendentes` : 'Mensagens'}
+            className={`relative flex h-9 w-9 items-center justify-center rounded-lg bg-black/45 text-slate-100 ring-1 ring-white/10 transition hover:text-[#f2cf84] ${unreadMail > 0 ? 'claim-glow' : ''}`}
+          >
+            <Mail className="h-4 w-4" />
+            {unreadMail > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#f2cf84] px-1 font-display text-[10px] font-extrabold text-[#140e04]">
+                {unreadMail}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDialog('SETTINGS')}
+            aria-label="Opções da carreira"
+            className="flex h-9 w-9 items-center justify-center rounded-lg bg-black/45 text-slate-300 ring-1 ring-white/10 transition hover:text-[#f2cf84]"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
       <nav ref={navRef} aria-label="Seções da carreira" className="no-scrollbar relative -mx-1 flex gap-1 overflow-x-auto px-1">
         {TABS.map(({ id, label, icon: Icon }) => {
           const active = tab === id;
@@ -341,7 +439,13 @@ export default function CareerPage() {
         })}
       </nav>
 
-      {(tab === 'city' || tab === 'circuit' || tab === 'cards') && <CareerDayBar save={save} onOpen={() => setDialog('CALENDAR')} />}
+      {(tab === 'city' || tab === 'circuit' || tab === 'cards') && (
+        <CareerDayBar
+          save={save}
+          onOpen={() => setDialog('CALENDAR')}
+          onNextDay={() => handleSkip(addCareerDays(getCareerToday(save), 1))}
+        />
+      )}
 
       <div key={tab} className="page-enter space-y-7">
         {tab === 'city' && (
@@ -349,6 +453,7 @@ export default function CareerPage() {
             save={save}
             onSave={persist}
             notify={notify}
+            onAdvice={handleAdvice}
             onStartEvent={handleStartEvent}
             onResumeMatch={() => setShowIntro(true)}
             onClaimWeekly={claimWeekly}
@@ -430,7 +535,18 @@ export default function CareerPage() {
             <CareerDeckbuilder key={`${save.deckSlot ?? 0}:${save.otherDecks?.length ?? 0}`} save={save} onSave={persist} notify={notify} />
           </>
         )}
-        {tab === 'achievements' && <CareerAchievements save={save} onClaim={(id) => claim('Conquista!', (s) => claimCareerAchievement(s, id))} />}
+        {tab === 'achievements' && (
+          <div className="space-y-7">
+            <CareerBonds
+              save={save}
+              onSave={persist}
+              notify={notify}
+              onChallengeNemesis={handleStartEvent}
+              onOpenCity={() => setTab('city')}
+            />
+            <CareerAchievements save={save} onClaim={(id) => claim('Conquista!', (s) => claimCareerAchievement(s, id))} />
+          </div>
+        )}
       </div>
 
       {dialog === 'INBOX' && (
@@ -504,7 +620,7 @@ export default function CareerPage() {
           onClose={closeIntro}
         />
       )}
-      {opening && <CareerBoosterOpening save={save} setCode={opening} onOpenPack={handleOpenPack} onClose={closeOpening} />}
+      {opening && <CareerBoosterOpening save={save} setCode={opening} onOpenPack={handleOpenPack} onSave={persist} onClose={closeOpening} />}
       {openingMany && <CareerBulkOpening save={save} setCode={openingMany} onOpenPack={handleOpenPack} onClose={closeOpeningMany} />}
       {reward && <CareerRewardPopup title={reward.title} reward={reward.reward} onDone={closeReward} />}
       {toast && (

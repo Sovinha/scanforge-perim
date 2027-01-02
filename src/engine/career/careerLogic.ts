@@ -788,6 +788,13 @@ export function resolveCareerMatch(
     Math.min(100, fansBefore + (won ? (nextStreak >= 3 ? 3 : 2) + (isBoss ? 3 : 0) + boonAmount('FANS') : -1))
   );
   const sponsorBonus = won && fans >= 50 ? Math.floor(pending.rewardGold * CAREER_FANS_BONUS) : 0;
+  const streakBonusGold =
+    won && nextStreak >= 5
+      ? Math.floor(pending.rewardGold * 0.3)
+      : won && nextStreak >= 3
+        ? Math.floor(pending.rewardGold * 0.15)
+        : 0;
+  const streakBooster = won && nextStreak > 0 && nextStreak % 5 === 0;
   const challengeMet = isCareerChallengeMet(pending.challenge, result);
   const challengeGold = challengeMet ? (pending.challenge?.gold ?? 0) : 0;
   const winnings = won
@@ -796,6 +803,7 @@ export function resolveCareerMatch(
       dailyBonus +
       (save.bonusNextWinGold ?? 0) +
       sponsorBonus +
+      streakBonusGold +
       challengeGold
     : 0;
   // The percentage covers everything won, except the player's own bet coming back doubled.
@@ -855,7 +863,24 @@ export function resolveCareerMatch(
       (save.freeBoosterCredits ?? 0) +
       (won && postRoll.event.grantBooster ? 1 : 0) +
       (won && isBoss ? 1 : 0) +
+      (streakBooster ? 1 : 0) +
       boonAmount('BOOSTERS'),
+    cardWins: won
+      ? (() => {
+          const updated: Record<string, number> = { ...(save.cardWins ?? {}) };
+          const seen = new Set<string>();
+          for (const e of save.deck.entries) {
+            const c = CARDS_BY_ID.get(e.cardId);
+            if (!c || c.type === 'LAND' || seen.has(e.cardId)) continue;
+            seen.add(e.cardId);
+            updated[e.cardId] = (updated[e.cardId] ?? 0) + 1;
+          }
+          if (save.deck.commanderCardId && !seen.has(save.deck.commanderCardId)) {
+            updated[save.deck.commanderCardId] = (updated[save.deck.commanderCardId] ?? 0) + 1;
+          }
+          return updated;
+        })()
+      : save.cardWins,
     boons: boonsUsed.length > 0 ? save.boons?.filter((b) => !boonsUsed.includes(b)) : save.boons,
     mythicPity: boonAmount('MYTHIC') > 0 ? CAREER_MYTHIC_PITY : save.mythicPity,
     bonusNextWinGold: won ? 0 : (save.bonusNextWinGold ?? 0),
@@ -953,6 +978,28 @@ export function resolveCareerMatch(
       now
     );
   }
+  if (won && nextStreak === 3 && !isNemesis) {
+    next = pushCareerEmail(
+      next,
+      {
+        from: CAREER_NEMESIS_NAME,
+        subject: 'Três seguidas? Quero ver contra mim',
+        body: 'Ouvi falar que você embalou na liga. Ganhar de mesa fácil é bonito, mas quando quiser testar esse deck de verdade, aparece na Arena.',
+      },
+      now
+    );
+  }
+  if (won && isNemesis) {
+    next = pushCareerEmail(
+      next,
+      {
+        from: CAREER_NEMESIS_NAME,
+        subject: 'Anotei cada jogada sua',
+        body: 'Você levou essa, admito. Já estou mexendo na minha lista — na próxima semana a história vai ser outra.',
+      },
+      now
+    );
+  }
   return {
     save: next,
     won,
@@ -960,6 +1007,8 @@ export function resolveCareerMatch(
     goldGained,
     goldSpent: pending.entryCost,
     dailyBonus,
+    streakBonusGold: streakBonusGold || undefined,
+    streakBooster: streakBooster || undefined,
     trophy,
     postMatchEvent: postRoll.event,
     xpGained,

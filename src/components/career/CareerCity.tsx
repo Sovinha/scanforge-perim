@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowRight, Flame, Heart, Mail, Moon, Settings, Sun, Sunset, Users } from 'lucide-react';
 import {
   CAREER_PLACES,
+  canSignCareerSponsor,
   countCareerOccasionReady,
   countCareerWeeklyReady,
   getCareerOccasion,
@@ -21,6 +22,7 @@ import {
   getCareerVisitingBoss,
   getStoryBoosterClaims,
   isCareerEmailClaimable,
+  type CareerAdviceAction,
   type CareerPlaceId,
   type CareerSave,
 } from '@/engine/career';
@@ -28,11 +30,13 @@ import { getPlayerPortraitUrl } from '@/engine/playerAvatar';
 import { getCharacterPortraitUrl, getScryfallArtCropByExactName } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
 import { useGameStore } from '@/store/useGameStore';
+import { AdviceBoard } from './AdviceBoard';
 import { CareerPlace, PLACE_ART, type CareerPlaceActions } from './CareerPlace';
 import { Gold, LeagueEmblem } from './careerUi';
 
 interface CareerCityProps extends CareerPlaceActions {
   save: CareerSave;
+  onAdvice?: (action: CareerAdviceAction) => void;
   onOpenInbox: () => void;
   onOpenSettings: () => void;
 }
@@ -82,7 +86,7 @@ function Roads({ layout }: { layout: 'wide' | 'tall' }) {
   );
 }
 
-export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: CareerCityProps) {
+export function CareerCity({ save, onAdvice, onOpenInbox, onOpenSettings, ...actions }: CareerCityProps) {
   const avatarId = useGameStore((s) => s.playerAvatarId);
   const storyDone = useGameStore((s) => s.completedStoryChapterIds);
   const [standing, setStanding] = useState<CareerPlaceId>('PLAZA');
@@ -134,7 +138,7 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
     timer.current = window.setTimeout(() => {
       setWalking(false);
       setInside(place);
-    }, 760);
+    }, 260);
   };
 
   return (
@@ -230,6 +234,23 @@ export function CareerCity({ save, onOpenInbox, onOpenSettings, ...actions }: Ca
               manhã, tarde e noite
             </p>
           </div>
+
+          {canSignCareerSponsor(save) && onAdvice && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#f2cf84]/50 bg-[#2a2112]/90 px-4 py-3 text-sm">
+              <p className="text-[#fbeecb]">
+                <strong className="font-display">Patrocinador aberto até o dia 10!</strong> Escolha um contrato para ganhar Gold extra nesta temporada.
+              </p>
+              <button
+                type="button"
+                onClick={() => onAdvice({ kind: 'SPONSOR' })}
+                className="rounded-lg bg-[#f2cf84] px-3.5 py-2 font-display text-xs font-extrabold uppercase text-[#140e04] hover:brightness-110"
+              >
+                Escolher patrocinador
+              </button>
+            </div>
+          )}
+
+          {onAdvice && <AdviceBoard save={save} onAct={onAdvice} />}
         </>
       )}
     </div>

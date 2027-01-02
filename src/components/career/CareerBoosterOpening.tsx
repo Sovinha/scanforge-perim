@@ -1,8 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { X } from 'lucide-react';
-import { getCareerEdition, getCareerBoosterPayment, getCareerBoosterPrice, type CareerBoosterOutcome, type CareerBoosterPull, type CareerSave } from '@/engine/career';
+import { ArrowUp, Check, Star, X } from 'lucide-react';
+import { getCareerEdition, getCareerBoosterPayment, getCareerBoosterPrice, getCareerUpgradeFinder, type CareerBoosterOutcome, type CareerBoosterPull, type CareerSave } from '@/engine/career';
+import { CARDS_BY_ID } from '@/engine/catalog';
+import { applyDeckSwap, getCardPower } from '@/engine/deckRating';
+import { triggerHaptic } from '@/engine/haptics';
 import { dynamicPersistFailed } from '@/engine/dynamicCards';
 import { getScryfallCardImageUrl } from '@/engine/scryfallArt';
 import { playSfx } from '@/engine/sfx';
@@ -16,6 +19,7 @@ interface CareerBoosterOpeningProps {
   setCode: string;
   /** Rolls and pays for one pack. Nothing is charged when it fails. */
   onOpenPack: (setCode: string) => Promise<{ ok: boolean; error?: string; outcome?: CareerBoosterOutcome }>;
+  onSave?: (next: CareerSave) => void;
   onClose: () => void;
 }
 
@@ -37,20 +41,33 @@ function preload(url: string): Promise<void> {
   });
 }
 
-export function CareerBoosterOpening({ save, setCode, onOpenPack, onClose }: CareerBoosterOpeningProps) {
+export function CareerBoosterOpening({ save, setCode, onOpenPack, onSave, onClose }: CareerBoosterOpeningProps) {
   const entry = getCareerEdition(setCode);
   const [stage, setStage] = useState<Stage>('PREPARING');
   const [outcome, setOutcome] = useState<CareerBoosterOutcome | null>(null);
   const [error, setError] = useState('');
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const [zoom, setZoom] = useState<CareerBoosterPull | null>(null);
+  const [equippedIds, setEquippedIds] = useState<ReadonlySet<string>>(new Set());
   const requested = useRef(false);
   const mounted = useRef(true);
+  const wishes = useMemo(() => new Set(save.wishlist ?? []), [save.wishlist]);
+  const upgradeFinder = useMemo(() => getCareerUpgradeFinder(save), [save]);
+
+  const equipPulledUpgrade = (cardId: string, outId: string) => {
+    if (!onSave) return;
+    const nextEntries = applyDeckSwap(save.deck.entries, { inId: cardId, outId, gain: 0 });
+    playSfx('QUEST_CLAIM');
+    triggerHaptic('play');
+    onSave({ ...save, deck: { ...save.deck, entries: nextEntries } });
+    setEquippedIds((prev) => new Set(prev).add(cardId));
+  };
 
   const prepare = useCallback(async () => {
     setStage('PREPARING');
     setOutcome(null);
     setOpen(new Set());
+    setEquippedIds(new Set());
     const res = await onOpenPack(setCode);
     if (!mounted.current) return;
     if (!res.ok || !res.outcome) {
@@ -167,21 +184,27 @@ export function CareerBoosterOpening({ save, setCode, onOpenPack, onClose }: Car
             {outcome.pulls.map((pull, i) => {
               const isOpen = open.has(i);
               const big = isBigRarity(pull.rarity);
-              const glow = { '--rarity-glow': RARITY_COLOR[pull.rarity] } as CSSProperties;
+              const isWished = wishes.has(pull.cardId);
+              const isEquipped = equippedIds.has(pull.cardId);
+              const inCard = CARDS_BY_ID.get(pull.cardId);
+              const swap = !pull.recycled && !isEquipped && inCard ? upgradeFinder(inCard) : null;
+              const outCard = swap ? CARDS_BY_ID.get(swap.outId) : undefined;
+              const gain = swap && inCard && outCard ? Math.max(1, getCardPower(inCard) - getCardPower(outCard)) : 0;
+              const glow = { '--rarity-glow': isWished ? '#f2cf84' : RARITY_COLOR[pull.rarity] } as CSSProperties;
               return (
-                <li key={`${pull.cardId}-${i}`} className={`booster-card-deal ${big ? 'w-36 sm:w-44' : 'w-[88px] sm:w-[116px]'}`} style={{ animationDelay: `${i * 45}ms` }}>
+                <li key={`${pull.cardId}-${i}`} className={`booster-card-deal flex flex-col items-center ${big || isWished ? 'w-36 sm:w-44' : 'w-[96px] sm:w-[122px]'}`} style={{ animationDelay: `${i * 45}ms` }}>
                   <button
                     type="button"
                     onClick={() => clickCard(pull, i)}
                     aria-label={isOpen ? `Ampliar ${pull.name}` : 'Virar carta'}
-                    className={`booster-flip-scene block aspect-[5/7] w-full ${big && !isOpen ? 'rarity-back' : ''}`}
+                    className={`booster-flip-scene block aspect-[5/7] w-full ${(big || isWished) && !isOpen ? 'rarity-back' : ''}`}
                     style={glow}
                   >
                     <span className={`booster-flip-inner block ${isOpen ? 'is-open' : ''}`}>
                       <span className="booster-flip-face !rounded-[5%] bg-[#2a1c10] bg-[url(/mtg-card-back.webp)] bg-cover bg-center" />
                       <span
                         className="booster-flip-face booster-flip-front !rounded-[5%] bg-panel"
-                        style={big ? { boxShadow: `0 0 26px ${RARITY_COLOR[pull.rarity]}` } : undefined}
+                        style={big || isWished ? { boxShadow: `0 0 26px ${isWished ? '#f2cf84' : RARITY_COLOR[pull.rarity]}` } : undefined}
                       >
                         {cardImage(pull) ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -190,10 +213,15 @@ export function CareerBoosterOpening({ save, setCode, onOpenPack, onClose }: Car
                           <span className="flex h-full items-center justify-center p-2 text-sm font-bold">{pull.name}</span>
                         )}
                         {pull.foil && <span aria-hidden="true" className="prismatic-glow pointer-events-none absolute inset-0 opacity-45 mix-blend-screen" />}
+                        {isOpen && isWished && (
+                          <span className="absolute inset-x-1 top-1.5 flex items-center justify-center gap-1 rounded bg-[#d6a954] px-1.5 py-0.5 font-display text-[10px] font-extrabold uppercase text-[#140e04] shadow-lg">
+                            <Star className="h-3 w-3 fill-current" /> Desejada!
+                          </span>
+                        )}
                       </span>
                     </span>
                   </button>
-                  <p className={`mt-1.5 h-5 truncate text-center text-xs font-semibold transition-opacity sm:text-[13px] ${isOpen ? '' : 'opacity-0'}`}>
+                  <p className={`mt-1.5 h-5 w-full truncate text-center text-xs font-semibold transition-opacity sm:text-[13px] ${isOpen ? '' : 'opacity-0'}`}>
                     {pull.recycled ? (
                       <span className="text-slate-300">Repetida <Gold value={pull.recycledGold} /></span>
                     ) : pull.isNew ? (
@@ -202,6 +230,22 @@ export function CareerBoosterOpening({ save, setCode, onOpenPack, onClose }: Car
                       <span className="text-slate-400">{pull.foil ? 'Foil' : 'Mais uma'}</span>
                     )}
                   </p>
+                  {isOpen && isEquipped && (
+                    <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-emerald-950/90 px-2 py-0.5 font-display text-[11px] font-bold text-emerald-300 ring-1 ring-emerald-400/50">
+                      <Check className="h-3 w-3" /> No deck!
+                    </span>
+                  )}
+                  {isOpen && swap && outCard && onSave && (
+                    <button
+                      type="button"
+                      title={`Trocar ${outCard.name} por ${pull.name} (+${gain} força)`}
+                      onClick={() => equipPulledUpgrade(pull.cardId, swap.outId)}
+                      className="mt-1 inline-flex min-h-7 items-center gap-1 rounded-full border border-emerald-400/70 bg-emerald-950/90 px-2.5 py-0.5 font-display text-[11px] font-bold text-emerald-200 shadow hover:bg-emerald-800 active:scale-95"
+                    >
+                      <ArrowUp className="h-3 w-3 shrink-0" />
+                      <span>+{gain} · Pôr no deck</span>
+                    </button>
+                  )}
                 </li>
               );
             })}

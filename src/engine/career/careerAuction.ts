@@ -7,6 +7,7 @@ import { CAREER_WEEKDAYS, getCareerDate, getCareerNextWeekday } from './careerCa
 import { creditCareerEdition, getCareerEdition, getCareerEditions, getEditionBoosterProfile } from './careerEditions';
 import { getCareerCardPrice, getCareerUpgradeFinder } from './careerMarket';
 import { CAREER_NEMESIS_ID, CAREER_NEMESIS_NAME } from './careerNemesis';
+import { pushCareerEmail } from './careerInbox';
 import { getCareerNewCardPool } from './careerPool';
 import { getAlbumTotal, getCareerAlbum } from './careerProgress';
 import { careerRandom } from './careerRng';
@@ -207,10 +208,26 @@ function close(save: CareerSave, lot: CareerAuctionLot): CareerSave {
     return { ...next, auction: { ...next.auction, purses: { ...purses, [lot.leader]: Math.max(0, (purses[lot.leader] ?? 0) - lot.price) } } };
   }
   const paid: CareerSave = { ...next, gold: next.gold - lot.price };
+  let settled: CareerSave;
   if (lot.cardId) {
-    return bookCareerGold({ ...paid, collection: { ...paid.collection, [lot.cardId]: (paid.collection[lot.cardId] ?? 0) + lot.qty } }, 'MARKET', -lot.price);
+    settled = bookCareerGold({ ...paid, collection: { ...paid.collection, [lot.cardId]: (paid.collection[lot.cardId] ?? 0) + lot.qty } }, 'MARKET', -lot.price);
+  } else {
+    settled = bookCareerGold(creditCareerEdition(paid, lot.setCode!, lot.qty), 'BOOSTERS', -lot.price);
   }
-  return bookCareerGold(creditCareerEdition(paid, lot.setCode!, lot.qty), 'BOOSTERS', -lot.price);
+  // If you outbid your nemesis Kaelen at the Sunday Auction, he sends a salty rivalry note!
+  if (lot.bidders.some((b) => b.id === CAREER_NEMESIS_ID)) {
+    const lotLabel = lot.cardId ? (CARDS_BY_ID.get(lot.cardId)?.name ?? 'aquela carta') : `${lot.qty} boosters de ${getCareerEdition(lot.setCode!)?.name ?? lot.setCode}`;
+    settled = pushCareerEmail(
+      settled,
+      {
+        from: CAREER_NEMESIS_NAME,
+        subject: 'Você cobriu meu lance no leilão',
+        body: `Pagou ${lot.price} Gold por ${lotLabel}? Gosto quando o rival gasta caro. Quero ver se isso te salva na minha mesa.`,
+      },
+      new Date()
+    );
+  }
+  return settled;
 }
 
 /** Puts the next lot on the block. Rivals set their limits here, before any bid. */

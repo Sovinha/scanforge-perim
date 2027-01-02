@@ -36,6 +36,7 @@ import { RealMtgCard } from '@/components/duel/RealMtgCard';
 import { GameButton } from '@/components/ui/GameControls';
 import { CareerAuction } from './CareerAuction';
 import { CareerDialog } from './CareerDialog';
+import { CareerTrades } from './CareerTrades';
 import { CareerWishlist } from './CareerWishlist';
 import { Gold, PANEL, RARITY_COLOR, RARITY_LABEL, SectionTitle } from './careerUi';
 
@@ -322,6 +323,10 @@ export function CareerMarket({ save, onSave, notify, onOpenBoosters }: CareerMar
             <GameButton variant="ghost" onClick={() => setLimit(limit + PAGE)}>Mostrar mais</GameButton>
           </div>
         )}
+      </section>
+
+      <section className="space-y-4">
+        <CareerTrades save={save} onSave={onSave} notify={notify} />
       </section>
 
       {clearing && duplicates.cards > 0 && (

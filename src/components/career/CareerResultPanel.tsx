@@ -104,6 +104,12 @@ export function CareerResultPanel({ result }: { result: CareerMatchResolveResult
           <li key={label} className="text-emerald-300">Meta cumprida: {label}. O prêmio está nas mensagens.</li>
         ))}
         {result.dailyBonus > 0 && <li>Primeira vitória do dia: +{result.dailyBonus} Gold incluídos</li>}
+        {Boolean(result.streakBonusGold) && (
+          <li className="font-semibold text-orange-300">
+            🔥 Sequência de {result.save.streak} vitórias: +{result.streakBonusGold} Gold incluídos
+            {result.streakBooster ? ' + 1 booster grátis!' : ''}
+          </li>
+        )}
         {result.postMatchEvent && (
           <li>
             {result.postMatchEvent.label}: {result.postMatchEvent.description}

@@ -28,7 +28,7 @@ export function getCareerNemesis(save: CareerSave): CareerNemesis {
   const mine = getCareerDeckPower(save);
   // Every defeat makes him train harder; hardness and league set the ceiling.
   const training = Math.min(8, wins) + getCareerLeague(save).index * 2 + getCareerHardness(save).shift * 5;
-  const power = Math.max(48, Math.min(92, Math.round(mine - 10 + training)));
+  const power = Math.max(48, Math.min(92, Math.round(mine - 3 + training)));
   const level = power < 56 ? 1 : power < 62 ? 2 : power < 70 ? 3 : power < 82 ? 4 : 5;
   const played = wins + losses;
   const stage =

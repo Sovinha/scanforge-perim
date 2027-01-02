@@ -32,13 +32,23 @@ const weekdayOf = (key: string) => WEEKDAYS[getCareerWeekday(key)];
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
 const monthName = (month: string) => capital(new Date(`${month}-15T12:00:00Z`).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' }));
 
-/** Date of the career, what is on today and tomorrow, and the way to the calendar. */
-export function CareerDayBar({ save, onOpen }: { save: CareerSave; onOpen: () => void }) {
+/** Date of the career, what is on today and tomorrow, 1-click Next Day ritual, and the full calendar. */
+export function CareerDayBar({
+  save,
+  onOpen,
+  onNextDay,
+}: {
+  save: CareerSave;
+  onOpen: () => void;
+  onNextDay?: () => void;
+}) {
   const today = getCareerToday(save);
-  const next = getCareerDayEvents(addCareerDays(today, 1), save)[0];
+  const tomorrow = addCareerDays(today, 1);
+  const next = getCareerDayEvents(tomorrow, save)[0];
   const now = getCareerDayEvents(today, save);
+  const losses = getCareerSkipLosses(save, tomorrow);
   return (
-    <section aria-label="Dia da carreira" className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg bg-panel px-4 py-2.5 ring-1 ring-white/10">
+    <section aria-label="Dia da carreira" className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-panel px-4 py-2.5 ring-1 ring-white/10">
       <p className="flex items-center gap-2.5 font-display font-bold text-[#fbeecb]">
         <CalendarDays className="h-5 w-5 text-[#f2cf84]" aria-hidden="true" />
         {capital(weekdayOf(today))}, {formatCareerDay(today)}
@@ -54,11 +64,28 @@ export function CareerDayBar({ save, onOpen }: { save: CareerSave; onOpen: () =>
           );
         })}
       </ul>
-      <div className="flex w-full items-center justify-between gap-x-4 sm:w-auto sm:flex-1 sm:justify-end">
-        {next && next.kind !== 'OCCASION' && <p className="text-sm text-slate-300">Amanhã: {next.title}</p>}
-        <GameButton size="sm" className="ml-auto shrink-0 sm:ml-0" onClick={onOpen}>
-          Calendário
-        </GameButton>
+      <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:flex-1 sm:justify-end">
+        {next && next.kind !== 'OCCASION' && (
+          <p className="text-xs sm:text-sm text-slate-300">
+            Amanhã: <strong className="text-slate-100">{next.title}</strong>
+          </p>
+        )}
+        <div className="ml-auto flex items-center gap-1.5 sm:ml-0">
+          {onNextDay && !save.pendingMatch && (
+            <GameButton
+              size="sm"
+              variant={losses.length === 0 ? 'primary' : 'secondary'}
+              title={losses.length > 0 ? `Ainda há atividades hoje: ${losses.join(', ')}` : 'Encerrar o dia e ir para amanhã'}
+              onClick={losses.length === 0 ? onNextDay : onOpen}
+            >
+              <MoonStar className="h-3.5 w-3.5" aria-hidden="true" />
+              Próximo dia
+            </GameButton>
+          )}
+          <GameButton size="sm" variant="ghost" className="shrink-0" onClick={onOpen}>
+            Calendário
+          </GameButton>
+        </div>
       </div>
     </section>
   );

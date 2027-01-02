@@ -483,6 +483,8 @@ export interface CareerSave {
   /** Scout on the road: back when `played` reaches `returnsAt`. */
   scout?: { returnsAt: number; seed: number; wish?: string[] };
   /** Sponsor / league inbox. */
+  /** Victories earned with each nonland card in the active deck (powers Signature Card). */
+  cardWins?: Record<string, number>;
   inbox?: Array<{
     id: string;
     from: string;
@@ -584,6 +586,10 @@ export interface CareerMatchResolveResult {
   challenge?: CareerChallenge;
   goalsCompleted?: string[];
   cup?: CareerCupState;
+  /** Extra Gold (already in `goldGained`) from a 3+ win streak. */
+  streakBonusGold?: number;
+  /** True when a 5-win streak milestone granted a free booster. */
+  streakBooster?: boolean;
 }
 
 export interface CareerSetupParams {
